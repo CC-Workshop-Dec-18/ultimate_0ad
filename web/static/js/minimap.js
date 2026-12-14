@@ -1,0 +1,874 @@
+/* 2.5D map. Engine (x,z) via fittedIso — never follows units (no drift). */
+(function (g) {
+  function visionR(kind, cls) {
+    const role = g.roleOf(kind, cls);
+    if (role === "civic") return 92;
+    if (role === "cavalry") return 86;
+    if (role === "civilian") return 34;
+    if (role === "building") return 40;
+    return 78;
+  }
+
+  g.roleOf = function roleOf(kind, cls) {
+    const k = (kind || "").toLowerCase();
+    const c = (cls || []).map((x) => String(x).toLowerCase());
+    if (k === "civic_centre" || c.includes("civic")) return "civic";
+    if (k === "barracks") return "barracks";
+    if (k === "farmstead") return "farmstead";
+    if (["house", "storehouse", "wall", "tower", "fortress", "temple"].includes(k) || c.includes("building"))
+      return "building";
+    if (c.includes("worker") || ["citizen", "female_citizen", "female"].includes(k)) return "civilian";
+    if (c.includes("cavalry") || k.startsWith("cavalry")) return "cavalry";
+    if (c.includes("siege") || k.includes("siege")) return "siege";
+    if (c.includes("ship") || k.includes("ship") || k.includes("boat")) return "ship";
+    if (k === "tree" || k === "wood") return "tree";
+    if (k === "rock") return "rock";
+    if (k === "food" || k === "berry") return "food";
+    if (k === "stone") return "stone";
+    if (k === "metal" || k === "ore") return "metal";
+    return "infantry";
+  };
+
+  function scoreColor(snap, player) {
+    const rows = snap.scoreboard || (snap.teams || []).map((t) => t);
+    const row = rows.find((r) => Number(r.player) === Number(player));
+    return row && row.color ? row.color : "#888";
+  }
+
+  function liveDt(snap) {
+    if (!snap || snap._at == null) return 0;
+    return Math.min(0.7, Math.max(0, (performance.now() - snap._at) / 1000));
+  }
+
+  function liveXZ(ent, dt) {
+    return [Number(ent.x) + (Number(ent.vx) || 0) * dt, Number(ent.z) + (Number(ent.vz) || 0) * dt];
+  }
+
+  function spriteH(fit, role) {
+    const s = Math.max(0.35, fit.scale);
+    const cap = (k, lo, hi) => Math.max(lo, Math.min(hi, s * k));
+    if (role === "civic") return cap(40, 18, 176);
+    if (role === "building" || role === "barracks" || role === "farmstead") return cap(24, 12, 110);
+    if (role === "tree") return cap(18, 8, 88);
+    if (role === "cavalry") return cap(24, 16, 120);
+    if (role === "civilian") return cap(20, 14, 96);
+    if (role === "siege") return cap(22, 12, 100);
+    if (role === "food" || role === "stone" || role === "metal" || role === "rock") return cap(12, 7, 48);
+    return cap(22, 15, 108);
+  }
+
+  function titleCase(s) {
+    return String(s || "").replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+
+  function prettyLabel(kind, role) {
+    if (role === "civilian") return "Civilian";
+    if (role === "civic") return "Civic centre";
+    if (role === "cavalry") {
+      const raw = String(kind || "").replace(/^cavalry_?/, "").replace(/_/g, " ").trim();
+      if (!raw || raw === "cavalry") return "Cavalry";
+      return "Cavalry " + titleCase(raw);
+    }
+    if (role === "infantry") {
+      const raw = String(kind || "").replace(/_/g, " ").trim();
+      if (!raw || raw === "infantry") return "Infantry";
+      return titleCase(raw);
+    }
+    return "";
+  }
+
+  function showPersonLabel(h, role, zoom) {
+    const z = zoom == null ? 0 : zoom;
+    if (role === "civic") return z >= 1.8 && h >= 28;
+    if (role === "infantry" || role === "cavalry" || role === "civilian") return z >= 4.2 && h >= 52;
+    return false;
+  }
+
+  function groupNoun(role, n) {
+    if (role === "civilian") return n === 1 ? "Civilian" : "Civilians";
+    if (role === "cavalry") return n === 1 ? "Cavalry" : "Cavalry";
+    return n === 1 ? "Infantry" : "Infantry";
+  }
+
+  function clusterUnitGroups(actors, fit, zoom) {
+    const units = actors.filter((b) => (b.role === "infantry" || b.role === "cavalry" || b.role === "civilian") && !b.fogged);
+    const thresh = zoom < 2.6 ? 72 : 44;
+    const parent = units.map((_, i) => i);
+    function find(i) {
+      return parent[i] === i ? i : (parent[i] = find(parent[i]));
+    }
+    function uni(a, b) {
+      a = find(a); b = find(b);
+      if (a !== b) parent[a] = b;
+    }
+    const pts = units.map((u) => g.screenXY(fit, u.x, u.z));
+    for (let i = 0; i < units.length; i++) {
+      for (let j = i + 1; j < units.length; j++) {
+        if (units[i].role !== units[j].role || units[i].color !== units[j].color) continue;
+        if (Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]) > thresh) continue;
+        uni(i, j);
+      }
+    }
+    const buckets = new Map();
+    for (let i = 0; i < units.length; i++) {
+      const p = find(i);
+      if (!buckets.has(p)) buckets.set(p, []);
+      buckets.get(p).push(i);
+    }
+    const out = [];
+    for (const idxs of buckets.values()) {
+      let sx = 0, sy = 0;
+      for (const i of idxs) { sx += pts[i][0]; sy += pts[i][1]; }
+      const n = idxs.length;
+      const seed = units[idxs[0]];
+      const noun = groupNoun(seed.role, n);
+      out.push({
+        sx: sx / n,
+        sy: sy / n,
+        h: spriteH(fit, seed.role),
+        n,
+        text: n === 1 ? noun : n + " " + noun,
+        role: seed.role,
+      });
+    }
+    out.sort((a, b) => b.n - a.n);
+    return out.slice(0, 8);
+  }
+
+  function labelY(sy, h, role) {
+    return role === "civic" ? sy - h * 1.02 : sy - h * 0.78;
+  }
+
+  function countRole(units, role) {
+    return (units || []).filter((u) => g.roleOf(u.kind, u.cls) === role).length;
+  }
+
+  function civicOf(buildings) {
+    return (buildings || []).find((b) => g.roleOf(b.kind, b.cls) === "civic");
+  }
+
+  function collectHqBadges(snap) {
+    if (!snap) return [];
+    if (Array.isArray(snap.hq_badges) && snap.hq_badges.length) return snap.hq_badges;
+    const out = [];
+    if (snap.teams) {
+      for (const t of snap.teams) {
+        const civic = civicOf(t.buildings);
+        if (!civic) continue;
+        const force = t.force || {};
+        out.push({
+          player: t.player,
+          color: t.color || "#888",
+          x: civic.x,
+          z: civic.z,
+          infantry: force.infantry != null ? force.infantry : countRole(t.units, "infantry"),
+          civilians: force.civilians != null ? force.civilians : countRole(t.units, "civilian"),
+        });
+      }
+      return out;
+    }
+    const civic = civicOf(snap.buildings);
+    if (!civic) return out;
+    const meColor = (snap.scoreboard || []).find((s) => !s.hidden)?.color || "#D9561F";
+    const force = snap.force || {};
+    out.push({
+      player: snap.me && snap.me.player,
+      color: meColor,
+      x: civic.x,
+      z: civic.z,
+      infantry: force.infantry != null ? force.infantry : countRole(snap.units, "infantry"),
+      civilians: force.civilians != null ? force.civilians : countRole(snap.units, "civilian"),
+    });
+    return out;
+  }
+  g.collectHqBadges = collectHqBadges;
+
+  function roundRect(cx, x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2);
+    cx.beginPath();
+    cx.moveTo(x + rr, y);
+    cx.arcTo(x + w, y, x + w, y + h, rr);
+    cx.arcTo(x + w, y + h, x, y + h, rr);
+    cx.arcTo(x, y + h, x, y, rr);
+    cx.arcTo(x, y, x + w, y, rr);
+    cx.closePath();
+  }
+
+  function hqBadgeKind(zoom) {
+    if (!(zoom > 0.92)) return "pip";
+    if (zoom < 1.35) return "compact";
+    return "full";
+  }
+  g.hqBadgeKind = hqBadgeKind;
+
+  function badgeHits(taken, x, y, w, h) {
+    for (const t of taken) {
+      const hh = t.h || h;
+      if (Math.abs(t.x - x) * 2 < t.w + w && Math.abs(t.y - y) < (hh + h) / 2) return true;
+    }
+    return false;
+  }
+
+  function drawHqPip(cx, sx, sy, uh, color, taken) {
+    const r = Math.max(4, Math.min(7, uh * 0.22));
+    const px = sx;
+    const py = sy - Math.max(5, uh * 0.28);
+    if (badgeHits(taken, px, py, r * 2 + 6, r * 2 + 6)) return false;
+    taken.push({ x: px, y: py, w: r * 2 + 8, h: r * 2 + 8 });
+    cx.save();
+    cx.beginPath();
+    cx.arc(px, py, r, 0, Math.PI * 2);
+    cx.fillStyle = color || "#888";
+    cx.fill();
+    cx.strokeStyle = "rgba(255,255,255,0.85)";
+    cx.lineWidth = 1.4;
+    cx.stroke();
+    cx.restore();
+    return true;
+  }
+
+  function drawHqBadge(cx, fit, badge, canvasW, canvasH, taken, narrow, zoom) {
+    const uh = spriteH(fit, "civic");
+    const [sx, sy] = g.screenXY(fit, badge.x, badge.z);
+    let kind = hqBadgeKind(zoom);
+    if (kind === "pip") {
+      drawHqPip(cx, sx, sy, uh, badge.color, taken);
+      return;
+    }
+    const zScale = kind === "compact" ? 0.72 : Math.max(0.78, Math.min(1, 0.5 + zoom * 0.26));
+    const fs = (narrow ? 11 : 13) * zScale;
+    const inf = String(badge.infantry == null ? 0 : badge.infantry);
+    const civ = String(badge.civilians == null ? 0 : badge.civilians);
+    cx.font = "700 " + fs + "px ui-sans-serif, system-ui, sans-serif";
+    const infW = Math.max(10 * zScale, cx.measureText(inf).width);
+    const civW = Math.max(10 * zScale, cx.measureText(civ).width);
+    const icon = (narrow ? 8 : 10) * zScale;
+    const padX = 8 * zScale;
+    const gap = 7 * zScale;
+    const bar = 4 * zScale;
+    const tw = bar + padX + icon + 4 * zScale + infW + gap + icon + 4 * zScale + civW + padX;
+    const th = Math.max(16 * zScale, fs + 12 * zScale);
+    const ty = sy - uh * (kind === "compact" ? 0.7 : 0.92);
+    const pos = g.clampLabel(sx, ty, tw, th, canvasW, canvasH, narrow ? 6 : 8);
+    if (badgeHits(taken, pos[0], pos[1] - th / 2, tw, th + 10)) {
+      drawHqPip(cx, sx, sy, uh, badge.color, taken);
+      return;
+    }
+    taken.push({ x: pos[0], y: pos[1] - th / 2, w: tw, h: th + 10 });
+    const x = pos[0] - tw / 2;
+    const y = pos[1] - th;
+    cx.save();
+    roundRect(cx, x, y, tw, th, 6 * zScale);
+    cx.fillStyle = "rgba(12,12,14,0.92)";
+    cx.fill();
+    cx.strokeStyle = "rgba(255,255,255,0.12)";
+    cx.lineWidth = 1;
+    cx.stroke();
+    cx.fillStyle = badge.color || "#888";
+    cx.fillRect(x, y + 1, bar, th - 2);
+    let cursor = x + bar + padX;
+    const mid = y + th / 2;
+    cx.fillStyle = badge.color || "#D9561F";
+    cx.beginPath();
+    cx.arc(cursor + icon / 2, mid, icon / 2, 0, Math.PI * 2);
+    cx.fill();
+    cursor += icon + 4 * zScale;
+    cx.fillStyle = "#F6F1E4";
+    cx.font = "700 " + fs + "px ui-sans-serif, system-ui, sans-serif";
+    cx.textAlign = "left";
+    cx.textBaseline = "middle";
+    cx.fillText(inf, cursor, mid + 0.5);
+    cursor += infW + gap;
+    cx.fillStyle = "#E8D5B5";
+    cx.beginPath();
+    cx.arc(cursor + icon / 2, mid, icon * 0.38, 0, Math.PI * 2);
+    cx.fill();
+    cursor += icon + 4 * zScale;
+    cx.fillStyle = "#F6F1E4";
+    cx.fillText(civ, cursor, mid + 0.5);
+    cx.restore();
+  }
+
+  function drawUnitLabel(cx, sx, sy, h, text, role, canvasW, canvasH) {
+    if (!text) return;
+    const narrow = (typeof window !== "undefined" && window.innerWidth < 520);
+    const fs = Math.max(narrow ? 10 : 11, Math.min(narrow ? 13 : 15, h * 0.26));
+    cx.font = "650 " + fs + "px ui-sans-serif, system-ui, sans-serif";
+    cx.textAlign = "center";
+    cx.textBaseline = "bottom";
+    const tw = Math.max(36, cx.measureText(text).width);
+    const ty = labelY(sy, h, role);
+    const pad = narrow ? 8 : 10;
+    const w = canvasW || (cx.canvas && cx.canvas.clientWidth) || 0;
+    const ht = canvasH || (cx.canvas && cx.canvas.clientHeight) || 0;
+    const pos = w && ht && g.clampLabel ? g.clampLabel(sx, ty, tw, fs, w, ht, pad) : [sx, ty];
+    cx.lineJoin = "round";
+    cx.lineWidth = Math.max(3.2, fs * 0.28);
+    cx.strokeStyle = "rgba(10,12,8,0.88)";
+    cx.strokeText(text, pos[0], pos[1]);
+    cx.fillStyle = "#F6F1E4";
+    cx.fillText(text, pos[0], pos[1]);
+  }
+
+  function gridLayer(cx, fit, size, step, alpha) {
+    if (alpha < 0.015) return;
+    cx.strokeStyle = "rgba(255,255,255," + alpha + ")";
+    cx.lineWidth = 1;
+    for (let i = 0; i <= size; i += step) {
+      const a = g.screenXY(fit, i, 0);
+      const b = g.screenXY(fit, i, size);
+      cx.beginPath(); cx.moveTo(a[0], a[1]); cx.lineTo(b[0], b[1]); cx.stroke();
+      const c = g.screenXY(fit, 0, i);
+      const d = g.screenXY(fit, size, i);
+      cx.beginPath(); cx.moveTo(c[0], c[1]); cx.lineTo(d[0], d[1]); cx.stroke();
+    }
+  }
+
+  function drawGround(cx, fit, size) {
+    const c0 = g.screenXY(fit, 0, 0);
+    const c1 = g.screenXY(fit, size, 0);
+    const c2 = g.screenXY(fit, size, size);
+    const c3 = g.screenXY(fit, 0, size);
+    const grass = cx.createLinearGradient(c3[0], c2[1], c1[0], c0[1]);
+    grass.addColorStop(0, "#3A5A34");
+    grass.addColorStop(0.5, "#4A6B3C");
+    grass.addColorStop(1, "#2E4A2C");
+    cx.beginPath();
+    cx.moveTo(c0[0], c0[1]);
+    cx.lineTo(c1[0], c1[1]);
+    cx.lineTo(c2[0], c2[1]);
+    cx.lineTo(c3[0], c3[1]);
+    cx.closePath();
+    cx.fillStyle = grass;
+    cx.fill();
+    cx.strokeStyle = "rgba(20,28,18,0.55)";
+    cx.lineWidth = 1.4;
+    cx.stroke();
+    cx.save();
+    cx.clip();
+    gridLayer(cx, fit, size, 32, 0.055);
+    gridLayer(cx, fit, size, 16, Math.max(0, Math.min(0.07, (fit.scale - 0.85) * 0.06)));
+    gridLayer(cx, fit, size, 8, Math.max(0, Math.min(0.055, (fit.scale - 2.0) * 0.03)));
+    cx.restore();
+  }
+
+  let fogCv = null;
+  function applyFog(cx, fit, snap, w, h, dpr) {
+    if (!fogCv) fogCv = document.createElement("canvas");
+    const fog = fogCv;
+    dpr = dpr || 1;
+    const pw = Math.max(1, Math.floor(w * dpr));
+    const ph = Math.max(1, Math.floor(h * dpr));
+    if (fog.width !== pw || fog.height !== ph) {
+      fog.width = pw;
+      fog.height = ph;
+    }
+    const fx = fog.getContext("2d");
+    fx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    fx.globalCompositeOperation = "source-over";
+    fx.clearRect(0, 0, w, h);
+    const size = fit.map_size;
+    const c0 = g.screenXY(fit, 0, 0);
+    const c1 = g.screenXY(fit, size, 0);
+    const c2 = g.screenXY(fit, size, size);
+    const c3 = g.screenXY(fit, 0, size);
+    fx.beginPath();
+    fx.moveTo(c0[0], c0[1]);
+    fx.lineTo(c1[0], c1[1]);
+    fx.lineTo(c2[0], c2[1]);
+    fx.lineTo(c3[0], c3[1]);
+    fx.closePath();
+    fx.fillStyle = "rgba(6, 8, 6, 0.55)";
+    fx.fill();
+    fx.globalCompositeOperation = "destination-out";
+    const sources = (snap.units || []).concat(snap.buildings || []);
+    const dt = liveDt(snap);
+    for (const u of sources) {
+      const [wx, wz] = liveXZ(u, dt);
+      const [x, y] = g.screenXY(fit, wx, wz);
+      const [rx, ry] = g.visionEllipse(fit, visionR(u.kind, u.cls));
+      const grad = fx.createRadialGradient(x, y, Math.max(2, rx * 0.45), x, y, rx);
+      grad.addColorStop(0, "rgba(0,0,0,1)");
+      grad.addColorStop(1, "rgba(0,0,0,0)");
+      fx.fillStyle = grad;
+      fx.beginPath();
+      fx.ellipse(x, y, rx, ry, 0, 0, 7);
+      fx.fill();
+    }
+    fx.globalCompositeOperation = "source-over";
+    cx.drawImage(fog, 0, 0, w, h);
+  }
+
+  const cams = new WeakMap();
+  const ZOOM_MS = 240;
+  const FLY_MS = 280;
+
+  function snapCam(cam, next) {
+    cam.zoom = next.zoom;
+    cam.focus_x = next.focus_x;
+    cam.focus_z = next.focus_z;
+  }
+
+  function applyNow(cam, next) {
+    snapCam(cam, next);
+    cam.anim = null;
+  }
+
+  function easeOut(u) {
+    const t = Math.min(1, Math.max(0, u));
+    return 1 - (1 - t) * (1 - t);
+  }
+
+  function queueZoom(cam, sx, sy, targetZoom) {
+    cam.anim = {
+      mode: "zoom",
+      sx: sx,
+      sy: sy,
+      tz: Math.min(g.ZOOM_MAX, Math.max(g.ZOOM_MIN, targetZoom)),
+      z0: cam.zoom,
+      t0: performance.now(),
+      dur: ZOOM_MS,
+    };
+  }
+
+  function queueFly(cam, next) {
+    cam.anim = {
+      mode: "fly",
+      tz: next.zoom,
+      tfx: next.focus_x,
+      tfz: next.focus_z,
+      z0: cam.zoom,
+      fx0: cam.focus_x,
+      fz0: cam.focus_z,
+      t0: performance.now(),
+      dur: FLY_MS,
+    };
+  }
+
+  function targetZoomOf(cam) {
+    return cam.anim && (cam.anim.mode === "zoom" || cam.anim.mode === "fly") ? cam.anim.tz : cam.zoom;
+  }
+
+  function tickCam(cam, base, w, h) {
+    const a = cam.anim;
+    if (!a) return;
+    if (a.mode === "fling") {
+      const now = performance.now();
+      const dt = Math.min(0.05, Math.max(0.001, (now - (a.last || a.t0)) / 1000));
+      a.last = now;
+      snapCam(cam, g.panCam(base, cam, w, h, a.vx * dt, a.vy * dt));
+      const decay = Math.exp(-4.2 * dt);
+      a.vx *= decay;
+      a.vy *= decay;
+      if (Math.hypot(a.vx, a.vy) < 40) cam.anim = null;
+      return;
+    }
+    const u = easeOut((performance.now() - a.t0) / a.dur);
+    if (a.mode === "zoom") {
+      const z1 = a.z0 + (a.tz - a.z0) * u;
+      const factor = cam.zoom ? z1 / cam.zoom : 1;
+      snapCam(cam, g.zoomAt(base, cam, w, h, a.sx, a.sy, factor));
+      if (u >= 1) cam.anim = null;
+      return;
+    }
+    if (a.mode === "fly") {
+      cam.zoom = a.z0 + (a.tz - a.z0) * u;
+      cam.focus_x = a.fx0 + (a.tfx - a.fx0) * u;
+      cam.focus_z = a.fz0 + (a.tfz - a.fz0) * u;
+      if (u >= 1) {
+        cam.zoom = a.tz;
+        cam.focus_x = a.tfx;
+        cam.focus_z = a.tfz;
+        cam.anim = null;
+      }
+    }
+  }
+
+  function seedCam(cv, size, opts) {
+    let cam = cams.get(cv);
+    if (cam) return cam;
+    const frame = (opts && opts.frame) || "map";
+    const zoom = frame === "civic" ? 2.8 : 1.9;
+    cam = g.defaultCam(size, zoom);
+    cam.user = false;
+    cam.framed = false;
+    cam.anim = null;
+    cams.set(cv, cam);
+    return cam;
+  }
+
+  function frameOnce(cv, snap, opts) {
+    const cam = cams.get(cv);
+    if (!cam || cam.framed || cam.user) return;
+    const size = Number((snap.map || {}).size) || 320;
+    if ((opts && opts.frame) === "civic") {
+      const civic = (snap.buildings || []).find((b) => g.roleOf(b.kind, b.cls) === "civic") || (snap.buildings || [])[0];
+      if (civic) {
+        cam.focus_x = civic.x;
+        cam.focus_z = civic.z;
+        cam.zoom = 2.8;
+      }
+    } else {
+      cam.focus_x = size / 2;
+      cam.focus_z = size / 2;
+    }
+    cam.framed = true;
+    cam.anim = null;
+  }
+
+  function localXY(cv, e) {
+    const r = cv.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top, r.width, r.height];
+  }
+
+  function bindMap(cv, getSnap) {
+    if (cv._arenaBound) return;
+    cv._arenaBound = true;
+    const pointers = new Map();
+    let pinching = false;
+    let lastPinch = 0;
+    let lastMid = null;
+    let dragging = false;
+    let lastTap = 0;
+    let didGesture = false;
+    let lastMapPtr = null;
+    let panVel = { vx: 0, vy: 0, t: 0, dt: 16 };
+
+    function camNow() {
+      return cams.get(cv);
+    }
+    function baseNow() {
+      const r = cv.getBoundingClientRect();
+      const snap = getSnap() || {};
+      const size = Number((snap.map || {}).size) || 320;
+      return g.fittedIso(size, r.width, r.height);
+    }
+    function markUser() {
+      const cam = camNow();
+      if (cam) cam.user = true;
+    }
+
+    function rememberPtr(e) {
+      const [sx, sy] = localXY(cv, e);
+      lastMapPtr = { x: sx, y: sy, at: performance.now() };
+    }
+
+    cv.addEventListener("pointermove", (e) => {
+      if (!pointers.has(e.pointerId) && e.buttons === 0) rememberPtr(e);
+    });
+
+    cv.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const cam = camNow();
+      if (!cam) return;
+      const [sx, sy, w, h] = localXY(cv, e);
+      lastMapPtr = { x: sx, y: sy, at: performance.now() };
+      const base = baseNow();
+      const pixelPinch = e.ctrlKey || e.metaKey;
+      const mouseNotch = !pixelPinch && !e.deltaX && Math.abs(e.deltaY) >= 40;
+      if (pixelPinch) {
+        const factor = Math.pow(1.0022, -e.deltaY);
+        applyNow(cam, g.zoomAt(base, cam, w, h, sx, sy, factor));
+      } else if (mouseNotch) {
+        const factor = Math.pow(1.0018, -e.deltaY);
+        queueZoom(cam, sx, sy, targetZoomOf(cam) * factor);
+      } else {
+        cam.anim = null;
+        snapCam(cam, g.panCam(base, cam, w, h, -e.deltaX, -e.deltaY));
+      }
+      markUser();
+    }, { passive: false });
+
+    cv.addEventListener("pointerdown", (e) => {
+      if (e.button != null && e.button !== 0) return;
+      rememberPtr(e);
+      cv.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 2) {
+        pinching = true;
+        dragging = false;
+        const pts = [...pointers.values()];
+        lastPinch = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
+        lastMid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+      } else if (pointers.size === 1 && !pinching) {
+        dragging = true;
+        panVel = { vx: 0, vy: 0, t: performance.now(), dt: 16 };
+        const cam = camNow();
+        if (cam) cam.anim = null;
+        cv.classList.add("dragging");
+      }
+    });
+
+    cv.addEventListener("pointermove", (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const cam = camNow();
+      if (!cam) return;
+      const r = cv.getBoundingClientRect();
+      const base = baseNow();
+      if (pointers.size >= 2) {
+        const pts = [...pointers.values()];
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
+        const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+        if (lastPinch) {
+          const sx = mid.x - r.left, sy = mid.y - r.top;
+          applyNow(cam, g.zoomAt(base, cam, r.width, r.height, sx, sy, dist / lastPinch));
+        }
+        if (lastMid) {
+          snapCam(cam, g.panCam(baseNow(), cam, r.width, r.height, mid.x - lastMid.x, mid.y - lastMid.y));
+        }
+        lastPinch = dist;
+        lastMid = mid;
+        didGesture = true;
+        markUser();
+      } else if (dragging && pointers.size === 1) {
+        if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) didGesture = true;
+        cam.anim = null;
+        snapCam(cam, g.panCam(base, cam, r.width, r.height, e.movementX, e.movementY));
+        const now = performance.now();
+        const dt = Math.max(1, now - (panVel.t || now));
+        panVel = { vx: e.movementX / dt * 1000, vy: e.movementY / dt * 1000, t: now, dt };
+        markUser();
+      }
+    });
+
+    function endPointer(e) {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) {
+        pinching = false;
+        lastPinch = 0;
+        lastMid = null;
+      }
+      if (pointers.size === 0) {
+        const held = performance.now() - panVel.t;
+        const speed = Math.hypot(panVel.vx, panVel.vy);
+        const pause = Math.max(48, (panVel.dt || 16) * 2.5);
+        if (dragging && didGesture && held < pause && speed > 80) {
+          const cam = camNow();
+          if (cam) cam.anim = { mode: "fling", vx: panVel.vx, vy: panVel.vy, t0: performance.now(), last: performance.now() };
+        }
+        dragging = false;
+        cv.classList.remove("dragging");
+        try { cv.releasePointerCapture(e.pointerId); } catch (_) { /* already */ }
+        if (e.pointerType === "touch" && !didGesture) {
+          const now = performance.now();
+          if (now - lastTap < 280) {
+            const cam = camNow();
+            if (cam) {
+              const [sx, sy, w, h] = localXY(cv, e);
+              queueZoom(cam, sx, sy, targetZoomOf(cam) * 1.65);
+              markUser();
+            }
+            lastTap = 0;
+          } else lastTap = now;
+        }
+        didGesture = false;
+      }
+    }
+    cv.addEventListener("pointerup", endPointer);
+    cv.addEventListener("pointercancel", endPointer);
+    cv.addEventListener("lostpointercapture", (e) => { pointers.delete(e.pointerId); });
+
+    cv.addEventListener("dblclick", (e) => {
+      e.preventDefault();
+      const cam = camNow();
+      if (!cam) return;
+      const [sx, sy] = localXY(cv, e);
+      queueZoom(cam, sx, sy, targetZoomOf(cam) * 1.65);
+      markUser();
+    });
+
+    cv.addEventListener("contextmenu", (e) => e.preventDefault());
+    cv.addEventListener("gesturestart", (e) => e.preventDefault());
+    cv.addEventListener("gesturechange", (e) => e.preventDefault());
+
+    function unitScreenPoints() {
+      const cam = camNow();
+      const snap = getSnap() || {};
+      if (!cam) return [];
+      const r = cv.getBoundingClientRect();
+      const size = Number((snap.map || {}).size) || 320;
+      const fit = g.camFit(g.fittedIso(size, r.width, r.height), cam, r.width, r.height);
+      const pts = [];
+      const add = (x, z) => {
+        const p = g.screenXY(fit, Number(x) || 0, Number(z) || 0);
+        pts.push({ x: p[0], y: p[1], wx: Number(x) || 0, wz: Number(z) || 0 });
+      };
+      if (snap.teams) {
+        for (const t of snap.teams) {
+          for (const b of t.buildings || []) add(b.x, b.z);
+          for (const u of t.units || []) add(u.x, u.z);
+        }
+      } else {
+        for (const b of snap.buildings || []) add(b.x, b.z);
+        for (const u of snap.units || []) add(u.x, u.z);
+      }
+      return pts;
+    }
+
+    const wrap = cv.closest(".mapwrap") || cv.parentElement;
+    if (wrap) {
+      wrap.querySelectorAll("[data-zoom]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.preventDefault();
+          const cam = camNow();
+          if (!cam) return;
+          const r = cv.getBoundingClientRect();
+          const act = btn.getAttribute("data-zoom");
+          if (act === "fit") {
+            const size = Number(((getSnap() || {}).map || {}).size) || 320;
+            queueFly(cam, g.defaultCam(size, 1));
+          } else {
+            const factor = act === "in" ? 1.45 : 1 / 1.45;
+            const units = unitScreenPoints();
+            const recent = lastMapPtr && performance.now() - lastMapPtr.at < 12000;
+            const cursor = recent ? [lastMapPtr.x, lastMapPtr.y] : null;
+            const on = units.filter((p) => p.x >= 0 && p.x <= r.width && p.y >= 0 && p.y <= r.height);
+            if (!cursor && !on.length && units.length) {
+              let best = units[0], bestD = Infinity;
+              const cx = r.width / 2, cy = r.height / 2;
+              for (const p of units) {
+                const d = (p.x - cx) * (p.x - cx) + (p.y - cy) * (p.y - cy);
+                if (d < bestD) { bestD = d; best = p; }
+              }
+              queueFly(cam, { zoom: targetZoomOf(cam) * factor, focus_x: best.wx, focus_z: best.wz });
+            } else {
+              const pt = g.buttonZoomPoint(r.width, r.height, cursor, on.map((p) => [p.x, p.y]));
+              queueZoom(cam, pt[0], pt[1], targetZoomOf(cam) * factor);
+            }
+          }
+          markUser();
+        });
+      });
+    }
+  }
+
+  g.drawMinimap = function drawMinimap(cv, snap, opts) {
+    if (!cv || !snap) return;
+    const fog = !!(opts && opts.fog);
+    const cx = cv.getContext("2d");
+    const r = cv.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = Math.max(1, r.width * dpr);
+    cv.height = Math.max(1, r.height * dpr);
+    cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cx.imageSmoothingEnabled = true;
+    if (cx.imageSmoothingQuality) cx.imageSmoothingQuality = "high";
+    cx.clearRect(0, 0, r.width, r.height);
+
+    const map = snap.map || {};
+    const size = Number(map.size) || 320;
+    const base = g.fittedIso(size, r.width, r.height);
+    const cam = seedCam(cv, size, opts);
+    frameOnce(cv, snap, opts);
+    tickCam(cam, base, r.width, r.height);
+    const fit = g.camFit(base, cam, r.width, r.height);
+    const scenery = map.scenery || [];
+
+    cx.fillStyle = "#1A1C18";
+    cx.fillRect(0, 0, r.width, r.height);
+    drawGround(cx, fit, size);
+
+    const dt = liveDt(snap);
+    const bits = [];
+    for (const s of scenery) {
+      bits.push({ x: s.x, z: s.z, role: g.roleOf(s.k, []), color: "#888", fogged: false, kind: s.k });
+    }
+    if (snap.teams) {
+      for (const t of snap.teams) {
+        for (const b of t.buildings || []) bits.push({ x: b.x, z: b.z, role: g.roleOf(b.kind, b.cls), color: t.color, fogged: false, kind: b.kind });
+        for (const u of t.units || []) {
+          const [x, z] = liveXZ(u, dt);
+          bits.push({ x, z, role: g.roleOf(u.kind, u.cls), color: t.color, fogged: false, kind: u.kind });
+        }
+      }
+    } else {
+      const meColor = (snap.scoreboard || []).find((s) => !s.hidden)?.color || "#D9561F";
+      for (const b of snap.buildings || []) bits.push({ x: b.x, z: b.z, role: g.roleOf(b.kind, b.cls), color: meColor, fogged: false, kind: b.kind });
+      for (const u of snap.units || []) {
+        const [x, z] = liveXZ(u, dt);
+        bits.push({ x, z, role: g.roleOf(u.kind, u.cls), color: meColor, fogged: false, kind: u.kind });
+      }
+      for (const e of snap.visible_enemies || []) {
+        const [x, z] = liveXZ(e, e.fogged ? 0 : dt);
+        bits.push({ x, z, role: g.roleOf(e.kind, e.cls), color: scoreColor(snap, e.owner), fogged: !!e.fogged, kind: e.kind });
+      }
+    }
+
+    const terrain = bits.filter((b) => ["tree", "rock", "food", "stone", "metal"].includes(b.role));
+    const actors = bits.filter((b) => !["tree", "rock", "food", "stone", "metal"].includes(b.role));
+    terrain.sort((a, b) => g.drawOrderKey(a.x, a.z) - g.drawOrderKey(b.x, b.z));
+    for (const b of terrain) {
+      const [sx, sy] = g.screenXY(fit, b.x, b.z);
+      let h = spriteH(fit, b.role);
+      if (b.role === "tree") {
+        const band = Math.abs(Math.floor(b.x * 3 + b.z * 7)) % 3;
+        h *= [0.82, 1, 1.18][band];
+      }
+      g.drawSprite(cx, b.role, b.color, sx, sy, h, false);
+    }
+    if (fog) applyFog(cx, fit, snap, r.width, r.height, dpr);
+    actors.sort((a, b) => g.drawOrderKey(a.x, a.z) - g.drawOrderKey(b.x, b.z));
+    for (const b of actors) {
+      const [sx, sy] = g.screenXY(fit, b.x, b.z);
+      g.drawSprite(cx, b.role, b.color, sx, sy, spriteH(fit, b.role), b.fogged);
+    }
+    const taken = [];
+    const narrow = r.width < 520;
+    const badges = collectHqBadges(snap);
+    for (const badge of badges) {
+      drawHqBadge(cx, fit, badge, r.width, r.height, taken, narrow, cam.zoom);
+    }
+    function tryLabel(sx, sy, uh, text, role) {
+      if (!text) return false;
+      if (sx < -40 || sx > r.width + 40 || sy < -40 || sy > r.height + 40) return false;
+      const fs = Math.max(narrow ? 10 : 11, Math.min(narrow ? 13 : 15, uh * 0.26));
+      const tw = Math.max(36, text.length * fs * 0.62);
+      const ty = labelY(sy, uh, role);
+      const pos = g.clampLabel(sx, ty, tw, fs, r.width, r.height, narrow ? 8 : 10);
+      for (const t of taken) {
+        const hh = t.h || fs + 14;
+        if (Math.abs(t.x - pos[0]) * 2 < t.w + tw && Math.abs(t.y - pos[1]) < hh) return false;
+      }
+      taken.push({ x: pos[0], y: pos[1], w: tw, h: fs + 14 });
+      drawUnitLabel(cx, sx, sy, uh, text, role, r.width, r.height);
+      return true;
+    }
+    const candidates = [];
+    if (cam.zoom < 4.2) {
+      for (const grp of clusterUnitGroups(actors, fit, cam.zoom)) {
+        if (badges.length && (grp.role === "infantry" || grp.role === "civilian")) continue;
+        candidates.push({ pri: grp.n, sx: grp.sx, sy: grp.sy, h: grp.h, text: grp.text, role: grp.role });
+      }
+    }
+    for (const b of actors.slice().reverse()) {
+      if (b.fogged) continue;
+      const uh = spriteH(fit, b.role);
+      if (b.role === "civic") {
+        if (badges.length) continue;
+        if (!showPersonLabel(uh, b.role, cam.zoom)) continue;
+        const [sx, sy] = g.screenXY(fit, b.x, b.z);
+        candidates.push({ pri: 1000, sx, sy, h: uh, text: prettyLabel(b.kind, b.role), role: b.role });
+        continue;
+      }
+      if (cam.zoom < 4.2) continue;
+      if (!showPersonLabel(uh, b.role, cam.zoom)) continue;
+      const [sx, sy] = g.screenXY(fit, b.x, b.z);
+      candidates.push({ pri: 1, sx, sy, h: uh, text: prettyLabel(b.kind, b.role), role: b.role });
+    }
+    candidates.sort((a, b) => b.pri - a.pri);
+    for (const c of candidates) {
+      tryLabel(c.sx, c.sy, c.h, c.text, c.role);
+    }
+  };
+
+  g.loopMinimap = function loopMinimap(canvasId, getSnap, opts) {
+    const cv = document.getElementById(canvasId);
+    if (cv) bindMap(cv, getSnap);
+    function frame() {
+      g.drawMinimap(cv, getSnap(), opts);
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  };
+})(window);

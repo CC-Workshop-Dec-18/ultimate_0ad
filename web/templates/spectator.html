@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Arena — spectator</title>
+  <link rel="icon" href="/favicon.ico" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/arena.css?v=ui28">
+</head>
+<body class="spectator">
+  <header>
+    <h1>Arena</h1>
+    <span class="pill on">Spectator</span>
+    <span id="match" class="k">match</span>
+    <span id="live" class="live"></span>
+    <span class="clock" id="clock">0:00</span>
+  </header>
+  <main class="spectator">
+    <ol class="killfeed" id="killfeed" aria-label="Kill feed"></ol>
+    <div class="mapwrap">
+      <canvas class="map" id="map" aria-label="Full map of every team. Pinch or scroll to zoom, drag to pan."></canvas>
+      <p class="map-caption">Pinch or scroll to zoom · drag to pan</p>
+      <div class="map-tools" aria-label="Map zoom">
+        <button type="button" data-zoom="in" title="Zoom in">+</button>
+        <button type="button" data-zoom="out" title="Zoom out">−</button>
+        <button type="button" data-zoom="fit" title="Whole mainland">⛶</button>
+      </div>
+      <ul class="legend" id="legend" aria-label="Map legend"></ul>
+    </div>
+    <aside>
+      <div class="card flex">
+        <h2>Standings</h2>
+        <p class="k note">Resources, infantry, cavalry, and civilians for every team.</p>
+        <div class="standings" id="standings"></div>
+      </div>
+      <div class="card feedwrap chat">
+        <h2>History</h2>
+        <div class="feed" id="feed"></div>
+      </div>
+    </aside>
+  </main>
+  <script src="/static/js/common.js?v=ui28"></script>
+  <script src="/static/js/labels.js?v=ui28"></script>
+  <script src="/static/js/iso.js?v=ui28"></script>
+  <script src="/static/js/sprites.js?v=ui28"></script>
+  <script src="/static/js/minimap.js?v=ui28"></script>
+  <script src="/static/js/spectator.js?v=ui28"></script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Arena</title>
+  <link rel="icon" href="/favicon.ico" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/arena.css">
+</head>
+<body>
+  <div class="home card">
+    <h1>Arena</h1>
+    <p>Your team card has a private URL. That URL <b>is the password</b>. Scan the QR or paste the key here. Do not share it with other teams.</p>
+    <form action="/enter" method="get" class="btnrow" style="margin:16px 0">
+      <input name="key" type="text" autocomplete="off" spellcheck="false" placeholder="paste your private key" required>
+      <button type="submit" class="acc">Open my view</button>
+    </form>
+    <p>This page does not list teams, keys, or URLs. Spectator and admin each have their own secret.</p>
+  </div>
+</body>
+</html>

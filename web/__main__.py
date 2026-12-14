@@ -1,0 +1,62 @@
+"""python -m web --fake  →  team / spectator / admin on 127.0.0.1:8000."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from web.app import create_app  # noqa: E402
+from web.config import Settings, default_keys_file, load_or_mint_keys  # noqa: E402
+from web.keys import by_role, mask  # noqa: E402
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description="Arena web (WS5)")
+    p.add_argument("--host", default=None, help="HTTP bind (default 127.0.0.1)")
+    p.add_argument("--port", type=int, default=None)
+    p.add_argument("--fake", action="store_true", help="always start the fake publisher on :8100")
+    p.add_argument("--no-fake", action="store_true", help="never start a fake; wait for the runner")
+    p.add_argument("--runner", default=None, help="runner WebSocket URL (default ws://127.0.0.1:8100)")
+    args = p.parse_args()
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    s = Settings()
+    keys_path = default_keys_file()
+    s.keys = load_or_mint_keys(keys_path)
+    if args.host:
+        s.web_host = args.host
+    if args.port:
+        s.web_port = args.port
+    if args.runner:
+        s.runner_ws = args.runner
+    if args.fake:
+        s.fake_mode = "always"
+    if args.no_fake:
+        s.fake_mode = "never"
+
+    spec = by_role(s, "spectator")
+    admin = by_role(s, "admin")
+    print("Arena web")
+    print(f"  http://{s.web_host}:{s.web_port}")
+    print(f"  runner {s.runner_ws}  fake={s.fake_mode}")
+    print(f"  keys file {keys_path}  (gitignored; URL is the password)")
+    print(f"  spectator  /spectator/{spec.key if spec else ''}")
+    print(f"  admin      /admin/{admin.key if admin else ''}")
+    for rec in s.keys.values():
+        if rec.role == "team":
+            print(f"  {rec.name:<10} /t/{rec.key}")
+    print(f"  (logs redact keys; printed once here. mask e.g. {mask(admin.key) if admin else '—'})")
+
+    import uvicorn
+
+    uvicorn.run(create_app(s), host=s.web_host, port=s.web_port, log_level="info")
+
+
+if __name__ == "__main__":
+    main()

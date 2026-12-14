@@ -1,0 +1,860 @@
+"""Cumulative killed / lost from real unit deaths.
+
+Runner stats are often left at 0. Spectator standings count units that vanish
+(or drop to hp 0) between snapshots, and take a lower bound from the kill log.
+Killers come from the engine or runner. Vanished units are held briefly and
+merged with a runner kill line when it arrives; otherwise the feed says
+"N soldiers lost", never "unknown killed". Frozen dataclasses; pure `with_snapshot`.
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+from collections import Counter
+from dataclasses import dataclass, field
+from typing import Any, Mapping
+
+_COUNT_RE = re.compile(r"(\d+)")
+_SOLDIER_TEAM = re.compile(r"(\d+)\s+(\S+)\s+soldier\(s\)", re.I)
+_SOLDIER_BARE = re.compile(r"(\d+)\s+soldier\(s\)", re.I)
+_UNKNOWN_KILL = re.compile(r"^\s*unknown\s+killed\s+(.+?)\s*$", re.I)
+_LOST_LINE = re.compile(r"^(\d+)\s+(?:(.+?)\s+)?soldiers?\s+lost\s*$", re.I)
+_KILLED_VICTIM = re.compile(r"killed\s+(\d+)\s+(?:(.+?)\s+)?soldiers?\s*$", re.I)
+_MINTED_HEX = re.compile(r"^[0-9a-f]{8,14}$", re.I)
+STEP_SECONDS = 0.2
+HOLD_SNAPS = 1
+HOLD_SECONDS = 1.5
+PLACEHOLDER_MATCH = frozenset({"", "a", "match", "default", "none"})
+
+
+def is_placeholder_match(match: str | None) -> bool:
+    return str(match or "").strip().lower() in PLACEHOLDER_MATCH
+
+
+def runner_run_id(snap: Mapping[str, Any] | None) -> str:
+    """Id the runner named. Minted hex fragments and placeholder 'A' are not shown."""
+    snap = snap or {}
+    for key in ("match_id", "run_id", "game_id", "session", "matchId", "runId"):
+        v = str(snap.get(key) or "").strip()
+        if v and not is_placeholder_match(v) and not _MINTED_HEX.match(v):
+            return v
+    return ""
+
+
+def match_id_of(snap: Mapping[str, Any] | None) -> str:
+    """Identity for DeathBook reset. Hex run ids count; placeholders do not.
+
+    Display still hides minted hex via `runner_run_id`. A real engine id that
+    happens to look like hex must still start a new book.
+    """
+    snap = snap or {}
+    for key in ("match_id", "run_id", "game_id", "session", "matchId", "runId"):
+        v = str(snap.get(key) or "").strip()
+        if v and not is_placeholder_match(v):
+            return v
+    v = str(snap.get("match") or "").strip()
+    if v and not is_placeholder_match(v):
+        return v
+    return ""
+
+
+def fresh_match_id(raw: str | None = None) -> str:
+    v = str(raw or "").strip()
+    if v and not is_placeholder_match(v):
+        return v
+    return uuid.uuid4().hex[:12]
+
+
+def title_team(who: str) -> str:
+    """Display casing for a team slug ('beta' → 'Beta'). Leaves 'Gaul' alone."""
+    s = str(who or "").strip()
+    if not s or s.lower() in ("a soldier", "soldier", "soldiers", "someone", "unknown"):
+        return ""
+    if s.islower():
+        return s[:1].upper() + s[1:]
+    return s
+
+
+def display_team_name(teams: list[Mapping[str, Any]] | None, raw: str) -> str:
+    needle = str(raw or "").strip()
+    if not needle or needle.lower() in ("unknown", "someone", "a soldier"):
+        return ""
+    low = needle.lower()
+    for team in teams or []:
+        for key in (team.get("name"), team.get("team"), team.get("slug"), team.get("civ")):
+            if str(key or "").strip().lower() == low:
+                return str(team.get("name") or team.get("team") or key)
+    return title_team(needle) or needle
+
+
+def recase_team_names(text: str, teams: list[Mapping[str, Any]] | None = None) -> str:
+    s = str(text or "")
+    rows = sorted(
+        teams or [],
+        key=lambda t: len(str(t.get("name") or t.get("team") or "")),
+        reverse=True,
+    )
+    for team in rows:
+        name = str(team.get("name") or "").strip()
+        slug = str(team.get("team") or "").strip()
+        if not name:
+            continue
+        for token in dict.fromkeys([slug, name]):
+            if not token:
+                continue
+            s = re.sub(rf"\b{re.escape(token)}\b", name, s, flags=re.I)
+    m = _LOST_LINE.match(s)
+    if m and m.group(2) and m.group(2).islower():
+        s = f"{m.group(1)} {title_team(m.group(2))} {('soldier' if int(m.group(1)) == 1 else 'soldiers')} lost"
+    return s
+
+
+def soldiers_phrase(n: int, who: str = "") -> str:
+    n = int(n)
+    unit = "soldier" if n == 1 else "soldiers"
+    who = title_team(str(who or "").strip())
+    if not who or who.lower() in ("a soldier", "soldier", "soldiers", "someone"):
+        return f"{n} {unit}"
+    return f"{n} {who} {unit}"
+
+
+def rewrite_unknown_kill(text: str) -> str:
+    """Turn leftover 'unknown killed 1 Gaul soldier' into '1 Gaul soldier lost'."""
+    s = str(text or "")
+    m = _UNKNOWN_KILL.match(s)
+    if not m:
+        return s
+    rest = m.group(1).strip()
+    if rest.lower().endswith(" lost"):
+        rest = rest[: -len(" lost")].strip()
+    lost = _LOST_LINE.match(rest + " lost") or _LOST_LINE.match(rest)
+    if lost:
+        n = lost.group(1)
+        who = title_team(lost.group(2) or "")
+        unit = "soldier" if int(n) == 1 else "soldiers"
+        return f"{n} {who} {unit} lost" if who else f"{n} {unit} lost"
+    who_m = re.match(r"^(\d+)\s+(.+?)\s+(soldiers?)$", rest, re.I)
+    if who_m:
+        who = title_team(who_m.group(2))
+        return f"{who_m.group(1)} {who} {who_m.group(3)} lost" if who else f"{who_m.group(1)} {who_m.group(3)} lost"
+    return f"{rest} lost"
+
+
+def is_loss_line(text: str) -> bool:
+    s = str(text or "").strip().lower()
+    return s.endswith(" lost") and "killed" not in s
+
+
+def victim_key_from_text(text: str) -> str:
+    s = str(text or "").strip()
+    m = _LOST_LINE.match(s)
+    if m:
+        return str(m.group(2) or "").strip().lower()
+    m = _KILLED_VICTIM.search(s)
+    if m:
+        return str(m.group(2) or "").strip().lower()
+    return ""
+
+
+def _row_text(row: Any) -> str:
+    if isinstance(row, Mapping):
+        return str(row.get("text") or "")
+    return str(getattr(row, "text", "") or "")
+
+
+def _row_victim(row: Any) -> str:
+    if isinstance(row, Mapping):
+        return str(row.get("victim") or "")
+    data = getattr(row, "data", ()) or ()
+    blob = dict(data) if not isinstance(data, Mapping) else dict(data)
+    return str(blob.get("victim") or "")
+
+
+def drop_superseded_losses(rows: list[Any] | tuple[Any, ...] | None) -> list[Any]:
+    """Drop 'N X soldiers lost' once a named kill for X has arrived."""
+    items = list(rows or [])
+    named: set[str] = set()
+    for row in items:
+        text = _row_text(row)
+        if "killed" in text.lower() and not is_loss_line(text):
+            vic = victim_key_from_text(text) or _row_victim(row)
+            if vic:
+                named.add(vic.lower())
+    if not named:
+        return items
+    out: list[Any] = []
+    for row in items:
+        text = _row_text(row)
+        if is_loss_line(text):
+            vic = victim_key_from_text(text) or _row_victim(row)
+            if vic.lower() in named:
+                continue
+        out.append(row)
+    return out
+
+
+def fix_soldier_plural(text: str) -> str:
+    """Turn leftover '1 Mauryas soldier(s)' into '1 Mauryas soldier'."""
+
+    def team(m: re.Match[str]) -> str:
+        n = int(m.group(1))
+        return f"{m.group(1)} {m.group(2)} {'soldier' if n == 1 else 'soldiers'}"
+
+    def bare(m: re.Match[str]) -> str:
+        n = int(m.group(1))
+        return f"{m.group(1)} {'soldier' if n == 1 else 'soldiers'}"
+
+    s = rewrite_unknown_kill(str(text or ""))
+    s = _SOLDIER_TEAM.sub(team, s)
+    return _SOLDIER_BARE.sub(bare, s)
+
+
+def parse_t(raw: Any) -> float:
+    if raw is None or raw == "":
+        return 0.0
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def snap_t(msg: Mapping[str, Any] | None) -> float:
+    """Sim seconds from this frame's clock fields. 0 means unknown, not a restart."""
+    msg = msg or {}
+    for key in ("t", "t_game", "gameTime", "elapsed"):
+        n = parse_t(msg.get(key))
+        if n > 0:
+            return n
+    step = parse_t(msg.get("step"))
+    if step > 0:
+        return step * STEP_SECONDS
+    return 0.0
+
+
+def sim_t(msg: Mapping[str, Any] | None, *, fallback: float = 0.0) -> float:
+    """Game time for the match clock: snap t, else step, else latest event t."""
+    n = snap_t(msg)
+    if n > 0:
+        return n
+    best = 0.0
+    for key in ("feed", "kills", "events"):
+        for e in (msg or {}).get(key) or []:
+            if isinstance(e, Mapping):
+                best = max(best, parse_t(e.get("t") or e.get("t_game")))
+    if best > 0:
+        return best
+    return float(fallback or 0)
+
+
+@dataclass(frozen=True)
+class DeathCounts:
+    killed: int = 0
+    lost: int = 0
+
+
+@dataclass(frozen=True)
+class DeathEvent:
+    """One unit death this snapshot. `killer` is None unless the engine named one."""
+
+    victim: int
+    killer: int | None
+
+
+@dataclass(frozen=True)
+class DeathBook:
+    """Per-match tally. `living` is the last seen living unit id/owner/x/z."""
+
+    match: str = ""
+    t: float = 0.0
+    step: float = 0.0
+    counts: tuple[tuple[int, DeathCounts], ...] = ()
+    living: tuple[tuple[int, int, float, float], ...] = ()
+    dead_ids: frozenset[int] = field(default_factory=frozenset)
+    last_events: tuple[DeathEvent, ...] = ()
+    pending: tuple[tuple[int, int, float, int], ...] = ()
+    engine_kills: tuple[tuple[int, int], ...] = ()
+
+
+def new_sim(
+    book_match: str,
+    book_t: float,
+    match: str,
+    t: float,
+    *,
+    from_disk: bool = False,
+    book_step: float = 0.0,
+    step: float | None = None,
+) -> bool:
+    """True on a new match id, a clock/step rewind, or a persisted log that is not this run.
+
+    Bare 'A' is a placeholder and does not identify a match. A frame that omits t
+    and omits step is unknown time, not a restart. Explicit step 0 or a clock
+    going backwards is a new match. A file loaded from disk whose clock jumped
+    forward (old match t=174, new match t=500) is a new match.
+    """
+    incoming_id = str(match or "")
+    stored = str(book_match or "")
+    if incoming_id and stored and not is_placeholder_match(incoming_id) and incoming_id != stored:
+        return True
+    if stored and not is_placeholder_match(stored) and incoming_id and not is_placeholder_match(incoming_id) and incoming_id != stored:
+        return True
+    previous = parse_t(book_t)
+    incoming = parse_t(t)
+    prev_step = parse_t(book_step)
+    if incoming > 0 and previous > 0 and incoming + 0.05 < previous:
+        return True
+    if step is not None:
+        incoming_step = parse_t(step)
+        if prev_step > 0 and incoming_step > 0 and incoming_step + 0.05 < prev_step:
+            return True
+        if (previous > 0 or prev_step > 0) and incoming_step <= 0 and incoming <= 0:
+            return True
+    if from_disk and previous > 0:
+        if incoming <= 1:
+            return True
+        if incoming > previous + 8:
+            return True
+    return False
+
+
+def counts_of(book: DeathBook, player: int) -> DeathCounts:
+    for pid, c in book.counts:
+        if pid == player:
+            return c
+    return DeathCounts()
+
+
+def living_units(teams: list[Mapping[str, Any]]) -> tuple[tuple[int, int, float, float], ...]:
+    """(unit_id, owner, x, z) for units that still have hp."""
+    out: list[tuple[int, int, float, float]] = []
+    for t in teams:
+        try:
+            pid = int(t["player"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        for u in t.get("units") or []:
+            hp = u.get("hp")
+            if hp is not None and float(hp) <= 0:
+                continue
+            try:
+                uid = int(u["id"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            out.append((uid, pid, float(u.get("x") or 0), float(u.get("z") or 0)))
+    return tuple(out)
+
+
+def _bump(acc: dict[int, DeathCounts], player: int, *, killed: int = 0, lost: int = 0) -> None:
+    cur = acc.get(player, DeathCounts())
+    acc[player] = DeathCounts(killed=cur.killed + killed, lost=cur.lost + lost)
+
+
+def _count_in_text(text: str) -> int:
+    m = _COUNT_RE.search(text or "")
+    if not m:
+        return 1
+    n = int(m.group(1))
+    return n if n > 0 else 1
+
+
+def _player_index(teams: list[Mapping[str, Any]]) -> dict[str, int]:
+    idx: dict[str, int] = {}
+    for t in teams:
+        try:
+            pid = int(t["player"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        for key in (t.get("team"), t.get("slug"), t.get("name")):
+            if key:
+                idx[str(key).lower()] = pid
+    return idx
+
+
+def kill_log_counts(
+    teams: list[Mapping[str, Any]],
+    kills: list[Mapping[str, Any]] | None,
+    feed: list[Mapping[str, Any]] | None,
+) -> dict[int, DeathCounts]:
+    """Lower bound from the kill list, or kill feed lines if that list is empty."""
+    idx = _player_index(teams)
+    acc: dict[int, DeathCounts] = {}
+    events: list[Mapping[str, Any]]
+    if kills:
+        events = list(kills)
+        source = "kills"
+    else:
+        events = [e for e in (feed or []) if str(e.get("kind") or "") == "kill"]
+        source = "feed"
+    for k in events:
+        n = _count_in_text(str(k.get("text") or ""))
+        killer = idx.get(str(k.get("killer") or k.get("team") or "").lower())
+        victim = idx.get(str(k.get("victim") or "").lower())
+        if victim is None and source == "feed":
+            text = str(k.get("text") or "").lower()
+            for name, pid in idx.items():
+                if name and name in text and pid != killer:
+                    victim = pid
+                    break
+        if killer is not None:
+            _bump(acc, killer, killed=n)
+        if victim is not None:
+            _bump(acc, victim, lost=n)
+    return acc
+
+
+def _stat_int(stats: Mapping[str, Any], *keys: str) -> int:
+    for k in keys:
+        if k in stats and stats[k] is not None:
+            try:
+                return int(stats[k])
+            except (TypeError, ValueError):
+                continue
+    return 0
+
+
+def engine_kill_stats(teams: list[Mapping[str, Any]]) -> dict[int, int]:
+    """Per-player enemyUnitsKilled as the engine reported it this snap."""
+    out: dict[int, int] = {}
+    for team in teams:
+        try:
+            pid = int(team["player"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        stats = team.get("stats") or {}
+        out[pid] = _stat_int(stats, "enemyUnitsKilled", "unitsKilled", "killed")
+    return out
+
+
+def living_player_ids(
+    teams: list[Mapping[str, Any]],
+    living: tuple[tuple[int, int, float, float], ...] | list[tuple[int, int, float, float]] | None = None,
+) -> set[int]:
+    """Players who still have (or just had) living units. Defeated sides drop out."""
+    pids = {owner for _uid, owner, _x, _z in (living or ())}
+    for team in teams:
+        try:
+            pid = int(team["player"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        for u in team.get("units") or []:
+            hp = u.get("hp")
+            if hp is None or float(hp) > 0:
+                pids.add(pid)
+                break
+    return pids
+
+
+def infer_killer_pid(
+    victim: int,
+    living_ids: set[int] | list[int],
+    deltas: Mapping[int, int] | None = None,
+) -> int | None:
+    """Killer when it is known: the other living team, or a unique kill-stat delta."""
+    others = [p for p in living_ids if p != victim]
+    if len(others) == 1:
+        return others[0]
+    cands = [p for p, n in (deltas or {}).items() if n > 0 and p != victim]
+    if len(cands) == 1:
+        return cands[0]
+    return None
+
+
+def resolve_killer_name(
+    teams: list[Mapping[str, Any]],
+    *,
+    killer: str = "",
+    victim: str = "",
+    team: str = "",
+    player: int | None = None,
+) -> str:
+    """Display name of the killer, or empty when it cannot be attributed."""
+    raw = str(killer or "").strip()
+    if raw.lower() not in ("", "unknown", "someone"):
+        return display_team_name(teams, raw)
+    idx = _player_index(teams)
+    vpid = idx.get(str(victim or "").strip().lower())
+    cand = str(team or "").strip()
+    if cand.lower() not in ("", "unknown", "someone"):
+        cpid = idx.get(cand.lower())
+        if vpid is None or cpid != vpid:
+            return display_team_name(teams, cand)
+    if player is not None:
+        try:
+            pp = int(player)
+        except (TypeError, ValueError):
+            pp = None
+        if pp is not None and pp != vpid:
+            for row in teams:
+                try:
+                    if int(row["player"]) == pp:
+                        return str(row.get("name") or row.get("team") or "")
+                except (KeyError, TypeError, ValueError):
+                    continue
+    living = living_player_ids(teams, living_units(list(teams)))
+    if vpid is not None:
+        living.add(vpid)
+    other = infer_killer_pid(vpid if vpid is not None else -1, living)
+    if other is None:
+        return ""
+    for row in teams:
+        try:
+            if int(row["player"]) == other:
+                return str(row.get("name") or row.get("team") or "")
+        except (KeyError, TypeError, ValueError):
+            continue
+    return ""
+
+
+def _name_of(teams: list[Mapping[str, Any]], pid: int) -> str:
+    for team in teams:
+        try:
+            if int(team["player"]) == pid:
+                return str(team.get("name") or team.get("team") or "")
+        except (KeyError, TypeError, ValueError):
+            continue
+    return ""
+
+
+def _kill_victim_pids(
+    kills: list[Mapping[str, Any]] | None,
+    teams: list[Mapping[str, Any]],
+    *,
+    since_t: float = 0.0,
+) -> set[int]:
+    """Player ids named as victims on recent runner kill lines."""
+    names: dict[str, int] = {}
+    for team in teams:
+        try:
+            pid = int(team["player"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        for key in (team.get("team"), team.get("name"), team.get("slug")):
+            if key:
+                names[str(key).lower()] = pid
+    out: set[int] = set()
+    for k in kills or []:
+        if not isinstance(k, Mapping):
+            continue
+        if parse_t(k.get("t")) + 0.05 < since_t:
+            continue
+        vic = str(k.get("victim") or "").strip().lower()
+        if vic in names:
+            out.add(names[vic])
+        text = str(k.get("text") or "").lower()
+        cut = text.find("killed")
+        blob = text[cut:] if cut >= 0 else text
+        for name, pid in names.items():
+            if name and name in blob:
+                out.add(pid)
+    return out
+
+
+def with_snapshot(
+    book: DeathBook,
+    teams: list[Mapping[str, Any]],
+    match: str = "",
+    t: float = 0.0,
+    *,
+    from_disk: bool = False,
+    step: float | None = None,
+    kills: list[Mapping[str, Any]] | None = None,
+) -> DeathBook:
+    """Fold this snapshot's living units into the book. First sighting is not a death."""
+    incoming = str(match or "")
+    incoming_t = parse_t(t)
+    incoming_step = parse_t(step) if step is not None else 0.0
+    reset = new_sim(
+        book.match,
+        book.t,
+        incoming,
+        incoming_t,
+        from_disk=from_disk,
+        book_step=book.step,
+        step=step,
+    )
+    if reset:
+        book = DeathBook(match=fresh_match_id(incoming), t=incoming_t, step=incoming_step)
+    elif not book.match:
+        book = DeathBook(match=fresh_match_id(incoming), t=incoming_t, step=incoming_step)
+    t = incoming_t if incoming_t > 0 else parse_t(book.t)
+    step_n = incoming_step if incoming_step > 0 else parse_t(book.step)
+    match = book.match
+    if not teams:
+        return book
+    curr = living_units(list(teams))
+    curr_ids = {uid for uid, _o, _x, _z in curr}
+    acc = {pid: c for pid, c in book.counts}
+    dead = set(book.dead_ids)
+    events: list[DeathEvent] = []
+    skip_t = parse_t(book.t)
+    victims = _kill_victim_pids(kills, teams, since_t=max(0.0, skip_t - 0.05))
+    jumped = skip_t > 0 and t > 0 and (t - skip_t) >= HOLD_SECONDS
+    pending_ids = {row[0] for row in book.pending}
+    still: list[tuple[int, int, float, int]] = []
+    prev_engine = dict(book.engine_kills)
+    curr_engine = engine_kill_stats(teams)
+    deltas: dict[int, int] = {
+        pid: max(0, curr_engine.get(pid, 0) - prev_engine.get(pid, 0))
+        for pid in set(curr_engine) | set(prev_engine)
+    }
+    living_ids = living_player_ids(teams, book.living)
+
+    def confirm(owner: int, *, emit: bool) -> None:
+        sole = infer_killer_pid(owner, living_ids)
+        killer = sole if sole is not None else infer_killer_pid(owner, living_ids, deltas)
+        if killer is not None and sole is None and killer in deltas:
+            deltas[killer] = max(0, deltas[killer] - 1)
+        _bump(acc, owner, lost=1)
+        if killer is not None:
+            _bump(acc, killer, killed=1)
+        if emit:
+            events.append(DeathEvent(victim=owner, killer=killer))
+
+    for uid, owner, vt, snaps in book.pending:
+        if uid in curr_ids:
+            continue
+        if uid in dead:
+            continue
+        if owner in victims:
+            dead.add(uid)
+            confirm(owner, emit=False)
+            continue
+        age = (t - vt) if t > 0 and vt > 0 else 0.0
+        if snaps + 1 >= HOLD_SNAPS or age >= HOLD_SECONDS or jumped:
+            dead.add(uid)
+            confirm(owner, emit=True)
+            continue
+        still.append((uid, owner, vt, snaps + 1))
+
+    def consider(uid: int, owner: int) -> None:
+        if uid in curr_ids or uid in dead or uid in pending_ids or any(p[0] == uid for p in still):
+            return
+        if owner in victims or jumped:
+            dead.add(uid)
+            confirm(owner, emit=not (owner in victims))
+            return
+        still.append((uid, owner, t, 0))
+        pending_ids.add(uid)
+
+    for uid, owner, _x, _z in book.living:
+        consider(uid, owner)
+    for team in teams:
+        try:
+            pid = int(team["player"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        for u in team.get("units") or []:
+            hp = u.get("hp")
+            if hp is None or float(hp) > 0:
+                continue
+            try:
+                uid = int(u["id"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            consider(uid, pid)
+    ranked = tuple(sorted(acc.items()))
+    return DeathBook(
+        match=match,
+        t=t,
+        step=step_n,
+        counts=ranked,
+        living=curr,
+        dead_ids=frozenset(dead),
+        last_events=tuple(events),
+        pending=tuple(still),
+        engine_kills=tuple(sorted(curr_engine.items())),
+    )
+
+
+def overlay_stats(
+    teams: list[dict[str, Any]],
+    book: DeathBook,
+    *,
+    kills: list[Mapping[str, Any]] | None = None,
+    feed: list[Mapping[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Write the best known killed/lost onto each team's stats (never shrink)."""
+    logged = kill_log_counts(teams, kills, feed)
+    out: list[dict[str, Any]] = []
+    for t in teams:
+        row = dict(t)
+        try:
+            pid = int(t["player"])
+        except (KeyError, TypeError, ValueError):
+            out.append(row)
+            continue
+        stats = dict(t.get("stats") or {})
+        d = counts_of(book, pid)
+        log = logged.get(pid, DeathCounts())
+        stats["enemyUnitsKilled"] = max(
+            _stat_int(stats, "enemyUnitsKilled", "unitsKilled", "killed"),
+            d.killed,
+            log.killed,
+        )
+        stats["unitsLost"] = max(
+            _stat_int(stats, "unitsLost", "units_lost", "lost"),
+            d.lost,
+            log.lost,
+        )
+        row["stats"] = stats
+        out.append(row)
+    return out
+
+
+def kills_from_events(
+    events: tuple[DeathEvent, ...] | list[DeathEvent],
+    teams: list[Mapping[str, Any]],
+    t: float,
+) -> list[dict[str, Any]]:
+    """Ticker lines for deaths this tick, coalesced by killer → victim."""
+    names: dict[int, tuple[str, str]] = {}
+    for team in teams:
+        try:
+            pid = int(team["player"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        names[pid] = (str(team.get("team") or ""), str(team.get("name") or team.get("team") or "Unknown"))
+    grouped = Counter((e.killer, e.victim) for e in events)
+    out: list[dict[str, Any]] = []
+    for (killer, victim), n in grouped.items():
+        vs, vn = names.get(victim, ("", "a soldier"))
+        named = killer is not None and killer in names
+        if not named:
+            out.append(
+                {
+                    "t": t,
+                    "killer": "",
+                    "victim": vs,
+                    "text": f"{soldiers_phrase(n, vn)} lost",
+                }
+            )
+            continue
+        ks, kn = names[killer]
+        out.append(
+            {
+                "t": t,
+                "killer": ks,
+                "victim": vs,
+                "text": f"{kn} killed {soldiers_phrase(n, vn)}",
+            }
+        )
+    return out
+
+
+def kills_from_counts(
+    book: DeathBook,
+    teams: list[Mapping[str, Any]],
+    t: float,
+) -> list[dict[str, Any]]:
+    """Feed lines from the tally when the kill log was empty (late join / missed snaps)."""
+    names: dict[int, tuple[str, str]] = {}
+    for team in teams:
+        try:
+            pid = int(team["player"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        names[pid] = (str(team.get("team") or ""), str(team.get("name") or team.get("team") or "Unknown"))
+    out: list[dict[str, Any]] = []
+    for pid, c in book.counts:
+        if c.killed <= 0:
+            continue
+        ks, kn = names.get(pid, ("", "Someone"))
+        out.append(
+            {
+                "t": t,
+                "killer": ks,
+                "victim": "",
+                "text": f"{kn} killed {soldiers_phrase(c.killed)}",
+            }
+        )
+    return out
+
+
+def merge_kills(
+    existing: list[Mapping[str, Any]] | None,
+    events: tuple[DeathEvent, ...] | list[DeathEvent],
+    teams: list[Mapping[str, Any]],
+    t: float,
+) -> list[dict[str, Any]]:
+    extra = kills_from_events(events, teams, t)
+    def _row(k: Mapping[str, Any]) -> dict[str, Any]:
+        row = dict(k)
+        if row.get("text"):
+            row["text"] = recase_team_names(
+                fix_soldier_plural(rewrite_unknown_kill(str(row["text"]))),
+                teams,
+            )
+        if str(row.get("killer") or "").lower() in ("unknown", "someone"):
+            row["killer"] = ""
+        return row
+
+    kept = [_row(k) for k in (existing or [])]
+    seen = {(k.get("text"), k.get("t")) for k in kept}
+    victims = {str(k.get("victim") or "").lower() for k in kept if k.get("victim")}
+    blobs = " ".join(str(k.get("text") or "").lower() for k in kept)
+    out = list(kept)
+    for k in extra:
+        row = _row(k)
+        key = (row.get("text"), row.get("t"))
+        if key in seen:
+            continue
+        vic = str(row.get("victim") or "").lower()
+        if vic and (vic in victims or vic in blobs):
+            continue
+        seen.add(key)
+        if vic:
+            victims.add(vic)
+        out.insert(0, row)
+    return drop_superseded_losses(out)[:40]
+
+
+def book_to_json(book: DeathBook) -> dict[str, Any]:
+    return {
+        "match": book.match,
+        "t": book.t,
+        "step": book.step,
+        "counts": [[pid, {"killed": c.killed, "lost": c.lost}] for pid, c in book.counts],
+        "living": [list(row) for row in book.living],
+        "dead_ids": sorted(book.dead_ids),
+        "pending": [list(row) for row in book.pending],
+        "engine_kills": [list(row) for row in book.engine_kills],
+    }
+
+
+def book_from_json(raw: Mapping[str, Any] | None) -> DeathBook:
+    if not raw:
+        return DeathBook()
+    counts: list[tuple[int, DeathCounts]] = []
+    for pid, c in raw.get("counts") or []:
+        blob = c if isinstance(c, Mapping) else {}
+        counts.append(
+            (int(pid), DeathCounts(int(blob.get("killed") or 0), int(blob.get("lost") or 0)))
+        )
+    living: list[tuple[int, int, float, float]] = []
+    for row in raw.get("living") or []:
+        if len(row) < 4:
+            continue
+        living.append((int(row[0]), int(row[1]), float(row[2]), float(row[3])))
+    dead = frozenset(int(x) for x in (raw.get("dead_ids") or []))
+    pending: list[tuple[int, int, float, int]] = []
+    for row in raw.get("pending") or []:
+        if not isinstance(row, (list, tuple)) or len(row) < 3:
+            continue
+        snaps = int(row[3]) if len(row) > 3 else 0
+        pending.append((int(row[0]), int(row[1]), float(row[2]), snaps))
+    engine: list[tuple[int, int]] = []
+    for row in raw.get("engine_kills") or []:
+        if not isinstance(row, (list, tuple)) or len(row) < 2:
+            continue
+        engine.append((int(row[0]), int(row[1])))
+    return DeathBook(
+        match=str(raw.get("match") or ""),
+        t=float(raw.get("t") or 0),
+        step=float(raw.get("step") or 0),
+        counts=tuple(counts),
+        living=tuple(living),
+        dead_ids=dead,
+        pending=tuple(pending),
+        engine_kills=tuple(engine),
+    )

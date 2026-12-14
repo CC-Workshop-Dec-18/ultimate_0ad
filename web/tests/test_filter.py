@@ -1,0 +1,433 @@
+"""Rival numbers and hidden units must never appear in a team payload."""
+
+from __future__ import annotations
+
+import json
+
+from web.filter import match_status, match_winner_name, spectator_state, team_state
+from web.models import SpectatorState, TeamState
+
+
+def test_team_state_matches_spec_4_4(full_snap):
+    st = team_state(full_snap, player=1)
+    TeamState.model_validate(st.model_dump())
+    assert st.me.player == 1
+    assert st.me.team == "sparta"
+    assert "food" in st.me.res.model_dump()
+    assert isinstance(st.units, list) and st.units
+    assert isinstance(st.buildings, list) and st.buildings
+    assert isinstance(st.diplomacy, dict)
+    assert "enemyUnitsKilled" in st.stats
+
+
+def test_no_rival_resource_or_pop_leak(full_snap):
+    gaul = next(t for t in full_snap["teams"] if t["player"] == 2)
+    marker_food = 99999
+    marker_pop = 777
+    gaul["res"]["food"] = marker_food
+    gaul["pop"] = marker_pop
+    gaul["stats"]["secret"] = 424242
+    payload = json.dumps(team_state(full_snap, player=1).model_dump())
+    assert str(marker_food) not in payload
+    assert str(marker_pop) not in payload
+    assert "424242" not in payload
+    st = team_state(full_snap, player=1)
+    other = [r for r in st.scoreboard if r.player == 2][0]
+    assert other.hidden is True
+    assert other.pop is None
+    assert other.military is None
+
+
+def test_hidden_entities_omitted(full_snap):
+    vis = full_snap.setdefault("visibility", {})
+    vis["1"] = {}
+    st = team_state(full_snap, player=1)
+    assert st.visible_enemies == []
+    # Own units still present.
+    assert all(u.id for u in st.units)
+
+
+def test_visible_and_fogged_enemies_only(full_snap):
+    gaul = next(t for t in full_snap["teams"] if t["player"] == 2)
+    uid = gaul["units"][0]["id"]
+    bid = gaul["buildings"][0]["id"]
+    hidden_id = gaul["units"][1]["id"]
+    full_snap["visibility"] = {"1": {str(uid): "visible", str(bid): "fogged"}}
+    st = team_state(full_snap, player=1)
+    ids = {e.id: e for e in st.visible_enemies}
+    assert uid in ids and ids[uid].fogged is False
+    assert bid in ids and ids[bid].fogged is True
+    assert hidden_id not in ids
+
+
+def test_team_feed_includes_rejects_not_copied_into_feed(full_snap):
+    """Live runner may put rejects only in rejects[], not in feed."""
+    full_snap["feed"] = [
+        e
+        for e in (full_snap.get("feed") or [])
+        if not e.get("rejected") and str(e.get("kind") or "") not in ("reject", "rejected")
+    ]
+    st = team_state(full_snap, player=1)
+    texts = [e.text for e in st.feed]
+    assert any("rejected" in t.lower() for t in texts)
+    gaul = team_state(full_snap, player=2)
+    assert not any("evaluate" in (e.text or "") for e in gaul.feed)
+
+
+def test_team_rejects_hide_rival_errors(full_snap):
+    st = team_state(full_snap, player=1)
+    assert any("evaluate" in r["error"] for r in st.rejects)
+    assert not any("socket" in r["error"] for r in st.rejects)
+    texts = [e.text for e in st.feed]
+    assert any("order rejected" in t for t in texts)
+    assert not any("socket" in t for t in texts)
+    gaul = team_state(full_snap, player=2)
+    assert any("socket" in r["error"] for r in gaul.rejects)
+    assert gaul.bot is not None and gaul.bot.status == "rejected"
+
+
+def test_team_page_sees_own_rejects_never_rival(full_snap):
+    """Team overlay/history: own bot/order rejects only. Never the other team's."""
+    full_snap["feed"] = [
+        {
+            "t": 10,
+            "kind": "reject",
+            "text": "order rejected: command 'evaluate' is not allow-listed",
+            "player": 1,
+            "team": "sparta",
+            "source": "order",
+            "rejected": True,
+        },
+        {
+            "t": 11,
+            "kind": "reject",
+            "text": "bot code rejected: import socket is not allowed",
+            "player": 2,
+            "team": "gaul",
+            "source": "bot",
+            "rejected": True,
+        },
+        {"t": 12, "kind": "kill", "text": "Sparta killed 1 Gaul soldier", "player": 1, "team": "sparta"},
+        {"t": 13, "kind": "victory", "text": "Gaul wins", "player": 2, "team": "gaul"},
+    ]
+    full_snap["rejects"] = [
+        {"t": 10, "player": 1, "team": "sparta", "source": "order", "error": "command 'evaluate' is not allow-listed"},
+        {"t": 11, "player": 2, "team": "gaul", "source": "bot", "error": "import socket is not allowed"},
+    ]
+    sparta = team_state(full_snap, player=1)
+    gaul = team_state(full_snap, player=2)
+    sparta_feed = [e.text for e in sparta.feed]
+    gaul_feed = [e.text for e in gaul.feed]
+    assert any("evaluate" in t for t in sparta_feed)
+    assert not any("socket" in t for t in sparta_feed)
+    assert any("socket" in t for t in gaul_feed)
+    assert not any("evaluate" in t for t in gaul_feed)
+    assert all(r["player"] == 1 for r in sparta.rejects)
+    assert all(r["player"] == 2 for r in gaul.rejects)
+    assert not any("socket" in (r.get("error") or "") for r in sparta.rejects)
+    assert not any("evaluate" in (r.get("error") or "") for r in gaul.rejects)
+    spec = spectator_state(full_snap)
+    spec_feed = [e.text for e in spec.feed]
+    assert any("evaluate" in t for t in spec_feed)
+    assert any("socket" in t for t in spec_feed)
+    assert spec_feed.count("Gaul wins") <= 1
+
+
+def test_team_history_labels_acting_team_from_killer_slug(full_snap):
+    """Team pages have no teams[]; DeathBook kills often omit player. Still label Gaul, not Arena."""
+    full_snap["feed"] = []
+    full_snap["kills"] = [
+        {"t": 20, "killer": "gaul", "victim": "sparta", "text": "Gaul killed 1 Sparta soldier"},
+        {"t": 21, "killer": "sparta", "victim": "gaul", "text": "Sparta killed 1 Gaul soldier"},
+    ]
+    sparta = team_state(full_snap, player=1)
+    gaul_row = next(e for e in sparta.feed if "Gaul killed" in e.text)
+    own = next(e for e in sparta.feed if "Sparta killed" in e.text)
+    assert gaul_row.team == "gaul"
+    assert gaul_row.player == 2
+    assert own.team == "sparta"
+    assert own.player == 1
+    assert all(e.team not in (None, "", "Arena") for e in sparta.feed)
+    spec = spectator_state(full_snap)
+    spec_gaul = next(e for e in spec.feed if "Gaul killed" in e.text)
+    assert spec_gaul.player == 2
+    assert spec_gaul.team == "gaul"
+
+
+def test_team_feed_hides_other_bot_github_linear(full_snap):
+    full_snap["feed"] = [
+        {"t": 1, "kind": "bot", "text": "sparta secret plan", "player": 1, "team": "sparta"},
+        {"t": 2, "kind": "bot", "text": "gaul secret plan", "player": 2, "team": "gaul"},
+        {"t": 3, "kind": "github", "text": "PR gaul", "player": 2, "team": "gaul"},
+        {"t": 4, "kind": "kill", "text": "Sparta killed 1 Gaul soldier(s)", "player": 1, "team": "sparta"},
+        {"t": 5, "kind": "runner", "text": "match live", "player": 0, "team": None},
+        {"t": 6, "kind": "github", "text": "PR #4 merged", "player": 1, "team": "sparta"},
+        {"t": 7, "kind": "victory", "text": "Sparta is victorious", "player": 1, "team": "sparta"},
+    ]
+    texts = [e.text for e in team_state(full_snap, player=1).feed]
+    assert "Sparta killed 1 Gaul soldier" in texts
+    assert texts.count("Sparta killed 1 Gaul soldier") == 1
+    assert "soldier(s)" not in " ".join(texts)
+    assert "PR #4 merged" in texts
+    assert "Sparta is victorious" in texts
+    assert "sparta secret plan" not in texts
+    assert "match live" not in texts
+    assert "gaul secret plan" not in texts
+    assert "PR gaul" not in texts
+
+
+def test_ws2_factions_envelope_normalizes(settings):
+    from web.store import Store
+
+    st = Store(settings)
+    st.apply_snap(
+        {
+            "type": "snap",
+            "match": "A",
+            "t": 12.0,
+            "step": 10,
+            "mapSize": 256,
+            "mapName": "azure_coast_2p",
+            "factions": [
+                {
+                    "slug": "sparta",
+                    "player": 1,
+                    "name": "Sparta",
+                    "civ": "spart",
+                    "color": "#D9561F",
+                    "units": [{"id": 1, "kind": "spearman", "cls": ["infantry"], "x": 1, "z": 1, "hp": 1}],
+                    "buildings": [{"id": 2, "kind": "civic_centre", "x": 2, "z": 2, "hp": 1}],
+                    "me": {
+                        "player": 1,
+                        "team": "sparta",
+                        "civ": "spart",
+                        "res": {"food": 10, "wood": 20, "stone": 0, "metal": 0},
+                        "pop": 4,
+                        "popLimit": 20,
+                        "phase": "village",
+                    },
+                }
+            ],
+        }
+    )
+    from web.keys import by_slug
+
+    view = st.view_for(by_slug(settings, "sparta"))
+    assert view is not None
+    assert view["me"]["team"] == "sparta"
+    assert view["units"]
+    assert view["map"]["name"] == "Mainland Giant"
+    assert "azure_coast" not in (view["map"]["name"] or "").lower()
+    spec = spectator_state(st.full)
+    assert spec.map and spec.map.name == "Mainland Giant"
+    assert spec.standings[0].percentMapControlled > 0
+
+
+def test_team_hq_badge_hides_rival_counts_even_if_hq_visible(full_snap):
+    """0 A.D. does not show enemy pop. Team /api/state must not carry rival HQ chips."""
+    gaul = next(t for t in full_snap["teams"] if t["player"] == 2)
+    gaul["units"] = [
+        {"id": 5000 + i, "kind": "swordsman", "cls": ["infantry"], "x": 80, "z": 80, "hp": 1} for i in range(17)
+    ] + [
+        {"id": 6000 + i, "kind": "citizen", "cls": ["worker"], "x": 81, "z": 81, "hp": 1} for i in range(11)
+    ]
+    gaul["buildings"] = [{"id": 7000, "kind": "civic_centre", "cls": ["civic"], "x": 80, "z": 80, "hp": 1}]
+    vis = full_snap.setdefault("visibility", {})
+    vis["1"] = {str(gaul["buildings"][0]["id"]): "visible", str(gaul["units"][0]["id"]): "visible"}
+    st = team_state(full_snap, player=1)
+    assert st.hq_badges
+    assert all(b["player"] == 1 for b in st.hq_badges)
+    dumped_badges = json.dumps(st.hq_badges)
+    assert '"player": 2' not in dumped_badges
+    assert "17" not in dumped_badges
+    assert "11" not in dumped_badges
+    spec = spectator_state(full_snap)
+    gaul_badge = next(b for b in spec.hq_badges if b["player"] == 2)
+    assert gaul_badge["infantry"] == 17
+    assert gaul_badge["civilians"] == 11
+    assert len(spec.hq_badges) >= 2
+
+
+def test_team_force_is_own_army_only(full_snap):
+    st = team_state(full_snap, player=1)
+    assert st.force["infantry"] >= 1
+    assert st.force["civilians"] >= 1
+    gaul = next(t for t in full_snap["teams"] if t["player"] == 2)
+    gaul_n = len(gaul["units"])
+    own_n = len(next(t for t in full_snap["teams"] if t["player"] == 1)["units"])
+    assert st.force["infantry"] + st.force["cavalry"] + st.force["civilians"] == own_n
+    assert gaul_n != own_n
+    dumped = json.dumps(st.model_dump())
+    assert "legend" in dumped
+    assert any(i["label"] == "Civilians" for i in st.legend)
+    assert any(i["label"] == "Food" for i in st.resource_labels)
+
+
+def test_spectator_sees_all_numbers(full_snap):
+    spec = spectator_state(full_snap)
+    SpectatorState.model_validate(spec.model_dump())
+    assert len(spec.teams) == 8
+    assert spec.standings[0].rank == 1
+    foods = [t.res.food for t in spec.teams]
+    assert any(f > 0 for f in foods)
+    assert spec.kills
+    assert all(t.force for t in spec.teams)
+    assert any(t.force.get("civilians", 0) >= 1 for t in spec.teams)
+    assert any(i["label"] == "Trees" for i in spec.legend)
+    assert any(i["role"] == "food" for i in spec.legend)
+    kinds = {s.get("k") for s in spec.map.scenery}
+    if kinds:
+        assert kinds & {"tree", "food", "stone", "metal", "rock"}
+
+
+def test_team_kills_are_own_side_not_fogged_rivals(full_snap):
+    full_snap["kills"] = [
+        {"t": 10, "killer": "sparta", "victim": "gaul", "text": "Sparta killed 1 Gaul soldier(s)", "player": 1, "team": "sparta"},
+        {"t": 11, "killer": "rome", "victim": "carthage", "text": "Rome killed 3 Carthage soldier(s)", "player": 3, "team": "rome"},
+    ]
+    full_snap["feed"] = [
+        {"t": 10, "kind": "kill", "text": "Sparta killed 1 Gaul soldier(s)", "player": 1, "team": "sparta"},
+        {"t": 11, "kind": "kill", "text": "Rome killed 3 Carthage soldier(s)", "player": 3, "team": "rome"},
+        {"t": 12, "kind": "victory", "text": "Gaul wins", "player": 2, "team": "gaul"},
+    ]
+    sparta = team_state(full_snap, player=1)
+    kill_texts = [k.text for k in sparta.kills]
+    feed_texts = [e.text for e in sparta.feed]
+    assert "Sparta killed 1 Gaul soldier" in kill_texts
+    assert "Sparta killed 1 Gaul soldier" in feed_texts
+    assert feed_texts.count("Sparta killed 1 Gaul soldier") == 1
+    assert "Rome killed 3 Carthage soldiers" not in kill_texts
+    assert "Rome killed 3 Carthage soldiers" not in feed_texts
+    assert any(e.kind == "victory" for e in sparta.feed)
+    spec = spectator_state(full_snap)
+    spec_kills = [k.text for k in spec.kills]
+    spec_feed = [e.text for e in spec.feed]
+    assert len(spec_feed) == len(set(spec_feed))
+    assert spec_kills.count("Sparta killed 1 Gaul soldier") == 1
+    assert spec_feed.count("Sparta killed 1 Gaul soldier") == 1
+    assert spec_feed.count("Rome killed 3 Carthage soldiers") == 1
+    assert "Rome killed 3 Carthage soldiers" in spec_kills
+
+
+def test_team_events_hide_rival_on_rival_fights(full_snap):
+    """Team /api/state events: own fights + public victory. Not Persia-on-Athens."""
+    full_snap["events"] = [
+        {
+            "id": "1",
+            "kind": "kill",
+            "text": "Sparta killed 1 Gaul soldier",
+            "team": "sparta",
+            "player": 1,
+            "t": 10,
+            "data": {"killer": "sparta", "victim": "gaul"},
+        },
+        {
+            "id": "2",
+            "kind": "kill",
+            "text": "Persia wiped an Athenian pack",
+            "team": "persia",
+            "player": 5,
+            "t": 11,
+            "data": {"killer": "persia", "victim": "athens"},
+        },
+        {
+            "id": "3",
+            "kind": "kill",
+            "text": "Rome razed a Briton house",
+            "team": "rome",
+            "player": 3,
+            "t": 12,
+            "data": {"killer": "rome", "victim": "britons"},
+        },
+        {
+            "id": "4",
+            "kind": "victory",
+            "text": "Rome is victorious over a Briton raid",
+            "team": "rome",
+            "player": 3,
+            "t": 13,
+            "data": {},
+        },
+    ]
+    sparta = team_state(full_snap, player=1)
+    texts = [e["text"] if isinstance(e, dict) else e.text for e in sparta.events]
+    blob = " ".join(texts).lower()
+    assert any("sparta killed" in t.lower() for t in texts)
+    assert "persia wiped" not in blob
+    assert "rome razed" not in blob
+    assert any("victorious" in t.lower() for t in texts)
+    spec = spectator_state(full_snap)
+    spec_texts = [e["text"] if isinstance(e, dict) else e.text for e in spec.events]
+    assert any("persia wiped" in t.lower() for t in spec_texts)
+
+
+def test_match_status_ended_when_gaul_won():
+    """Runner often leaves status=running after a wipe. Header must not."""
+    def team(player, slug, name, state, pop):
+        return {
+            "player": player,
+            "team": slug,
+            "name": name,
+            "civ": slug,
+            "color": "#888",
+            "state": state,
+            "pop": pop,
+            "popLimit": 20,
+            "phase": "village",
+            "units": [],
+            "buildings": [],
+            "res": {"food": 0, "wood": 0, "stone": 0, "metal": 0},
+            "stats": {},
+        }
+
+    full = {
+        "match": "A",
+        "t": 812,
+        "status": "running",
+        "teams": [
+            team(1, "sparta", "Sparta", "defeated", 0),
+            team(2, "gaul", "Gaul", "won", 11),
+        ],
+        "feed": [{"t": 800, "kind": "victory", "text": "Gaul wins", "team": "gaul", "player": 2}],
+        "events": [],
+        "kills": [],
+        "map": {"size": 320, "name": "Mainland Giant", "scenery": []},
+    }
+    assert match_status(full) == "ended"
+    assert match_winner_name(full) == "Gaul"
+    spec = spectator_state(full)
+    assert spec.status == "ended"
+    assert spec.standings[0].state == "won"
+
+
+def test_match_status_running_while_both_active():
+    full = {
+        "match": "A",
+        "status": "running",
+        "teams": [
+            {"player": 1, "team": "sparta", "name": "Sparta", "state": "active", "pop": 8, "units": [{"id": 1}], "res": {}},
+            {"player": 2, "team": "gaul", "name": "Gaul", "state": "active", "pop": 8, "units": [{"id": 2}], "res": {}},
+        ],
+        "feed": [],
+        "events": [],
+        "kills": [],
+    }
+    assert match_status(full) == "running"
+
+
+def test_victory_raid_line_does_not_end_match():
+    """A feed victory while teams are still fighting is not ENDED."""
+    full = {
+        "match": "A",
+        "status": "running",
+        "teams": [
+            {"player": 1, "team": "sparta", "name": "Sparta", "state": "active", "pop": 8, "units": [{"id": 1}], "res": {}},
+            {"player": 2, "team": "gaul", "name": "Gaul", "state": "active", "pop": 8, "units": [{"id": 2}], "res": {}},
+            {"player": 3, "team": "rome", "name": "Rome", "state": "active", "pop": 8, "units": [{"id": 3}], "res": {}},
+        ],
+        "feed": [{"t": 96, "kind": "victory", "text": "Rome is victorious over a Briton raid", "team": "rome", "player": 3}],
+        "events": [{"t": 96, "kind": "victory", "text": "Rome is victorious over a Briton raid", "team": "rome"}],
+        "kills": [],
+    }
+    assert match_status(full) == "running"
+    assert match_winner_name(full)  # feed still names Rome; match is not over

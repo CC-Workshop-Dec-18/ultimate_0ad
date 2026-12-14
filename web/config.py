@@ -1,0 +1,152 @@
+"""Ports, team roster, and high-entropy keys. Keys are not committed."""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal
+
+
+WEB_HOST = os.environ.get("ARENA_WEB_HOST", "127.0.0.1")
+WEB_PORT = int(os.environ.get("ARENA_WEB_PORT", "8000"))
+RUNNER_WS = os.environ.get("ARENA_RUNNER_WS", "ws://127.0.0.1:8100")
+RUNNER_HOST = os.environ.get("ARENA_RUNNER_HOST", "127.0.0.1")
+RUNNER_PORT = int(os.environ.get("ARENA_RUNNER_PORT", "8100"))
+FAKE_MODE = os.environ.get("ARENA_FAKE", "auto")
+
+# 18 bytes → 24 url-safe chars (~144 bits). Guessable names like demo-sparta are rejected.
+KEY_BYTES = 18
+MIN_KEY_LEN = 20
+
+Role = Literal["team", "spectator", "admin"]
+
+
+@dataclass(frozen=True)
+class TeamDef:
+    slug: str
+    name: str
+    color: str
+    civ: str
+    player: int
+
+
+@dataclass(frozen=True)
+class KeyRecord:
+    key: str
+    role: Role
+    slug: str
+    name: str
+    color: str
+    civ: str = ""
+    player: int | None = None
+
+
+TEAM_DEFS: tuple[TeamDef, ...] = (
+    TeamDef("sparta", "Sparta", "#D9561F", "spart", 1),
+    TeamDef("gaul", "Gaul", "#2F6FDE", "gaul", 2),
+    TeamDef("rome", "Rome", "#C41E3A", "rome", 3),
+    TeamDef("carthage", "Carthage", "#7B2D8E", "cart", 4),
+    TeamDef("persia", "Persia", "#D4A017", "pers", 5),
+    TeamDef("athens", "Athens", "#1AA6A6", "athen", 6),
+    TeamDef("britons", "Britons", "#3B7A3B", "brit", 7),
+    TeamDef("mauryas", "Mauryas", "#C44B8A", "maur", 8),
+)
+
+# Back-compat alias for the fake match roster (no secrets on these rows).
+DEMO_TEAMS = TEAM_DEFS
+
+
+def mint_secret() -> str:
+    return secrets.token_urlsafe(KEY_BYTES)
+
+
+def secret_ok(key: str) -> bool:
+    if not key or len(key) < MIN_KEY_LEN:
+        return False
+    if key.lower().startswith("demo-"):
+        return False
+    if key.lower() in {d.slug for d in TEAM_DEFS} | {"spectator", "admin"}:
+        return False
+    return True
+
+
+def mint_keys() -> dict[str, KeyRecord]:
+    records: list[KeyRecord] = []
+    for td in TEAM_DEFS:
+        records.append(KeyRecord(mint_secret(), "team", td.slug, td.name, td.color, td.civ, td.player))
+    records.append(KeyRecord(mint_secret(), "spectator", "spectator", "Spectator", "#F5F5F5"))
+    records.append(KeyRecord(mint_secret(), "admin", "admin", "Admin", "#D9561F"))
+    return {r.key: r for r in records}
+
+
+def _records_from_file(data: dict) -> dict[str, KeyRecord] | None:
+    teams = data.get("teams") or {}
+    spec = data.get("spectator") or ""
+    admin = data.get("admin") or ""
+    if not secret_ok(spec) or not secret_ok(admin):
+        return None
+    records: list[KeyRecord] = []
+    for td in TEAM_DEFS:
+        key = teams.get(td.slug) or ""
+        if not secret_ok(key):
+            return None
+        records.append(KeyRecord(key, "team", td.slug, td.name, td.color, td.civ, td.player))
+    records.append(KeyRecord(spec, "spectator", "spectator", "Spectator", "#F5F5F5"))
+    records.append(KeyRecord(admin, "admin", "admin", "Admin", "#D9561F"))
+    return {r.key: r for r in records}
+
+
+def dump_keys(keys: dict[str, KeyRecord]) -> dict:
+    teams = {r.slug: r.key for r in keys.values() if r.role == "team"}
+    spec = next(r.key for r in keys.values() if r.role == "spectator")
+    admin = next(r.key for r in keys.values() if r.role == "admin")
+    return {"teams": teams, "spectator": spec, "admin": admin}
+
+
+def load_or_mint_keys(path: Path | None) -> dict[str, KeyRecord]:
+    """Load secrets from a gitignored file, or mint and persist them."""
+    if path and path.exists():
+        try:
+            loaded = _records_from_file(json.loads(path.read_text()))
+        except (OSError, json.JSONDecodeError, TypeError):
+            loaded = None
+        if loaded:
+            return loaded
+    keys = mint_keys()
+    if path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(dump_keys(keys), indent=2) + "\n")
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+    return keys
+
+
+def default_keys_file() -> Path:
+    env = os.environ.get("ARENA_KEYS_FILE", "").strip()
+    if env:
+        return Path(env)
+    return Path(__file__).resolve().parent / ".local-keys.json"
+
+
+def default_deaths_file() -> Path:
+    env = os.environ.get("ARENA_DEATHS_FILE", "").strip()
+    if env:
+        return Path(env)
+    return Path(__file__).resolve().parent / ".local-deaths.json"
+
+
+@dataclass
+class Settings:
+    web_host: str = WEB_HOST
+    web_port: int = WEB_PORT
+    runner_ws: str = RUNNER_WS
+    runner_host: str = RUNNER_HOST
+    runner_port: int = RUNNER_PORT
+    fake_mode: str = FAKE_MODE
+    keys: dict[str, KeyRecord] = field(default_factory=mint_keys)
+    match_id: str = os.environ.get("ARENA_MATCH", "A")

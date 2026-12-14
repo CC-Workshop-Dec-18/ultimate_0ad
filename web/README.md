@@ -1,0 +1,81 @@
+# Arena web (WS5)
+
+Team page, projector spectator, and admin stubs. FastAPI + WebSocket.
+Fog and rival numbers are stripped **on the server** before `/api/state` or `/ws`.
+
+Each team has a **high-entropy secret**. The private URL `/t/<key>` **is the password**.
+Rivals cannot guess it (`demo-sparta` and team slugs are rejected). A team key cannot
+open spectator/admin or another team's `/api/state`. Spectator and admin have their
+own secrets. The index does not list keys or team URLs.
+
+WS0 may not have landed yet; this folder is self-contained. The runner (WS2)
+publishes full snapshots on `ws://127.0.0.1:8100`. If nothing is listening there,
+this process starts a **fake publisher** on that port and subscribes to it.
+
+No public tunnels. HTTP binds `127.0.0.1:8000` by default. There is no GitHub or Linear poller.
+
+## Run against fake snapshots
+
+From the repo root:
+
+```bash
+python3 -m pip install -r web/requirements.txt
+python3 -m web --fake
+```
+
+Startup prints one private URL per team, plus spectator and admin. Keys are stored in
+`web/.local-keys.json` (gitignored) so QR cards stay valid across restarts. Scan the
+admin QR, or paste the key on http://127.0.0.1:8000/ (Open my view).
+
+`--fake` always starts the publisher on `127.0.0.1:8100`. The default
+(`ARENA_FAKE=auto`) starts it only when that port is free. `--no-fake` waits
+for a real runner.
+
+```bash
+python3 -m web --no-fake          # subscribe to an existing runner on :8100
+python3 -m pytest web/tests -q    # filter + API tests, no 0 A.D. required
+```
+
+Env: `ARENA_WEB_HOST`, `ARENA_WEB_PORT`, `ARENA_RUNNER_WS` (default
+`ws://127.0.0.1:8100`), `ARENA_FAKE=auto|always|never`, `ARENA_KEYS_FILE`.
+
+## Runner protocol (8100)
+
+JSON text frames. A full snap looks like:
+
+```json
+{
+  "type": "snap",
+  "match": "A", "t": 104.0, "step": 520, "status": "running",
+  "map": {"size": 320, "name": "…", "scenery": [{"x": 1, "z": 2, "k": "tree"}]},
+  "teams": [{ "player": 1, "team": "sparta", "name": "Sparta", "civ": "spart", "color": "#D9561F",
+              "res": {"food": 0, "wood": 0, "stone": 0, "metal": 0},
+              "pop": 0, "popLimit": 50, "phase": "village", "diplomacy": {"2": "enemy"},
+              "units": [{"id": 1, "kind": "swordsman", "cls": ["infantry","melee"], "x": 0, "z": 0, "hp": 1}],
+              "buildings": [{"id": 2, "kind": "civic_centre", "x": 0, "z": 0, "hp": 1}],
+              "stats": {"enemyUnitsKilled": 0, "unitsLost": 0, "percentMapControlled": 0},
+              "state": "active", "bot": {"sha": "abc", "status": "live", "loaded_at": 0, "error": null, "budget_ms": 10, "budget_limit_ms": 150} }],
+  "visibility": {"1": {"5120": "visible"}},
+  "feed": [{"t": 0, "kind": "game", "text": "…", "player": 1, "team": "sparta"}],
+  "kills": [{"t": 0, "killer": "sparta", "victim": "gaul", "text": "…"}]
+}
+```
+
+A SPEC 4.4 object (`me`, `units`, `visible_enemies`, …) is also accepted and
+merged. WS2's spectator envelope (`factions` + `mapSize`) is normalized into
+`teams`. Browsers never receive `visibility` or rival `res` / pop / military.
+
+Rejected **bot code** and **orders** show on that team's feed (red) and at
+`GET /api/rejects?key=<team_key>` (frozen dataclass JSON: `source` is `bot` or
+`order`, plus `error`). They are also on `GET /api/state` as `rejects`. A team
+cannot read a rival's rejects. Spectator/admin keys see every team's. Linear
+notify is later.
+
+If a runner is already on `:8100` (WS2), start with `--no-fake` so this process
+only subscribes.
+
+## Screenshots
+
+`web/screenshots/team.png` and `team-mobile.png` (legend, Food/Wood/Stone/Metal, army counts),
+`spectator.png` and `spectator-mobile.png` (every team’s resources and force),
+`team-rejected.png`, `admin.png`.
