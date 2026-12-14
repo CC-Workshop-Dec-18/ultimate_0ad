@@ -89,7 +89,8 @@
 
   function drawUnitLabel(cx, sx, sy, h, text, role) {
     if (!text) return;
-    const fs = Math.max(11, Math.min(15, h * 0.26));
+    const narrow = (typeof window !== "undefined" && window.innerWidth < 520);
+    const fs = Math.max(narrow ? 10 : 11, Math.min(narrow ? 13 : 15, h * 0.26));
     cx.font = "650 " + fs + "px ui-sans-serif, system-ui, sans-serif";
     cx.textAlign = "center";
     cx.textBaseline = "bottom";
@@ -530,7 +531,8 @@
       g.drawSprite(cx, b.role, b.color, sx, sy, spriteH(fit, b.role), b.fogged);
     }
     const taken = [];
-    const padT = 36, padB = 56, padL = 44, padR = 56;
+    const narrow = r.width < 520;
+    const padT = narrow ? 10 : 36, padB = narrow ? 12 : 56, padL = narrow ? 8 : 44, padR = narrow ? 44 : 56;
     for (const b of actors.slice().reverse()) {
       const uh = spriteH(fit, b.role);
       if (!showPersonLabel(uh, b.role) || b.fogged) continue;
@@ -538,7 +540,7 @@
       if (sx < padL || sx > r.width - padR || sy < padT || sy > r.height - padB) continue;
       const text = prettyLabel(b.kind, b.role);
       if (!text) continue;
-      const fs = Math.max(11, Math.min(15, uh * 0.26));
+      const fs = Math.max(narrow ? 10 : 11, Math.min(narrow ? 13 : 15, uh * 0.26));
       const tw = Math.max(36, text.length * fs * 0.54);
       const ty = labelY(sy, uh, b.role);
       let hit = false;

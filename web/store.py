@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from pathlib import Path
 from typing import Any
 
 from fastapi import WebSocket
 
-from web.config import KeyRecord, Settings
-from web.deaths import DeathBook, overlay_stats, with_snapshot
+from web.config import KeyRecord, Settings, default_deaths_file
+from web.control import overlay_control
+from web.deaths import DeathBook, book_from_json, book_to_json, merge_kills, overlay_stats, with_snapshot
+from web.events import EventBook, event_to_json, feed_from_events, with_snapshot as with_events
 from web.filter import admin_state, dump_admin, dump_spectator, dump_team, spectator_state, team_state
+from web.maps import map_name_of
 from web.keys import admin_record, spectator_record
 from web.models import Member
 
@@ -39,7 +44,10 @@ class Store:
         self.control = ControlBus()
         self.clients: dict[WebSocket, KeyRecord] = {}
         self.lock = asyncio.Lock()
-        self.deaths = DeathBook()
+        self.deaths_path = Path(getattr(settings, "deaths_path", None) or default_deaths_file())
+        self._persisted_kills: list[dict[str, Any]] = []
+        self.deaths = self._load_deaths()
+        self.chronicle = EventBook()
 
     def player_keys(self) -> dict[int, str]:
         return {r.player: r.key for r in self.settings.keys.values() if r.role == "team" and r.player is not None}
@@ -101,16 +109,100 @@ class Store:
         self.full = self._fold_deaths(snap)
         return self.full
 
+    def _load_deaths(self) -> DeathBook:
+        self._persisted_kills = []
+        path = self.deaths_path
+        if not path.exists():
+            return DeathBook()
+        try:
+            raw = json.loads(path.read_text())
+            self._persisted_kills = [dict(k) for k in (raw.get("kills") or [])]
+            return book_from_json(raw)
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            self._persisted_kills = []
+            return DeathBook()
+
+    def _save_deaths(self) -> None:
+        path: Path = self.deaths_path
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            blob = book_to_json(self.deaths)
+            blob["kills"] = self._persisted_kills
+            path.write_text(json.dumps(blob) + "\n")
+        except OSError:
+            pass
+
     def _fold_deaths(self, snap: dict[str, Any]) -> dict[str, Any]:
         """Standings killed/lost come from vanished units, not leftover 0 stats."""
         teams = list(snap.get("teams") or [])
         if not teams:
             return snap
+        prev = self.deaths
         self.deaths = with_snapshot(self.deaths, teams, str(snap.get("match") or ""))
+        if self.deaths.match != prev.match:
+            self._persisted_kills = []
         out = dict(snap)
-        out["teams"] = overlay_stats(
-            teams, self.deaths, kills=out.get("kills"), feed=out.get("feed")
-        )
+        map_size = float((out.get("map") or {}).get("size") or out.get("mapSize") or 320)
+        ranked = overlay_stats(teams, self.deaths, kills=out.get("kills"), feed=out.get("feed"))
+        out["teams"] = overlay_control(ranked, map_size)
+        t = float(out.get("t") or 0)
+        kills = merge_kills(out.get("kills"), self.deaths.last_events, out["teams"], t)
+        if kills:
+            self._persisted_kills = kills[:40]
+        else:
+            kills = list(self._persisted_kills)
+        out["kills"] = kills
+        if self.deaths.match != prev.match:
+            self.chronicle = EventBook()
+        self.chronicle = with_events(self.chronicle, out, self.deaths.last_events)
+        ev_json = [event_to_json(e) for e in self.chronicle.events]
+        out["events"] = ev_json
+        extra_feed = feed_from_events(self.chronicle.events)
+        seen = {(e.get("t"), e.get("text")) for e in (out.get("feed") or [])}
+        feed = list(out.get("feed") or [])
+        for e in extra_feed:
+            key = (e.get("t"), e.get("text"))
+            if key in seen:
+                continue
+            seen.add(key)
+            feed.append(e)
+        out["feed"] = feed[:120]
+        from web.rejects import all_rejects, reject_to_json
+
+        errs = [reject_to_json(r) for r in all_rejects(out).rejects]
+        seen_err = {(e.get("t"), e.get("error")) for e in errs}
+        for e in self.chronicle.events:
+            if e.kind != "reject":
+                continue
+            data = dict(e.data)
+            blob = {
+                "t": e.t,
+                "source": data.get("source") or "order",
+                "error": data.get("error") or e.text,
+                "team": e.team,
+                "player": e.player,
+                "step": e.step,
+            }
+            key = (blob["t"], blob["error"])
+            if key in seen_err:
+                continue
+            seen_err.add(key)
+            errs.append(blob)
+        out["errors"] = errs
+        out["rejects"] = list(out.get("rejects") or errs)
+        m = dict(out.get("map") or {})
+        label = map_name_of(out)
+        if label:
+            m["name"] = label
+        if m:
+            out["map"] = m
+        if (
+            self.deaths.counts != prev.counts
+            or self.deaths.dead_ids != prev.dead_ids
+            or self.deaths.match != prev.match
+            or kills
+        ):
+            self._save_deaths()
         return out
 
     def view_for(self, rec: KeyRecord) -> dict[str, Any] | None:
@@ -195,7 +287,18 @@ def _normalize_runner_snap(msg: dict[str, Any]) -> dict[str, Any]:
         if "map" not in out:
             out["map"] = {
                 "size": out.get("mapSize") or 320,
-                "name": "",
+                "name": out.get("mapName") or "",
                 "scenery": out.get("scenery") or [],
             }
+    if out.get("errors") and not out.get("rejects"):
+        out["rejects"] = list(out["errors"])
+    elif out.get("rejects") and not out.get("errors"):
+        out["errors"] = list(out["rejects"])
+    m = out.get("map")
+    if isinstance(m, dict):
+        label = map_name_of(out)
+        if label:
+            m = dict(m)
+            m["name"] = label
+            out["map"] = m
     return out

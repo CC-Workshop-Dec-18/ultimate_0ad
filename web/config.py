@@ -133,6 +133,13 @@ def default_keys_file() -> Path:
     return Path(__file__).resolve().parent / ".local-keys.json"
 
 
+def default_deaths_file() -> Path:
+    env = os.environ.get("ARENA_DEATHS_FILE", "").strip()
+    if env:
+        return Path(env)
+    return Path(__file__).resolve().parent / ".local-deaths.json"
+
+
 @dataclass
 class Settings:
     web_host: str = WEB_HOST

@@ -47,7 +47,7 @@ def test_fake_feed_is_kills_rejects_pr_victory(settings):
     assert "bot" not in feed_kinds
     assert any(e.rejected for e in st.feed)
     spec = spectator_state(snap)
-    assert all(e.kind in {"kill", "github", "victory", "runner"} for e in spec.feed)
+    assert all(e.kind in {"kill", "github", "victory", "runner", "reject", "train", "gather", "diplomacy"} for e in spec.feed)
 
 
 def test_units_walk_and_keep_velocity(settings):

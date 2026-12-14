@@ -1,0 +1,436 @@
+"""Match chronicle: everything that happens, not movement ticks.
+
+Frozen EventBook. Kills, trains, gathers, rejects, diplomacy, victory.
+Feed and standings read this list. Walking never becomes a line.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Mapping
+
+from web.labels import labeled_role
+from web.rejects import collected_rejects, feed_item_for_reject
+
+EVENT_KINDS = frozenset({"kill", "train", "gather", "reject", "diplomacy", "victory"})
+FEED_KINDS = frozenset({"kill", "train", "gather", "reject", "diplomacy", "victory", "github"})
+GATHER_MIN = 40.0
+
+
+@dataclass(frozen=True)
+class ArenaEvent:
+    """One thing that happened. SPEC-shaped enough for /api/state and /logs."""
+
+    id: str
+    match: str
+    t: float
+    kind: str
+    text: str
+    team: str | None = None
+    player: int | None = None
+    data: tuple[tuple[str, str], ...] = ()
+    step: int | None = None
+
+
+@dataclass(frozen=True)
+class EventBook:
+    match: str = ""
+    seq: int = 0
+    unit_ids: frozenset[int] = field(default_factory=frozenset)
+    res: tuple[tuple[int, float, float, float, float], ...] = ()
+    diplomacy: tuple[tuple[int, tuple[tuple[str, str], ...]], ...] = ()
+    reject_keys: frozenset[str] = field(default_factory=frozenset)
+    victories: frozenset[str] = field(default_factory=frozenset)
+    pending_gather: tuple[tuple[int, str, float], ...] = ()
+    events: tuple[ArenaEvent, ...] = ()
+
+
+def event_to_json(item: ArenaEvent) -> dict[str, Any]:
+    return {
+        "id": item.id,
+        "match": item.match,
+        "t": item.t,
+        "kind": item.kind,
+        "text": item.text,
+        "team": item.team,
+        "player": item.player,
+        "data": dict(item.data),
+        "step": item.step,
+        "rejected": item.kind == "reject",
+    }
+
+
+def feed_item_for_event(item: ArenaEvent) -> dict[str, Any]:
+    row = event_to_json(item)
+    if item.kind == "reject":
+        row["source"] = dict(item.data).get("source") or "order"
+        row["error"] = dict(item.data).get("error") or item.text
+    return row
+
+
+def _pid(team: Mapping[str, Any]) -> int | None:
+    try:
+        return int(team["player"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _slug(team: Mapping[str, Any]) -> str:
+    return str(team.get("team") or team.get("slug") or team.get("name") or "")
+
+
+def _name(team: Mapping[str, Any]) -> str:
+    return str(team.get("name") or team.get("team") or "Unknown")
+
+
+def _unit_ids(teams: list[Mapping[str, Any]]) -> frozenset[int]:
+    out: set[int] = set()
+    for t in teams:
+        for u in t.get("units") or []:
+            hp = u.get("hp")
+            if hp is not None and float(hp) <= 0:
+                continue
+            try:
+                out.add(int(u["id"]))
+            except (KeyError, TypeError, ValueError):
+                continue
+    return frozenset(out)
+
+
+def _res_row(teams: list[Mapping[str, Any]]) -> tuple[tuple[int, float, float, float, float], ...]:
+    rows: list[tuple[int, float, float, float, float]] = []
+    for t in teams:
+        pid = _pid(t)
+        if pid is None:
+            continue
+        r = t.get("res") or {}
+        rows.append(
+            (
+                pid,
+                float(r.get("food") or 0),
+                float(r.get("wood") or 0),
+                float(r.get("stone") or 0),
+                float(r.get("metal") or 0),
+            )
+        )
+    return tuple(rows)
+
+
+def _dip_row(teams: list[Mapping[str, Any]]) -> tuple[tuple[int, tuple[tuple[str, str], ...]], ...]:
+    rows = []
+    for t in teams:
+        pid = _pid(t)
+        if pid is None:
+            continue
+        dip = t.get("diplomacy") or {}
+        pairs = tuple(sorted((str(k), str(v)) for k, v in dip.items()))
+        rows.append((pid, pairs))
+    return tuple(rows)
+
+
+def _index(teams: list[Mapping[str, Any]]) -> dict[int, Mapping[str, Any]]:
+    out: dict[int, Mapping[str, Any]] = {}
+    for t in teams:
+        pid = _pid(t)
+        if pid is not None:
+            out[pid] = t
+    return out
+
+
+def _kind_label(unit: Mapping[str, Any]) -> str:
+    role = labeled_role(str(unit.get("kind") or ""), list(unit.get("cls") or []))
+    if role == "civilian":
+        return "civilian"
+    kind = str(unit.get("kind") or "soldier").replace("_", " ")
+    return kind
+
+
+def _push(
+    acc: list[ArenaEvent],
+    book: EventBook,
+    match: str,
+    *,
+    kind: str,
+    text: str,
+    t: float,
+    team: str | None = None,
+    player: int | None = None,
+    data: Mapping[str, Any] | None = None,
+    step: int | None = None,
+) -> None:
+    pid = player
+    if pid is not None and not isinstance(pid, int):
+        try:
+            pid = int(pid)
+        except (TypeError, ValueError):
+            pid = None
+    n = book.seq + len(acc) + 1
+    acc.append(
+        ArenaEvent(
+            id=f"{match}-{n}-{kind}",
+            match=match,
+            t=t,
+            kind=kind,
+            text=text,
+            team=team,
+            player=pid,
+            data=tuple((str(k), str(v)) for k, v in (data or {}).items()),
+            step=step,
+        )
+    )
+
+
+def with_snapshot(
+    book: EventBook,
+    snap: Mapping[str, Any],
+    death_events: tuple[Any, ...] | list[Any] = (),
+) -> EventBook:
+    """Fold this snap into the chronicle. First sighting is not a train or a death."""
+    match = str(snap.get("match") or "")
+    if match != book.match:
+        book = EventBook(match=match)
+    teams = list(snap.get("teams") or [])
+    if not teams:
+        return book
+    t = float(snap.get("t") or 0)
+    step = int(snap.get("step") or 0)
+    idx = _index(teams)
+    acc: list[ArenaEvent] = []
+    first = not book.unit_ids and not book.res
+
+    have_kill = {e.text for e in book.events if e.kind == "kill"}
+    if death_events:
+        grouped: dict[tuple[int | None, int], int] = {}
+        for ev in death_events:
+            key = (getattr(ev, "killer", None), getattr(ev, "victim", None))
+            grouped[key] = grouped.get(key, 0) + 1
+        for (killer, victim), n in grouped.items():
+            kt = idx.get(killer) if killer is not None else None
+            vt = idx.get(victim) if victim is not None else None
+            kn = _name(kt) if kt else "Someone"
+            vn = _name(vt) if vt else "a soldier"
+            ks = _slug(kt) if kt else None
+            vs = _slug(vt) if vt else None
+            text = f"{kn} killed {n} {vn} soldier(s)"
+            _push(
+                acc,
+                book,
+                match,
+                kind="kill",
+                text=text,
+                t=t,
+                team=ks,
+                player=killer,
+                data={"victim": vs or "", "n": n},
+                step=step,
+            )
+            have_kill.add(text)
+    for raw in snap.get("kills") or []:
+        if not isinstance(raw, Mapping):
+            continue
+        text = str(raw.get("text") or "")
+        if not text or text in have_kill:
+            continue
+        _push(
+            acc,
+            book,
+            match,
+            kind="kill",
+            text=text,
+            t=float(raw.get("t") or t),
+            team=str(raw.get("killer") or raw.get("team") or "") or None,
+            player=raw.get("player") if raw.get("player") is not None else None,
+            step=step,
+        )
+        have_kill.add(text)
+
+    curr_ids = _unit_ids(teams)
+    if not first:
+        new_ids = curr_ids - book.unit_ids
+        if new_ids:
+            for team in teams:
+                pid = _pid(team)
+                spawned = []
+                for u in team.get("units") or []:
+                    try:
+                        uid = int(u["id"])
+                    except (KeyError, TypeError, ValueError):
+                        continue
+                    if uid in new_ids and (u.get("hp") is None or float(u.get("hp") or 0) > 0):
+                        spawned.append(u)
+                if not spawned:
+                    continue
+                labels: dict[str, int] = {}
+                for u in spawned:
+                    labels[_kind_label(u)] = labels.get(_kind_label(u), 0) + 1
+                bits = ", ".join(f"{n} {k}" for k, n in labels.items())
+                _push(
+                    acc,
+                    book,
+                    match,
+                    kind="train",
+                    text=f"{_name(team)} trained {bits}",
+                    t=t,
+                    team=_slug(team),
+                    player=pid,
+                    data={"n": len(spawned)},
+                    step=step,
+                )
+
+    curr_res = _res_row(teams)
+    prev_res = {row[0]: row[1:] for row in book.res}
+    pending = {(pid, res): amt for pid, res, amt in book.pending_gather}
+    if not first:
+        for pid, food, wood, stone, metal in curr_res:
+            old = prev_res.get(pid, (0.0, 0.0, 0.0, 0.0))
+            for res, now, was in (
+                ("food", food, old[0]),
+                ("wood", wood, old[1]),
+                ("stone", stone, old[2]),
+                ("metal", metal, old[3]),
+            ):
+                delta = now - was
+                if delta <= 0.05:
+                    continue
+                pending[(pid, res)] = pending.get((pid, res), 0.0) + delta
+    flushed: list[tuple[int, str]] = []
+    for (pid, res), amt in list(pending.items()):
+        if amt < GATHER_MIN:
+            continue
+        team = idx.get(pid)
+        if team is None:
+            continue
+        _push(
+            acc,
+            book,
+            match,
+            kind="gather",
+            text=f"{_name(team)} gathered {int(amt)} {res}",
+            t=t,
+            team=_slug(team),
+            player=pid,
+            data={"resource": res, "amount": int(amt)},
+            step=step,
+        )
+        flushed.append((pid, res))
+    for key in flushed:
+        pending.pop(key, None)
+
+    curr_dip = _dip_row(teams)
+    prev_dip = {pid: dict(pairs) for pid, pairs in book.diplomacy}
+    if not first:
+        for pid, pairs in curr_dip:
+            before = prev_dip.get(pid, {})
+            after = dict(pairs)
+            for other, st in after.items():
+                if before.get(other) == st:
+                    continue
+                team = idx.get(pid)
+                other_t = idx.get(int(other)) if str(other).isdigit() else None
+                other_n = _name(other_t) if other_t else f"player {other}"
+                prev = before.get(other, "unknown")
+                _push(
+                    acc,
+                    book,
+                    match,
+                    kind="diplomacy",
+                    text=f"{_name(team) if team else 'Team'} set {other_n} to {st} (was {prev})",
+                    t=t,
+                    team=_slug(team) if team else None,
+                    player=pid,
+                    data={"other": other, "stance": st},
+                    step=step,
+                )
+
+    seen = set(book.reject_keys)
+    for item in collected_rejects(snap):
+        key = f"{item.player}:{item.source}:{item.sha or ''}:{item.error}:{item.step}"
+        if key in seen:
+            continue
+        seen.add(key)
+        feed = feed_item_for_reject(item)
+        _push(
+            acc,
+            book,
+            match,
+            kind="reject",
+            text=str(feed.get("text") or item.error),
+            t=item.t,
+            team=item.team,
+            player=item.player,
+            data={"source": item.source, "error": item.error},
+            step=item.step,
+        )
+
+    wins = set(book.victories)
+    for team in teams:
+        st = str(team.get("state") or "")
+        slug = _slug(team)
+        if st == "won" and slug not in wins:
+            wins.add(slug)
+            _push(
+                acc,
+                book,
+                match,
+                kind="victory",
+                text=f"{_name(team)} wins",
+                t=t,
+                team=slug,
+                player=_pid(team),
+                step=step,
+            )
+    for raw in snap.get("feed") or []:
+        if not isinstance(raw, Mapping) or str(raw.get("kind") or "") != "victory":
+            continue
+        slug = str(raw.get("team") or "")
+        text = str(raw.get("text") or "")
+        mark = slug or text
+        if not mark or mark in wins:
+            continue
+        wins.add(mark)
+        _push(
+            acc,
+            book,
+            match,
+            kind="victory",
+            text=text or f"{slug} wins",
+            t=float(raw.get("t") or t),
+            team=slug or None,
+            player=raw.get("player") if raw.get("player") is not None else None,
+            step=step,
+        )
+
+    pending_t = tuple((pid, res, amt) for (pid, res), amt in pending.items())
+    seq = book.seq + len(acc)
+    events = tuple(acc) + book.events
+    return EventBook(
+        match=match,
+        seq=seq,
+        unit_ids=curr_ids,
+        res=curr_res,
+        diplomacy=curr_dip,
+        reject_keys=frozenset(seen),
+        victories=frozenset(wins),
+        pending_gather=pending_t,
+        events=events[:240],
+    )
+
+
+def events_for_player(events: tuple[ArenaEvent, ...] | list[ArenaEvent], player: int, slug: str) -> list[ArenaEvent]:
+    out: list[ArenaEvent] = []
+    for e in events:
+        if e.kind in ("kill", "victory"):
+            out.append(e)
+            continue
+        if e.kind == "diplomacy":
+            other = dict(e.data).get("other")
+            if e.player == player or other == str(player):
+                out.append(e)
+            continue
+        if e.player == player or e.team == slug:
+            out.append(e)
+    return out
+
+
+def feed_from_events(events: tuple[ArenaEvent, ...] | list[ArenaEvent]) -> list[dict[str, Any]]:
+    return [feed_item_for_event(e) for e in events if e.kind in FEED_KINDS]

@@ -60,6 +60,20 @@ def test_visible_and_fogged_enemies_only(full_snap):
     assert hidden_id not in ids
 
 
+def test_team_feed_includes_rejects_not_copied_into_feed(full_snap):
+    """Live runner may put rejects only in rejects[], not in feed."""
+    full_snap["feed"] = [
+        e
+        for e in (full_snap.get("feed") or [])
+        if not e.get("rejected") and str(e.get("kind") or "") not in ("reject", "rejected")
+    ]
+    st = team_state(full_snap, player=1)
+    texts = [e.text for e in st.feed]
+    assert any("rejected" in t.lower() for t in texts)
+    gaul = team_state(full_snap, player=2)
+    assert not any("evaluate" in (e.text or "") for e in gaul.feed)
+
+
 def test_team_rejects_hide_rival_errors(full_snap):
     st = team_state(full_snap, player=1)
     assert any("evaluate" in r["error"] for r in st.rejects)

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
@@ -23,6 +24,14 @@ class DeathCounts:
 
 
 @dataclass(frozen=True)
+class DeathEvent:
+    """One unit death this snapshot. `killer` is None if no living enemy remained."""
+
+    victim: int
+    killer: int | None
+
+
+@dataclass(frozen=True)
 class DeathBook:
     """Per-match tally. `living` is the last seen living unit id/owner/x/z."""
 
@@ -30,6 +39,7 @@ class DeathBook:
     counts: tuple[tuple[int, DeathCounts], ...] = ()
     living: tuple[tuple[int, int, float, float], ...] = ()
     dead_ids: frozenset[int] = field(default_factory=frozenset)
+    last_events: tuple[DeathEvent, ...] = ()
 
 
 def counts_of(book: DeathBook, player: int) -> DeathCounts:
@@ -147,6 +157,7 @@ def with_snapshot(
     curr_ids = {uid for uid, _o, _x, _z in curr}
     acc = {pid: c for pid, c in book.counts}
     dead = set(book.dead_ids)
+    events: list[DeathEvent] = []
     for uid, owner, x, z in book.living:
         if uid in curr_ids or uid in dead:
             continue
@@ -155,6 +166,7 @@ def with_snapshot(
         killer = _nearest_enemy(curr, owner, x, z)
         if killer is not None:
             _bump(acc, killer, killed=1)
+        events.append(DeathEvent(victim=owner, killer=killer))
     for t in teams:
         try:
             pid = int(t["player"])
@@ -175,8 +187,11 @@ def with_snapshot(
             killer = _nearest_enemy(curr, pid, float(u.get("x") or 0), float(u.get("z") or 0))
             if killer is not None:
                 _bump(acc, killer, killed=1)
+            events.append(DeathEvent(victim=pid, killer=killer))
     ranked = tuple(sorted(acc.items()))
-    return DeathBook(match=match, counts=ranked, living=curr, dead_ids=frozenset(dead))
+    return DeathBook(
+        match=match, counts=ranked, living=curr, dead_ids=frozenset(dead), last_events=tuple(events)
+    )
 
 
 def _stat_int(stats: Mapping[str, Any], *keys: str) -> int:
@@ -222,3 +237,78 @@ def overlay_stats(
         row["stats"] = stats
         out.append(row)
     return out
+
+
+def kills_from_events(
+    events: tuple[DeathEvent, ...] | list[DeathEvent],
+    teams: list[Mapping[str, Any]],
+    t: float,
+) -> list[dict[str, Any]]:
+    """Ticker lines for deaths this tick, coalesced by killer → victim."""
+    names: dict[int, tuple[str, str]] = {}
+    for team in teams:
+        try:
+            pid = int(team["player"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        names[pid] = (str(team.get("team") or ""), str(team.get("name") or team.get("team") or "Unknown"))
+    grouped = Counter((e.killer, e.victim) for e in events)
+    out: list[dict[str, Any]] = []
+    for (killer, victim), n in grouped.items():
+        ks, kn = names.get(killer, ("", "Someone")) if killer is not None else ("", "Someone")
+        vs, vn = names.get(victim, ("", "a soldier"))
+        out.append(
+            {
+                "t": t,
+                "killer": ks,
+                "victim": vs,
+                "text": f"{kn} killed {n} {vn} soldier(s)",
+            }
+        )
+    return out
+
+
+def merge_kills(
+    existing: list[Mapping[str, Any]] | None,
+    events: tuple[DeathEvent, ...] | list[DeathEvent],
+    teams: list[Mapping[str, Any]],
+    t: float,
+) -> list[dict[str, Any]]:
+    extra = kills_from_events(events, teams, t)
+    if not extra:
+        return [dict(k) for k in (existing or [])][:40]
+    seen = {(k.get("text"), k.get("t")) for k in extra}
+    kept = [dict(k) for k in (existing or []) if (k.get("text"), k.get("t")) not in seen]
+    return (extra + kept)[:40]
+
+
+def book_to_json(book: DeathBook) -> dict[str, Any]:
+    return {
+        "match": book.match,
+        "counts": [[pid, {"killed": c.killed, "lost": c.lost}] for pid, c in book.counts],
+        "living": [list(row) for row in book.living],
+        "dead_ids": sorted(book.dead_ids),
+    }
+
+
+def book_from_json(raw: Mapping[str, Any] | None) -> DeathBook:
+    if not raw:
+        return DeathBook()
+    counts: list[tuple[int, DeathCounts]] = []
+    for pid, c in raw.get("counts") or []:
+        blob = c if isinstance(c, Mapping) else {}
+        counts.append(
+            (int(pid), DeathCounts(int(blob.get("killed") or 0), int(blob.get("lost") or 0)))
+        )
+    living: list[tuple[int, int, float, float]] = []
+    for row in raw.get("living") or []:
+        if len(row) < 4:
+            continue
+        living.append((int(row[0]), int(row[1]), float(row[2]), float(row[3])))
+    dead = frozenset(int(x) for x in (raw.get("dead_ids") or []))
+    return DeathBook(
+        match=str(raw.get("match") or ""),
+        counts=tuple(counts),
+        living=tuple(living),
+        dead_ids=dead,
+    )

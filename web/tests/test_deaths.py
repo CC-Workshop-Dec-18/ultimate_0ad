@@ -2,7 +2,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from web.deaths import DeathBook, DeathCounts, overlay_stats, with_snapshot
+from web.deaths import DeathBook, DeathCounts, book_from_json, book_to_json, counts_of, overlay_stats, with_snapshot
 from web.filter import spectator_state
 from web.store import Store
 
@@ -121,11 +121,12 @@ def test_gaul_win_standings_count_real_deaths(settings):
     gaul_u = [_unit(200 + i, 90, 40 + i) for i in range(15)]
     sparta_u = [_unit(10 + i, 20, 20 + i) for i in range(8)]
     store = Store(settings)
+    zero = {"enemyUnitsKilled": 0, "unitsLost": 0, "percentMapControlled": 0}
     store.apply_snap(
         _snap(
             [
-                _team(1, "sparta", "Sparta", sparta_u, pop=8),
-                _team(2, "gaul", "Gaul", gaul_u, pop=15),
+                _team(1, "sparta", "Sparta", sparta_u, pop=8, stats=zero),
+                _team(2, "gaul", "Gaul", gaul_u, pop=15, stats=zero),
             ],
             t=10,
         )
@@ -133,8 +134,8 @@ def test_gaul_win_standings_count_real_deaths(settings):
     store.apply_snap(
         _snap(
             [
-                _team(1, "sparta", "Sparta", [], pop=0, state="defeated"),
-                _team(2, "gaul", "Gaul", gaul_u, pop=15, state="won"),
+                _team(1, "sparta", "Sparta", [], pop=0, state="defeated", stats=zero),
+                _team(2, "gaul", "Gaul", gaul_u, pop=15, state="won", stats=zero),
             ],
             t=40,
             feed=[{"t": 40, "kind": "victory", "text": "Gaul wins", "player": 2, "team": "gaul"}],
@@ -147,10 +148,13 @@ def test_gaul_win_standings_count_real_deaths(settings):
     assert gaul.unitsLost == 0
     assert gaul.pop == 15
     assert gaul.state == "won"
+    assert gaul.percentMapControlled > 0
     assert sparta.unitsLost == 8
     assert sparta.enemyUnitsKilled == 0
     assert sparta.pop == 0
     assert "Gaul wins" in [e.text for e in spec.feed]
+    assert spec.kills
+    assert any("killed" in (k.text or "").lower() for k in spec.kills)
 
 
 def test_kill_log_is_lower_bound_when_we_missed_the_units(settings):
@@ -171,3 +175,48 @@ def test_kill_log_is_lower_bound_when_we_missed_the_units(settings):
     sparta = next(s for s in spec.standings if s.team == "sparta")
     assert gaul.enemyUnitsKilled == 8
     assert sparta.unitsLost == 8
+
+
+def test_death_book_roundtrip_json():
+    book = DeathBook(match="A", counts=((1, DeathCounts(0, 3)),), dead_ids=frozenset({9, 10}))
+    again = book_from_json(book_to_json(book))
+    assert again.match == "A"
+    assert counts_of(again, 1) == DeathCounts(0, 3)
+    assert again.dead_ids == frozenset({9, 10})
+
+
+def test_kills_and_counts_persist_across_store_reload(settings):
+    """Page reload / process restart keeps killed, lost, and ticker lines."""
+    gaul_u = [_unit(200 + i, 90, 40 + i) for i in range(15)]
+    sparta_u = [_unit(10 + i, 20, 20 + i) for i in range(8)]
+    zero = {"enemyUnitsKilled": 0, "unitsLost": 0, "percentMapControlled": 0}
+    first = Store(settings)
+    first.apply_snap(
+        _snap(
+            [
+                _team(1, "sparta", "Sparta", sparta_u, pop=8, stats=zero),
+                _team(2, "gaul", "Gaul", gaul_u, pop=15, stats=zero),
+            ],
+            t=10,
+        )
+    )
+    end = _snap(
+        [
+            _team(1, "sparta", "Sparta", [], pop=0, state="defeated", stats=zero),
+            _team(2, "gaul", "Gaul", gaul_u, pop=15, state="won", stats=zero),
+        ],
+        t=40,
+        feed=[{"t": 40, "kind": "victory", "text": "Gaul wins", "player": 2, "team": "gaul"}],
+    )
+    first.apply_snap(end)
+    assert first.deaths_path.exists()
+
+    fresh = Store(settings)
+    fresh.apply_snap(end)
+    spec = spectator_state(fresh.full)
+    gaul = next(s for s in spec.standings if s.team == "gaul")
+    sparta = next(s for s in spec.standings if s.team == "sparta")
+    assert gaul.enemyUnitsKilled == 8
+    assert sparta.unitsLost == 8
+    assert spec.kills
+    assert any("killed" in (k.text or "").lower() for k in spec.kills)

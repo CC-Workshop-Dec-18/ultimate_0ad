@@ -23,8 +23,19 @@
   let delay = 400;
   let ws = null;
   let onSnap = () => {};
+  let haveSnap = false;
+  let gen = 0;
+  let timer = 0;
 
   g.onArenaSnap = (fn) => { onSnap = fn; };
+
+  function applySnap(d) {
+    if (!d || (!d.match && !d.me && !d.teams)) return;
+    haveSnap = true;
+    d._at = performance.now();
+    setLive("live");
+    onSnap(d);
+  }
 
   async function pullState() {
     if (!g.ARENA_KEY) return;
@@ -32,34 +43,45 @@
       const r = await fetch("/api/state?key=" + encodeURIComponent(g.ARENA_KEY));
       if (!r.ok) return;
       const d = await r.json();
-      if (d && d.match) {
-        d._at = performance.now();
-        onSnap(d);
-      }
+      applySnap(d);
     } catch (_) { /* first paint is best-effort */ }
   }
 
   function connect() {
+    const my = ++gen;
+    if (ws) {
+      try { ws.onclose = null; ws.onerror = null; ws.close(); } catch (_) { /* already */ }
+    }
     const proto = location.protocol === "https:" ? "wss://" : "ws://";
     const url = proto + location.host + "/ws?key=" + encodeURIComponent(g.ARENA_KEY);
     try { ws = new WebSocket(url); } catch (e) { schedule(); return; }
-    ws.onopen = () => { delay = 400; setLive("live"); };
+    ws.onopen = () => {
+      if (my !== gen) return;
+      delay = 400;
+      setLive("live");
+    };
     ws.onmessage = (m) => {
+      if (my !== gen) return;
       let d;
       try { d = JSON.parse(m.data); } catch (_) { return; }
-      if (d.type === "error") { setLive("offline"); $("clock") && ($("clock").textContent = "no access"); return; }
-      if (d.type === "snap" || d.me || d.teams) {
-        d._at = performance.now();
-        onSnap(d);
+      if (d.type === "error") {
+        setLive("offline");
+        $("clock") && ($("clock").textContent = "no access");
+        return;
       }
+      if (d.type === "snap" || d.me || d.teams) applySnap(d);
     };
-    ws.onclose = () => { setLive("reconnecting"); schedule(); };
+    ws.onclose = () => {
+      if (my !== gen) return;
+      if (haveSnap) setLive("reconnecting");
+      schedule();
+    };
     ws.onerror = () => { try { ws.close(); } catch (_) {} };
   }
 
   function schedule() {
-    setLive("reconnecting");
-    setTimeout(() => { pullState(); connect(); }, delay);
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => { timer = 0; pullState(); connect(); }, delay);
     delay = Math.min(delay * 1.5, 5000);
   }
 

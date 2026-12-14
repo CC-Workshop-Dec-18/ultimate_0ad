@@ -5,8 +5,10 @@ from __future__ import annotations
 from typing import Any
 
 from web.feed import is_rare_feed, rare_feed_items, team_may_see_feed
+from web.events import FEED_KINDS, ArenaEvent, event_to_json, events_for_player
 from web.labels import counted_force, counted_seen, force_to_json, legend_to_json, resource_labels_to_json
-from web.rejects import all_rejects, reject_to_json, team_rejects
+from web.maps import map_name_of
+from web.rejects import all_rejects, feed_item_for_reject, reject_to_json, team_rejects
 from web.models import (
     AdminState,
     AdminTeam,
@@ -70,23 +72,101 @@ def _military(team: dict[str, Any]) -> int:
 def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedItem]:
     """Kills, rejects, PRs, victory. Marching and other tick chatter stay off the feed."""
     out: list[FeedItem] = []
+    seen: set[tuple[Any, Any]] = set()
+
+    def add(raw: dict[str, Any]) -> None:
+        key = (raw.get("t"), raw.get("text"))
+        if key in seen:
+            return
+        seen.add(key)
+        out.append(FeedItem.model_validate(raw))
+
+    for item in team_rejects(full, player, slug).rejects:
+        add(feed_item_for_reject(item))
+    for raw in full.get("events") or []:
+        if not isinstance(raw, dict):
+            continue
+        if str(raw.get("kind") or "") not in FEED_KINDS and not is_rare_feed(raw):
+            continue
+        if not team_may_see_feed(raw, player, slug):
+            continue
+        add(dict(raw))
     for raw in full.get("feed") or []:
         if not is_rare_feed(raw):
             continue
         if not team_may_see_feed(raw, player, slug):
             continue
-        out.append(FeedItem.model_validate(raw))
+        add(dict(raw))
+    for k in full.get("kills") or []:
+        if not isinstance(k, dict) or not k.get("text"):
+            continue
+        add(
+            {
+                "t": k.get("t") or 0,
+                "kind": "kill",
+                "text": k.get("text"),
+                "team": k.get("killer") or k.get("team"),
+                "player": k.get("player"),
+            }
+        )
+    out.sort(key=lambda e: (e.t, e.step or 0), reverse=True)
     return out[:80]
 
 
 def _map_public(full: dict[str, Any], scenery: bool) -> MapInfo:
-    m = full.get("map") or {}
-    scenery_list = m.get("scenery") or full.get("scenery") or []
+    m = full.get("map") if isinstance(full.get("map"), dict) else {}
+    scenery_list = (m or {}).get("scenery") or full.get("scenery") or []
     return MapInfo(
-        size=float(m.get("size") or full.get("mapSize") or 320),
-        name=m.get("name") or "",
+        size=float((m or {}).get("size") or full.get("mapSize") or 320),
+        name=map_name_of(full) or str((m or {}).get("name") or ""),
         scenery=list(scenery_list) if scenery else [],
     )
+
+
+def _errors_of(full: dict[str, Any], player: int | None = None, slug: str = "") -> list[dict[str, Any]]:
+    if player is None:
+        rows = [reject_to_json(r) for r in all_rejects(full).rejects]
+    else:
+        rows = [reject_to_json(r) for r in team_rejects(full, player, slug).rejects]
+    return rows
+
+
+def _events_json(full: dict[str, Any], player: int | None = None, slug: str = "") -> list[dict[str, Any]]:
+    raw = list(full.get("events") or [])
+    if player is None:
+        return [dict(e) if isinstance(e, dict) else event_to_json(e) for e in raw][:240]
+
+    parsed: list[ArenaEvent] = []
+    for e in raw:
+        if isinstance(e, ArenaEvent):
+            parsed.append(e)
+            continue
+        if not isinstance(e, dict):
+            continue
+        try:
+            pid = int(e["player"]) if e.get("player") is not None else None
+        except (TypeError, ValueError):
+            pid = None
+        try:
+            step = int(e["step"]) if e.get("step") is not None else None
+        except (TypeError, ValueError):
+            step = None
+        parsed.append(
+            ArenaEvent(
+                id=str(e.get("id") or ""),
+                match=str(e.get("match") or full.get("match") or ""),
+                t=float(e.get("t") or 0),
+                kind=str(e.get("kind") or ""),
+                text=str(e.get("text") or ""),
+                team=e.get("team"),
+                player=pid,
+                data=tuple((str(k), str(v)) for k, v in (e.get("data") or {}).items())
+                if isinstance(e.get("data"), dict)
+                else (),
+                step=step,
+            )
+        )
+    return [event_to_json(e) for e in events_for_player(parsed, player, slug)][:240]
 
 
 def _bot(team: dict[str, Any]) -> BotStatus | None:
@@ -162,7 +242,9 @@ def team_state(full: dict[str, Any], player: int) -> TeamState:
         visible_enemies=enemies,
         stats=stats,
         feed=_feed_for_player(full, player, me.team),
-        rejects=[reject_to_json(r) for r in team_rejects(full, player, me.team).rejects],
+        rejects=_errors_of(full, player, me.team),
+        errors=_errors_of(full, player, me.team),
+        events=_events_json(full, player, me.team),
         bot=_bot(me_t),
         scoreboard=scoreboard,
         map=_map_public(full, scenery=True),
@@ -218,7 +300,36 @@ def spectator_state(full: dict[str, Any]) -> SpectatorState:
             )
         )
     kills = [KillEvent.model_validate(k) for k in full.get("kills") or []]
-    feed = [FeedItem.model_validate(e) for e in rare_feed_items(full.get("feed"))]
+    feed_raw = list(rare_feed_items(full.get("feed")))
+    seen = {(e.get("t"), e.get("text")) for e in feed_raw}
+    for e in full.get("events") or []:
+        if not isinstance(e, dict):
+            continue
+        if str(e.get("kind") or "") not in FEED_KINDS and not is_rare_feed(e):
+            continue
+        key = (e.get("t"), e.get("text"))
+        if key in seen:
+            continue
+        seen.add(key)
+        feed_raw.append(e)
+    for k in full.get("kills") or []:
+        if not isinstance(k, dict) or not k.get("text"):
+            continue
+        key = (k.get("t"), k.get("text"))
+        if key in seen:
+            continue
+        seen.add(key)
+        feed_raw.append(
+            {
+                "t": k.get("t") or 0,
+                "kind": "kill",
+                "text": k.get("text"),
+                "team": k.get("killer") or k.get("team"),
+                "player": k.get("player"),
+            }
+        )
+    feed_raw.sort(key=lambda e: (float(e.get("t") or 0), int(e.get("step") or 0)), reverse=True)
+    errs = _errors_of(full)
     return SpectatorState(
         match=str(full.get("match") or "A"),
         t=float(full.get("t") or 0),
@@ -226,8 +337,10 @@ def spectator_state(full: dict[str, Any]) -> SpectatorState:
         status=str(full.get("status") or "running"),
         teams=teams,
         standings=_standings(full),
-        feed=feed[:120],
-        rejects=[reject_to_json(r) for r in all_rejects(full).rejects],
+        feed=[FeedItem.model_validate(e) for e in feed_raw][:120],
+        rejects=errs,
+        errors=errs,
+        events=_events_json(full),
         kills=kills[:40],
         map=_map_public(full, scenery=True),
         legend=legend_to_json(),
@@ -267,7 +380,9 @@ def admin_state(full: dict[str, Any], *, keys: dict[int, str], spectator_key: st
         spectator_key=spec,
         spectator_path=f"/spectator/{spec}",
         feed=[FeedItem.model_validate(e) for e in rare_feed_items(full.get("feed"))][:40],
-        rejects=[reject_to_json(r) for r in all_rejects(full).rejects],
+        rejects=_errors_of(full),
+        errors=_errors_of(full),
+        events=_events_json(full),
         map=_map_public(full, scenery=True),
     )
 

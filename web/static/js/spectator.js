@@ -37,14 +37,34 @@
   }
 
   let tickerKey = "";
-  function ticker(s) {
+  function tickerLines(s) {
     const kills = s.kills || [];
-    const key = kills.map((k) => (k.t || "") + ":" + (k.text || "")).join("|") || "empty";
+    if (kills.length) return kills.map((k) => k.text).filter(Boolean);
+    const feed = (s.feed || []).concat(s.events || []);
+    const wins = feed.filter((e) => e.kind === "victory").map((e) => e.text).filter(Boolean);
+    if (wins.length) return wins;
+    const blood = feed.filter((e) => e.kind === "kill").map((e) => e.text).filter(Boolean);
+    if (blood.length) return blood;
+    const tallied = (s.standings || []).filter((r) => (r.enemyUnitsKilled || 0) > 0);
+    if (tallied.length) return tallied.map((r) => r.name + " " + r.enemyUnitsKilled + " killed");
+    const winner = (s.standings || []).find((r) => r.state === "won");
+    if (winner) return [winner.name + " wins"];
+    if ((s.status || "") === "ended") return ["match over"];
+    return [];
+  }
+  function ticker(s) {
+    const lines = tickerLines(s);
+    const el = $("ticker");
+    const key = lines.join("|");
     if (key === tickerKey) return;
     tickerKey = key;
-    const bits = (kills.length ? kills : [{ text: "waiting for first blood" }]).map((k) =>
-      `<span>${esc(k.text)}</span>`
-    );
+    if (!lines.length) {
+      $("ticker-track").innerHTML = "";
+      if (el) el.hidden = true;
+      return;
+    }
+    if (el) el.hidden = false;
+    const bits = lines.map((t) => `<span>${esc(t)}</span>`);
     $("ticker-track").innerHTML = bits.concat(bits).join(" · ");
   }
 
@@ -52,7 +72,7 @@
   function feed(s) {
     const teams = {};
     (s.teams || []).forEach((t) => { teams[t.player] = t; });
-    const items = (s.feed || []).slice(0, 40);
+    const items = (s.feed && s.feed.length ? s.feed : (s.events || [])).slice(0, 40);
     const key = items.map((e) => e.t + ":" + e.text).join("|");
     if (key === feedKey) return;
     feedKey = key;
@@ -70,7 +90,8 @@
   startArena((d) => {
     snap = d;
     $("clock").textContent = fmt(d.t);
-    $("match").textContent = "match " + (d.match || "A") + " · " + (d.status || "running");
+    const map = (d.map && d.map.name) || "";
+    $("match").textContent = ["match " + (d.match || "A"), map, d.status || "running"].filter(Boolean).join(" · ");
     renderLegend($("legend"), d, { fog: false });
     standings(d);
     ticker(d);

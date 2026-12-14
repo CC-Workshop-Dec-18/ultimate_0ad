@@ -16,6 +16,11 @@ from web.fake import FakeMatch
 from web.store import ControlBus, Store
 
 
+@pytest.fixture(autouse=True)
+def _isolate_deaths_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("ARENA_DEATHS_FILE", str(tmp_path / "deaths.json"))
+
+
 @pytest.fixture
 def settings() -> Settings:
     s = Settings()

@@ -16,6 +16,7 @@ from web.config import Settings
 from web.fake import FakePublisher, port_open
 from web.ingest import ingest_loop
 from web.keys import RedactKeysFilter, lookup
+from web.maps import map_name_of
 from web.qr import svg_response
 from web.rejects import all_rejects, team_rejects, team_rejects_to_json
 from web.store import Store
@@ -111,6 +112,11 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
             return page("denied.html", 403)
         return page("admin.html")
 
+    @app.get("/logs")
+    @app.get("/logs/")
+    async def logs_page():
+        return page("logs.html")
+
     @app.get("/api/state")
     async def api_state(key: str = Query("")):
         rec = lookup(settings, key)
@@ -121,9 +127,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
             return JSONResponse({"error": "no snapshot yet", "match": None}, status_code=503)
         return view
 
-    @app.get("/api/rejects")
-    async def api_rejects(key: str = Query("")):
-        """Per-team reject errors for humans (feed) and agents. Linear later."""
+    def _errors_payload(key: str):
         rec = lookup(settings, key)
         if rec is None:
             return JSONResponse({"error": "unknown key"}, status_code=403)
@@ -131,11 +135,40 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
         if full is None:
             return JSONResponse({"error": "no snapshot yet", "match": None}, status_code=503)
         if rec.role == "team" and rec.player is not None:
-            slug = rec.slug
-            return team_rejects_to_json(team_rejects(full, rec.player, slug))
+            return team_rejects_to_json(team_rejects(full, rec.player, rec.slug))
         if rec.role in ("spectator", "admin"):
             return team_rejects_to_json(all_rejects(full))
         return JSONResponse({"error": "unknown key"}, status_code=403)
+
+    @app.get("/api/rejects")
+    async def api_rejects(key: str = Query("")):
+        """Per-team reject errors for humans (feed) and agents. Linear later."""
+        return _errors_payload(key)
+
+    @app.get("/api/errors")
+    async def api_errors(key: str = Query("")):
+        """Live name for reject/bot errors. Same payload as /api/rejects plus `errors`."""
+        return _errors_payload(key)
+
+    @app.get("/api/logs")
+    async def api_logs(key: str = Query("")):
+        rec = lookup(settings, key)
+        if rec is None:
+            return JSONResponse({"error": "unknown key"}, status_code=403)
+        view = store.view_for(rec)
+        if view is None:
+            return JSONResponse({"error": "no snapshot yet", "match": None}, status_code=503)
+        return {
+            "match": view.get("match"),
+            "t": view.get("t"),
+            "status": view.get("status"),
+            "map": (view.get("map") or {}).get("name") if isinstance(view.get("map"), dict) else view.get("map"),
+            "events": view.get("events") or [],
+            "feed": view.get("feed") or [],
+            "errors": view.get("errors") or view.get("rejects") or [],
+            "kills": view.get("kills") or [],
+            "standings": view.get("standings") or [],
+        }
 
     @app.get("/api/qr")
     async def api_qr(data: str = Query("")):
@@ -143,7 +176,18 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
 
     @app.get("/api/health")
     async def health():
-        return {"ok": True, "has_snap": store.full is not None, "viewers": len(store.clients)}
+        full = store.full or {}
+        m = full.get("map") if isinstance(full.get("map"), dict) else {}
+        return {
+            "ok": True,
+            "has_snap": store.full is not None,
+            "viewers": len(store.clients),
+            "match": full.get("match"),
+            "status": full.get("status"),
+            "t": full.get("t"),
+            "map": map_name_of(full) or (m or {}).get("name") or "",
+            "mapSize": (m or {}).get("size") or full.get("mapSize"),
+        }
 
     async def admin_rec(key: str):
         rec = lookup(settings, key)

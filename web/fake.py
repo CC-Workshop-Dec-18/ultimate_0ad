@@ -360,6 +360,25 @@ class FakeMatch:
                 t["team"],
                 t["bot"].get("sha"),
             )
+        if self.step % 110 == 0:
+            t = self.rng.choice(self.teams)
+            kind = self.rng.choice(KINDS_INF)
+            t["units"].append(
+                {
+                    "id": self._nid(),
+                    "kind": kind,
+                    "cls": _cls(kind),
+                    "x": t["buildings"][0]["x"],
+                    "z": t["buildings"][0]["z"],
+                    "hp": 1.0,
+                    "vx": 0.0,
+                    "vz": 0.0,
+                }
+            )
+            t["pop"] = len(t["units"])
+        if self.step % 240 == 0:
+            a, b = self.rng.sample(self.teams, 2)
+            a["diplomacy"][str(b["player"])] = "neutral"
 
     def snapshot(self) -> dict[str, Any]:
         teams = []
@@ -383,6 +402,7 @@ class FakeMatch:
             "teams": teams,
             "feed": list(self.feed),
             "rejects": list(self.rejects),
+            "errors": list(self.rejects),
             "kills": list(self.kills),
             "visibility": self._visibility(),
         }

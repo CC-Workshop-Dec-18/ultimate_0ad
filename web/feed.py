@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-RARE_KINDS = frozenset({"kill", "github", "victory"})
+RARE_KINDS = frozenset({"kill", "github", "victory", "train", "gather", "diplomacy", "reject"})
 
 
 @dataclass(frozen=True)
@@ -37,6 +37,9 @@ def team_may_see_feed(raw: Mapping[str, Any], player: int, slug: str) -> bool:
         return own
     if kind in ("kill", "victory"):
         return True
+    if kind == "diplomacy":
+        data = raw.get("data") if isinstance(raw.get("data"), Mapping) else {}
+        return own or str((data or {}).get("other") or "") == str(player)
     return own
 
 

@@ -123,6 +123,8 @@ class TeamState(BaseModel):
     stats: dict[str, float | int]
     feed: list[FeedItem]
     rejects: list[dict[str, Any]] = Field(default_factory=list)
+    errors: list[dict[str, Any]] = Field(default_factory=list)
+    events: list[dict[str, Any]] = Field(default_factory=list)
     bot: BotStatus | None = None
     scoreboard: list[ScoreboardRow] = Field(default_factory=list)
     map: MapInfo | None = None
@@ -188,6 +190,8 @@ class SpectatorState(BaseModel):
     standings: list[Standing]
     feed: list[FeedItem]
     rejects: list[dict[str, Any]] = Field(default_factory=list)
+    errors: list[dict[str, Any]] = Field(default_factory=list)
+    events: list[dict[str, Any]] = Field(default_factory=list)
     kills: list[KillEvent] = Field(default_factory=list)
     map: MapInfo | None = None
     legend: list[dict[str, str]] = Field(default_factory=list)
@@ -229,4 +233,6 @@ class AdminState(BaseModel):
     spectator_path: str = ""
     feed: list[FeedItem] = Field(default_factory=list)
     rejects: list[dict[str, Any]] = Field(default_factory=list)
+    errors: list[dict[str, Any]] = Field(default_factory=list)
+    events: list[dict[str, Any]] = Field(default_factory=list)
     map: MapInfo | None = None

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Arena — match log</title>
+  <link rel="stylesheet" href="/static/css/arena.css">
+</head>
+<body>
+  <header>
+    <h1>Arena</h1>
+    <span class="pill on">Logs</span>
+    <span id="where" class="k">waiting for match…</span>
+    <span id="live" class="live"></span>
+    <span class="clock" id="clock"></span>
+  </header>
+  <main class="admin" style="grid-template-columns: 1fr">
+    <div class="card flex">
+      <h2>This match</h2>
+      <p class="k note" id="blurb">Live map and clock from the engine snapshot. Not a leftover skirmish name.</p>
+      <div id="meta"></div>
+    </div>
+    <div class="card flex">
+      <h2>Errors</h2>
+      <div class="feed" id="errors"><div class="k">Paste a spectator or team key as <code>?key=</code> to read errors.</div></div>
+    </div>
+    <div class="card feedwrap">
+      <h2>Everything that happened</h2>
+      <div class="feed" id="feed"><div class="k">Kills, trains, gathers, rejects, diplomacy, victory — no walking ticks.</div></div>
+    </div>
+  </main>
+  <script src="/static/js/common.js?v=ui7"></script>
+  <script>
+    (function () {
+      const key = new URLSearchParams(location.search).get("key") || "";
+      async function paintHealth() {
+        try {
+          const h = await fetch("/api/health").then((r) => r.json());
+          const map = h.map || "map unknown";
+          const bits = ["match " + (h.match || "—"), map, h.status || "", h.has_snap ? "live snap" : "no snap"];
+          $("where").textContent = bits.filter(Boolean).join(" · ");
+          $("clock").textContent = h.t != null ? fmt(h.t) : "";
+          $("meta").innerHTML = `<p><b>${esc(map)}</b> · match ${esc(h.match || "—")} · ${esc(h.status || "—")} · ${h.viewers || 0} viewers</p>`;
+          setLive(h.has_snap ? "live" : "offline");
+        } catch (_) {
+          setLive("offline");
+        }
+      }
+      async function paintKey() {
+        if (!key) return;
+        const r = await fetch("/api/logs?key=" + encodeURIComponent(key));
+        if (!r.ok) {
+          $("errors").innerHTML = "<div class='k'>no access</div>";
+          return;
+        }
+        const d = await r.json();
+        const map = d.map || "";
+        $("where").textContent = ["match " + (d.match || "—"), map, d.status || ""].filter(Boolean).join(" · ");
+        const errs = d.errors || d.rejects || [];
+        $("errors").innerHTML = errs.length
+          ? errs.map((e) => `<div class="ev reject" style="--c:var(--bad)"><small>${fmt(e.t)} · ${esc(e.source || "error")}</small><br>${esc(e.error || e.text || "")}</div>`).join("")
+          : "<div class='k'>No errors this match.</div>";
+        const items = d.events && d.events.length ? d.events : (d.feed || []);
+        $("feed").innerHTML = items.length
+          ? items.map((e) => `<div class="ev"><small>${fmt(e.t)} · ${esc(e.kind || "")} · ${esc(e.team || "")}</small><br>${esc(e.text || "")}</div>`).join("")
+          : "<div class='k'>Nothing has happened yet.</div>";
+        setLive("live");
+      }
+      function tick() { paintHealth().then(paintKey); }
+      tick();
+      setInterval(tick, 2000);
+    })();
+  </script>
+</body>
+</html>

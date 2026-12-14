@@ -238,6 +238,31 @@ def test_api_state_feed_shows_reject_and_not_rival(client):
     assert "import socket" not in dumped
 
 
+def test_spectator_state_has_errors_and_events(client):
+    spec = _key(client, role="spectator")
+    body = client.get("/api/state", params={"key": spec}).json()
+    assert "errors" in body
+    assert body["errors"] == body["rejects"]
+    assert body["errors"]
+    assert body["events"]
+    kinds = {e["kind"] for e in body["events"]}
+    assert "reject" in kinds
+    assert "kill" in kinds
+    assert body["map"]["name"]
+    health = client.get("/api/health").json()
+    assert health["map"]
+    assert "azure_coast" not in str(health["map"]).lower()
+    err = client.get("/api/errors", params={"key": spec}).json()
+    assert err["errors"]
+    logs = client.get("/api/logs", params={"key": spec}).json()
+    assert logs["events"]
+    assert logs["errors"]
+    assert client.get("/logs").status_code == 200
+    html = client.get("/logs").text
+    assert "azure_coast" not in html.lower()
+    assert "Mainland" in html or "match" in html.lower()
+
+
 def test_spectator_rejects_sees_all_teams(client):
     spec = _key(client, role="spectator")
     body = client.get("/api/rejects", params={"key": spec}).json()

@@ -186,6 +186,7 @@ def team_rejects_to_json(state: TeamRejects) -> dict[str, Any]:
         "team": state.team,
         "player": state.player,
         "rejects": [reject_to_json(r) for r in state.rejects],
+        "errors": [reject_to_json(r) for r in state.rejects],
     }
 
 
@@ -201,23 +202,25 @@ def collected_rejects(full: Mapping[str, Any]) -> tuple[Reject, ...]:
     t = float(full.get("t") or 0)
     step = int(full.get("step") or 0)
     acc = TeamRejects(match=str(full.get("match") or "A"), team=None, player=None)
-    for raw in full.get("rejects") or []:
-        if isinstance(raw, Mapping):
-            item = _try_parse(raw, default_t=t, default_step=step)
-            if item:
-                acc = with_reject(acc, item)
+    for key in ("rejects", "errors"):
+        for raw in full.get(key) or []:
+            if isinstance(raw, Mapping):
+                item = _try_parse(raw, default_t=t, default_step=step)
+                if item:
+                    acc = with_reject(acc, item)
     for team in full.get("teams") or []:
         if not isinstance(team, Mapping):
             continue
-        for raw in team.get("rejects") or []:
-            if not isinstance(raw, Mapping):
-                continue
-            payload = dict(raw)
-            payload.setdefault("player", team.get("player"))
-            payload.setdefault("team", team.get("team") or team.get("slug"))
-            item = _try_parse(payload, default_t=t, default_step=step)
-            if item:
-                acc = with_reject(acc, item)
+        for key in ("rejects", "errors"):
+            for raw in team.get(key) or []:
+                if not isinstance(raw, Mapping):
+                    continue
+                payload = dict(raw)
+                payload.setdefault("player", team.get("player"))
+                payload.setdefault("team", team.get("team") or team.get("slug"))
+                item = _try_parse(payload, default_t=t, default_step=step)
+                if item:
+                    acc = with_reject(acc, item)
         bot_item = reject_from_bot_status(team, t=t, step=step)
         if bot_item:
             acc = with_reject(acc, bot_item)
