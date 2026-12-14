@@ -47,13 +47,73 @@
   function spriteH(fit, role) {
     const s = Math.max(0.35, fit.scale);
     const cap = (k, lo, hi) => Math.max(lo, Math.min(hi, s * k));
-    if (role === "civic") return cap(36, 16, 160);
+    if (role === "civic") return cap(40, 18, 176);
     if (role === "building" || role === "barracks" || role === "farmstead") return cap(24, 12, 110);
     if (role === "tree") return cap(18, 8, 88);
-    if (role === "cavalry") return cap(15, 10, 72);
-    if (role === "civilian") return cap(12, 8, 52);
+    if (role === "cavalry") return cap(24, 16, 120);
+    if (role === "civilian") return cap(20, 14, 96);
+    if (role === "siege") return cap(22, 12, 100);
     if (role === "food" || role === "stone" || role === "metal" || role === "rock") return cap(12, 7, 48);
-    return cap(14, 9, 64);
+    return cap(22, 15, 108);
+  }
+
+  function titleCase(s) {
+    return String(s || "").replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+
+  function prettyLabel(kind, role) {
+    if (role === "civilian") return "Civilian";
+    if (role === "civic") return "Civic centre";
+    if (role === "cavalry") {
+      const raw = String(kind || "").replace(/^cavalry_?/, "").replace(/_/g, " ").trim();
+      if (!raw || raw === "cavalry") return "Cavalry";
+      return "Cavalry " + titleCase(raw);
+    }
+    if (role === "infantry") {
+      const raw = String(kind || "").replace(/_/g, " ").trim();
+      if (!raw || raw === "infantry") return "Infantry";
+      return titleCase(raw);
+    }
+    return "";
+  }
+
+  function showPersonLabel(h, role) {
+    if (role === "civic") return h >= 44;
+    if (role === "infantry" || role === "cavalry" || role === "civilian") return h >= 52;
+    return false;
+  }
+
+  function labelY(sy, h, role) {
+    return role === "civic" ? sy - h * 1.02 : sy - h * 0.78;
+  }
+
+  function drawUnitLabel(cx, sx, sy, h, text, role) {
+    if (!text) return;
+    const fs = Math.max(11, Math.min(15, h * 0.26));
+    cx.font = "650 " + fs + "px ui-sans-serif, system-ui, sans-serif";
+    cx.textAlign = "center";
+    cx.textBaseline = "bottom";
+    const ty = labelY(sy, h, role);
+    cx.lineJoin = "round";
+    cx.lineWidth = Math.max(3.2, fs * 0.28);
+    cx.strokeStyle = "rgba(10,12,8,0.88)";
+    cx.strokeText(text, sx, ty);
+    cx.fillStyle = "#F6F1E4";
+    cx.fillText(text, sx, ty);
+  }
+
+  function gridLayer(cx, fit, size, step, alpha) {
+    if (alpha < 0.015) return;
+    cx.strokeStyle = "rgba(255,255,255," + alpha + ")";
+    cx.lineWidth = 1;
+    for (let i = 0; i <= size; i += step) {
+      const a = g.screenXY(fit, i, 0);
+      const b = g.screenXY(fit, i, size);
+      cx.beginPath(); cx.moveTo(a[0], a[1]); cx.lineTo(b[0], b[1]); cx.stroke();
+      const c = g.screenXY(fit, 0, i);
+      const d = g.screenXY(fit, size, i);
+      cx.beginPath(); cx.moveTo(c[0], c[1]); cx.lineTo(d[0], d[1]); cx.stroke();
+    }
   }
 
   function drawGround(cx, fit, size) {
@@ -78,17 +138,9 @@
     cx.stroke();
     cx.save();
     cx.clip();
-    const step = fit.scale >= 3.2 ? 8 : fit.scale >= 1.6 ? 16 : size >= 200 ? 32 : 16;
-    cx.strokeStyle = "rgba(255,255,255,0.06)";
-    cx.lineWidth = 1;
-    for (let i = 0; i <= size; i += step) {
-      const a = g.screenXY(fit, i, 0);
-      const b = g.screenXY(fit, i, size);
-      cx.beginPath(); cx.moveTo(a[0], a[1]); cx.lineTo(b[0], b[1]); cx.stroke();
-      const c = g.screenXY(fit, 0, i);
-      const d = g.screenXY(fit, size, i);
-      cx.beginPath(); cx.moveTo(c[0], c[1]); cx.lineTo(d[0], d[1]); cx.stroke();
-    }
+    gridLayer(cx, fit, size, 32, 0.055);
+    gridLayer(cx, fit, size, 16, Math.max(0, Math.min(0.07, (fit.scale - 0.85) * 0.06)));
+    gridLayer(cx, fit, size, 8, Math.max(0, Math.min(0.055, (fit.scale - 2.0) * 0.03)));
     cx.restore();
   }
 
@@ -140,6 +192,78 @@
   }
 
   const cams = new WeakMap();
+  const ZOOM_MS = 240;
+  const FLY_MS = 280;
+
+  function snapCam(cam, next) {
+    cam.zoom = next.zoom;
+    cam.focus_x = next.focus_x;
+    cam.focus_z = next.focus_z;
+  }
+
+  function applyNow(cam, next) {
+    snapCam(cam, next);
+    cam.anim = null;
+  }
+
+  function easeOut(u) {
+    const t = Math.min(1, Math.max(0, u));
+    return 1 - (1 - t) * (1 - t);
+  }
+
+  function queueZoom(cam, sx, sy, targetZoom) {
+    cam.anim = {
+      mode: "zoom",
+      sx: sx,
+      sy: sy,
+      tz: Math.min(g.ZOOM_MAX, Math.max(g.ZOOM_MIN, targetZoom)),
+      z0: cam.zoom,
+      t0: performance.now(),
+      dur: ZOOM_MS,
+    };
+  }
+
+  function queueFly(cam, next) {
+    cam.anim = {
+      mode: "fly",
+      tz: next.zoom,
+      tfx: next.focus_x,
+      tfz: next.focus_z,
+      z0: cam.zoom,
+      fx0: cam.focus_x,
+      fz0: cam.focus_z,
+      t0: performance.now(),
+      dur: FLY_MS,
+    };
+  }
+
+  function targetZoomOf(cam) {
+    return cam.anim && (cam.anim.mode === "zoom" || cam.anim.mode === "fly") ? cam.anim.tz : cam.zoom;
+  }
+
+  function tickCam(cam, base, w, h) {
+    const a = cam.anim;
+    if (!a) return;
+    const u = easeOut((performance.now() - a.t0) / a.dur);
+    if (a.mode === "zoom") {
+      const z1 = a.z0 + (a.tz - a.z0) * u;
+      const factor = cam.zoom ? z1 / cam.zoom : 1;
+      snapCam(cam, g.zoomAt(base, cam, w, h, a.sx, a.sy, factor));
+      if (u >= 1) cam.anim = null;
+      return;
+    }
+    if (a.mode === "fly") {
+      cam.zoom = a.z0 + (a.tz - a.z0) * u;
+      cam.focus_x = a.fx0 + (a.tfx - a.fx0) * u;
+      cam.focus_z = a.fz0 + (a.tfz - a.fz0) * u;
+      if (u >= 1) {
+        cam.zoom = a.tz;
+        cam.focus_x = a.tfx;
+        cam.focus_z = a.tfz;
+        cam.anim = null;
+      }
+    }
+  }
 
   function seedCam(cv, size, opts) {
     let cam = cams.get(cv);
@@ -149,6 +273,7 @@
     cam = g.defaultCam(size, zoom);
     cam.user = false;
     cam.framed = false;
+    cam.anim = null;
     cams.set(cv, cam);
     return cam;
   }
@@ -169,6 +294,7 @@
       cam.focus_z = size / 2;
     }
     cam.framed = true;
+    cam.anim = null;
   }
 
   function localXY(cv, e) {
@@ -207,14 +333,17 @@
       if (!cam) return;
       const [sx, sy, w, h] = localXY(cv, e);
       const base = baseNow();
-      const zoomWheel = e.ctrlKey || e.metaKey || (!e.deltaX && Math.abs(e.deltaY) >= 40);
-      if (zoomWheel) {
+      const pixelPinch = e.ctrlKey || e.metaKey;
+      const mouseNotch = !pixelPinch && !e.deltaX && Math.abs(e.deltaY) >= 40;
+      if (pixelPinch) {
         const factor = Math.pow(1.0022, -e.deltaY);
-        const next = g.zoomAt(base, cam, w, h, sx, sy, factor);
-        cam.zoom = next.zoom; cam.focus_x = next.focus_x; cam.focus_z = next.focus_z;
+        applyNow(cam, g.zoomAt(base, cam, w, h, sx, sy, factor));
+      } else if (mouseNotch) {
+        const factor = Math.pow(1.0018, -e.deltaY);
+        queueZoom(cam, sx, sy, targetZoomOf(cam) * factor);
       } else {
-        const next = g.panCam(base, cam, w, h, -e.deltaX, -e.deltaY);
-        cam.zoom = next.zoom; cam.focus_x = next.focus_x; cam.focus_z = next.focus_z;
+        cam.anim = null;
+        snapCam(cam, g.panCam(base, cam, w, h, -e.deltaX, -e.deltaY));
       }
       markUser();
     }, { passive: false });
@@ -248,12 +377,10 @@
         const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
         if (lastPinch) {
           const sx = mid.x - r.left, sy = mid.y - r.top;
-          const next = g.zoomAt(base, cam, r.width, r.height, sx, sy, dist / lastPinch);
-          cam.zoom = next.zoom; cam.focus_x = next.focus_x; cam.focus_z = next.focus_z;
+          applyNow(cam, g.zoomAt(base, cam, r.width, r.height, sx, sy, dist / lastPinch));
         }
         if (lastMid) {
-          const panned = g.panCam(baseNow(), cam, r.width, r.height, mid.x - lastMid.x, mid.y - lastMid.y);
-          cam.zoom = panned.zoom; cam.focus_x = panned.focus_x; cam.focus_z = panned.focus_z;
+          snapCam(cam, g.panCam(baseNow(), cam, r.width, r.height, mid.x - lastMid.x, mid.y - lastMid.y));
         }
         lastPinch = dist;
         lastMid = mid;
@@ -261,8 +388,8 @@
         markUser();
       } else if (dragging && pointers.size === 1) {
         if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) didGesture = true;
-        const next = g.panCam(base, cam, r.width, r.height, e.movementX, e.movementY);
-        cam.zoom = next.zoom; cam.focus_x = next.focus_x; cam.focus_z = next.focus_z;
+        cam.anim = null;
+        snapCam(cam, g.panCam(base, cam, r.width, r.height, e.movementX, e.movementY));
         markUser();
       }
     });
@@ -284,8 +411,7 @@
             const cam = camNow();
             if (cam) {
               const [sx, sy, w, h] = localXY(cv, e);
-              const next = g.zoomAt(baseNow(), cam, w, h, sx, sy, 1.65);
-              cam.zoom = next.zoom; cam.focus_x = next.focus_x; cam.focus_z = next.focus_z;
+              queueZoom(cam, sx, sy, targetZoomOf(cam) * 1.65);
               markUser();
             }
             lastTap = 0;
@@ -302,9 +428,8 @@
       e.preventDefault();
       const cam = camNow();
       if (!cam) return;
-      const [sx, sy, w, h] = localXY(cv, e);
-      const next = g.zoomAt(baseNow(), cam, w, h, sx, sy, 1.65);
-      cam.zoom = next.zoom; cam.focus_x = next.focus_x; cam.focus_z = next.focus_z;
+      const [sx, sy] = localXY(cv, e);
+      queueZoom(cam, sx, sy, targetZoomOf(cam) * 1.65);
       markUser();
     });
 
@@ -323,12 +448,10 @@
           const act = btn.getAttribute("data-zoom");
           if (act === "fit") {
             const size = Number(((getSnap() || {}).map || {}).size) || 320;
-            const next = g.defaultCam(size, 1);
-            cam.zoom = next.zoom; cam.focus_x = next.focus_x; cam.focus_z = next.focus_z;
+            queueFly(cam, g.defaultCam(size, 1));
           } else {
-            const factor = act === "in" ? 1.35 : 1 / 1.35;
-            const next = g.zoomAt(baseNow(), cam, r.width, r.height, r.width / 2, r.height / 2, factor);
-            cam.zoom = next.zoom; cam.focus_x = next.focus_x; cam.focus_z = next.focus_z;
+            const factor = act === "in" ? 1.45 : 1 / 1.45;
+            queueZoom(cam, r.width / 2, r.height / 2, targetZoomOf(cam) * factor);
           }
           markUser();
         });
@@ -345,6 +468,8 @@
     cv.width = Math.max(1, r.width * dpr);
     cv.height = Math.max(1, r.height * dpr);
     cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cx.imageSmoothingEnabled = true;
+    if (cx.imageSmoothingQuality) cx.imageSmoothingQuality = "high";
     cx.clearRect(0, 0, r.width, r.height);
 
     const map = snap.map || {};
@@ -352,6 +477,7 @@
     const base = g.fittedIso(size, r.width, r.height);
     const cam = seedCam(cv, size, opts);
     frameOnce(cv, snap, opts);
+    tickCam(cam, base, r.width, r.height);
     const fit = g.camFit(base, cam, r.width, r.height);
     const scenery = map.scenery || [];
 
@@ -402,6 +528,29 @@
     for (const b of actors) {
       const [sx, sy] = g.screenXY(fit, b.x, b.z);
       g.drawSprite(cx, b.role, b.color, sx, sy, spriteH(fit, b.role), b.fogged);
+    }
+    const taken = [];
+    const padT = 36, padB = 56, padL = 44, padR = 56;
+    for (const b of actors.slice().reverse()) {
+      const uh = spriteH(fit, b.role);
+      if (!showPersonLabel(uh, b.role) || b.fogged) continue;
+      const [sx, sy] = g.screenXY(fit, b.x, b.z);
+      if (sx < padL || sx > r.width - padR || sy < padT || sy > r.height - padB) continue;
+      const text = prettyLabel(b.kind, b.role);
+      if (!text) continue;
+      const fs = Math.max(11, Math.min(15, uh * 0.26));
+      const tw = Math.max(36, text.length * fs * 0.54);
+      const ty = labelY(sy, uh, b.role);
+      let hit = false;
+      for (const t of taken) {
+        if (Math.abs(t.x - sx) * 2 < t.w + tw && Math.abs(t.y - ty) < fs + 7) {
+          hit = true;
+          break;
+        }
+      }
+      if (hit) continue;
+      taken.push({ x: sx, y: ty, w: tw });
+      drawUnitLabel(cx, sx, sy, uh, text, b.role);
     }
   };
 

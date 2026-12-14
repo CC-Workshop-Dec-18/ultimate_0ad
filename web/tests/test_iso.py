@@ -119,6 +119,34 @@ def test_pan_does_not_change_engine_coords():
     assert w0[1] == pytest.approx(z)
 
 
+def test_smooth_zoom_steps_keep_engine_point():
+    """Apple Maps-style lerp: many small zoom_toward steps still pin the cursor world point."""
+    from web.iso import cam_fit, default_cam, zoom_toward
+
+    view = IsoView(320, 960, 720)
+    base = fitted_iso(view)
+    cam = default_cam(320, 1.15)
+    sx, sy = 410.0, 290.0
+    old = cam_fit(base, cam, 960, 720)
+    wx, wz = world_xz(old, sx, sy)
+    target = 4.6
+    for _ in range(18):
+        cam = zoom_toward(base, cam, 960, 720, sx, sy, target, 0.22)
+        nxt = cam_fit(base, cam, 960, 720)
+        px, py = screen_xy(nxt, wx, wz)
+        assert px == pytest.approx(sx, abs=1e-6)
+        assert py == pytest.approx(sy, abs=1e-6)
+        back = world_xz(nxt, px, py)
+        assert back[0] == pytest.approx(wx)
+        assert back[1] == pytest.approx(wz)
+    cam = zoom_toward(base, cam, 960, 720, sx, sy, target, 1.0)
+    assert cam.zoom == pytest.approx(target)
+    landed = cam_fit(base, cam, 960, 720)
+    px, py = screen_xy(landed, wx, wz)
+    assert px == pytest.approx(sx, abs=1e-6)
+    assert py == pytest.approx(sy, abs=1e-6)
+
+
 def test_zoom_does_not_depend_on_units():
     from web.iso import default_cam, zoom_at
 

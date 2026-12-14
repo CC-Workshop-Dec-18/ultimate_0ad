@@ -98,4 +98,12 @@
     const focus = g.worldXZ(panned, width / 2, height / 2);
     return g.clampCam({ zoom: cam.zoom, focus_x: focus[0], focus_z: focus[1] }, base.map_size);
   };
+
+  g.zoomToward = function zoomToward(base, cam, width, height, sx, sy, targetZoom, t) {
+    t = Math.min(1, Math.max(0, t));
+    const z0 = cam.zoom;
+    const z1 = z0 + (targetZoom - z0) * t;
+    if (!z0) return g.clampCam(cam, base.map_size);
+    return g.zoomAt(base, cam, width, height, sx, sy, z1 / z0);
+  };
 })(window);

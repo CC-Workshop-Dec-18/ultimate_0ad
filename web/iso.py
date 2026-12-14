@@ -149,3 +149,26 @@ def pan_cam(
     panned = IsoFit(fit.scale, fit.origin_x + dx, fit.origin_y + dy, fit.map_size)
     fx, fz = world_xz(panned, width / 2.0, height / 2.0)
     return clamp_cam(IsoCam(cam.zoom, fx, fz), base.map_size)
+
+
+def zoom_toward(
+    base: IsoFit,
+    cam: IsoCam,
+    width: float,
+    height: float,
+    sx: float,
+    sy: float,
+    target_zoom: float,
+    t: float,
+) -> IsoCam:
+    """One smooth zoom step toward target_zoom, pinning the engine point under (sx, sy).
+
+    `t` is 0..1 (0 keeps the camera, 1 lands on the target). The view eases; engine x/z of
+    entities never change.
+    """
+    t = min(1.0, max(0.0, float(t)))
+    z0 = float(cam.zoom)
+    z1 = z0 + (float(target_zoom) - z0) * t
+    if z0 == 0.0:
+        return clamp_cam(cam, base.map_size)
+    return zoom_at(base, cam, width, height, sx, sy, z1 / z0)

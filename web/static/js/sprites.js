@@ -145,57 +145,88 @@
     cx.fill();
   }
 
+  function strokeFill(cx, fill, strokeW) {
+    cx.fill();
+    cx.strokeStyle = "rgba(20,16,12,0.85)";
+    cx.lineWidth = strokeW;
+    cx.stroke();
+  }
+
   function drawPerson(cx, x, y, h, color, kind) {
-    shadow(cx, x, y, h * 0.16, h * 0.07);
+    shadow(cx, x, y, h * 0.2, h * 0.09);
     const tunic = color;
-    const skin = [232, 196, 154];
+    const skin = [236, 198, 158];
+    const strokeW = Math.max(1.2, h * 0.035);
+    cx.lineJoin = "round";
+    cx.lineCap = "round";
     if (kind === "cavalry") {
-      cx.fillStyle = "#4A3020";
+      cx.fillStyle = "#3A2818";
       cx.beginPath();
-      cx.ellipse(x, y - h * 0.18, h * 0.22, h * 0.12, -0.4, 0, 7);
+      cx.ellipse(x - h * 0.02, y - h * 0.16, h * 0.26, h * 0.13, -0.35, 0, 7);
+      strokeFill(cx, true, strokeW);
+      cx.fillStyle = "#5A3A22";
+      cx.beginPath();
+      cx.ellipse(x + h * 0.16, y - h * 0.22, h * 0.1, h * 0.08, -0.5, 0, 7);
       cx.fill();
-      cx.fillStyle = rgb(...shade(tunic, 0.8));
-      cx.fillRect(x - h * 0.05, y - h * 0.42, h * 0.1, h * 0.18);
+      cx.fillStyle = rgb(...shade(tunic, 0.85));
+      cx.beginPath();
+      cx.ellipse(x, y - h * 0.42, h * 0.11, h * 0.16, 0, 0, 7);
+      strokeFill(cx, true, strokeW);
     } else {
-      cx.fillStyle = rgb(...shade(tunic, 0.7));
-      cx.fillRect(x - h * 0.045, y - h * 0.22, h * 0.04, h * 0.2);
-      cx.fillRect(x + h * 0.005, y - h * 0.22, h * 0.04, h * 0.2);
+      const leg = shade(tunic, 0.55);
+      cx.fillStyle = rgb(...leg);
+      cx.fillRect(x - h * 0.07, y - h * 0.24, h * 0.055, h * 0.22);
+      cx.fillRect(x + h * 0.015, y - h * 0.24, h * 0.055, h * 0.22);
+      const bodyH = kind === "civilian" ? h * 0.28 : h * 0.32;
+      const bx = x - h * 0.11, by = y - h * 0.28 - bodyH * 0.35, bw = h * 0.22;
+      cx.fillStyle = rgb(...tunic);
+      cx.beginPath();
+      cx.rect(bx, by, bw, bodyH);
+      strokeFill(cx, true, strokeW);
     }
-    cx.fillStyle = rgb(...tunic);
-    const bodyH = kind === "civilian" ? h * 0.22 : h * 0.26;
-    cx.fillRect(x - h * 0.09, y - h * 0.28 - bodyH * 0.3, h * 0.18, bodyH);
+    const hy = y - h * (kind === "cavalry" ? 0.58 : 0.54);
     cx.fillStyle = rgb(...skin);
     cx.beginPath();
-    cx.arc(x, y - h * (kind === "cavalry" ? 0.52 : 0.5), h * 0.075, 0, 7);
-    cx.fill();
+    cx.arc(x, hy, h * 0.09, 0, 7);
+    strokeFill(cx, true, strokeW);
     if (kind === "infantry") {
-      cx.strokeStyle = "#C9C4B8";
-      cx.lineWidth = 1.4;
+      cx.strokeStyle = "#D8D2C4";
+      cx.lineWidth = Math.max(1.6, h * 0.045);
       cx.beginPath();
-      cx.moveTo(x + h * 0.08, y - h * 0.48);
-      cx.lineTo(x + h * 0.08, y - h * 0.08);
+      cx.moveTo(x + h * 0.12, hy - h * 0.02);
+      cx.lineTo(x + h * 0.12, y - h * 0.04);
       cx.stroke();
-      cx.fillStyle = rgb(...shade(tunic, 0.5));
+      cx.fillStyle = rgb(...shade(tunic, 0.45));
       cx.beginPath();
-      cx.arc(x - h * 0.1, y - h * 0.32, h * 0.07, 0, 7);
-      cx.fill();
+      cx.arc(x - h * 0.14, y - h * 0.34, h * 0.09, 0, 7);
+      strokeFill(cx, true, strokeW);
     } else if (kind === "civilian") {
       cx.fillStyle = "#C45C26";
       cx.beginPath();
-      cx.ellipse(x + h * 0.1, y - h * 0.18, h * 0.06, h * 0.05, 0, 0, 7);
-      cx.fill();
+      cx.ellipse(x + h * 0.14, y - h * 0.2, h * 0.08, h * 0.06, 0.2, 0, 7);
+      strokeFill(cx, true, strokeW);
+    } else if (kind === "cavalry") {
+      cx.strokeStyle = "#C9C4B8";
+      cx.lineWidth = Math.max(1.4, h * 0.04);
+      cx.beginPath();
+      cx.moveTo(x + h * 0.1, hy);
+      cx.lineTo(x + h * 0.22, y - h * 0.12);
+      cx.stroke();
     }
   }
 
+  const SRC_H = 128;
+
   function paint(role, color, h) {
     const cv = document.createElement("canvas");
-    const dpr = 2;
-    const w = Math.ceil(h * 1.3);
-    const ht = Math.ceil(h * 1.15);
+    const dpr = 3;
+    const w = Math.ceil(h * 1.35);
+    const ht = Math.ceil(h * 1.2);
     cv.width = w * dpr;
     cv.height = ht * dpr;
     const cx = cv.getContext("2d");
     cx.scale(dpr, dpr);
+    cx.imageSmoothingEnabled = true;
     const x = w / 2, y = ht - 2;
     const rgbC = parseHex(color);
     if (role === "tree") drawTree(cx, x, y, h);
@@ -215,22 +246,24 @@
     return cv;
   }
 
-  g.spriteCanvas = function spriteCanvas(role, color, h) {
-    h = Math.max(8, Math.round(h));
-    const key = role + "|" + (color || "") + "|" + h;
+  g.spriteCanvas = function spriteCanvas(role, color) {
+    const key = role + "|" + (color || "");
     let cv = cache.get(key);
     if (!cv) {
-      cv = paint(role, color || "#888", h);
+      cv = paint(role, color || "#888", SRC_H);
       cache.set(key, cv);
     }
     return cv;
   };
 
   g.drawSprite = function drawSprite(ctx, role, color, sx, sy, h, fogged) {
-    const cv = g.spriteCanvas(role, color, h);
-    const w = cv.width / 2, ht = cv.height / 2;
+    const cv = g.spriteCanvas(role, color);
+    const destH = Math.max(6, h * 1.2);
+    const destW = destH * (cv.width / cv.height);
+    ctx.imageSmoothingEnabled = true;
+    if (ctx.imageSmoothingQuality) ctx.imageSmoothingQuality = "high";
     ctx.globalAlpha = fogged ? 0.4 : 1;
-    ctx.drawImage(cv, sx - w / 2, sy - ht + 2, w, ht);
+    ctx.drawImage(cv, sx - destW / 2, sy - destH + 2, destW, destH);
     ctx.globalAlpha = 1;
   };
 })(window);
