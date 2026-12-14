@@ -20,6 +20,7 @@ from web.deaths import (
     kills_from_counts,
     match_id_of,
     merge_kills,
+    fill_kill_gaps,
     new_sim,
     recase_team_names,
     rewrite_unknown_kill,
@@ -368,6 +369,8 @@ class Store:
         kills = merge_kills(incoming, self.deaths.last_events, out["teams"], t)
         if not any(str(k.get("text") or "").strip() for k in kills):
             kills = kills_from_counts(self.deaths, out["teams"], t)
+        if not self.deaths.pending:
+            kills = fill_kill_gaps(kills, out["teams"], t)
         if kills:
             self._persisted_kills = kills[:40]
         else:

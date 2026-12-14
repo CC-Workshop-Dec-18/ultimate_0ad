@@ -201,9 +201,8 @@ def with_snapshot(
     acc: list[ArenaEvent] = []
     first = not book.unit_ids and not book.res
 
-    have_kill = {e.text for e in book.events if e.kind == "kill"}
-    reported_kills = [k for k in (snap.get("kills") or []) if isinstance(k, Mapping) and k.get("text")]
-    if death_events and not reported_kills:
+    have_kill = {(e.text, float(e.t)) for e in book.events if e.kind == "kill"}
+    if death_events:
         grouped: dict[tuple[int | None, int], int] = {}
         for ev in death_events:
             key = (getattr(ev, "killer", None), getattr(ev, "victim", None))
@@ -224,6 +223,9 @@ def with_snapshot(
                 team_slug = ks
                 killer_slug = ks or ""
             text = recase_team_names(text, teams)
+            mark = (text, float(t))
+            if mark in have_kill:
+                continue
             _push(
                 acc,
                 book,
@@ -236,12 +238,14 @@ def with_snapshot(
                 data={"victim": vs or "", "killer": killer_slug, "n": n, "loss": killer is None},
                 step=step,
             )
-            have_kill.add(text)
+            have_kill.add(mark)
     for raw in snap.get("kills") or []:
         if not isinstance(raw, Mapping):
             continue
         text = recase_team_names(str(raw.get("text") or ""), teams)
-        if not text or text in have_kill:
+        kt = float(raw.get("t") or t)
+        mark = (text, kt)
+        if not text or mark in have_kill:
             continue
         _push(
             acc,
@@ -249,13 +253,13 @@ def with_snapshot(
             match,
             kind="kill",
             text=text,
-            t=float(raw.get("t") or t),
+            t=kt,
             team=str(raw.get("killer") or raw.get("team") or "") or None,
             player=raw.get("player") if raw.get("player") is not None else None,
             data={"victim": str(raw.get("victim") or ""), "killer": str(raw.get("killer") or raw.get("team") or "")},
             step=step,
         )
-        have_kill.add(text)
+        have_kill.add(mark)
 
     curr_ids = _unit_ids(teams)
     if not first:

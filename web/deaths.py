@@ -559,7 +559,7 @@ def with_snapshot(
     dead = set(book.dead_ids)
     events: list[DeathEvent] = []
     skip_t = parse_t(book.t)
-    victims = _kill_victim_pids(kills, teams, since_t=max(0.0, skip_t - 0.05))
+    victims = _kill_victim_pids(kills, teams, since_t=max(0.0, t - 0.05) if t > 0 else 0.0)
     jumped = skip_t > 0 and t > 0 and (t - skip_t) >= HOLD_SECONDS
     pending_ids = {row[0] for row in book.pending}
     still: list[tuple[int, int, float, int]] = []
@@ -772,23 +772,66 @@ def merge_kills(
         return row
 
     kept = [_row(k) for k in (existing or [])]
-    seen = {(k.get("text"), k.get("t")) for k in kept}
-    victims = {str(k.get("victim") or "").lower() for k in kept if k.get("victim")}
-    blobs = " ".join(str(k.get("text") or "").lower() for k in kept)
+    seen = {(k.get("text"), parse_t(k.get("t"))) for k in kept}
+    same_tick = {
+        (str(k.get("killer") or "").lower(), str(k.get("victim") or "").lower())
+        for k in kept
+        if abs(parse_t(k.get("t")) - t) < 0.05 and not is_loss_line(str(k.get("text") or ""))
+    }
     out = list(kept)
     for k in extra:
         row = _row(k)
-        key = (row.get("text"), row.get("t"))
+        key = (row.get("text"), parse_t(row.get("t")))
         if key in seen:
             continue
-        vic = str(row.get("victim") or "").lower()
-        if vic and (vic in victims or vic in blobs):
+        pair = (str(row.get("killer") or "").lower(), str(row.get("victim") or "").lower())
+        if (pair[0] or pair[1]) and pair in same_tick and not is_loss_line(str(row.get("text") or "")):
             continue
         seen.add(key)
-        if vic:
-            victims.add(vic)
         out.insert(0, row)
-    return drop_superseded_losses(out)[:40]
+    return drop_superseded_losses(out)
+
+
+def fill_kill_gaps(
+    kills: list[Mapping[str, Any]] | None,
+    teams: list[Mapping[str, Any]],
+    t: float,
+) -> list[dict[str, Any]]:
+    """Add a row for engine kill-stat N that is not yet in the named feed."""
+    out = [dict(k) for k in (kills or [])]
+    engine = engine_kill_stats(teams)
+    if not any(n > 0 for n in engine.values()):
+        return out
+    logged = kill_log_counts(teams, out, None)
+    names: dict[int, tuple[str, str]] = {}
+    for team in teams:
+        try:
+            pid = int(team["player"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        names[pid] = (str(team.get("team") or ""), str(team.get("name") or team.get("team") or "Unknown"))
+    living = living_player_ids(teams, living_units(list(teams)))
+    for pid, n in sorted(engine.items()):
+        have = logged.get(pid, DeathCounts()).killed
+        gap = int(n) - have
+        if gap <= 0:
+            continue
+        ks, kn = names.get(pid, ("", "Someone"))
+        others = [p for p in living if p != pid]
+        vs, vn = ("", "")
+        if len(others) == 1:
+            vs, vn = names.get(others[0], ("", ""))
+        out.insert(
+            0,
+            {
+                "t": t,
+                "killer": ks,
+                "victim": vs,
+                "player": pid,
+                "text": f"{kn} killed {soldiers_phrase(gap, vn)}" if vn else f"{kn} killed {soldiers_phrase(gap)}",
+            },
+        )
+    return drop_superseded_losses(out)
 
 
 def book_to_json(book: DeathBook) -> dict[str, Any]:
