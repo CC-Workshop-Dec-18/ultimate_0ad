@@ -61,6 +61,16 @@ JSON text frames. A full snap looks like:
 }
 ```
 
+### Resource nodes
+
+`team_nodes` (`{"<player>": payload}`) holds that team's fogged nodes; `map.nodes` is the
+spectator's full list. Payload: `{"full": bool, "rows": [...], "removed": [ids]}`. A row is
+`{"id", "k": tree|berry|stone|metal|fish|game, "x", "z", "amount", "seen_t", "visible"}`.
+`amount` is the last value seen (`null` if explored but never seen); it only updates while
+`visible`. The store merges deltas and `/api/state` returns the rows as `map.scenery`
+(team: own explored nodes only; spectator/admin: all). A depleted node is `removed`.
+A team never gets rows from `map.scenery` in the snapshot.
+
 A SPEC 4.4 object (`me`, `units`, `visible_enemies`, …) is also accepted and
 merged. WS2's spectator envelope (`factions` + `mapSize`) is normalized into
 `teams`. Browsers never receive `visibility` or rival `res` / pop / military.
