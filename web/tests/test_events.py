@@ -183,9 +183,10 @@ def test_killfeed_uses_feed_kills_not_events_fallback():
     assert "waiting for first blood" not in text
     logs = (root / "templates/logs.html").read_text()
     assert "azure_coast" not in logs.lower()
-    js_feed = text.split("function feed(s)", 1)[1].split("function matchBits", 1)[0]
+    js_feed = common.split("g.paintHistory", 1)[1].split("let delay", 1)[0]
     assert "(s.feed || [])" in js_feed
     assert "s.events" not in js_feed
+    assert "paintHistory" in text
 
 
 def test_visible_feed_is_kills_rejects_victory_not_gather_train(settings):

@@ -86,6 +86,53 @@ def test_team_rejects_hide_rival_errors(full_snap):
     assert gaul.bot is not None and gaul.bot.status == "rejected"
 
 
+def test_team_page_sees_own_rejects_never_rival(full_snap):
+    """Team overlay/history: own bot/order rejects only. Never the other team's."""
+    full_snap["feed"] = [
+        {
+            "t": 10,
+            "kind": "reject",
+            "text": "order rejected: command 'evaluate' is not allow-listed",
+            "player": 1,
+            "team": "sparta",
+            "source": "order",
+            "rejected": True,
+        },
+        {
+            "t": 11,
+            "kind": "reject",
+            "text": "bot code rejected: import socket is not allowed",
+            "player": 2,
+            "team": "gaul",
+            "source": "bot",
+            "rejected": True,
+        },
+        {"t": 12, "kind": "kill", "text": "Sparta killed 1 Gaul soldier", "player": 1, "team": "sparta"},
+        {"t": 13, "kind": "victory", "text": "Gaul wins", "player": 2, "team": "gaul"},
+    ]
+    full_snap["rejects"] = [
+        {"t": 10, "player": 1, "team": "sparta", "source": "order", "error": "command 'evaluate' is not allow-listed"},
+        {"t": 11, "player": 2, "team": "gaul", "source": "bot", "error": "import socket is not allowed"},
+    ]
+    sparta = team_state(full_snap, player=1)
+    gaul = team_state(full_snap, player=2)
+    sparta_feed = [e.text for e in sparta.feed]
+    gaul_feed = [e.text for e in gaul.feed]
+    assert any("evaluate" in t for t in sparta_feed)
+    assert not any("socket" in t for t in sparta_feed)
+    assert any("socket" in t for t in gaul_feed)
+    assert not any("evaluate" in t for t in gaul_feed)
+    assert all(r["player"] == 1 for r in sparta.rejects)
+    assert all(r["player"] == 2 for r in gaul.rejects)
+    assert not any("socket" in (r.get("error") or "") for r in sparta.rejects)
+    assert not any("evaluate" in (r.get("error") or "") for r in gaul.rejects)
+    spec = spectator_state(full_snap)
+    spec_feed = [e.text for e in spec.feed]
+    assert any("evaluate" in t for t in spec_feed)
+    assert any("socket" in t for t in spec_feed)
+    assert spec_feed.count("Gaul wins") <= 1
+
+
 def test_team_feed_hides_other_bot_github_linear(full_snap):
     full_snap["feed"] = [
         {"t": 1, "kind": "bot", "text": "sparta secret plan", "player": 1, "team": "sparta"},

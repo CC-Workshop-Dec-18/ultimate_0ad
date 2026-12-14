@@ -118,8 +118,35 @@ def _feed_item(raw: dict[str, Any]) -> FeedItem:
     return FeedItem.model_validate(row)
 
 
-def _feed_key(raw: dict[str, Any]) -> tuple[float, str]:
-    return (float(raw.get("t") or 0), fix_soldier_plural(str(raw.get("text") or "")))
+def _is_victory_row(raw: dict[str, Any]) -> bool:
+    kind = str(raw.get("kind") or "").lower()
+    text = str(raw.get("text") or "").lower()
+    return kind == "victory" or " wins" in f" {text}" or "victorious" in text
+
+
+def _feed_key(raw: dict[str, Any]) -> tuple[Any, ...]:
+    text = fix_soldier_plural(str(raw.get("text") or ""))
+    if _is_victory_row(raw):
+        return ("victory",)
+    return (float(raw.get("t") or 0), text)
+
+
+def _collapse_feed(items: list[Any]) -> list[dict[str, Any]]:
+    """One row per key. Victory is a single slot; keep the latest t."""
+    best: dict[tuple[Any, ...], dict[str, Any]] = {}
+    order: list[tuple[Any, ...]] = []
+    for e in items:
+        if not isinstance(e, dict):
+            continue
+        key = _feed_key(e)
+        prev = best.get(key)
+        if prev is None:
+            best[key] = e
+            order.append(key)
+            continue
+        if float(e.get("t") or 0) >= float(prev.get("t") or 0):
+            best[key] = e
+    return [best[k] for k in order]
 
 
 def _kill_item(raw: dict[str, Any]) -> KillEvent:
@@ -153,10 +180,14 @@ def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedI
 
     def add(raw: dict[str, Any]) -> None:
         key = _feed_key(raw)
-        if key in seen:
-            return
+        item = _feed_item(raw)
+        for i, prev in enumerate(out):
+            if _feed_key({"t": prev.t, "text": prev.text, "kind": prev.kind}) == key:
+                if item.t >= prev.t:
+                    out[i] = item
+                return
         seen.add(key)
-        out.append(_feed_item(raw))
+        out.append(item)
 
     for item in team_rejects(full, player, slug).rejects:
         add(feed_item_for_reject(item))
@@ -189,8 +220,10 @@ def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedI
         if not team_may_see_feed(row, player, slug, name):
             continue
         add(row)
-    out.sort(key=lambda e: (e.t, e.step or 0), reverse=True)
-    return out[:80]
+    collapsed = _collapse_feed([e.model_dump() if hasattr(e, "model_dump") else dict(e) for e in out])
+    items = [_feed_item(e) for e in collapsed]
+    items.sort(key=lambda e: (e.t, e.step or 0), reverse=True)
+    return items[:80]
 
 
 def _map_public(full: dict[str, Any], scenery: bool) -> MapInfo:
@@ -409,17 +442,7 @@ def spectator_state(full: dict[str, Any]) -> SpectatorState:
                 "player": k.get("player"),
             }
         )
-    uniq: list[dict[str, Any]] = []
-    seen_final: set[tuple[float, str]] = set()
-    for e in feed_raw:
-        if not isinstance(e, dict):
-            continue
-        key = _feed_key(e)
-        if key in seen_final:
-            continue
-        seen_final.add(key)
-        uniq.append(e)
-    feed_raw = uniq
+    feed_raw = _collapse_feed(feed_raw)
     feed_raw.sort(key=lambda e: (float(e.get("t") or 0), int(e.get("step") or 0)), reverse=True)
     errs = _errors_of(full)
     return SpectatorState(

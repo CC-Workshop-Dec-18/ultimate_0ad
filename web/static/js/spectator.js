@@ -36,32 +36,12 @@
     }).join("");
   }
 
-  function isReject(e) {
-    return isRejectFeed(e);
-  }
   function killfeed(s) {
     paintKillfeed($("killfeed"), s);
   }
 
-  let feedKey = "";
   function feed(s) {
-    const teams = {};
-    (s.teams || []).forEach((t) => { teams[t.player] = t; });
-    const items = (s.feed || []).slice(0, 40).slice().reverse();
-    const key = items.map((e) => e.t + ":" + e.text).join("|");
-    if (key === feedKey) return;
-    feedKey = key;
-    const el = $("feed");
-    if (!el) return;
-    el.innerHTML = items.map((e) => {
-      const t = teams[e.player];
-      const reject = isReject(e);
-      const c = reject ? "var(--bad)" : (t ? t.color : "#777");
-      const n = t ? t.name : "Arena";
-      const kind = reject ? (e.source || "reject") : e.kind;
-      return `<div class="ev${reject ? " reject" : ""}" style="--c:${c}"><small>${fmt(e.t)} · ${esc(n)} · ${esc(kind)}</small><br>${esc(pluralSoldiers(e.text))}</div>`;
-    }).join("");
-    el.scrollTop = el.scrollHeight;
+    paintHistory($("feed"), s);
   }
 
   function matchEnded(d) {
@@ -74,7 +54,6 @@
     const winner = (d.standings || []).find((r) => r.state === "won")
       || (d.teams || []).find((t) => t.state === "won");
     if (winner) bits.push((winner.name || winner.team || "winner") + " won");
-    else if (!matchEnded(d)) bits.push(d.status || "running");
     return bits.filter(Boolean).join(" · ");
   }
 

@@ -182,6 +182,9 @@ def test_js_clock_uses_game_time():
     assert "matchEnded" in spec
     assert 'bits.push("ended")' not in spec
     assert 'setLive("ended")' in spec
+    bits = spec.split("function matchBits(d)", 1)[1].split("startArena", 1)[0]
+    assert "running" not in bits
+    assert "status" not in bits
     team = (root / "static/js/team.js").read_text()
     assert "fmt(gameTime(d))" in team
     admin = (root / "static/js/admin.js").read_text()
@@ -206,6 +209,9 @@ def test_team_html_has_legend_and_hides_keys(client):
     assert "Feed, all teams" not in spec_html
     assert 'id="killfeed"' in spec_html
     assert 'id="killfeed"' in html
+    assert "<h2>History</h2>" in html
+    assert "Feed, all teams" not in html
+    assert 'id="feedtitle"' not in html
     assert "/static/js/iso.js" in spec_html
     assert "/static/js/sprites.js" in spec_html
     assert 'data-zoom="in"' in spec_html

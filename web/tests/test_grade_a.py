@@ -93,7 +93,16 @@ def test_killfeed_is_stacked_rare_events_not_a_marquee():
     assert css.index(".killfeed {") < css.index("position: relative; top: auto; left: auto")
     assert "Feed, all teams" not in html
     assert "<h2>History</h2>" in html
+    assert "<h2>History</h2>" in team_html
     assert "feedwrap chat" in html
+    assert "feedwrap chat" in team_html
+    assert 'id="feedtitle"' not in team_html
+    assert "wins.concat(rest)" in js or "(win ? [win] : []).concat(rest)" in js
+    assert 'e.kind === "victory"' in fn or 'e.kind === "victory"' in js
+    assert "histStick" in js
+    assert "paintHistory" in js
+    assert "revealHistoryTop" in js
+    assert "scrollHeight" in js
 
 
 def test_ended_replaces_live_badge():

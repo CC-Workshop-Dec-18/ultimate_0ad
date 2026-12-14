@@ -65,6 +65,9 @@
     const aliases = [mine.team, mine.name, mine.civ].filter(Boolean).map((x) => String(x).toLowerCase());
     if (e.player != null && mine.player != null && Number(e.player) === Number(mine.player)) return true;
     if (e.kind === "victory") return true;
+    if (e.kind === "reject") {
+      return aliases.some((a) => a && String(e.team || "").toLowerCase() === a);
+    }
     const blob = [e.team, e.killer, e.victim, e.text].join(" ").toLowerCase();
     return aliases.some((a) => a && blob.indexOf(a) !== -1);
   }
@@ -100,7 +103,9 @@
       add({ t: g.gameTime(s), kind: "victory", text: (winner.name || winner.team) + " wins", player: winner.player, team: winner.team });
     }
     out.sort((a, b) => b.t - a.t);
-    return out.slice(0, 8);
+    const win = out.filter((e) => e.kind === "victory")[0];
+    const rest = out.filter((e) => e.kind !== "victory");
+    return (win ? [win] : []).concat(rest).slice(0, 8);
   }
   g.killfeedItems = killfeedItems;
   function paintNames(text, teams) {
@@ -141,6 +146,74 @@
       return `<li class="kf${fresh}" style="--c:${c}">${kfIcon(e.kind)}<span class="kf-time">${fmt(e.t)}</span><span>${paintNames(e.text, teams)}</span></li>`;
     }).join("");
     el.dataset.kfSeen = items.map(kfKey).join("\n");
+  };
+
+  function revealHistoryTop(el) {
+    if (!el || el.clientHeight < 8) return;
+    const box = el.getBoundingClientRect();
+    const rows = el.querySelectorAll(".ev");
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const r = row.getBoundingClientRect();
+      if (r.bottom <= box.top + 1) continue;
+      const meta = row.querySelector("small");
+      const top = meta ? meta.getBoundingClientRect().top : r.top;
+      const cut = box.top - top;
+      if (cut > 1) el.scrollTop = Math.max(0, el.scrollTop - cut - 2);
+      break;
+    }
+  }
+  let histAlign = false;
+  function stickHistory(el) {
+    if (!el || el.dataset.histStick === "0" || histAlign) return;
+    histAlign = true;
+    el.scrollTop = el.scrollHeight;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        revealHistoryTop(el);
+        histAlign = false;
+      });
+    });
+  }
+  function bindHistory(el) {
+    if (!el || el.dataset.histBound) return;
+    el.dataset.histBound = "1";
+    el.dataset.histStick = "1";
+    el.addEventListener("scroll", () => {
+      if (histAlign) return;
+      const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
+      el.dataset.histStick = gap < 64 ? "1" : "0";
+    }, { passive: true });
+    if (typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(() => stickHistory(el)).observe(el);
+    }
+  }
+  g.paintHistory = (el, s) => {
+    if (!el) return;
+    bindHistory(el);
+    const esc = g.esc || ((x) => String(x == null ? "" : x));
+    const teams = {};
+    (s.teams || []).forEach((t) => { teams[t.player] = t; });
+    (s.scoreboard || []).forEach((t) => { if (t.player != null && !teams[t.player]) teams[t.player] = t; });
+    const items = (s.feed || []).slice(0, 40).slice().reverse();
+    const key = items.map((e) => e.t + ":" + e.text).join("|");
+    const stick = el.dataset.histStick !== "0";
+    const fromBottom = el.scrollHeight - el.scrollTop;
+    if (key === (el.dataset.histKey || "")) {
+      stickHistory(el);
+      return;
+    }
+    el.dataset.histKey = key;
+    el.innerHTML = items.map((e) => {
+      const t = teams[e.player] || {};
+      const reject = g.isRejectFeed(e);
+      const c = reject ? "var(--bad)" : (t.color || "#777");
+      const n = t.name || t.team || "Arena";
+      const kind = reject ? (e.source || "reject") : e.kind;
+      return `<div class="ev${reject ? " reject" : ""}" style="--c:${c}"><small>${fmt(e.t)} · ${esc(n)} · ${esc(kind)}</small>${esc(g.pluralSoldiers(e.text))}</div>`;
+    }).join("");
+    if (!stick) el.scrollTop = Math.max(0, el.scrollHeight - fromBottom);
+    else stickHistory(el);
   };
 
   let delay = 400;

@@ -14,10 +14,6 @@
       }).join("");
   }
 
-  function isReject(e) {
-    return isRejectFeed(e);
-  }
-
   function killfeed(s) {
     const me = s.me || {};
     paintKillfeed($("killfeed"), s, { mine: { player: me.player, team: me.team, name: me.team, civ: me.civ } });
@@ -42,17 +38,8 @@
     }).join("") || "<div class='k'>no other teams</div>";
   }
 
-  let feedKey = "";
   function feed(s) {
-    const items = (s.feed || []).slice(0, 60);
-    const key = items.map((e) => e.t + ":" + e.text).join("|");
-    if (key === feedKey) return;
-    feedKey = key;
-    $("feed").innerHTML = items.map((e) => {
-      const color = isReject(e) ? "var(--bad)" : ((s.scoreboard || []).find((r) => r.player === e.player)?.color || "#555");
-      const kind = isReject(e) ? (e.source || "reject") : e.kind;
-      return `<div class="ev${isReject(e) ? " reject" : ""}" style="--c:${color}"><small>${fmt(e.t)} · ${esc(kind)}</small><br>${esc(pluralSoldiers(e.text))}</div>`;
-    }).join("");
+    paintHistory($("feed"), s);
   }
 
   function seen(s) {
@@ -87,7 +74,6 @@
     diplomacy(d);
     killfeed(d);
     feed(d);
-    $("feedtitle").textContent = (me.team || "team") + " feed";
     ready();
   });
 })();
