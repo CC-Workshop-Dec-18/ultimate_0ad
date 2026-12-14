@@ -9,6 +9,7 @@ from web.deaths import (
     book_to_json,
     counts_of,
     kills_from_counts,
+    new_sim,
     overlay_stats,
     with_snapshot,
 )
@@ -105,14 +106,28 @@ def test_hp_zero_counts_once_then_vanish_does_not_double():
 
 def test_new_match_resets_the_book():
     start = [_team(1, "sparta", "Sparta", [_unit(1, 1, 1)]), _team(2, "gaul", "Gaul", [_unit(2, 8, 8)])]
-    book = with_snapshot(DeathBook(), start, "A")
-    book = with_snapshot(book, [_team(1, "sparta", "Sparta", []), _team(2, "gaul", "Gaul", [_unit(2, 8, 8)])], "A")
+    book = with_snapshot(DeathBook(), start, "A", t=10)
+    book = with_snapshot(book, [_team(1, "sparta", "Sparta", []), _team(2, "gaul", "Gaul", [_unit(2, 8, 8)])], "A", t=40)
     counts_lost = next(c.lost for p, c in book.counts if p == 1)
     assert counts_lost == 1
-    book = with_snapshot(book, start, "B")
+    book = with_snapshot(book, start, "B", t=1)
     assert book.match == "B"
     assert book.counts == ()
     assert book.dead_ids == frozenset()
+
+
+def test_time_rewind_resets_the_book():
+    """Same match id, sim clock jumped backward → new game, drop the old tally."""
+    start = [_team(1, "sparta", "Sparta", [_unit(1, 1, 1)]), _team(2, "gaul", "Gaul", [_unit(2, 8, 8)])]
+    book = with_snapshot(DeathBook(), start, "A", t=10)
+    book = with_snapshot(book, [_team(1, "sparta", "Sparta", []), _team(2, "gaul", "Gaul", [_unit(2, 8, 8)])], "A", t=612)
+    assert next(c.lost for p, c in book.counts if p == 1) == 1
+    assert new_sim(book.match, book.t, "A", 229)
+    book = with_snapshot(book, start, "A", t=229)
+    assert book.counts == ()
+    assert book.dead_ids == frozenset()
+    assert book.t == 229
+    assert not new_sim(book.match, book.t, "A", 230)
 
 
 def test_overlay_keeps_runner_stats_if_higher():
@@ -240,3 +255,57 @@ def test_kills_and_counts_persist_across_store_reload(settings):
     assert sparta.unitsLost == 8
     assert spec.kills
     assert any("killed" in (k.text or "").lower() for k in spec.kills)
+
+
+def test_store_rewind_drops_previous_match_tally(settings):
+    """Live restart: same match id, t went 10:12 → 3:49, standings must not keep 30/29."""
+    zero = {"enemyUnitsKilled": 0, "unitsLost": 0, "percentMapControlled": 0}
+    gaul_u = [_unit(200 + i, 90, 40 + i) for i in range(15)]
+    sparta_u = [_unit(10 + i, 20, 20 + i) for i in range(8)]
+    store = Store(settings)
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "sparta", "Sparta", sparta_u, pop=8, stats=zero),
+                _team(2, "gaul", "Gaul", gaul_u, pop=15, stats=zero),
+            ],
+            t=100,
+        )
+    )
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "sparta", "Sparta", [], pop=0, state="defeated", stats=zero),
+                _team(2, "gaul", "Gaul", gaul_u, pop=15, state="won", stats=zero),
+            ],
+            t=612,
+            feed=[{"t": 612, "kind": "victory", "text": "Gaul wins", "player": 2, "team": "gaul"}],
+        )
+    )
+    spec = spectator_state(store.full)
+    assert next(s for s in spec.standings if s.team == "gaul").enemyUnitsKilled == 8
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "sparta", "Sparta", [_unit(1, 20, 20)], pop=1, stats=zero),
+                _team(2, "gaul", "Gaul", [_unit(2, 90, 40)], pop=1, stats=zero),
+            ],
+            t=229,
+        )
+    )
+    spec = spectator_state(store.full)
+    assert next(s for s in spec.standings if s.team == "gaul").enemyUnitsKilled == 0
+    assert next(s for s in spec.standings if s.team == "sparta").unitsLost == 0
+    assert not spec.kills
+    fresh = Store(settings)
+    fresh.apply_snap(
+        _snap(
+            [
+                _team(1, "sparta", "Sparta", [_unit(1, 20, 20)], pop=1, stats=zero),
+                _team(2, "gaul", "Gaul", [_unit(2, 90, 40)], pop=1, stats=zero),
+            ],
+            t=230,
+        )
+    )
+    spec = spectator_state(fresh.full)
+    assert next(s for s in spec.standings if s.team == "gaul").enemyUnitsKilled == 0

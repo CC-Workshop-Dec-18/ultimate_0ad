@@ -17,10 +17,12 @@ from web.deaths import (
     book_to_json,
     kills_from_counts,
     merge_kills,
+    new_sim,
     overlay_stats,
     with_snapshot,
 )
 from web.events import EventBook, event_to_json, feed_from_events, with_snapshot as with_events
+from web.feed import is_rare_feed
 from web.filter import admin_state, dump_admin, dump_spectator, dump_team, spectator_state, team_state
 from web.maps import map_name_of
 from web.keys import admin_record, spectator_record
@@ -105,7 +107,16 @@ class Store:
         snap = dict(msg)
         snap.pop("type", None)
         prev = self.full
-        if prev and str(snap.get("match") or prev.get("match") or "") == str(prev.get("match") or ""):
+        rewind = prev is not None and new_sim(
+            str(prev.get("match") or ""),
+            float(prev.get("t") or 0),
+            str(snap.get("match") or prev.get("match") or ""),
+            float(snap.get("t") or 0),
+        )
+        if rewind:
+            self._persisted_kills = []
+            self.chronicle = EventBook()
+        if prev and not rewind and str(snap.get("match") or prev.get("match") or "") == str(prev.get("match") or ""):
             if not snap.get("kills") and (prev.get("kills") or self._persisted_kills):
                 snap["kills"] = list(prev.get("kills") or self._persisted_kills)
             if not snap.get("rejects") and prev.get("rejects"):
@@ -241,15 +252,20 @@ class Store:
         if not teams:
             return snap
         prev = self.deaths
-        self.deaths = with_snapshot(self.deaths, teams, str(snap.get("match") or ""))
-        if self.deaths.match != prev.match:
+        t = float(snap.get("t") or 0)
+        match = str(snap.get("match") or "")
+        reset = new_sim(prev.match, prev.t, match, t)
+        self.deaths = with_snapshot(self.deaths, teams, match, t=t)
+        if reset:
             self._persisted_kills = []
+            self.chronicle = EventBook()
         out = dict(snap)
         map_size = float((out.get("map") or {}).get("size") or out.get("mapSize") or 320)
         ranked = overlay_stats(teams, self.deaths, kills=out.get("kills"), feed=out.get("feed"))
         out["teams"] = overlay_control(ranked, map_size)
-        t = float(out.get("t") or 0)
-        incoming = list(out.get("kills") or self._persisted_kills)
+        incoming = list(out.get("kills") or ([] if reset else self._persisted_kills))
+        if reset:
+            incoming = [k for k in incoming if float(k.get("t") or 0) + 0.05 >= t]
         kills = merge_kills(incoming, self.deaths.last_events, out["teams"], t)
         if not any(str(k.get("text") or "").strip() for k in kills):
             kills = kills_from_counts(self.deaths, out["teams"], t)
@@ -258,20 +274,22 @@ class Store:
         else:
             kills = list(self._persisted_kills)
         out["kills"] = kills
-        if self.deaths.match != prev.match:
-            self.chronicle = EventBook()
         self.chronicle = with_events(self.chronicle, out, self.deaths.last_events)
         ev_json = [event_to_json(e) for e in self.chronicle.events]
         out["events"] = ev_json
         extra_feed = feed_from_events(self.chronicle.events)
         seen = {(e.get("t"), e.get("text")) for e in (out.get("feed") or [])}
-        feed = list(out.get("feed") or [])
+        feed = [e for e in (out.get("feed") or []) if isinstance(e, dict) and is_rare_feed(e)]
         for e in extra_feed:
+            if not is_rare_feed(e):
+                continue
             key = (e.get("t"), e.get("text"))
             if key in seen:
                 continue
             seen.add(key)
             feed.append(e)
+        if reset:
+            feed = [e for e in feed if float(e.get("t") or 0) + 0.05 >= t]
         out["feed"] = feed[:120]
         from web.rejects import all_rejects, reject_to_json
 

@@ -3,6 +3,7 @@ from dataclasses import FrozenInstanceError
 import pytest
 
 from web.events import EventBook, event_to_json, with_snapshot
+from web.filter import spectator_state, team_state
 from web.maps import MapName, display_map_name, map_name_of
 from web.store import Store
 
@@ -180,3 +181,36 @@ def test_ticker_first_blood_only_when_no_deaths():
     assert "tallied" in text
     html = (root / "templates/logs.html").read_text()
     assert "azure_coast" not in html.lower()
+    js_feed = text.split("function feed(s)", 1)[1].split("startArena", 1)[0]
+    assert "(s.feed || [])" in js_feed
+    assert "s.events" not in js_feed
+
+
+def test_visible_feed_is_kills_rejects_victory_not_gather_train(settings):
+    store = Store(settings)
+    a = _team(1, "sparta", "Sparta", [_unit(1)], res={"food": 10, "wood": 0, "stone": 0, "metal": 0})
+    b = _team(2, "gaul", "Gaul", [_unit(10, 80, 80)])
+    store.apply_snap(_snap([a, b], t=1))
+    a2 = _team(1, "sparta", "Sparta", [_unit(1), _unit(3, kind="spearman")], res={"food": 80, "wood": 0, "stone": 0, "metal": 0})
+    store.apply_snap(_snap([a2, b], t=2))
+    store.apply_snap(
+        _snap(
+            [_team(1, "sparta", "Sparta", []), b],
+            t=3,
+            feed=[{"t": 3, "kind": "victory", "text": "Gaul wins", "player": 2, "team": "gaul"}],
+        )
+    )
+    spec = spectator_state(store.full)
+    kinds = {e.kind for e in spec.feed}
+    texts = " ".join(e.text for e in spec.feed).lower()
+    assert "gather" not in kinds
+    assert "train" not in kinds
+    assert "gathered" not in texts
+    assert "trained" not in texts
+    assert any("killed" in (e.text or "").lower() for e in spec.feed)
+    assert any(e.kind == "victory" or "wins" in (e.text or "").lower() for e in spec.feed)
+    team = team_state(store.full, 1)
+    team_kinds = {e.kind for e in team.feed}
+    assert "gather" not in team_kinds
+    assert "train" not in team_kinds
+    assert any("killed" in (e.text or "").lower() for e in team.feed)

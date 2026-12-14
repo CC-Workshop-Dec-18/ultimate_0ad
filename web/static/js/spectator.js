@@ -99,7 +99,7 @@
   function feed(s) {
     const teams = {};
     (s.teams || []).forEach((t) => { teams[t.player] = t; });
-    const items = (s.feed && s.feed.length ? s.feed : (s.events || [])).slice(0, 40);
+    const items = (s.feed || []).slice(0, 40);
     const key = items.map((e) => e.t + ":" + e.text).join("|");
     if (key === feedKey) return;
     feedKey = key;

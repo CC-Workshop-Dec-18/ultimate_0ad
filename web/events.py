@@ -13,7 +13,7 @@ from web.labels import labeled_role
 from web.rejects import collected_rejects, feed_item_for_reject
 
 EVENT_KINDS = frozenset({"kill", "train", "gather", "reject", "diplomacy", "victory"})
-FEED_KINDS = frozenset({"kill", "train", "gather", "reject", "diplomacy", "victory", "github"})
+FEED_KINDS = frozenset({"kill", "reject", "victory", "github"})
 GATHER_MIN = 40.0
 
 
@@ -35,6 +35,7 @@ class ArenaEvent:
 @dataclass(frozen=True)
 class EventBook:
     match: str = ""
+    t: float = 0.0
     seq: int = 0
     unit_ids: frozenset[int] = field(default_factory=frozenset)
     res: tuple[tuple[int, float, float, float, float], ...] = ()
@@ -187,12 +188,12 @@ def with_snapshot(
 ) -> EventBook:
     """Fold this snap into the chronicle. First sighting is not a train or a death."""
     match = str(snap.get("match") or "")
-    if match != book.match:
-        book = EventBook(match=match)
+    t = float(snap.get("t") or 0)
+    if match != book.match or (book.t > 0 and t + 0.05 < book.t):
+        book = EventBook(match=match, t=t)
     teams = list(snap.get("teams") or [])
     if not teams:
         return book
-    t = float(snap.get("t") or 0)
     step = int(snap.get("step") or 0)
     idx = _index(teams)
     acc: list[ArenaEvent] = []
@@ -405,6 +406,7 @@ def with_snapshot(
     events = tuple(acc) + book.events
     return EventBook(
         match=match,
+        t=t,
         seq=seq,
         unit_ids=curr_ids,
         res=curr_res,

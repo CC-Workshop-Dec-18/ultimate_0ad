@@ -36,10 +36,18 @@ class DeathBook:
     """Per-match tally. `living` is the last seen living unit id/owner/x/z."""
 
     match: str = ""
+    t: float = 0.0
     counts: tuple[tuple[int, DeathCounts], ...] = ()
     living: tuple[tuple[int, int, float, float], ...] = ()
     dead_ids: frozenset[int] = field(default_factory=frozenset)
     last_events: tuple[DeathEvent, ...] = ()
+
+
+def new_sim(book_match: str, book_t: float, match: str, t: float) -> bool:
+    """True on a new match id, or when sim time jumps backward (restart)."""
+    if str(match or "") != str(book_match or ""):
+        return True
+    return float(book_t or 0) > 0 and float(t or 0) + 0.05 < float(book_t)
 
 
 def counts_of(book: DeathBook, player: int) -> DeathCounts:
@@ -146,11 +154,13 @@ def with_snapshot(
     book: DeathBook,
     teams: list[Mapping[str, Any]],
     match: str = "",
+    t: float = 0.0,
 ) -> DeathBook:
     """Fold this snapshot's living units into the book. First sighting is not a death."""
     match = str(match or "")
-    if match != book.match:
-        book = DeathBook(match=match)
+    t = float(t or 0)
+    if new_sim(book.match, book.t, match, t):
+        book = DeathBook(match=match, t=t)
     if not teams:
         return book
     curr = living_units(list(teams))
@@ -167,12 +177,12 @@ def with_snapshot(
         if killer is not None:
             _bump(acc, killer, killed=1)
         events.append(DeathEvent(victim=owner, killer=killer))
-    for t in teams:
+    for team in teams:
         try:
-            pid = int(t["player"])
+            pid = int(team["player"])
         except (KeyError, TypeError, ValueError):
             continue
-        for u in t.get("units") or []:
+        for u in team.get("units") or []:
             hp = u.get("hp")
             if hp is None or float(hp) > 0:
                 continue
@@ -190,7 +200,12 @@ def with_snapshot(
             events.append(DeathEvent(victim=pid, killer=killer))
     ranked = tuple(sorted(acc.items()))
     return DeathBook(
-        match=match, counts=ranked, living=curr, dead_ids=frozenset(dead), last_events=tuple(events)
+        match=match,
+        t=t,
+        counts=ranked,
+        living=curr,
+        dead_ids=frozenset(dead),
+        last_events=tuple(events),
     )
 
 
@@ -314,6 +329,7 @@ def merge_kills(
 def book_to_json(book: DeathBook) -> dict[str, Any]:
     return {
         "match": book.match,
+        "t": book.t,
         "counts": [[pid, {"killed": c.killed, "lost": c.lost}] for pid, c in book.counts],
         "living": [list(row) for row in book.living],
         "dead_ids": sorted(book.dead_ids),
@@ -337,6 +353,7 @@ def book_from_json(raw: Mapping[str, Any] | None) -> DeathBook:
     dead = frozenset(int(x) for x in (raw.get("dead_ids") or []))
     return DeathBook(
         match=str(raw.get("match") or ""),
+        t=float(raw.get("t") or 0),
         counts=tuple(counts),
         living=tuple(living),
         dead_ids=dead,

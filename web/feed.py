@@ -5,12 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-RARE_KINDS = frozenset({"kill", "github", "victory", "train", "gather", "diplomacy", "reject"})
+RARE_KINDS = frozenset({"kill", "github", "victory", "reject"})
 
 
 @dataclass(frozen=True)
 class RareFeed:
-    """Allow-list for the human feed. Kills, rejects, PRs, victory."""
+    """Allow-list for the visible feed. Kills, rejects, PRs, victory — not gather/train."""
 
     kinds: frozenset[str] = RARE_KINDS
 
