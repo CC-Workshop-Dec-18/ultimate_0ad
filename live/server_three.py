@@ -632,8 +632,11 @@ def play_match(g, ctl: mc.Control) -> None:
             positions_log = dict(prev_centroid)
             push(snap)
             w = victor_from_state(s)
-            sampling = w is not None or hr.should_sample(HISTORY.last_t, t, HISTORY.every_s)
-            HISTORY.sample(t, hr.views_from_snap(snap, engine_stats(g) if sampling else None), force=w is not None)
+            sampling = hr.needs_engine_stats(HISTORY.last_t, t, HISTORY.every_s, w is not None)
+            stats_now = engine_stats(g) if sampling and HISTORY.active else None
+            if sampling and HISTORY.active and not stats_now:
+                log.warning("engine statistics empty at t=%.1f; history stats use fallback counts", t)
+            HISTORY.sample(t, hr.views_from_snap(snap, stats_now), force=w is not None)
             if w is not None:
                 t = s.data["timeElapsed"] / 1000
                 CONTROL.won(FACTIONS[w]["name"])

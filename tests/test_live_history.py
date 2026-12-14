@@ -70,6 +70,29 @@ class RowsTests(unittest.TestCase):
         self.assertEqual(row["resourcesGathered"], {"food": 100, "wood": 5, "stone": 0, "metal": 0})
         self.assertEqual((row["pop"], row["army"], row["buildings"]), (2, 1, 1))
 
+    def test_engine_gathered_beats_delta_fallback(self) -> None:
+        t0, _ = hr.advance_track(hr.Track(), [view("a", "A", [], [], {"food": 0})])
+        t1, _ = hr.advance_track(t0, [view("a", "A", [], [], {"food": 500})])
+        fallback = hr.stat_rows(t1, [view("a", "A", [], [])])[0].json["resourcesGathered"]["food"]
+        self.assertEqual(fallback, 500)
+        eng = {"resourcesGathered": {"food": 900}, "enemyUnitsKilled": 4}
+        row = hr.stat_rows(t1, [view("a", "A", [], [], eng=eng)])[0].json
+        self.assertEqual((row["resourcesGathered"]["food"], row["enemyUnitsKilled"]), (900, 4))
+
+    def test_engine_stats_fetched_exactly_when_a_row_is_written(self) -> None:
+        for last, t, won in [(None, 0, False), (10, 12, False), (10, 15, False), (10, 12, True), (100, 2, False)]:
+            self.assertEqual(hr.needs_engine_stats(last, t, 5, won), won or hr.should_sample(last, t, 5))
+        self.assertFalse(hr.needs_engine_stats(10, 12, 5, False))
+
+    def test_army_classes_cover_siege_and_hero(self) -> None:
+        for cls in ("siege", "hero", "champion", "ranged", "melee", "cavalry", "infantry"):
+            self.assertTrue(hr.is_military([cls]), cls)
+        self.assertFalse(hr.is_military(["worker"]))
+        if HAVE_ARENA:
+            from arena.history import MILITARY_CLASSES
+
+            self.assertTrue(set(MILITARY_CLASSES) <= hr.MILITARY)
+
     def test_snapshot_is_team_scoped(self) -> None:
         v = [view("sparta", "Sparta", [unit(1)], [cc(1)])]
         snap = hr.snap_rows(v)[0].json

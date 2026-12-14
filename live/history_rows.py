@@ -13,7 +13,8 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
 CIVIC_CENTRE = "civic_centre"
-MILITARY = frozenset({"infantry", "cavalry", "champion", "melee", "ranged"})
+# arena.history.MILITARY_CLASSES plus "infantry": server_three only emits the coarse tokens infantry/cavalry.
+MILITARY = frozenset({"melee", "ranged", "siege", "champion", "cavalry", "hero", "infantry"})
 EVENT_KINDS = frozenset({"runner", "bot", "game", "diplomacy", "github", "linear", "admin"})
 KIND_MAP = {"victory": "game", "engine": "runner", "rejected_order": "runner", "sandbox": "bot", "invalid_bot": "bot"}
 RESOURCES = ("food", "wood", "stone", "metal")
@@ -70,6 +71,11 @@ def is_military(cls: Sequence[str] | None) -> bool:
 def should_sample(last_t: float | None, t: float, every_s: float) -> bool:
     """True on the first sample, after a rewind, and each `every_s` game-seconds."""
     return last_t is None or t < last_t or t - last_t >= every_s
+
+
+def needs_engine_stats(last_t: float | None, t: float, every_s: float, won: bool) -> bool:
+    """Fetch engine statistics on exactly the ticks that write a stats row."""
+    return won or should_sample(last_t, t, every_s)
 
 
 def map_event_kind(kind: str) -> str:
