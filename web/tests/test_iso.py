@@ -57,6 +57,79 @@ def test_fit_uses_only_map_and_canvas():
     assert civic != other
 
 
+def test_cam_is_frozen():
+    from web.iso import IsoCam
+
+    cam = IsoCam(1.0, 10.0, 20.0)
+    with pytest.raises(FrozenInstanceError):
+        cam.zoom = 2  # type: ignore[misc]
+
+
+def test_cam_places_focus_at_canvas_centre():
+    from web.iso import cam_fit, default_cam
+
+    view = IsoView(320, 800, 600)
+    base = fitted_iso(view)
+    cam = default_cam(320, 1.0)
+    fit = cam_fit(base, cam, 800, 600)
+    sx, sy = screen_xy(fit, 160.0, 160.0)
+    assert sx == pytest.approx(400.0)
+    assert sy == pytest.approx(300.0)
+    rx, rz = world_xz(fit, 400.0, 300.0)
+    assert rx == pytest.approx(160.0)
+    assert rz == pytest.approx(160.0)
+
+
+def test_zoom_keeps_engine_point_under_cursor():
+    from web.iso import cam_fit, default_cam, zoom_at
+
+    view = IsoView(320, 960, 720)
+    base = fitted_iso(view)
+    cam = default_cam(320, 1.2)
+    sx, sy = 500.0, 280.0
+    old = cam_fit(base, cam, 960, 720)
+    wx, wz = world_xz(old, sx, sy)
+    zoomed = zoom_at(base, cam, 960, 720, sx, sy, 2.5)
+    nxt = cam_fit(base, zoomed, 960, 720)
+    px, py = screen_xy(nxt, wx, wz)
+    assert px == pytest.approx(sx, abs=1e-6)
+    assert py == pytest.approx(sy, abs=1e-6)
+    assert zoomed.zoom == pytest.approx(3.0)
+    back = world_xz(nxt, px, py)
+    assert back[0] == pytest.approx(wx)
+    assert back[1] == pytest.approx(wz)
+
+
+def test_pan_does_not_change_engine_coords():
+    from web.iso import cam_fit, default_cam, pan_cam
+
+    view = IsoView(320, 800, 600)
+    base = fitted_iso(view)
+    cam = default_cam(320, 2.0)
+    fit0 = cam_fit(base, cam, 800, 600)
+    moved = pan_cam(base, cam, 800, 600, 40.0, -25.0)
+    fit1 = cam_fit(base, moved, 800, 600)
+    x, z = 90.0, 140.0
+    s0 = screen_xy(fit0, x, z)
+    s1 = screen_xy(fit1, x, z)
+    assert s1[0] == pytest.approx(s0[0] + 40.0)
+    assert s1[1] == pytest.approx(s0[1] - 25.0)
+    w0 = world_xz(fit1, s1[0], s1[1])
+    assert w0[0] == pytest.approx(x)
+    assert w0[1] == pytest.approx(z)
+
+
+def test_zoom_does_not_depend_on_units():
+    from web.iso import default_cam, zoom_at
+
+    view = IsoView(512, 1100, 700)
+    base = fitted_iso(view)
+    cam = default_cam(512, 1.0)
+    a = zoom_at(base, cam, 1100, 700, 200, 200, 3.0)
+    b = zoom_at(base, cam, 1100, 700, 200, 200, 3.0)
+    assert a == b
+
+
 def test_vision_ellipse_scales_with_fit():
     small = fitted_iso(IsoView(320, 400, 300))
     big = fitted_iso(IsoView(320, 800, 600))

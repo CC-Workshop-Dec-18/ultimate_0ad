@@ -1,6 +1,6 @@
 (function () {
   let snap = null;
-  loopMinimap("map", () => snap, { fog: true });
+  loopMinimap("map", () => snap, { fog: true, frame: "civic" });
 
   function scoreboard(s) {
     const rows = s.scoreboard || [];

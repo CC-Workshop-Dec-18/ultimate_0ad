@@ -39,4 +39,63 @@
     const ry = ISO_Y * fit.scale * radius * Math.SQRT2;
     return [rx, ry];
   };
+
+  g.ZOOM_MIN = 0.5;
+  g.ZOOM_MAX = 14;
+
+  g.defaultCam = function defaultCam(mapSize, zoom) {
+    const half = (Number(mapSize) || 0) / 2;
+    return { zoom: zoom == null ? 1 : zoom, focus_x: half, focus_z: half };
+  };
+
+  g.clampCam = function clampCam(cam, mapSize, zmin, zmax) {
+    zmin = zmin == null ? g.ZOOM_MIN : zmin;
+    zmax = zmax == null ? g.ZOOM_MAX : zmax;
+    const size = Number(mapSize) || 0;
+    const pad = size * 0.25;
+    const zoom = Math.min(zmax, Math.max(zmin, cam.zoom));
+    const fx = Math.min(size + pad, Math.max(-pad, cam.focus_x));
+    const fz = Math.min(size + pad, Math.max(-pad, cam.focus_z));
+    return { zoom: zoom, focus_x: fx, focus_z: fz };
+  };
+
+  g.camFit = function camFit(base, cam, width, height) {
+    const scale = base.scale * cam.zoom;
+    const ix = (cam.focus_x - cam.focus_z) * ISO_X;
+    const iy = -(cam.focus_x + cam.focus_z) * ISO_Y;
+    return {
+      scale: scale,
+      origin_x: width / 2 - ix * scale,
+      origin_y: height / 2 - iy * scale,
+      map_size: base.map_size,
+    };
+  };
+
+  g.zoomAt = function zoomAt(base, cam, width, height, sx, sy, factor) {
+    const old = g.camFit(base, cam, width, height);
+    const wzp = g.worldXZ(old, sx, sy);
+    const zoom = Math.min(g.ZOOM_MAX, Math.max(g.ZOOM_MIN, cam.zoom * factor));
+    const mid = g.camFit(base, { zoom: zoom, focus_x: cam.focus_x, focus_z: cam.focus_z }, width, height);
+    const s2 = g.screenXY(mid, wzp[0], wzp[1]);
+    const panned = {
+      scale: mid.scale,
+      origin_x: mid.origin_x + (sx - s2[0]),
+      origin_y: mid.origin_y + (sy - s2[1]),
+      map_size: mid.map_size,
+    };
+    const focus = g.worldXZ(panned, width / 2, height / 2);
+    return g.clampCam({ zoom: zoom, focus_x: focus[0], focus_z: focus[1] }, base.map_size);
+  };
+
+  g.panCam = function panCam(base, cam, width, height, dx, dy) {
+    const fit = g.camFit(base, cam, width, height);
+    const panned = {
+      scale: fit.scale,
+      origin_x: fit.origin_x + dx,
+      origin_y: fit.origin_y + dy,
+      map_size: fit.map_size,
+    };
+    const focus = g.worldXZ(panned, width / 2, height / 2);
+    return g.clampCam({ zoom: cam.zoom, focus_x: focus[0], focus_z: focus[1] }, base.map_size);
+  };
 })(window);

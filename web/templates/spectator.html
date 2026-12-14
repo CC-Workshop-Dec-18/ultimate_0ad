@@ -17,8 +17,13 @@
   <main class="spectator">
     <div id="ticker" aria-label="kill ticker"><div id="ticker-track"></div></div>
     <div class="mapwrap">
-      <canvas class="map" id="map" aria-label="Full map of every team"></canvas>
-      <p class="map-caption">Full map · engine x/z · every team</p>
+      <canvas class="map" id="map" aria-label="Full map of every team. Pinch or scroll to zoom, drag to pan."></canvas>
+      <p class="map-caption">Pinch or scroll to zoom · drag to pan</p>
+      <div class="map-tools" aria-label="Map zoom">
+        <button type="button" data-zoom="in" title="Zoom in">+</button>
+        <button type="button" data-zoom="out" title="Zoom out">−</button>
+        <button type="button" data-zoom="fit" title="Whole mainland">⛶</button>
+      </div>
       <ul class="legend" id="legend" aria-label="Map legend"></ul>
     </div>
     <aside>

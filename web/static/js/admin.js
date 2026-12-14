@@ -1,6 +1,6 @@
 (function () {
   let snap = null;
-  loopMinimap("map", () => snap, { fog: false });
+  loopMinimap("map", () => snap, { fog: false, frame: "map" });
 
   function toast(text) {
     const el = $("toast");

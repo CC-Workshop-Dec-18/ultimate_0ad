@@ -61,9 +61,22 @@ main.spectator {
   border-radius: 12px; overflow: hidden;
   background: var(--map);
   box-shadow: inset 0 0 0 1px var(--line);
+  overscroll-behavior: none;
 }
 canvas.map {
   width: 100%; height: 100%; background: var(--map); display: block;
+  touch-action: none; cursor: grab; user-select: none;
+}
+canvas.map.dragging { cursor: grabbing; }
+.map-tools {
+  position: absolute; top: 10px; right: 10px;
+  display: flex; flex-direction: column; gap: 4px;
+  z-index: 2;
+}
+.map-tools button {
+  width: 36px; height: 36px; padding: 0;
+  font-size: 20px; line-height: 1; font-weight: 600;
+  background: rgba(12,12,14,.78); border-color: var(--line);
 }
 .team .mapwrap, .admin .mapwrap { min-height: 240px; }
 main.admin canvas.map { min-height: 220px; height: 36vh; border-radius: 12px; }

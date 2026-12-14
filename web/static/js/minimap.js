@@ -45,14 +45,15 @@
   }
 
   function spriteH(fit, role) {
-    const s = Math.max(0.4, fit.scale);
-    if (role === "civic") return Math.max(40, Math.min(80, s * 36));
-    if (role === "building" || role === "barracks" || role === "farmstead") return Math.max(28, Math.min(56, s * 24));
-    if (role === "tree") return Math.max(22, Math.min(44, s * 18));
-    if (role === "cavalry") return Math.max(22, Math.min(38, s * 15));
-    if (role === "civilian") return Math.max(16, Math.min(28, s * 12));
-    if (role === "food" || role === "stone" || role === "metal" || role === "rock") return Math.max(16, Math.min(28, s * 12));
-    return Math.max(20, Math.min(36, s * 14));
+    const s = Math.max(0.35, fit.scale);
+    const cap = (k, lo, hi) => Math.max(lo, Math.min(hi, s * k));
+    if (role === "civic") return cap(36, 16, 160);
+    if (role === "building" || role === "barracks" || role === "farmstead") return cap(24, 12, 110);
+    if (role === "tree") return cap(18, 8, 88);
+    if (role === "cavalry") return cap(15, 10, 72);
+    if (role === "civilian") return cap(12, 8, 52);
+    if (role === "food" || role === "stone" || role === "metal" || role === "rock") return cap(12, 7, 48);
+    return cap(14, 9, 64);
   }
 
   function drawGround(cx, fit, size) {
@@ -77,7 +78,7 @@
     cx.stroke();
     cx.save();
     cx.clip();
-    const step = size >= 200 ? 32 : 16;
+    const step = fit.scale >= 3.2 ? 8 : fit.scale >= 1.6 ? 16 : size >= 200 ? 32 : 16;
     cx.strokeStyle = "rgba(255,255,255,0.06)";
     cx.lineWidth = 1;
     for (let i = 0; i <= size; i += step) {
@@ -138,6 +139,203 @@
     cx.drawImage(fog, 0, 0, w, h);
   }
 
+  const cams = new WeakMap();
+
+  function seedCam(cv, size, opts) {
+    let cam = cams.get(cv);
+    if (cam) return cam;
+    const frame = (opts && opts.frame) || "map";
+    const zoom = frame === "civic" ? 2.8 : 1.9;
+    cam = g.defaultCam(size, zoom);
+    cam.user = false;
+    cam.framed = false;
+    cams.set(cv, cam);
+    return cam;
+  }
+
+  function frameOnce(cv, snap, opts) {
+    const cam = cams.get(cv);
+    if (!cam || cam.framed || cam.user) return;
+    const size = Number((snap.map || {}).size) || 320;
+    if ((opts && opts.frame) === "civic") {
+      const civic = (snap.buildings || []).find((b) => g.roleOf(b.kind, b.cls) === "civic") || (snap.buildings || [])[0];
+      if (civic) {
+        cam.focus_x = civic.x;
+        cam.focus_z = civic.z;
+        cam.zoom = 2.8;
+      }
+    } else {
+      cam.focus_x = size / 2;
+      cam.focus_z = size / 2;
+    }
+    cam.framed = true;
+  }
+
+  function localXY(cv, e) {
+    const r = cv.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top, r.width, r.height];
+  }
+
+  function bindMap(cv, getSnap) {
+    if (cv._arenaBound) return;
+    cv._arenaBound = true;
+    const pointers = new Map();
+    let pinching = false;
+    let lastPinch = 0;
+    let lastMid = null;
+    let dragging = false;
+    let lastTap = 0;
+    let didGesture = false;
+
+    function camNow() {
+      return cams.get(cv);
+    }
+    function baseNow() {
+      const r = cv.getBoundingClientRect();
+      const snap = getSnap() || {};
+      const size = Number((snap.map || {}).size) || 320;
+      return g.fittedIso(size, r.width, r.height);
+    }
+    function markUser() {
+      const cam = camNow();
+      if (cam) cam.user = true;
+    }
+
+    cv.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const cam = camNow();
+      if (!cam) return;
+      const [sx, sy, w, h] = localXY(cv, e);
+      const base = baseNow();
+      const zoomWheel = e.ctrlKey || e.metaKey || (!e.deltaX && Math.abs(e.deltaY) >= 40);
+      if (zoomWheel) {
+        const factor = Math.pow(1.0022, -e.deltaY);
+        const next = g.zoomAt(base, cam, w, h, sx, sy, factor);
+        cam.zoom = next.zoom; cam.focus_x = next.focus_x; cam.focus_z = next.focus_z;
+      } else {
+        const next = g.panCam(base, cam, w, h, -e.deltaX, -e.deltaY);
+        cam.zoom = next.zoom; cam.focus_x = next.focus_x; cam.focus_z = next.focus_z;
+      }
+      markUser();
+    }, { passive: false });
+
+    cv.addEventListener("pointerdown", (e) => {
+      if (e.button != null && e.button !== 0) return;
+      cv.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 2) {
+        pinching = true;
+        dragging = false;
+        const pts = [...pointers.values()];
+        lastPinch = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
+        lastMid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+      } else if (pointers.size === 1 && !pinching) {
+        dragging = true;
+        cv.classList.add("dragging");
+      }
+    });
+
+    cv.addEventListener("pointermove", (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const cam = camNow();
+      if (!cam) return;
+      const r = cv.getBoundingClientRect();
+      const base = baseNow();
+      if (pointers.size >= 2) {
+        const pts = [...pointers.values()];
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
+        const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+        if (lastPinch) {
+          const sx = mid.x - r.left, sy = mid.y - r.top;
+          const next = g.zoomAt(base, cam, r.width, r.height, sx, sy, dist / lastPinch);
+          cam.zoom = next.zoom; cam.focus_x = next.focus_x; cam.focus_z = next.focus_z;
+        }
+        if (lastMid) {
+          const panned = g.panCam(baseNow(), cam, r.width, r.height, mid.x - lastMid.x, mid.y - lastMid.y);
+          cam.zoom = panned.zoom; cam.focus_x = panned.focus_x; cam.focus_z = panned.focus_z;
+        }
+        lastPinch = dist;
+        lastMid = mid;
+        didGesture = true;
+        markUser();
+      } else if (dragging && pointers.size === 1) {
+        if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) didGesture = true;
+        const next = g.panCam(base, cam, r.width, r.height, e.movementX, e.movementY);
+        cam.zoom = next.zoom; cam.focus_x = next.focus_x; cam.focus_z = next.focus_z;
+        markUser();
+      }
+    });
+
+    function endPointer(e) {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) {
+        pinching = false;
+        lastPinch = 0;
+        lastMid = null;
+      }
+      if (pointers.size === 0) {
+        dragging = false;
+        cv.classList.remove("dragging");
+        try { cv.releasePointerCapture(e.pointerId); } catch (_) { /* already */ }
+        if (e.pointerType === "touch" && !didGesture) {
+          const now = performance.now();
+          if (now - lastTap < 280) {
+            const cam = camNow();
+            if (cam) {
+              const [sx, sy, w, h] = localXY(cv, e);
+              const next = g.zoomAt(baseNow(), cam, w, h, sx, sy, 1.65);
+              cam.zoom = next.zoom; cam.focus_x = next.focus_x; cam.focus_z = next.focus_z;
+              markUser();
+            }
+            lastTap = 0;
+          } else lastTap = now;
+        }
+        didGesture = false;
+      }
+    }
+    cv.addEventListener("pointerup", endPointer);
+    cv.addEventListener("pointercancel", endPointer);
+    cv.addEventListener("lostpointercapture", (e) => { pointers.delete(e.pointerId); });
+
+    cv.addEventListener("dblclick", (e) => {
+      e.preventDefault();
+      const cam = camNow();
+      if (!cam) return;
+      const [sx, sy, w, h] = localXY(cv, e);
+      const next = g.zoomAt(baseNow(), cam, w, h, sx, sy, 1.65);
+      cam.zoom = next.zoom; cam.focus_x = next.focus_x; cam.focus_z = next.focus_z;
+      markUser();
+    });
+
+    cv.addEventListener("contextmenu", (e) => e.preventDefault());
+    cv.addEventListener("gesturestart", (e) => e.preventDefault());
+    cv.addEventListener("gesturechange", (e) => e.preventDefault());
+
+    const wrap = cv.closest(".mapwrap") || cv.parentElement;
+    if (wrap) {
+      wrap.querySelectorAll("[data-zoom]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.preventDefault();
+          const cam = camNow();
+          if (!cam) return;
+          const r = cv.getBoundingClientRect();
+          const act = btn.getAttribute("data-zoom");
+          if (act === "fit") {
+            const size = Number(((getSnap() || {}).map || {}).size) || 320;
+            const next = g.defaultCam(size, 1);
+            cam.zoom = next.zoom; cam.focus_x = next.focus_x; cam.focus_z = next.focus_z;
+          } else {
+            const factor = act === "in" ? 1.35 : 1 / 1.35;
+            const next = g.zoomAt(baseNow(), cam, r.width, r.height, r.width / 2, r.height / 2, factor);
+            cam.zoom = next.zoom; cam.focus_x = next.focus_x; cam.focus_z = next.focus_z;
+          }
+          markUser();
+        });
+      });
+    }
+  }
+
   g.drawMinimap = function drawMinimap(cv, snap, opts) {
     if (!cv || !snap) return;
     const fog = !!(opts && opts.fog);
@@ -151,7 +349,10 @@
 
     const map = snap.map || {};
     const size = Number(map.size) || 320;
-    const fit = g.fittedIso(size, r.width, r.height);
+    const base = g.fittedIso(size, r.width, r.height);
+    const cam = seedCam(cv, size, opts);
+    frameOnce(cv, snap, opts);
+    const fit = g.camFit(base, cam, r.width, r.height);
     const scenery = map.scenery || [];
 
     cx.fillStyle = "#1A1C18";
@@ -206,6 +407,7 @@
 
   g.loopMinimap = function loopMinimap(canvasId, getSnap, opts) {
     const cv = document.getElementById(canvasId);
+    if (cv) bindMap(cv, getSnap);
     function frame() {
       g.drawMinimap(cv, getSnap(), opts);
       requestAnimationFrame(frame);

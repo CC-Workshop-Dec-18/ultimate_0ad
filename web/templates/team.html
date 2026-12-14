@@ -15,8 +15,13 @@
   </header>
   <main class="team">
     <div class="mapwrap">
-      <canvas class="map" id="map" aria-label="Your map. Fog hides what your units cannot see."></canvas>
-      <p class="map-caption" id="mapcap">Your vision · engine x/z · fog hides the rest</p>
+      <canvas class="map" id="map" aria-label="Your map. Fog hides what your units cannot see. Pinch or scroll to zoom, drag to pan."></canvas>
+      <p class="map-caption" id="mapcap">Pinch or scroll to zoom · drag to pan</p>
+      <div class="map-tools" aria-label="Map zoom">
+        <button type="button" data-zoom="in" title="Zoom in">+</button>
+        <button type="button" data-zoom="out" title="Zoom out">−</button>
+        <button type="button" data-zoom="fit" title="Whole mainland">⛶</button>
+      </div>
       <ul class="legend" id="legend" aria-label="Map legend"></ul>
     </div>
     <aside>

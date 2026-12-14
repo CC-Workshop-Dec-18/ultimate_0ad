@@ -72,3 +72,80 @@ def vision_ellipse(fit: IsoFit, radius: float) -> tuple[float, float]:
     rx = fit.scale * radius * math.sqrt(2.0)
     ry = ISO_Y * fit.scale * radius * math.sqrt(2.0)
     return (rx, ry)
+
+
+ZOOM_MIN = 0.5
+ZOOM_MAX = 14.0
+
+
+@dataclass(frozen=True)
+class IsoCam:
+    """View camera. Engine (x, z) of entities never changes; only the view does."""
+
+    zoom: float
+    focus_x: float
+    focus_z: float
+
+
+def default_cam(map_size: float, zoom: float = 1.0) -> IsoCam:
+    half = float(map_size or 0) / 2.0
+    return IsoCam(zoom=float(zoom), focus_x=half, focus_z=half)
+
+
+def clamp_cam(cam: IsoCam, map_size: float, zmin: float = ZOOM_MIN, zmax: float = ZOOM_MAX) -> IsoCam:
+    size = float(map_size or 0)
+    pad = size * 0.25
+    zoom = min(zmax, max(zmin, float(cam.zoom)))
+    fx = min(size + pad, max(-pad, float(cam.focus_x)))
+    fz = min(size + pad, max(-pad, float(cam.focus_z)))
+    return IsoCam(zoom=zoom, focus_x=fx, focus_z=fz)
+
+
+def cam_fit(base: IsoFit, cam: IsoCam, width: float, height: float) -> IsoFit:
+    """IsoFit for this camera: map focus sits on the canvas centre."""
+    scale = base.scale * float(cam.zoom)
+    ix = (cam.focus_x - cam.focus_z) * ISO_X
+    iy = -(cam.focus_x + cam.focus_z) * ISO_Y
+    return IsoFit(
+        scale=scale,
+        origin_x=width / 2.0 - ix * scale,
+        origin_y=height / 2.0 - iy * scale,
+        map_size=base.map_size,
+    )
+
+
+def zoom_at(
+    base: IsoFit,
+    cam: IsoCam,
+    width: float,
+    height: float,
+    sx: float,
+    sy: float,
+    factor: float,
+    zmin: float = ZOOM_MIN,
+    zmax: float = ZOOM_MAX,
+) -> IsoCam:
+    """Zoom so the engine point under (sx, sy) stays under that pixel."""
+    old = cam_fit(base, cam, width, height)
+    wx, wz = world_xz(old, sx, sy)
+    zoom = min(zmax, max(zmin, cam.zoom * float(factor)))
+    mid = cam_fit(base, IsoCam(zoom, cam.focus_x, cam.focus_z), width, height)
+    sx2, sy2 = screen_xy(mid, wx, wz)
+    panned = IsoFit(mid.scale, mid.origin_x + (sx - sx2), mid.origin_y + (sy - sy2), mid.map_size)
+    fx, fz = world_xz(panned, width / 2.0, height / 2.0)
+    return clamp_cam(IsoCam(zoom, fx, fz), base.map_size, zmin, zmax)
+
+
+def pan_cam(
+    base: IsoFit,
+    cam: IsoCam,
+    width: float,
+    height: float,
+    dx: float,
+    dy: float,
+) -> IsoCam:
+    """Pan in screen pixels. The map follows the pointer (Apple Maps drag)."""
+    fit = cam_fit(base, cam, width, height)
+    panned = IsoFit(fit.scale, fit.origin_x + dx, fit.origin_y + dy, fit.map_size)
+    fx, fz = world_xz(panned, width / 2.0, height / 2.0)
+    return clamp_cam(IsoCam(cam.zoom, fx, fz), base.map_size)
