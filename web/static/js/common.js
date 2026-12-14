@@ -64,6 +64,7 @@
     return "";
   }
   function kfKey(e) {
+    if (e && e.id) return String(e.id);
     return (e.t || 0) + ":" + e.kind + ":" + e.text;
   }
   function kfWord(alias, blob) {
@@ -99,6 +100,7 @@
       const kind = kfKind(raw) || fallbackKind || "";
       if (kind !== "kill" && kind !== "reject" && kind !== "victory") return;
       const row = {
+        id: raw.id || "",
         t: Number(raw.t) || 0,
         kind,
         text: g.pluralSoldiers(String(raw.text)),

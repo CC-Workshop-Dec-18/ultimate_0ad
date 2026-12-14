@@ -67,6 +67,10 @@ def test_killfeed_is_stacked_rare_events_not_a_marquee():
     assert 'id="ticker"' not in html
     assert "function killfeedItems" in js
     assert "function killfeed(s)" in js
+    kf_key = js.split("function kfKey", 1)[1].split("function", 1)[0]
+    assert "e.id" in kf_key
+    add_fn = js.split("function killfeedItems", 1)[1].split("function paintNames", 1)[0]
+    assert "id: raw.id" in add_fn
     assert "tickerLines" not in js
     assert "translateX(-50%)" not in css
     assert "#ticker-track" not in css

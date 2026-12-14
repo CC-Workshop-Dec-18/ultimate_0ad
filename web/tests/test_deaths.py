@@ -1621,3 +1621,202 @@ def test_kill_ledger_permutes_row_order_on_every_surface():
         logged = kill_log_counts(teams, kills, None)
         for pid, n in engine.items():
             assert logged[pid].killed == n
+
+
+def test_remainder_row_keeps_first_emission_t(settings):
+    """E1: unmatched blank is stamped once and never restamped while the gap is unchanged."""
+    store = Store(settings)
+    alpha_u = [_unit(1 + i, 10, 10) for i in range(3)]
+    beta_u = [_unit(20 + i, 40, 40) for i in range(3)]
+    gamma_u = [_unit(30 + i, 90, 90) for i in range(3)]
+
+    def teams(bk=0):
+        return [
+            _team(1, "alpha", "Alpha", alpha_u, stats=_st()),
+            _team(2, "beta", "Beta", beta_u, stats=_st(killed=bk)),
+            _team(3, "gamma", "Gamma", gamma_u, stats=_st()),
+        ]
+
+    store.apply_snap(_snap(teams(), t=10))
+    store.apply_snap(_snap(teams(bk=4), t=20, kills=[]))
+    first = spectator_state(store.full)
+    rows = [k for k in first.kills if k.text == "Beta killed 4 soldiers"]
+    assert len(rows) == 1
+    stamp = rows[0].t
+    assert stamp == 20
+    key = (rows[0].t, rows[0].text, getattr(rows[0], "id", None) or rows[0].model_dump().get("id"))
+    for later in (20.5, 21, 25, 40):
+        store.apply_snap(_snap(teams(bk=4), t=later, kills=[]))
+        spec = spectator_state(store.full)
+        same = [k for k in spec.kills if k.text == "Beta killed 4 soldiers"]
+        assert len(same) == 1, (later, spec.kills)
+        assert same[0].t == stamp
+        blob = same[0].model_dump() if hasattr(same[0], "model_dump") else dict(same[0])
+        assert (same[0].t, same[0].text, blob.get("id")) == key
+        _assert_kill_surfaces(store, {2: 4})
+    store.apply_snap(_snap(teams(bk=7), t=45, kills=[]))
+    spec = spectator_state(store.full)
+    texts = {(k.t, k.text) for k in spec.kills if "Beta killed" in (k.text or "")}
+    assert (20, "Beta killed 4 soldiers") in texts
+    assert (45, "Beta killed 3 soldiers") in texts
+    _assert_kill_surfaces(store, {2: 7})
+
+
+def test_identical_text_kills_at_distinct_t_are_kept(settings):
+    """E2: two real 'Beta killed 1 Gamma soldier' lines 1s apart are two events, not one."""
+    store = Store(settings)
+    alpha_u = [_unit(1, 10, 10)]
+    beta_u = [_unit(20, 40, 40)]
+    gamma_u = [_unit(30 + i, 90, 90) for i in range(4)]
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "alpha", "Alpha", alpha_u, stats=_st()),
+                _team(2, "beta", "Beta", beta_u, stats=_st()),
+                _team(3, "gamma", "Gamma", gamma_u, stats=_st()),
+            ],
+            t=10,
+        )
+    )
+    lines = []
+    for i in range(2):
+        lines.append(
+            {
+                "t": 20.0 + i,
+                "killer": "beta",
+                "victim": "gamma",
+                "text": "Beta killed 1 Gamma soldier",
+            }
+        )
+        store.apply_snap(
+            _snap(
+                [
+                    _team(1, "alpha", "Alpha", alpha_u, stats=_st()),
+                    _team(2, "beta", "Beta", beta_u, stats=_st(killed=i + 1)),
+                    _team(3, "gamma", "Gamma", gamma_u, stats=_st(lost=i + 1)),
+                ],
+                t=20.0 + i,
+                kills=list(lines),
+            )
+        )
+    spec = spectator_state(store.full)
+    named = [k for k in spec.kills if k.text == "Beta killed 1 Gamma soldier"]
+    assert len(named) == 2
+    assert {round(k.t, 1) for k in named} == {20.0, 21.0}
+    _assert_kill_surfaces(store, {2: 2})
+
+    store = Store(settings)
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "alpha", "Alpha", alpha_u, stats=_st()),
+                _team(2, "beta", "Beta", beta_u, stats=_st()),
+                _team(3, "gamma", "Gamma", gamma_u, stats=_st()),
+            ],
+            t=10,
+        )
+    )
+    many = []
+    for i in range(60):
+        many.append(
+            {
+                "t": 20.0 + i,
+                "killer": "beta",
+                "victim": "gamma",
+                "text": "Beta killed 1 Gamma soldier",
+            }
+        )
+        store.apply_snap(
+            _snap(
+                [
+                    _team(1, "alpha", "Alpha", alpha_u, stats=_st()),
+                    _team(2, "beta", "Beta", beta_u, stats=_st(killed=i + 1)),
+                    _team(3, "gamma", "Gamma", gamma_u, stats=_st(lost=i + 1)),
+                ],
+                t=20.0 + i,
+                kills=list(many),
+            )
+        )
+    spec = spectator_state(store.full)
+    named = [k for k in spec.kills if k.text == "Beta killed 1 Gamma soldier"]
+    # 40-row cap on kills; events keep the full log.
+    assert len(named) == 40
+    ev = [
+        e
+        for e in spec.events
+        if (getattr(e, "kind", None) == "kill" or (isinstance(e, dict) and e.get("kind") == "kill"))
+        and "Beta killed 1 Gamma soldier" in str(getattr(e, "text", None) or (e.get("text") if isinstance(e, dict) else ""))
+    ]
+    assert len(ev) == 60
+    assert not any(k.text == "Beta killed 30 soldiers" for k in spec.kills)
+
+
+def test_text_only_runner_line_counts_once(settings):
+    """E3: a kill line with only text is not duplicated on spectator or the victim's page."""
+    store = Store(settings)
+    alpha_u = [_unit(1, 10, 10)]
+    beta_u = [_unit(20, 40, 40)]
+    gamma_u = [_unit(30 + i, 90, 90) for i in range(3)]
+    start = [
+        _team(1, "alpha", "Alpha", alpha_u, stats=_st()),
+        _team(2, "beta", "Beta", beta_u, stats=_st()),
+        _team(3, "gamma", "Gamma", gamma_u, stats=_st()),
+    ]
+    store.apply_snap(_snap(start, t=18))
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "alpha", "Alpha", alpha_u, stats=_st()),
+                _team(2, "beta", "Beta", beta_u, stats=_st(killed=3)),
+                _team(3, "gamma", "Gamma", [], pop=0, stats=_st(lost=3)),
+            ],
+            t=20,
+            kills=[],
+            feed=[{"t": 19.5, "kind": "kill", "text": "Beta killed 3 Gamma soldiers"}],
+        )
+    )
+    spec = spectator_state(store.full)
+    named = [k for k in spec.kills if "Beta killed 3 Gamma" in (k.text or "")]
+    assert len(named) == 1
+    feed_named = [e for e in spec.feed if "Beta killed 3 Gamma" in (e.text or "")]
+    assert len(feed_named) == 1
+    _assert_kill_surfaces(store, {2: 3})
+    gamma = team_state(store.full, 3)
+    g_named = [k for k in gamma.kills if "Beta killed 3 Gamma" in (k.text or "")]
+    assert len(g_named) == 1
+    g_feed = [e for e in gamma.feed if "Beta killed 3 Gamma" in (e.text or "")]
+    assert len(g_feed) == 1
+    alpha = team_state(store.full, 1)
+    assert not any("Beta killed" in (k.text or "") for k in alpha.kills)
+
+
+def test_kill_row_dom_key_stable_across_ticks(settings):
+    """Unabsorbed rows keep t, text, and id so kfKey does not churn every snapshot."""
+    store = Store(settings)
+    alpha_u = [_unit(1, 10, 10)]
+    beta_u = [_unit(20, 40, 40)]
+    gamma_u = [_unit(30, 90, 90)]
+    teams0 = [
+        _team(1, "alpha", "Alpha", alpha_u, stats=_st()),
+        _team(2, "beta", "Beta", beta_u, stats=_st()),
+        _team(3, "gamma", "Gamma", gamma_u, stats=_st()),
+    ]
+    store.apply_snap(_snap(teams0, t=10))
+    later = [
+        _team(1, "alpha", "Alpha", alpha_u, stats=_st()),
+        _team(2, "beta", "Beta", beta_u, stats=_st(killed=4)),
+        _team(3, "gamma", "Gamma", gamma_u, stats=_st()),
+    ]
+    store.apply_snap(_snap(later, t=20, kills=[]))
+    spec = spectator_state(store.full)
+    row = next(k for k in spec.kills if k.text == "Beta killed 4 soldiers")
+    blob = row.model_dump()
+    key = (blob.get("id"), row.t, row.text)
+    assert blob.get("id")
+    for t in (20.2, 21, 30):
+        store.apply_snap(_snap(later, t=t, kills=[]))
+        spec = spectator_state(store.full)
+        again = next(k for k in spec.kills if "Beta killed 4" in (k.text or ""))
+        again_blob = again.model_dump()
+        assert (again_blob.get("id"), again.t, again.text) == key
+        assert again.text == "Beta killed 4 soldiers"
