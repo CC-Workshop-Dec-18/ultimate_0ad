@@ -1,0 +1,28 @@
+{
+  "winner_team": "rome",
+  "tick_times": [0.0, 10.0, 20.0],
+  "event_texts": [
+    "match A started",
+    "rome: starter_rush loaded",
+    "cart: starter_turtle loaded",
+    "PR 12 merged",
+    "ARENA-7 in progress",
+    "lost 4 swordsmen near (380, 410)",
+    "rome declared enemy on cart",
+    "cart capital destroyed",
+    "match ended"
+  ],
+  "events_on_first_tick": [
+    "match A started",
+    "rome: starter_rush loaded",
+    "cart: starter_turtle loaded"
+  ],
+  "rome_last_pop": 28,
+  "rome_last_phase": "town",
+  "cart_last_state": "defeated",
+  "cart_last_units": 0,
+  "spectator_teams": ["cart", "rome"],
+  "engine_replay_files": ["commands.txt", "metadata.json"],
+  "prs": [12],
+  "issues": ["ARENA-7"]
+}
