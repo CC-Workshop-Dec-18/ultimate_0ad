@@ -753,6 +753,54 @@ def kills_from_counts(
     return out
 
 
+def _kill_pair(row: Mapping[str, Any]) -> tuple[str, str]:
+    return (str(row.get("killer") or "").lower(), str(row.get("victim") or "").lower())
+
+
+def near_kill_row(
+    existing: list[Mapping[str, Any]] | None,
+    row: Mapping[str, Any],
+    *,
+    window: float = HOLD_SECONDS,
+) -> Mapping[str, Any] | None:
+    """A named kill of the same killer/victim in an adjacent tick, if any."""
+    if is_loss_line(str(row.get("text") or "")):
+        return None
+    pair = _kill_pair(row)
+    if not pair[0] and not pair[1]:
+        return None
+    t = parse_t(row.get("t"))
+    n = _count_in_text(str(row.get("text") or ""))
+    for k in existing or []:
+        if is_loss_line(str(k.get("text") or "")):
+            continue
+        if _kill_pair(k) != pair:
+            continue
+        if abs(parse_t(k.get("t")) - t) > window + 1e-6:
+            continue
+        if n > _count_in_text(str(k.get("text") or "")):
+            continue
+        return k
+    return None
+
+
+def union_kills(
+    base: list[Mapping[str, Any]] | None,
+    extra: list[Mapping[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    """Keep persisted fill/derived rows when the runner sends its own kills list."""
+    out = [dict(k) for k in (base or [])]
+    seen = {(k.get("text"), parse_t(k.get("t"))) for k in out}
+    for k in extra or []:
+        row = dict(k)
+        key = (row.get("text"), parse_t(row.get("t")))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(row)
+    return out
+
+
 def merge_kills(
     existing: list[Mapping[str, Any]] | None,
     events: tuple[DeathEvent, ...] | list[DeathEvent],
@@ -773,19 +821,13 @@ def merge_kills(
 
     kept = [_row(k) for k in (existing or [])]
     seen = {(k.get("text"), parse_t(k.get("t"))) for k in kept}
-    same_tick = {
-        (str(k.get("killer") or "").lower(), str(k.get("victim") or "").lower())
-        for k in kept
-        if abs(parse_t(k.get("t")) - t) < 0.05 and not is_loss_line(str(k.get("text") or ""))
-    }
     out = list(kept)
     for k in extra:
         row = _row(k)
         key = (row.get("text"), parse_t(row.get("t")))
         if key in seen:
             continue
-        pair = (str(row.get("killer") or "").lower(), str(row.get("victim") or "").lower())
-        if (pair[0] or pair[1]) and pair in same_tick and not is_loss_line(str(row.get("text") or "")):
+        if near_kill_row(out, row):
             continue
         seen.add(key)
         out.insert(0, row)
@@ -796,13 +838,16 @@ def fill_kill_gaps(
     kills: list[Mapping[str, Any]] | None,
     teams: list[Mapping[str, Any]],
     t: float,
-) -> list[dict[str, Any]]:
-    """Add a row for engine kill-stat N that is not yet in the named feed."""
+    *,
+    covered: Mapping[int, int] | None = None,
+    derived: Mapping[int, int] | None = None,
+) -> tuple[list[dict[str, Any]], dict[int, int]]:
+    """Emit only the engine-stat delta not yet on the feed. Never invent a victim."""
     out = [dict(k) for k in (kills or [])]
     engine = engine_kill_stats(teams)
-    if not any(n > 0 for n in engine.values()):
-        return out
     logged = kill_log_counts(teams, out, None)
+    prev = {int(pid): int(n) for pid, n in (covered or {}).items()}
+    extra_n = {int(pid): int(n) for pid, n in (derived or {}).items()}
     names: dict[int, tuple[str, str]] = {}
     for team in teams:
         try:
@@ -810,28 +855,27 @@ def fill_kill_gaps(
         except (KeyError, TypeError, ValueError):
             continue
         names[pid] = (str(team.get("team") or ""), str(team.get("name") or team.get("team") or "Unknown"))
-    living = living_player_ids(teams, living_units(list(teams)))
+    nxt = dict(prev)
+    if not any(n > 0 for n in engine.values()):
+        return out, nxt
     for pid, n in sorted(engine.items()):
-        have = logged.get(pid, DeathCounts()).killed
+        have = max(int(prev.get(pid, 0)) + int(extra_n.get(pid, 0)), logged.get(pid, DeathCounts()).killed)
         gap = int(n) - have
-        if gap <= 0:
-            continue
-        ks, kn = names.get(pid, ("", "Someone"))
-        others = [p for p in living if p != pid]
-        vs, vn = ("", "")
-        if len(others) == 1:
-            vs, vn = names.get(others[0], ("", ""))
-        out.insert(
-            0,
-            {
-                "t": t,
-                "killer": ks,
-                "victim": vs,
-                "player": pid,
-                "text": f"{kn} killed {soldiers_phrase(gap, vn)}" if vn else f"{kn} killed {soldiers_phrase(gap)}",
-            },
-        )
-    return drop_superseded_losses(out)
+        if gap > 0:
+            ks, kn = names.get(pid, ("", "Someone"))
+            out.insert(
+                0,
+                {
+                    "t": t,
+                    "killer": ks,
+                    "victim": "",
+                    "player": pid,
+                    "text": f"{kn} killed {soldiers_phrase(gap)}",
+                },
+            )
+            have += gap
+        nxt[pid] = max(have, int(n))
+    return drop_superseded_losses(out), nxt
 
 
 def book_to_json(book: DeathBook) -> dict[str, Any]:

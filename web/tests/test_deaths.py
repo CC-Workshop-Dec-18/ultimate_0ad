@@ -1013,3 +1013,167 @@ def test_multi_snapshot_fight_feed_units_equal_engine(settings):
     gaul_log = kill_log_counts(teams, [k.model_dump() for k in gaul.kills], None)
     assert gaul_log[2].killed == 16
     assert gaul_log[1].killed == 8
+
+
+def _dump_rows(rows):
+    out = []
+    for row in rows:
+        out.append(row.model_dump() if hasattr(row, "model_dump") else dict(row))
+    return out
+
+
+def test_fill_delta_not_cumulative_when_runner_omits_fills(settings):
+    """D1: incoming kills without fill rows must not re-emit the whole engine total."""
+    store = Store(settings)
+    alpha_u = [_unit(1 + i, 10, 10) for i in range(4)]
+    beta_u = [_unit(20 + i, 40, 40) for i in range(4)]
+    gamma_u = [_unit(30 + i, 90, 90) for i in range(4)]
+    teams0 = [
+        _team(1, "alpha", "Alpha", alpha_u, stats=_st()),
+        _team(2, "beta", "Beta", beta_u, stats=_st()),
+        _team(3, "gamma", "Gamma", gamma_u, stats=_st()),
+    ]
+    store.apply_snap(_snap(teams0, t=10, kills=[]))
+    later = [
+        _team(1, "alpha", "Alpha", alpha_u, stats=_st()),
+        _team(2, "beta", "Beta", beta_u, stats=_st(killed=4)),
+        _team(3, "gamma", "Gamma", gamma_u, stats=_st()),
+    ]
+    for i in range(6):
+        store.apply_snap(_snap(later, t=12.0 + i, kills=[]))
+    spec = spectator_state(store.full)
+    logged = kill_log_counts(later, _dump_rows(spec.kills), None)
+    feed_logged = kill_log_counts(later, None, _dump_rows(spec.feed))
+    assert logged[2].killed == 4
+    assert feed_logged[2].killed == 4
+    texts = [k.text for k in spec.kills if "killed" in (k.text or "").lower()]
+    assert len(texts) == 1
+    alpha = team_state(store.full, 1)
+    assert not any("Alpha" in (k.text or "") and "killed" in (k.text or "").lower() for k in alpha.kills)
+    assert not any((k.victim or "").lower() == "alpha" for k in alpha.kills)
+
+
+def test_runner_line_and_derived_death_on_adjacent_ticks_count_once(settings):
+    """D2: runner t=19.5 and vanish at t=20 must not sum to 6."""
+    store = Store(settings)
+    alpha_u = [_unit(1 + i, 10, 10) for i in range(3)]
+    beta_u = [_unit(20 + i, 40, 40) for i in range(3)]
+    gamma_u = [_unit(30 + i, 90, 90) for i in range(3)]
+    start = [
+        _team(1, "alpha", "Alpha", alpha_u, stats=_st()),
+        _team(2, "beta", "Beta", beta_u, stats=_st()),
+        _team(3, "gamma", "Gamma", gamma_u, stats=_st()),
+    ]
+    store.apply_snap(_snap(start, t=18))
+    store.apply_snap(
+        _snap(
+            start,
+            t=19.5,
+            kills=[{"t": 19.5, "killer": "beta", "victim": "gamma", "text": "Beta killed 3 Gamma soldiers"}],
+        )
+    )
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "alpha", "Alpha", alpha_u, stats=_st()),
+                _team(2, "beta", "Beta", beta_u, stats=_st(killed=3)),
+                _team(3, "gamma", "Gamma", [], pop=0, stats=_st(lost=3)),
+            ],
+            t=20,
+            kills=[{"t": 19.5, "killer": "beta", "victim": "gamma", "text": "Beta killed 3 Gamma soldiers"}],
+        )
+    )
+    spec = spectator_state(store.full)
+    teams = store.full["teams"]
+    assert kill_log_counts(teams, _dump_rows(spec.kills), None)[2].killed == 3
+    assert kill_log_counts(teams, None, _dump_rows(spec.feed))[2].killed == 3
+    named = [e.text for e in spec.feed if "Beta killed" in (e.text or "")]
+    assert named.count("Beta killed 3 Gamma soldiers") == 1
+    ev = [e for e in spec.events if getattr(e, "kind", None) == "kill" or (isinstance(e, dict) and e.get("kind") == "kill")]
+    ev_logged = kill_log_counts(
+        teams,
+        [
+            {
+                "text": e.text if hasattr(e, "text") else e.get("text"),
+                "killer": (getattr(e, "team", None) or (e.get("team") if isinstance(e, dict) else None) or (e.get("killer") if isinstance(e, dict) else None)),
+                "victim": ((dict(getattr(e, "data", ())) or {}).get("victim") if not isinstance(e, dict) else (e.get("data") or {}).get("victim")),
+            }
+            for e in ev
+        ],
+        None,
+    )
+    assert ev_logged[2].killed == 3
+
+
+def test_fill_does_not_name_uninvolved_team_as_victim(settings):
+    """L1: gap fill must not say Beta killed Alpha when Alpha lost nothing."""
+    store = Store(settings)
+    alpha_u = [_unit(1 + i, 10, 10) for i in range(3)]
+    beta_u = [_unit(20 + i, 40, 40) for i in range(3)]
+    gamma_u = [_unit(30 + i, 90, 90) for i in range(3)]
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "alpha", "Alpha", alpha_u, stats=_st()),
+                _team(2, "beta", "Beta", beta_u, stats=_st()),
+                _team(3, "gamma", "Gamma", gamma_u, stats=_st()),
+            ],
+            t=10,
+        )
+    )
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "alpha", "Alpha", alpha_u, stats=_st()),
+                _team(2, "beta", "Beta", beta_u, stats=_st(killed=5)),
+                _team(3, "gamma", "Gamma", [], pop=0, stats=_st(lost=3)),
+            ],
+            t=20,
+            kills=[{"t": 19.5, "killer": "beta", "victim": "gamma", "text": "Beta killed 3 Gamma soldiers"}],
+        )
+    )
+    spec = spectator_state(store.full)
+    teams = store.full["teams"]
+    assert kill_log_counts(teams, _dump_rows(spec.kills), None)[2].killed == 5
+    assert kill_log_counts(teams, None, _dump_rows(spec.feed))[2].killed == 5
+    alpha = team_state(store.full, 1)
+    blob = " ".join(k.text for k in alpha.kills) + " " + " ".join(e.text for e in alpha.feed)
+    assert "killed 2 Alpha" not in blob
+    assert "killed 5 Alpha" not in blob
+    assert not any((k.victim or "").lower() == "alpha" for k in alpha.kills)
+    assert all((k.victim or "").lower() != "alpha" for k in alpha.kills)
+    beta = team_state(store.full, 2)
+    assert any("Beta killed" in (k.text or "") for k in beta.kills)
+
+
+def test_fake_many_snaps_feed_units_equal_engine(settings):
+    """Live fake: many ticks, feed units == engine for every team, no false victims."""
+    from web.fake import FakeMatch
+    from web.store import ControlBus
+
+    match = FakeMatch(settings, ControlBus(), seed=7)
+    store = Store(settings)
+    for _ in range(60):
+        match.tick()
+        store.apply_snap(match.snapshot())
+    spec = spectator_state(store.full)
+    teams = store.full["teams"]
+    engine = {int(t["player"]): int((t.get("stats") or {}).get("enemyUnitsKilled") or 0) for t in teams}
+    logged = kill_log_counts(teams, _dump_rows(spec.kills), None)
+    feed_logged = kill_log_counts(teams, None, _dump_rows(spec.feed))
+    for pid, n in engine.items():
+        assert (logged.get(pid) or DeathCounts()).killed == n
+        assert (feed_logged.get(pid) or DeathCounts()).killed == n
+    for t in teams:
+        view = team_state(store.full, int(t["player"]))
+        lost = int((t.get("stats") or {}).get("unitsLost") or 0)
+        aliases = {str(t.get("team") or "").lower(), str(t.get("name") or "").lower()}
+        aliases.discard("")
+        if lost:
+            continue
+        for row in list(view.kills) + list(view.feed):
+            vic = str(getattr(row, "victim", None) or (row.get("victim") if isinstance(row, dict) else "") or "").lower()
+            assert vic not in aliases
+            text = str(getattr(row, "text", None) or (row.get("text") if isinstance(row, dict) else "") or "")
+            if "killed" in text.lower() and vic in aliases:
+                raise AssertionError(text)

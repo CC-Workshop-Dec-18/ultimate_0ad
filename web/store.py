@@ -17,10 +17,13 @@ from web.deaths import (
     book_to_json,
     fix_soldier_plural,
     is_placeholder_match,
+    kill_log_counts,
     kills_from_counts,
+    kills_from_events,
     match_id_of,
     merge_kills,
     fill_kill_gaps,
+    union_kills,
     new_sim,
     recase_team_names,
     rewrite_unknown_kill,
@@ -76,6 +79,7 @@ class Store:
         self.deaths = self._load_deaths()
         self.chronicle = EventBook()
         self.fog = FogBook()
+        self._kill_covered: dict[int, int] = {}
 
     def player_keys(self) -> dict[int, str]:
         return {r.player: r.key for r in self.settings.keys.values() if r.role == "team" and r.player is not None}
@@ -141,6 +145,7 @@ class Store:
             self._persisted_kills = []
             self.chronicle = EventBook()
             self.fog = FogBook()
+            self._kill_covered = {}
             if clock > 0:
                 snap["t"] = clock
             else:
@@ -347,6 +352,7 @@ class Store:
             self._persisted_kills = []
             self.chronicle = EventBook()
             self.fog = FogBook()
+            self._kill_covered = {}
         out = dict(snap)
         self.fog = with_fog(self.fog, out)
         out[FOG_KEY] = fog_to_json(self.fog)
@@ -358,14 +364,33 @@ class Store:
         map_size = float((out.get("map") or {}).get("size") or out.get("mapSize") or 320)
         ranked = overlay_stats(teams, self.deaths, kills=out.get("kills"), feed=out.get("feed"))
         out["teams"] = overlay_control(ranked, map_size)
-        incoming = list(out.get("kills") or ([] if reset else self._persisted_kills))
+        incoming = list(out.get("kills") or [])
         if reset:
             incoming = [k for k in incoming if float(k.get("t") or 0) + 0.05 >= t]
+            self._kill_covered = {}
+        elif self._persisted_kills:
+            incoming = union_kills(self._persisted_kills, incoming)
+        elif not incoming:
+            incoming = list(self._persisted_kills)
         kills = merge_kills(incoming, self.deaths.last_events, out["teams"], t)
         if not any(str(k.get("text") or "").strip() for k in kills):
             kills = kills_from_counts(self.deaths, out["teams"], t)
         if not self.deaths.pending:
-            kills = fill_kill_gaps(kills, out["teams"], t)
+            derived = {
+                pid: c.killed
+                for pid, c in kill_log_counts(
+                    out["teams"],
+                    kills_from_events(self.deaths.last_events, out["teams"], t),
+                    None,
+                ).items()
+            }
+            kills, self._kill_covered = fill_kill_gaps(
+                kills,
+                out["teams"],
+                t,
+                covered=self._kill_covered,
+                derived=derived,
+            )
         if kills:
             self._persisted_kills = kills[:40]
         else:
