@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from web.submissions import DEFAULT_POLICY, SubmitPolicy
+
 
 WEB_HOST = os.environ.get("ARENA_WEB_HOST", "127.0.0.1")
 WEB_PORT = int(os.environ.get("ARENA_WEB_PORT", "8000"))
@@ -133,6 +135,13 @@ def default_keys_file() -> Path:
     return Path(__file__).resolve().parent / ".local-keys.json"
 
 
+def default_league_dir() -> Path:
+    env = os.environ.get("ARENA_LEAGUE_DIR", "").strip()
+    if env:
+        return Path(env)
+    return Path(__file__).resolve().parent.parent / "league"
+
+
 def default_deaths_file() -> Path:
     env = os.environ.get("ARENA_DEATHS_FILE", "").strip()
     if env:
@@ -150,3 +159,5 @@ class Settings:
     fake_mode: str = FAKE_MODE
     keys: dict[str, KeyRecord] = field(default_factory=mint_keys)
     match_id: str = os.environ.get("ARENA_MATCH", "A")
+    league_dir: Path = field(default_factory=default_league_dir)
+    submit_policy: SubmitPolicy = DEFAULT_POLICY
