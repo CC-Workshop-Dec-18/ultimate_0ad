@@ -152,6 +152,11 @@
       const fresh = prev.size && !prev.has(kfKey(e)) ? " fresh" : "";
       return `<li class="kf${fresh}" style="--c:${c}">${kfIcon(e.kind)}<span class="kf-time">${fmt(e.t)}</span><span>${paintNames(e.text, teams)}</span></li>`;
     }).join("");
+    if (el.clientHeight > 0) {
+      while (el.lastElementChild && el.scrollHeight > el.clientHeight + 1) {
+        el.removeChild(el.lastElementChild);
+      }
+    }
     el.dataset.kfSeen = items.map(kfKey).join("\n");
   };
 

@@ -186,8 +186,11 @@ def test_js_clock_uses_game_time():
     assert "running" not in bits
     assert "status" not in bits
     assert "run_id" in bits
+    assert "d.match ||" not in bits
     assert 'd.match || "A"' not in spec
     assert '"match "' not in bits
+    assert "minted" in bits
+    assert "d.match_id" in bits
     team = (root / "static/js/team.js").read_text()
     assert "fmt(gameTime(d))" in team
     admin = (root / "static/js/admin.js").read_text()

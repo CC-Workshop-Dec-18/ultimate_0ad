@@ -21,8 +21,12 @@ from web.deaths import (
     match_id_of,
     merge_kills,
     new_sim,
+    recase_team_names,
     rewrite_unknown_kill,
+    runner_run_id,
     soldiers_phrase,
+    display_team_name,
+    drop_superseded_losses,
     overlay_stats,
     parse_t,
     sim_t,
@@ -209,26 +213,28 @@ class Store:
         feed_item: dict[str, Any] = {"t": t, "kind": kind, "text": text, "player": player, "team": team}
         if kind in ("kill", "killed") or ev.get("killer"):
             feed_item["kind"] = "kill"
-            text = rewrite_unknown_kill(text)
+            teams = list(full.get("teams") or [])
+            text = recase_team_names(rewrite_unknown_kill(text), teams)
             killer_name = str(ev.get("killer") or team or "").strip()
             if killer_name.lower() in ("unknown", "someone"):
                 killer_name = ""
+            victim_name = display_team_name(teams, str(ev.get("victim") or ""))
             if not text:
                 if killer_name:
-                    text = f"{killer_name} killed {ev.get('victim') or 'a soldier'}"
+                    text = f"{killer_name} killed {soldiers_phrase(1, victim_name or 'a soldier')}"
                 else:
-                    text = f"{soldiers_phrase(1, str(ev.get('victim') or ''))} lost"
+                    text = f"{soldiers_phrase(1, victim_name)} lost"
             feed_item["text"] = text
             kill = {
                 "t": t,
                 "killer": killer_name,
-                "victim": str(ev.get("victim") or ""),
+                "victim": victim_name or str(ev.get("victim") or ""),
                 "text": text,
                 "player": player,
                 "team": team,
             }
             rest = [k for k in (full.get("kills") or []) if k.get("text") != kill["text"] or k.get("t") != t]
-            full["kills"] = [kill, *rest][:40]
+            full["kills"] = drop_superseded_losses([kill, *rest])[:40]
         if (
             kind in ("reject", "rejected")
             or ev.get("rejected")
@@ -260,7 +266,7 @@ class Store:
             e for e in (full.get("feed") or []) if (e.get("t"), e.get("text")) != (feed_item["t"], feed_item["text"])
         ]
         if feed_item.get("text"):
-            full["feed"] = [feed_item, *rest_feed][:120]
+            full["feed"] = drop_superseded_losses([feed_item, *rest_feed])[:120]
         if full.get("kills"):
             self._persisted_kills = list(full["kills"])[:40]
         return self.apply_snap(full)
@@ -332,8 +338,11 @@ class Store:
             self._persisted_kills = []
             self.chronicle = EventBook()
         out = dict(snap)
-        if self.deaths.match and not is_placeholder_match(self.deaths.match):
-            out["run_id"] = self.deaths.match
+        rid = runner_run_id(snap)
+        if rid:
+            out["run_id"] = rid
+        else:
+            out.pop("run_id", None)
         map_size = float((out.get("map") or {}).get("size") or out.get("mapSize") or 320)
         ranked = overlay_stats(teams, self.deaths, kills=out.get("kills"), feed=out.get("feed"))
         out["teams"] = overlay_control(ranked, map_size)
@@ -378,7 +387,10 @@ class Store:
             feed.append(e)
         if reset:
             feed = [e for e in feed if float(e.get("t") or 0) + 0.05 >= t]
-        out["feed"] = feed[:120]
+        out["feed"] = drop_superseded_losses(feed)[:120]
+        out["kills"] = drop_superseded_losses(list(out.get("kills") or []))[:40]
+        if out.get("kills"):
+            self._persisted_kills = list(out["kills"])[:40]
         from web.rejects import all_rejects, reject_to_json
 
         errs = [reject_to_json(r) for r in all_rejects(out).rejects]

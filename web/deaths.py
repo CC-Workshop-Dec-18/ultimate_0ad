@@ -19,6 +19,9 @@ _COUNT_RE = re.compile(r"(\d+)")
 _SOLDIER_TEAM = re.compile(r"(\d+)\s+(\S+)\s+soldier\(s\)", re.I)
 _SOLDIER_BARE = re.compile(r"(\d+)\s+soldier\(s\)", re.I)
 _UNKNOWN_KILL = re.compile(r"^\s*unknown\s+killed\s+(.+?)\s*$", re.I)
+_LOST_LINE = re.compile(r"^(\d+)\s+(?:(.+?)\s+)?soldiers?\s+lost\s*$", re.I)
+_KILLED_VICTIM = re.compile(r"killed\s+(\d+)\s+(?:(.+?)\s+)?soldiers?\s*$", re.I)
+_MINTED_HEX = re.compile(r"^[0-9a-f]{8,14}$", re.I)
 STEP_SECONDS = 0.2
 HOLD_SNAPS = 1
 HOLD_SECONDS = 1.5
@@ -29,15 +32,24 @@ def is_placeholder_match(match: str | None) -> bool:
     return str(match or "").strip().lower() in PLACEHOLDER_MATCH
 
 
-def match_id_of(snap: Mapping[str, Any] | None) -> str:
-    """Runner run/session id when present. Bare 'A' is a placeholder, not a match."""
+def runner_run_id(snap: Mapping[str, Any] | None) -> str:
+    """Id the runner named. Minted hex fragments and placeholder 'A' are not shown."""
     snap = snap or {}
     for key in ("match_id", "run_id", "game_id", "session", "matchId", "runId"):
         v = str(snap.get(key) or "").strip()
-        if v and not is_placeholder_match(v):
+        if v and not is_placeholder_match(v) and not _MINTED_HEX.match(v):
             return v
+    return ""
+
+
+def match_id_of(snap: Mapping[str, Any] | None) -> str:
+    """Runner run/session id when present. Bare 'A' is a placeholder, not a match."""
+    snap = snap or {}
+    v = runner_run_id(snap)
+    if v:
+        return v
     v = str(snap.get("match") or "").strip()
-    if v and not is_placeholder_match(v):
+    if v and not is_placeholder_match(v) and not _MINTED_HEX.match(v):
         return v
     return ""
 
@@ -49,10 +61,54 @@ def fresh_match_id(raw: str | None = None) -> str:
     return uuid.uuid4().hex[:12]
 
 
+def title_team(who: str) -> str:
+    """Display casing for a team slug ('beta' → 'Beta'). Leaves 'Gaul' alone."""
+    s = str(who or "").strip()
+    if not s or s.lower() in ("a soldier", "soldier", "soldiers", "someone", "unknown"):
+        return ""
+    if s.islower():
+        return s[:1].upper() + s[1:]
+    return s
+
+
+def display_team_name(teams: list[Mapping[str, Any]] | None, raw: str) -> str:
+    needle = str(raw or "").strip()
+    if not needle or needle.lower() in ("unknown", "someone", "a soldier"):
+        return ""
+    low = needle.lower()
+    for team in teams or []:
+        for key in (team.get("name"), team.get("team"), team.get("slug"), team.get("civ")):
+            if str(key or "").strip().lower() == low:
+                return str(team.get("name") or team.get("team") or key)
+    return title_team(needle) or needle
+
+
+def recase_team_names(text: str, teams: list[Mapping[str, Any]] | None = None) -> str:
+    s = str(text or "")
+    rows = sorted(
+        teams or [],
+        key=lambda t: len(str(t.get("name") or t.get("team") or "")),
+        reverse=True,
+    )
+    for team in rows:
+        name = str(team.get("name") or "").strip()
+        slug = str(team.get("team") or "").strip()
+        if not name:
+            continue
+        for token in dict.fromkeys([slug, name]):
+            if not token:
+                continue
+            s = re.sub(rf"\b{re.escape(token)}\b", name, s, flags=re.I)
+    m = _LOST_LINE.match(s)
+    if m and m.group(2) and m.group(2).islower():
+        s = f"{m.group(1)} {title_team(m.group(2))} {('soldier' if int(m.group(1)) == 1 else 'soldiers')} lost"
+    return s
+
+
 def soldiers_phrase(n: int, who: str = "") -> str:
     n = int(n)
     unit = "soldier" if n == 1 else "soldiers"
-    who = str(who or "").strip()
+    who = title_team(str(who or "").strip())
     if not who or who.lower() in ("a soldier", "soldier", "soldiers", "someone"):
         return f"{n} {unit}"
     return f"{n} {who} {unit}"
@@ -66,8 +122,71 @@ def rewrite_unknown_kill(text: str) -> str:
         return s
     rest = m.group(1).strip()
     if rest.lower().endswith(" lost"):
-        return rest
+        rest = rest[: -len(" lost")].strip()
+    lost = _LOST_LINE.match(rest + " lost") or _LOST_LINE.match(rest)
+    if lost:
+        n = lost.group(1)
+        who = title_team(lost.group(2) or "")
+        unit = "soldier" if int(n) == 1 else "soldiers"
+        return f"{n} {who} {unit} lost" if who else f"{n} {unit} lost"
+    who_m = re.match(r"^(\d+)\s+(.+?)\s+(soldiers?)$", rest, re.I)
+    if who_m:
+        who = title_team(who_m.group(2))
+        return f"{who_m.group(1)} {who} {who_m.group(3)} lost" if who else f"{who_m.group(1)} {who_m.group(3)} lost"
     return f"{rest} lost"
+
+
+def is_loss_line(text: str) -> bool:
+    s = str(text or "").strip().lower()
+    return s.endswith(" lost") and "killed" not in s
+
+
+def victim_key_from_text(text: str) -> str:
+    s = str(text or "").strip()
+    m = _LOST_LINE.match(s)
+    if m:
+        return str(m.group(2) or "").strip().lower()
+    m = _KILLED_VICTIM.search(s)
+    if m:
+        return str(m.group(2) or "").strip().lower()
+    return ""
+
+
+def _row_text(row: Any) -> str:
+    if isinstance(row, Mapping):
+        return str(row.get("text") or "")
+    return str(getattr(row, "text", "") or "")
+
+
+def _row_victim(row: Any) -> str:
+    if isinstance(row, Mapping):
+        return str(row.get("victim") or "")
+    data = getattr(row, "data", ()) or ()
+    blob = dict(data) if not isinstance(data, Mapping) else dict(data)
+    return str(blob.get("victim") or "")
+
+
+def drop_superseded_losses(rows: list[Any] | tuple[Any, ...] | None) -> list[Any]:
+    """Drop 'N X soldiers lost' once a named kill for X has arrived."""
+    items = list(rows or [])
+    named: set[str] = set()
+    for row in items:
+        text = _row_text(row)
+        if "killed" in text.lower() and not is_loss_line(text):
+            vic = victim_key_from_text(text) or _row_victim(row)
+            if vic:
+                named.add(vic.lower())
+    if not named:
+        return items
+    out: list[Any] = []
+    for row in items:
+        text = _row_text(row)
+        if is_loss_line(text):
+            vic = victim_key_from_text(text) or _row_victim(row)
+            if vic.lower() in named:
+                continue
+        out.append(row)
+    return out
 
 
 def fix_soldier_plural(text: str) -> str:
@@ -554,7 +673,10 @@ def merge_kills(
     def _row(k: Mapping[str, Any]) -> dict[str, Any]:
         row = dict(k)
         if row.get("text"):
-            row["text"] = fix_soldier_plural(rewrite_unknown_kill(str(row["text"])))
+            row["text"] = recase_team_names(
+                fix_soldier_plural(rewrite_unknown_kill(str(row["text"]))),
+                teams,
+            )
         if str(row.get("killer") or "").lower() in ("unknown", "someone"):
             row["killer"] = ""
         return row
@@ -576,7 +698,7 @@ def merge_kills(
         if vic:
             victims.add(vic)
         out.insert(0, row)
-    return out[:40]
+    return drop_superseded_losses(out)[:40]
 
 
 def book_to_json(book: DeathBook) -> dict[str, Any]:

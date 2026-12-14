@@ -592,6 +592,7 @@ def test_kills_from_events_never_says_unknown():
 def test_rewrite_unknown_killed_text():
     assert rewrite_unknown_kill("unknown killed 1 Gaul soldier") == "1 Gaul soldier lost"
     assert rewrite_unknown_kill("Unknown killed 2 Sparta soldiers") == "2 Sparta soldiers lost"
+    assert rewrite_unknown_kill("unknown killed 1 beta soldier") == "1 Beta soldier lost"
     assert "unknown" not in fix_soldier_plural("unknown killed 1 Sparta soldier(s)").lower()
     assert rewrite_unknown_kill("Gaul killed 1 Sparta soldier") == "Gaul killed 1 Sparta soldier"
 
@@ -652,10 +653,7 @@ def test_three_team_unattributed_killer(settings):
     assert next(s for s in spec.standings if s.team == "sparta").unitsLost == 1
     assert next(s for s in spec.standings if s.team == "gaul").enemyUnitsKilled == 0
     assert next(s for s in spec.standings if s.team == "rome").enemyUnitsKilled == 0
-    una = next(s for s in spec.standings if s.team == "unattributed")
-    assert una.enemyUnitsKilled == 1
-    assert una.unitsLost == 0
-    assert sum(s.enemyUnitsKilled for s in spec.standings) == sum(s.unitsLost for s in spec.standings)
+    assert all(s.team != "unattributed" and s.name != "Unattributed" and s.player != -1 for s in spec.standings)
     assert any("lost" in (k.text or "").lower() for k in spec.kills)
     assert not any("unknown" in (k.text or "").lower() for k in spec.kills)
 
@@ -688,3 +686,100 @@ def test_apply_event_rewrites_unknown_killed(settings):
     texts = [k.text for k in spec.kills] + [e.text for e in spec.feed]
     assert any("lost" in (t or "").lower() for t in texts)
     assert not any("unknown" in (t or "").lower() for t in texts)
+
+
+def test_late_runner_kill_replaces_loss_line(settings):
+    """Named kill from the runner replaces the earlier 'N X soldiers lost' row."""
+    zero = {"enemyUnitsKilled": 0, "unitsLost": 0, "percentMapControlled": 0}
+    store = Store(settings)
+    alpha = _team(1, "alpha", "Alpha", [_unit(1, 10, 10)], pop=1, stats=zero)
+    gamma = _team(3, "gamma", "Gamma", [_unit(30, 90, 90)], pop=1, stats=zero)
+    beta_live = [_unit(20 + i, 40, 40 + i) for i in range(3)]
+    store.apply_snap(
+        _snap(
+            [alpha, _team(2, "beta", "Beta", beta_live, pop=3, stats=zero), gamma],
+            t=10,
+        )
+    )
+    store.apply_snap(
+        _snap(
+            [alpha, _team(2, "beta", "Beta", beta_live[:1], pop=1, stats=zero), gamma],
+            t=12,
+        )
+    )
+    mid = spectator_state(store.full)
+    assert any("lost" in (k.text or "").lower() and "beta" in (k.text or "").lower() for k in mid.kills)
+    store.apply_snap(
+        _snap(
+            [alpha, _team(2, "beta", "Beta", beta_live[:1], pop=1, stats=zero), gamma],
+            t=31,
+            kills=[{"t": 31, "killer": "gamma", "victim": "beta", "text": "Gamma killed 2 Beta soldiers"}],
+        )
+    )
+    spec = spectator_state(store.full)
+    texts = [k.text for k in spec.kills] + [e.text for e in spec.feed]
+    assert "Gamma killed 2 Beta soldiers" in texts
+    assert not any(t.lower().endswith("lost") and "beta" in t.lower() for t in texts)
+
+
+def test_unknown_killer_uses_cased_team_name(settings):
+    zero = {"enemyUnitsKilled": 0, "unitsLost": 0, "percentMapControlled": 0}
+    store = Store(settings)
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "alpha", "Alpha", [_unit(1, 10, 10)], pop=1, stats=zero),
+                _team(2, "beta", "Beta", [_unit(10, 80, 80)], pop=1, stats=zero),
+            ],
+            t=10,
+        )
+    )
+    store.apply_event(
+        {
+            "type": "event",
+            "kind": "kill",
+            "t": 11,
+            "killer": "unknown",
+            "victim": "beta",
+            "text": "unknown killed 1 beta soldier",
+            "player": 1,
+            "team": "alpha",
+        }
+    )
+    spec = spectator_state(store.full)
+    texts = [k.text for k in spec.kills] + [e.text for e in spec.feed]
+    assert any("1 Beta soldier lost" in (t or "") for t in texts)
+    assert not any("beta soldier" in (t or "") for t in texts)
+    assert not any("unknown" in (t or "").lower() for t in texts)
+
+
+def test_header_omits_minted_run_id(settings):
+    from web.deaths import runner_run_id
+
+    zero = {"enemyUnitsKilled": 0, "unitsLost": 0, "percentMapControlled": 0}
+    store = Store(settings)
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "sparta", "Sparta", [_unit(1, 10, 10)], pop=1, stats=zero),
+                _team(2, "gaul", "Gaul", [_unit(10, 80, 80)], pop=1, stats=zero),
+            ],
+            t=10,
+            match="A",
+        )
+    )
+    spec = spectator_state(store.full)
+    assert spec.run_id == ""
+    assert runner_run_id({"match": "A", "map": {"name": "Fake Valley"}}) == ""
+    named = _snap(
+        [
+            _team(1, "sparta", "Sparta", [_unit(1, 10, 10)], pop=1, stats=zero),
+            _team(2, "gaul", "Gaul", [_unit(10, 80, 80)], pop=1, stats=zero),
+        ],
+        t=11,
+        match="A",
+    )
+    named["match_id"] = "run-9"
+    store.apply_snap(named)
+    spec = spectator_state(store.full)
+    assert spec.run_id == "run-9"

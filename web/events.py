@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
-from web.deaths import fix_soldier_plural, sim_t, soldiers_phrase
+from web.deaths import drop_superseded_losses, fix_soldier_plural, recase_team_names, sim_t, soldiers_phrase
 from web.feed import team_may_see_feed
 from web.labels import labeled_role
 from web.rejects import collected_rejects, feed_item_for_reject
@@ -223,6 +223,7 @@ def with_snapshot(
                 text = f"{kn} killed {soldiers_phrase(n, vn)}"
                 team_slug = ks
                 killer_slug = ks or ""
+            text = recase_team_names(text, teams)
             _push(
                 acc,
                 book,
@@ -239,7 +240,7 @@ def with_snapshot(
     for raw in snap.get("kills") or []:
         if not isinstance(raw, Mapping):
             continue
-        text = str(raw.get("text") or "")
+        text = recase_team_names(str(raw.get("text") or ""), teams)
         if not text or text in have_kill:
             continue
         _push(
@@ -414,7 +415,7 @@ def with_snapshot(
 
     pending_t = tuple((pid, res, amt) for (pid, res), amt in pending.items())
     seq = book.seq + len(acc)
-    events = tuple(acc) + book.events
+    events = tuple(drop_superseded_losses(list(acc) + list(book.events)))
     return EventBook(
         match=match,
         t=t,

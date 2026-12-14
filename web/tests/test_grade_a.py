@@ -91,6 +91,7 @@ def test_killfeed_is_stacked_rare_events_not_a_marquee():
     assert "clip-path: none" in css.split(".killfeed {", 1)[1]
     assert "mask-image: linear-gradient(to bottom" not in css.split(".killfeed {", 1)[1].split("@media (max-width: 900px)", 1)[0]
     kf_mobile = css.split("@media (max-width: 900px)", 1)[1].split(".killfeed {", 1)[1].split(".killfeed .kf", 1)[0]
+    assert "overflow-y: hidden" in kf_mobile
     assert "mask-image: none" in kf_mobile or "mask-image:" not in kf_mobile
     assert "Feed, all teams" not in html
     assert "<h2>History</h2>" in html
@@ -283,10 +284,16 @@ def test_map_inertia_killfeed_and_label_declutter():
         assert html.index('id="killfeed"') < html.index('class="mapwrap"')
     kf = css.split(".killfeed {", 1)[1].split(".killfeed .kf", 1)[0]
     assert "position: relative" in kf
-    assert "overflow-y: auto" in kf
+    assert "overflow-y: hidden" in kf
     mobile = css.split("@media (max-width: 900px)", 1)[1]
     mobile_kf = mobile.split(".killfeed {", 1)[1].split(".killfeed .kf", 1)[0]
+    assert "overflow-y: hidden" in mobile_kf
     assert "mask-image: none" in mobile_kf or "mask-image:" not in mobile_kf
+    js_all = (ROOT / "static/js/common.js").read_text()
+    paint = js_all.split("g.paintKillfeed", 1)[1].split("function historyRoster", 1)[0]
+    assert "scrollHeight" in paint
+    assert "lastElementChild" in paint
+    assert "removeChild" in paint
     assert "mode === \"fling\"" in js
     fling = js.split('a.mode === "fling"', 1)[1].split("const u = easeOut", 1)[0]
     assert "/ 1000" in fling

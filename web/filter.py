@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from web.deaths import fix_soldier_plural, sim_t
+from web.deaths import drop_superseded_losses, fix_soldier_plural, recase_team_names, sim_t
 from web.feed import is_rare_feed, rare_feed_items, team_may_see_feed
 from web.events import FEED_KINDS, ArenaEvent, event_to_json, events_for_player
 from web.labels import counted_force, counted_seen, force_to_json, legend_to_json, resource_labels_to_json
@@ -167,7 +167,7 @@ def _feed_item(raw: dict[str, Any], teams: list[dict[str, Any]] | None = None) -
     if teams is not None:
         row = _with_actor(row, teams)
     if row.get("text"):
-        row["text"] = fix_soldier_plural(str(row["text"]))
+        row["text"] = recase_team_names(fix_soldier_plural(str(row["text"])), teams)
     return FeedItem.model_validate(row)
 
 
@@ -211,7 +211,7 @@ def _kill_item(raw: dict[str, Any]) -> KillEvent:
 
 def _kills_for(full: dict[str, Any], player: int | None = None, slug: str = "", name: str = "") -> list[KillEvent]:
     out: list[KillEvent] = []
-    for k in full.get("kills") or []:
+    for k in drop_superseded_losses(list(full.get("kills") or [])):
         if not isinstance(k, dict):
             continue
         row = dict(k)
@@ -274,7 +274,9 @@ def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedI
         if not team_may_see_feed(row, player, slug, name):
             continue
         add(row)
-    collapsed = _collapse_feed([e.model_dump() if hasattr(e, "model_dump") else dict(e) for e in out])
+    collapsed = drop_superseded_losses(
+        _collapse_feed([e.model_dump() if hasattr(e, "model_dump") else dict(e) for e in out])
+    )
     items = [_feed_item(e, roster) for e in collapsed]
     items.sort(key=lambda e: (e.t, e.step or 0), reverse=True)
     return items[:80]
@@ -458,22 +460,6 @@ def _standings(full: dict[str, Any]) -> list[Standing]:
                 state=t.get("state") or "active",
             )
         )
-    killed_sum = sum(r.enemyUnitsKilled for r in rows)
-    lost_sum = sum(r.unitsLost for r in rows)
-    gap = lost_sum - killed_sum
-    if gap > 0:
-        rows.append(
-            Standing(
-                rank=len(rows) + 1,
-                player=-1,
-                team="unattributed",
-                name="Unattributed",
-                color="#888",
-                enemyUnitsKilled=gap,
-                unitsLost=0,
-                state="active",
-            )
-        )
     return rows
 
 
@@ -517,7 +503,7 @@ def spectator_state(full: dict[str, Any]) -> SpectatorState:
                 "player": k.get("player"),
             }
         )
-    feed_raw = _collapse_feed(feed_raw)
+    feed_raw = drop_superseded_losses(_collapse_feed(feed_raw))
     feed_raw.sort(key=lambda e: (float(e.get("t") or 0), int(e.get("step") or 0)), reverse=True)
     errs = _errors_of(full)
     return SpectatorState(

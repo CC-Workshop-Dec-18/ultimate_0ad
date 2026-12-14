@@ -232,7 +232,7 @@ body.spectator .clock {
   max-height: 11.5em;
   pointer-events: auto;
   overflow-x: hidden;
-  overflow-y: auto;
+  overflow-y: hidden;
   clip-path: none;
 }
 .killfeed .kf {
@@ -360,7 +360,7 @@ input {
   .killfeed {
     position: relative; top: auto; left: auto;
     max-width: none; width: 100%;
-    max-height: 12em; overflow-y: auto;
+    max-height: 12em; overflow-y: hidden;
     clip-path: none;
     padding: 0 0 4px; gap: 3px;
     background: transparent;
