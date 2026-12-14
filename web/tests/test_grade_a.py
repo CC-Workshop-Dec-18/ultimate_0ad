@@ -50,45 +50,34 @@ def _snap(teams: list, **extra) -> dict:
     }
 
 
-def test_ticker_prefers_standings_and_first_blood_only_when_no_deaths():
+def test_killfeed_is_stacked_rare_events_not_a_marquee():
     js = (ROOT / "static/js/spectator.js").read_text()
-    fn = js.split("function tickerLines(s)", 1)[1].split("function ticker(", 1)[0]
-    assert "s.kills" in fn
-    assert "standings" in fn
-    assert "enemyUnitsKilled" in fn
-    assert 'if (!anyDeath) return ["waiting for first blood"]' in fn
-    assert fn.index("kills.length") < fn.index("waiting for first blood")
-    assert fn.index("tallied") < fn.index("waiting for first blood")
-    assert "uniqueTexts" in js
-    assert "wins.slice(0, 1)" in fn
-    ticker_fn = js.split("function ticker(s)", 1)[1].split("let feedKey", 1)[0]
-    assert "classList.add(\"loop\")" in ticker_fn
-    assert "lines.length >= 3" in ticker_fn
-
-
-def test_ticker_does_not_loop_a_single_victory():
-    js = (ROOT / "static/js/spectator.js").read_text()
-    ticker_fn = js.split("function ticker(s)", 1)[1].split("let feedKey", 1)[0]
-    assert "bits.concat(bits)" in ticker_fn
-    assert "lines.length >= 3" in ticker_fn
+    html = (ROOT / "templates/spectator.html").read_text()
     css = (ROOT / "static/css/arena.css").read_text()
-    assert "#ticker-track.loop" in css
-
-
-def test_ticker_starts_on_line_boundary_not_mid_word():
-    """Kill lines must not appear as 'illed 1 Sparta…' at the left edge."""
-    js = (ROOT / "static/js/spectator.js").read_text()
-    ticker_fn = js.split("function ticker(s)", 1)[1].split("let feedKey", 1)[0]
-    assert 'class="tick"' in ticker_fn
-    assert "steps(" in ticker_fn
-    assert "clientWidth" in js
-    assert "paddingLeft" in js
-    assert "layoutTicks" in js
-    assert "join(\" · \")" not in ticker_fn
-    css = (ROOT / "static/css/arena.css").read_text()
-    assert "#ticker-track .tick" in css
-    assert "steps(" in css
-    assert "text-overflow: ellipsis" in css
+    assert 'id="killfeed"' in html
+    assert 'id="ticker"' not in html
+    assert "function killfeedItems(s)" in js
+    assert "function killfeed(s)" in js
+    assert "tickerLines" not in js
+    assert "translateX(-50%)" not in css
+    assert "#ticker-track" not in css
+    assert "@keyframes kf-in" in css
+    assert "slice(0, 8)" in js
+    fn = js.split("function killfeedItems(s)", 1)[1].split("function paintNames", 1)[0]
+    assert "kind !== \"kill\"" in fn
+    assert "reject" in fn
+    assert "victory" in fn
+    assert "gather" not in fn
+    assert "train" not in fn
+    assert "kf-ico sword" in js
+    assert "kf-ico crown" in js
+    assert "kf-ico warn" in js
+    assert "paintNames" in js
+    assert "fmt(e.t)" in js
+    assert ".killfeed" in css
+    assert "position: absolute" in css
+    assert "@media (max-width: 900px)" in css
+    assert css.index(".killfeed {") < css.index("position: relative; top: auto; left: auto")
 
 
 def test_spectator_ticker_state_has_kills_from_deaths_not_empty_kills(settings):

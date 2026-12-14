@@ -36,83 +36,89 @@
     }).join("");
   }
 
-  let tickerKey = "";
-  function layoutTicks() {
-    const el = $("ticker");
-    const track = $("ticker-track");
-    if (!el || !track || !track.classList.contains("loop")) return;
-    const cs = getComputedStyle(el);
-    const w = el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
-    if (w <= 0) return;
-    track.querySelectorAll(".tick").forEach((span) => {
-      span.style.flex = "0 0 " + w + "px";
-      span.style.width = w + "px";
-    });
+  function isReject(e) {
+    return !!(e && (e.rejected || e.source === "bot" || e.source === "order"
+      || /^(bot code rejected|bot rejected|orders? rejected|dropped orders|orders dropped)/i.test(e.text || "")));
   }
-  function uniqueTexts(list) {
+  function kfKind(e) {
+    if (!e) return "";
+    if (isReject(e)) return "reject";
+    const k = String(e.kind || "").toLowerCase();
+    if (k === "victory") return "victory";
+    if (k === "kill" || k === "killed" || e.killer) return "kill";
+    return "";
+  }
+  function kfKey(e) {
+    return (e.t || 0) + ":" + e.kind + ":" + e.text;
+  }
+  function killfeedItems(s) {
     const out = [];
     const seen = new Set();
-    for (const raw of list) {
-      const t = String(raw || "").trim();
-      if (!t || seen.has(t)) continue;
-      seen.add(t);
-      out.push(t);
+    function add(raw, fallbackKind) {
+      if (!raw || !raw.text) return;
+      const kind = kfKind(raw) || fallbackKind || "";
+      if (kind !== "kill" && kind !== "reject" && kind !== "victory") return;
+      const row = {
+        t: Number(raw.t) || 0,
+        kind,
+        text: String(raw.text),
+        player: raw.player,
+        team: raw.team || raw.killer,
+      };
+      const key = kfKey(row);
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(row);
     }
-    return out;
-  }
-  function tickerLines(s) {
-    const kills = uniqueTexts((s.kills || []).map((k) => k.text));
-    if (kills.length) return kills;
-    const tallied = (s.standings || []).filter((r) => (r.enemyUnitsKilled || 0) > 0);
-    if (tallied.length) return uniqueTexts(tallied.map((r) => r.name + " " + r.enemyUnitsKilled + " killed"));
-    const feed = (s.feed || []).concat(s.events || []);
-    const blood = uniqueTexts(feed.filter((e) => e.kind === "kill").map((e) => e.text));
-    if (blood.length) return blood;
-    const wins = uniqueTexts(feed.filter((e) => e.kind === "victory").map((e) => e.text));
-    if (wins.length) return wins.slice(0, 1);
+    (s.feed || []).forEach((e) => add(e));
+    (s.kills || []).forEach((k) => add(k, "kill"));
     const winner = (s.standings || []).find((r) => r.state === "won");
-    if (winner) return [winner.name + " wins"];
-    if ((s.status || "") === "ended") return ["match over"];
-    const anyDeath = (s.standings || []).some((r) => (r.enemyUnitsKilled || 0) > 0 || (r.unitsLost || 0) > 0);
-    if (!anyDeath) return ["waiting for first blood"];
-    const lost = (s.standings || []).filter((r) => (r.unitsLost || 0) > 0);
-    if (lost.length) return uniqueTexts(lost.map((r) => r.name + " " + r.unitsLost + " lost"));
-    return [];
-  }
-  function ticker(s) {
-    const lines = tickerLines(s);
-    const el = $("ticker");
-    const track = $("ticker-track");
-    const key = lines.join("|");
-    if (key !== tickerKey) {
-      tickerKey = key;
-      if (!lines.length) {
-        if (track) {
-          track.innerHTML = "";
-          track.classList.remove("loop");
-          track.style.animation = "";
-        }
-        if (el) el.hidden = true;
-        return;
-      }
-      if (el) el.hidden = false;
-      const bits = lines.map((t) => `<span class="tick">${esc(t)}</span>`);
-      if (lines.length >= 3) {
-        if (track) {
-          track.classList.add("loop");
-          track.innerHTML = bits.concat(bits).join("");
-          track.style.animation = "ticker " + (lines.length * 4.5) + "s steps(" + lines.length + ") infinite";
-        }
-      } else if (track) {
-        track.classList.remove("loop");
-        track.style.animation = "";
-        track.innerHTML = bits.join("");
-      }
+    if (winner && !out.some((e) => e.kind === "victory")) {
+      add({ t: gameTime(s), kind: "victory", text: (winner.name || winner.team) + " wins", player: winner.player, team: winner.team });
     }
-    layoutTicks();
-    requestAnimationFrame(layoutTicks);
+    out.sort((a, b) => b.t - a.t);
+    return out.slice(0, 8);
   }
-  window.addEventListener("resize", layoutTicks);
+  function paintNames(text, teams) {
+    let html = esc(text);
+    const rows = (teams || []).slice().sort((a, b) => String(b.name || b.team || "").length - String(a.name || a.team || "").length);
+    for (const t of rows) {
+      const name = t.name || t.team;
+      if (!name) continue;
+      const re = new RegExp(String(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+      html = html.replace(re, (m) => `<b class="kf-name" style="color:${t.color || "#ddd"}">${m}</b>`);
+    }
+    return html;
+  }
+  function kfIcon(kind) {
+    if (kind === "victory") {
+      return '<svg class="kf-ico crown" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 12.5h12v1.5H2zm1-1.2 2.4-5.2 2.1 3.2L8 5.2l.5 4.1 2.1-3.2 2.4 5.2z"/></svg>';
+    }
+    if (kind === "reject") {
+      return '<svg class="kf-ico warn" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.6 15 14.4H1zm0 3.6-.7 5.2h1.4zm0 6.2a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8z"/></svg>';
+    }
+    return '<svg class="kf-ico sword" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M13.8 1.2 9.2 5.8l1 1 4.6-4.6-1-1zM8.4 6.6 3.2 11.8H1.4L1 15l3.2-.4v-1.8l5.2-5.2-1-1zM3.6 12.2h1.6v1.2H3.2L2.2 14l.4-1.2v-.6h1z"/></svg>';
+  }
+  let kfSig = "";
+  let kfSeen = new Set();
+  function killfeed(s) {
+    const el = $("killfeed");
+    if (!el) return;
+    const items = killfeedItems(s);
+    const sig = items.map(kfKey).join("|");
+    if (sig === kfSig) return;
+    kfSig = sig;
+    const teams = s.teams || [];
+    const byP = {};
+    teams.forEach((t) => { byP[t.player] = t; });
+    el.innerHTML = items.map((e) => {
+      const owner = byP[e.player] || teams.find((t) => t.team === e.team || t.name === e.team) || {};
+      const c = e.kind === "reject" ? "var(--bad)" : (owner.color || "#888");
+      const fresh = kfSeen.size && !kfSeen.has(kfKey(e)) ? " fresh" : "";
+      return `<li class="kf${fresh}" style="--c:${c}">${kfIcon(e.kind)}<span class="kf-time">${fmt(e.t)}</span><span>${paintNames(e.text, teams)}</span></li>`;
+    }).join("");
+    kfSeen = new Set(items.map(kfKey));
+  }
 
   let feedKey = "";
   function feed(s) {
@@ -154,7 +160,7 @@
     $("match").textContent = matchBits(d);
     renderLegend($("legend"), d, { fog: false });
     standings(d);
-    ticker(d);
+    killfeed(d);
     feed(d);
     ready();
   });

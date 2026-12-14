@@ -170,18 +170,18 @@ def test_errors_alias_and_events_on_state(settings):
     assert event_to_json(store.chronicle.events[0])["kind"]
 
 
-def test_ticker_first_blood_only_when_no_deaths():
+def test_killfeed_uses_feed_kills_not_events_fallback():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
     text = (root / "static/js/spectator.js").read_text()
-    assert "waiting for first blood" in text
-    assert "if (!anyDeath) return [\"waiting for first blood\"]" in text
-    assert text.index("s.kills") < text.index("waiting for first blood")
-    assert "tallied" in text
-    html = (root / "templates/logs.html").read_text()
-    assert "azure_coast" not in html.lower()
-    js_feed = text.split("function feed(s)", 1)[1].split("startArena", 1)[0]
+    html = (root / "templates/spectator.html").read_text()
+    assert 'id="killfeed"' in html
+    assert "killfeedItems" in text
+    assert "waiting for first blood" not in text
+    logs = (root / "templates/logs.html").read_text()
+    assert "azure_coast" not in logs.lower()
+    js_feed = text.split("function feed(s)", 1)[1].split("function matchBits", 1)[0]
     assert "(s.feed || [])" in js_feed
     assert "s.events" not in js_feed
 

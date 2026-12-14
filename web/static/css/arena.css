@@ -50,7 +50,7 @@ main.team, main.admin {
 }
 main.spectator {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) minmax(180px, 28vh);
+  grid-template-rows: minmax(0, 1fr) minmax(180px, 28vh);
   grid-template-columns: minmax(0, 1.35fr) minmax(320px, 460px);
   gap: 12px; padding: 12px; padding-bottom: calc(12px + var(--safe));
   height: calc(100dvh - 64px);
@@ -80,7 +80,7 @@ canvas.map.dragging { cursor: grabbing; }
 }
 .team .mapwrap, .admin .mapwrap { min-height: 240px; }
 main.admin canvas.map { min-height: 220px; height: 36vh; border-radius: 12px; }
-.spectator .mapwrap { grid-column: 1; grid-row: 2; }
+.spectator .mapwrap { grid-column: 1; grid-row: 1; }
 .spectator .mapwrap canvas { height: 100%; }
 
 .map-caption {
@@ -154,7 +154,7 @@ i.lg, .lg i {
 aside {
   display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto;
 }
-.spectator aside { grid-column: 2; grid-row: 2 / 4; }
+.spectator aside { grid-column: 2; grid-row: 1 / 3; }
 .card {
   background: var(--panel); border-radius: 10px; padding: 12px 14px;
   border: 1px solid var(--line);
@@ -214,32 +214,40 @@ body.spectator .clock {
   font-size: clamp(28px, 6vw, 72px); color: var(--ink); font-weight: 700;
   line-height: 1; letter-spacing: .02em;
 }
-#ticker {
-  grid-column: 1 / -1; grid-row: 1;
-  background: #0E0E10; border-radius: 10px; overflow: hidden; height: 48px;
-  display: flex; align-items: center; border: 1px solid var(--line);
-  padding: 0 16px; box-sizing: border-box;
+.spectator .map-caption { display: none; }
+.killfeed {
+  position: absolute; top: 10px; left: 10px; z-index: 3;
+  margin: 0; padding: 0; list-style: none;
+  display: flex; flex-direction: column; gap: 4px;
+  max-width: min(420px, 48%);
+  pointer-events: none;
 }
-#ticker-track {
-  display: flex; gap: 40px; white-space: nowrap; padding: 0;
-  font-size: 18px; font-weight: 650; min-width: 0; width: 100%;
+.killfeed .kf {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0; padding: 6px 10px 6px 8px;
+  background: rgba(12, 12, 14, .92);
+  backdrop-filter: blur(8px);
+  border-radius: 6px;
+  border-left: 3px solid var(--c, var(--acc));
+  color: #F4F4F5;
+  font-size: 14px; font-weight: 650; line-height: 1.25;
+  box-shadow: 0 2px 10px rgba(0,0,0,.35);
 }
-#ticker-track.loop {
-  gap: 0;
-  animation: ticker 28s steps(3) infinite;
+.killfeed .kf.fresh { animation: kf-in .32s ease-out; }
+.killfeed .kf-time {
+  font-variant-numeric: tabular-nums; font-size: 11px; font-weight: 600;
+  color: #C8C8CE; min-width: 2.6em;
 }
-#ticker-track .tick {
-  color: var(--acc);
-  box-sizing: border-box;
-  display: inline-flex; align-items: center;
-  flex: 0 0 auto; padding: 0 8px;
+.killfeed .kf-name { font-weight: 800; }
+.killfeed .kf-ico {
+  width: 18px; height: 18px; flex: none; display: block;
 }
-#ticker-track.loop .tick {
-  overflow: hidden; text-overflow: ellipsis;
-}
-@keyframes ticker {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
+.killfeed .kf-ico.sword { color: var(--acc); }
+.killfeed .kf-ico.crown { color: #E6B325; }
+.killfeed .kf-ico.warn { color: var(--bad); }
+@keyframes kf-in {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: none; }
 }
 .standings { display: flex; flex-direction: column; gap: 8px; overflow: auto; }
 .st {
@@ -268,7 +276,7 @@ body.spectator .clock {
   padding: 4px 8px; font-size: 12px; background: #1E1E22;
 }
 .st-stats { color: var(--dim); font-size: 12px; }
-.spectator .feedwrap { grid-column: 1; grid-row: 3; min-height: 0; display: flex; flex-direction: column; }
+.spectator .feedwrap { grid-column: 1; grid-row: 2; min-height: 0; display: flex; flex-direction: column; }
 .spectator .feed { flex-direction: column; flex-wrap: nowrap; overflow: auto; }
 .spectator .ev { flex: 0 0 auto; font-size: 14px; }
 
@@ -319,8 +327,21 @@ input {
   body.spectator { font-size: 15px; }
   body.spectator header h1 { font-size: 16px; }
   .st b { font-size: 16px; }
-  #ticker { height: 40px; }
-  #ticker-track { font-size: 14px; }
+  .spectator .map-tools { top: auto; bottom: 56px; }
+  .killfeed {
+    position: relative; top: auto; left: auto;
+    max-width: none; width: 100%;
+    max-height: 9.5em; overflow: hidden;
+    padding: 6px 8px; gap: 3px;
+    background: rgba(12, 12, 14, .9);
+    border-radius: 0;
+    text-shadow: none;
+    flex: none; z-index: 3;
+  }
+  .killfeed .kf {
+    font-size: 12px; padding: 3px 8px;
+    background: rgba(22, 22, 24, .92);
+  }
   .legend { gap: 4px 8px; padding: 6px 8px; }
   .legend li { font-size: 10px; }
   .res { grid-template-columns: repeat(2, minmax(0, 1fr)); }
