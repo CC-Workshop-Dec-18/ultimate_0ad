@@ -15,3 +15,13 @@ loop is paced to (`pace_sleep`). `1x` is real time. Top speed is whatever the en
 reports the real rate.
 
 Tests: `python3 -m unittest tests.test_live_control -v`.
+
+## History in arena.db
+
+Set `ARENA_DB=/path/arena.db` and put the arena package (PR #18, `cursor/history-core-b96b`) on `PYTHONPATH`.
+`history_sink.py` migrates the db (001 + 002), then per match writes `matches` (running, then ended with `winner_team`, `round`),
+`teams`, `bot_versions` (pinned sha, or `starter`), `stats` and team-scoped `snapshots` every `ARENA_HISTORY_EVERY` game-seconds (5),
+and `events`. After `status='ended'` is committed it calls `arena.history_db.record_match(conn, id, round_n=round)`.
+A failed write is logged and shown on the feed as an engine error; the match keeps running. `history_rows.py` has the pure field mapping.
+Kills and losses use the engine StatisticsTracker when it answers, else vanished-unit counts (the killer is named only in two-team matches).
+Tests: `PYTHONPATH=<arena checkout> python3 -m unittest tests.test_live_history -v` (sink tests skip without arena).

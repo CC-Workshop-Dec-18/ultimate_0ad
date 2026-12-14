@@ -1,0 +1,192 @@
+"""Writes live matches into arena.db (schema 001 + 002). The only live module that touches sqlite.
+
+Every write is best-effort for the game: a failure is logged, reported through `on_error`, and the
+match keeps running. `arena.db.migrate` and `arena.history_db.record_match` come from the arena
+package (PR #18); they are imported lazily so the control layer runs without it when ARENA_DB is unset.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import sqlite3
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Mapping, Sequence
+
+import history_rows as hr
+
+log = logging.getLogger("arena.live.history")
+
+
+def _utc() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class HistorySink:
+    def __init__(self, path: str | Path | None, on_error: Callable[[str], None] | None = None, every_s: float = 5.0) -> None:
+        self.path = Path(path) if path else None
+        self.every_s = every_s
+        self.on_error = on_error or (lambda msg: None)
+        self._lock = threading.RLock()
+        self._conn: sqlite3.Connection | None = None
+        self._ids: dict[str, int] = {}
+        self.match_id: str | None = None
+        self.round_no: int | None = None
+        self.track = hr.Track()
+        self.last_t: float | None = None
+        self._reporting = False
+
+    @property
+    def enabled(self) -> bool:
+        return self.path is not None
+
+    @property
+    def active(self) -> bool:
+        return self.match_id is not None
+
+    def _fail(self, what: str, exc: BaseException) -> None:
+        msg = f"history {what} failed: {exc}"
+        log.error(msg)
+        if self._reporting:
+            return
+        self._reporting = True
+        try:
+            self.on_error(msg)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            self._reporting = False
+
+    def _connect(self) -> sqlite3.Connection:
+        if self._conn is None:
+            from arena import db as arena_db
+
+            conn = arena_db.connect(self.path)
+            arena_db.migrate(conn)
+            self._conn = conn
+        return self._conn
+
+    def start_match(
+        self,
+        match_id: str,
+        round_no: int,
+        *,
+        map_name: str,
+        map_size: int | None,
+        seed: int | None,
+        speed: float,
+        teams: Sequence[Mapping[str, Any]],
+        pins: Mapping[str, str],
+    ) -> bool:
+        """Insert matches/teams/bot_versions as `running`. A re-run of the same id replaces the old rows."""
+        if not self.enabled:
+            return False
+        with self._lock:
+            try:
+                conn = self._connect()
+                conn.execute("DELETE FROM matches WHERE id = ?", (match_id,))
+                conn.execute(
+                    "INSERT INTO matches (id, status, map, size, seed, speed, started_at, round) VALUES (?, 'running', ?, ?, ?, ?, ?, ?)",
+                    (match_id, map_name, map_size, seed, speed, _utc(), round_no),
+                )
+                self._ids = {}
+                for t in teams:
+                    cur = conn.execute(
+                        "INSERT INTO teams (slug, name, color, civ, match_id, player_id) VALUES (?, ?, ?, ?, ?, ?)",
+                        (t["slug"], t["name"], t.get("color"), t.get("civ"), match_id, int(t["player"])),
+                    )
+                    self._ids[t["slug"]] = int(cur.lastrowid)
+                    conn.execute(
+                        "INSERT INTO bot_versions (team_id, git_sha, status) VALUES (?, ?, 'live')",
+                        (cur.lastrowid, pins.get(t["slug"]) or "starter"),
+                    )
+                conn.commit()
+            except Exception as exc:  # noqa: BLE001
+                self._rollback()
+                self._fail("start_match", exc)
+                return False
+            self.match_id, self.round_no = match_id, round_no
+            self.track, self.last_t = hr.Track(), None
+            return True
+
+    def _rollback(self) -> None:
+        try:
+            if self._conn is not None:
+                self._conn.rollback()
+        except sqlite3.Error:
+            pass
+
+    def event(self, slug: str | None, kind: str, text: str, t_game: float, data: Mapping[str, Any] | None = None) -> None:
+        if not self.active:
+            return
+        with self._lock:
+            try:
+                self._connect().execute(
+                    "INSERT INTO events (match, t_game, t_wall, team, kind, text, data_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (self.match_id, float(t_game), f"{time.time():.3f}", slug if slug in self._ids else None, hr.map_event_kind(kind), text, json.dumps(data) if data else None),
+                )
+                self._conn.commit()  # type: ignore[union-attr]
+            except Exception as exc:  # noqa: BLE001
+                self._rollback()
+                self._fail("event", exc)
+
+    def sample(self, t_game: float, views: Sequence[hr.TeamView], *, force: bool = False) -> bool:
+        """Advance loss counts every call; write stats and snapshots once per `every_s` game-seconds."""
+        if not self.active:
+            return False
+        with self._lock:
+            self.track, losses = hr.advance_track(self.track, views)
+            for ev in losses:
+                self.event(ev.team, ev.kind, ev.text, t_game, ev.data)
+            if not (force or hr.should_sample(self.last_t, t_game, self.every_s)):
+                return False
+            try:
+                conn = self._connect()
+                for row in hr.stat_rows(self.track, views):
+                    conn.execute(
+                        "INSERT OR REPLACE INTO stats (match_id, t_game, team_id, json) VALUES (?, ?, ?, ?)",
+                        (self.match_id, float(t_game), self._ids[row.slug], json.dumps(row.json)),
+                    )
+                for row in hr.snap_rows(views):
+                    conn.execute(
+                        "INSERT OR REPLACE INTO snapshots (match_id, t_game, team_id, json) VALUES (?, ?, ?, ?)",
+                        (self.match_id, float(t_game), self._ids[row.slug], json.dumps(row.json)),
+                    )
+                conn.commit()
+            except Exception as exc:  # noqa: BLE001
+                self._rollback()
+                self._fail("sample", exc)
+                return False
+            self.last_t = t_game
+            return True
+
+    def end_match(self, winner_slug: str | None) -> bool:
+        """status running->ended with the final rows already committed, then derive history."""
+        if not self.active:
+            return False
+        with self._lock:
+            match_id, round_no = self.match_id, self.round_no
+            self.match_id = None
+            try:
+                conn = self._connect()
+                conn.execute(
+                    "UPDATE matches SET status = 'ended', ended_at = ?, winner_team = ? WHERE id = ?",
+                    (_utc(), winner_slug, match_id),
+                )
+                conn.commit()
+            except Exception as exc:  # noqa: BLE001
+                self._rollback()
+                self._fail("end_match", exc)
+                return False
+            try:
+                from arena import history_db
+
+                history_db.record_match(conn, match_id, round_n=round_no)
+            except Exception as exc:  # noqa: BLE001
+                self._rollback()
+                self._fail("record_match", exc)
+                return False
+            return True

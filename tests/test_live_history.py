@@ -1,0 +1,175 @@
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+LIVE = Path(__file__).resolve().parent.parent / "live"
+if str(LIVE) not in sys.path:
+    sys.path.insert(0, str(LIVE))
+
+import history_rows as hr  # noqa: E402
+import history_sink  # noqa: E402
+
+try:
+    import arena  # noqa: F401
+    HAVE_ARENA = True
+except ImportError:
+    HAVE_ARENA = False
+
+TEAMS = [
+    {"slug": "sparta", "name": "Sparta", "color": "#D9561F", "civ": "spart", "player": 1},
+    {"slug": "gaul", "name": "Gaul", "color": "#2F6FDE", "civ": "gaul", "player": 2},
+]
+
+
+def unit(i, cls=("infantry",)):
+    return {"id": i, "kind": cls[0], "cls": list(cls), "x": 1.0, "z": 2.0, "hp": 1.0}
+
+
+def cc(i):
+    return {"id": i, "kind": "civic_centre", "x": 0.0, "z": 0.0, "hp": 1.0}
+
+
+def view(slug, name, units, buildings, res=None, pop=None, eng=None):
+    return hr.TeamView(slug, name, len(units) if pop is None else pop, tuple(units), tuple(buildings), res or {}, eng)
+
+
+class RowsTests(unittest.TestCase):
+    def test_first_sample_only_seeds(self) -> None:
+        v = [view("sparta", "Sparta", [unit(1)], [cc(100)]), view("gaul", "Gaul", [unit(2)], [cc(200)])]
+        track, events = hr.advance_track(hr.Track(), v)
+        self.assertEqual((events, dict(track.losses)), ((), {}))
+
+    def test_losses_kills_and_cc_event(self) -> None:
+        a = [view("sparta", "Sparta", [unit(1), unit(2)], [cc(100)], {"food": 10}), view("gaul", "Gaul", [unit(3)], [cc(200)], {"food": 0})]
+        t0, _ = hr.advance_track(hr.Track(), a)
+        b = [view("sparta", "Sparta", [unit(1)], [cc(100)], {"food": 35}), view("gaul", "Gaul", [], [], {"food": 0})]
+        t1, ev = hr.advance_track(t0, b)
+        self.assertEqual(t1.losses, {"sparta": 1, "gaul": 1})
+        self.assertEqual(t1.kills, {"gaul": 1, "sparta": 1})
+        self.assertEqual(len(ev), 1)
+        self.assertEqual((ev[0].team, ev[0].kind), ("gaul", "game"))
+        self.assertEqual(dict(ev[0].data), {"building": "civic_centre", "by": "sparta", "id": 200})
+        self.assertEqual(t1.gathered["sparta"]["food"], 25)
+
+    def test_three_teams_name_no_killer(self) -> None:
+        v0 = [view(s, s, [unit(i)], [cc(10 + i)]) for i, s in enumerate("abc")]
+        t0, _ = hr.advance_track(hr.Track(), v0)
+        v1 = [view("a", "a", [unit(0)], [cc(10)]), view("b", "b", [], []), view("c", "c", [unit(2)], [cc(12)])]
+        t1, ev = hr.advance_track(t0, v1)
+        self.assertIsNone(ev[0].data["by"])
+        self.assertEqual(dict(t1.kills), {})
+
+    def test_stat_json_shape_and_engine_override(self) -> None:
+        v = [view("sparta", "Sparta", [unit(1), unit(2, ("worker",))], [cc(1)], eng={"enemyUnitsKilled": 7, "unitsLost": 3, "percentMapControlled": 12.5, "resourcesGathered": {"food": 100, "wood": 5}})]
+        row = hr.stat_rows(hr.Track(), v)[0].json
+        self.assertEqual(row["enemyUnitsKilled"], 7)
+        self.assertEqual(row["unitsLost"], 3)
+        self.assertEqual(row["percentMapControlled"], 12.5)
+        self.assertEqual(row["resourcesGathered"], {"food": 100, "wood": 5, "stone": 0, "metal": 0})
+        self.assertEqual((row["pop"], row["army"], row["buildings"]), (2, 1, 1))
+
+    def test_snapshot_is_team_scoped(self) -> None:
+        v = [view("sparta", "Sparta", [unit(1)], [cc(1)])]
+        snap = hr.snap_rows(v)[0].json
+        self.assertEqual(set(snap), {"me", "units", "buildings"})
+        self.assertEqual(snap["me"], {"pop": 1})
+        self.assertEqual(snap["units"][0]["cls"], ["infantry"])
+
+    def test_sampling_cadence_and_event_kinds(self) -> None:
+        self.assertTrue(hr.should_sample(None, 0, 5))
+        self.assertFalse(hr.should_sample(10, 12, 5))
+        self.assertTrue(hr.should_sample(10, 15, 5))
+        self.assertTrue(hr.should_sample(100, 3, 5))
+        self.assertEqual(hr.map_event_kind("victory"), "game")
+        self.assertEqual(hr.map_event_kind("engine"), "runner")
+        self.assertEqual(hr.map_event_kind("admin"), "admin")
+        self.assertEqual(hr.map_event_kind("weird"), "runner")
+
+
+@unittest.skipUnless(HAVE_ARENA, "needs the arena package (PR #18) on PYTHONPATH")
+class SinkTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / "arena.db"
+        self.errors: list[str] = []
+        self.sink = history_sink.HistorySink(self.db, self.errors.append, every_s=5)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def play(self, match_id="R1-M1", winner="sparta") -> None:
+        self.assertTrue(self.sink.start_match(match_id, 1, map_name="Mainland Giant", map_size=256, seed=7, speed=1.0, teams=TEAMS, pins={"sparta": "abc123"}))
+        self.sink.event(None, "admin", "started", 0.0)
+        for t in range(0, 31, 5):
+            gone = t >= 20
+            v = [
+                view("sparta", "Sparta", [unit(1), unit(2)], [cc(100)], {"food": t * 2, "wood": t}),
+                view("gaul", "Gaul", [] if gone else [unit(3)], [] if gone else [cc(200)], {"food": t}),
+            ]
+            self.sink.sample(float(t), v, force=(t == 30))
+        self.assertTrue(self.sink.end_match(winner))
+
+    def rows(self, sql, *a):
+        import sqlite3
+
+        c = sqlite3.connect(self.db)
+        c.row_factory = sqlite3.Row
+        try:
+            return c.execute(sql, a).fetchall()
+        finally:
+            c.close()
+
+    def test_full_match_lands_in_history(self) -> None:
+        self.play()
+        self.assertEqual(self.errors, [])
+        m = self.rows("SELECT * FROM matches WHERE id='R1-M1'")[0]
+        self.assertEqual((m["status"], m["winner_team"], m["round"], m["map"], m["seed"]), ("ended", "sparta", 1, "Mainland Giant", 7))
+        self.assertTrue(m["started_at"] and m["ended_at"])
+        self.assertEqual([r["slug"] for r in self.rows("SELECT slug FROM teams WHERE match_id='R1-M1' ORDER BY player_id")], ["sparta", "gaul"])
+        shas = {r["slug"]: r["git_sha"] for r in self.rows("SELECT t.slug, b.git_sha, b.status FROM bot_versions b JOIN teams t ON t.id=b.team_id")}
+        self.assertEqual(shas, {"sparta": "abc123", "gaul": "starter"})
+        self.assertEqual(len(self.rows("SELECT 1 FROM stats")), 14)
+        self.assertEqual(len(self.rows("SELECT 1 FROM snapshots WHERE team_id IS NOT NULL")), 14)
+        ev = self.rows("SELECT * FROM events WHERE kind='game'")
+        self.assertEqual(len(ev), 1)
+        self.assertEqual(json.loads(ev[0]["data_json"]), {"building": "civic_centre", "by": "sparta", "id": 200})
+        res = {r["slug"]: r for r in self.rows("SELECT * FROM history_results")}
+        self.assertEqual((res["sparta"]["result"], res["sparta"]["placement"]), ("win", 1))
+        self.assertEqual((res["sparta"]["cc_destroyed"], res["gaul"]["cc_lost"]), (1, 1))
+        self.assertEqual(res["sparta"]["kills"], 1)
+        self.assertGreater(len(self.rows("SELECT 1 FROM history_series")), 0)
+
+    def test_record_is_idempotent_and_rerun_replaces(self) -> None:
+        self.play()
+        from arena import db as arena_db, history_db
+
+        conn = arena_db.connect(self.db)
+        history_db.record_match(conn, "R1-M1", round_n=1)
+        conn.close()
+        self.assertEqual(len(self.rows("SELECT 1 FROM history_results")), 2)
+        self.play()
+        self.assertEqual(len(self.rows("SELECT 1 FROM matches")), 1)
+        self.assertEqual(len(self.rows("SELECT 1 FROM history_results")), 2)
+
+    def test_admin_end_without_winner(self) -> None:
+        self.sink.start_match("R1-M2", 1, map_name="m", map_size=1, seed=None, speed=1, teams=TEAMS, pins={})
+        self.sink.sample(0.0, [view("sparta", "Sparta", [unit(1)], [cc(1)]), view("gaul", "Gaul", [unit(2)], [cc(2)])])
+        self.assertTrue(self.sink.end_match(None))
+        self.assertIsNone(self.rows("SELECT winner_team FROM matches")[0][0])
+        self.assertFalse(self.sink.active)
+
+    def test_failure_is_reported_not_raised(self) -> None:
+        bad = history_sink.HistorySink(Path(self.tmp.name) / "nodir" / "x" / "\0bad", self.errors.append)
+        self.assertFalse(bad.start_match("X", 1, map_name="m", map_size=1, seed=None, speed=1, teams=TEAMS, pins={}))
+        self.assertTrue(any("start_match" in e for e in self.errors))
+
+    def test_disabled_without_path(self) -> None:
+        off = history_sink.HistorySink(None)
+        self.assertFalse(off.start_match("X", 1, map_name="m", map_size=1, seed=None, speed=1, teams=TEAMS, pins={}))
+        self.assertFalse(off.end_match(None))
+
+
+if __name__ == "__main__":
+    unittest.main()
