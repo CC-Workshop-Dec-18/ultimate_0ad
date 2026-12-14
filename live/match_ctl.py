@@ -1,0 +1,265 @@
+"""Live match control rules: frozen dataclasses, pure functions. No engine, no clock, no globals.
+
+`server_three.py` owns the game thread and the RL handle. Every admin action is a
+`Command`; `apply_command` turns (state, command) into (next state, effect). The game
+thread executes the effect (`reset`, nothing else needs the engine). `tick` decides
+auto-next after a win. `pace_sleep` is how sim speed really changes: the RL interface
+ignores `Engine.SetSimRate`, so speed is the number of sim seconds we let the step loop
+consume per wall second.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from typing import Any, Literal, Mapping
+
+Phase = Literal["idle", "starting", "running", "ended"]
+Effect = Literal["reset"]
+
+SPEED_LADDER: tuple[float, ...] = (0.5, 1.0, 2.0, 4.0, 8.0, 16.0)
+SPEED_MIN = SPEED_LADDER[0]
+SPEED_MAX = SPEED_LADDER[-1]
+DEFAULT_AUTO_NEXT_S = 10.0
+MAX_SLEEP_S = 0.25
+
+
+@dataclass(frozen=True)
+class Pin:
+    """A bot pinned for a round. `sha` is the upload hash; `path` the immutable bot dir."""
+
+    team: str
+    sha: str
+    path: str = ""
+    source: str = "bot"
+
+
+@dataclass(frozen=True)
+class Control:
+    phase: Phase = "idle"
+    paused: bool = False
+    speed: float = 1.0
+    round_no: int = 0
+    match_no: int = 0
+    pins: tuple[Pin, ...] = ()
+    auto_next_s: float = DEFAULT_AUTO_NEXT_S
+    winner: str | None = None
+    ended_at: float | None = None
+    auto_hold: bool = False
+    error: str | None = None
+    last_action: str = ""
+    last_action_at: float = 0.0
+    generation: int = 0
+
+    @property
+    def match_id(self) -> str:
+        if self.round_no <= 0 and self.match_no <= 0:
+            return "A"
+        return f"R{self.round_no}-M{max(self.match_no, 1)}"
+
+
+@dataclass(frozen=True)
+class Command:
+    kind: str
+    args: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class Outcome:
+    control: Control
+    effect: Effect | None = None
+    ok: bool = True
+    message: str = ""
+
+
+@dataclass(frozen=True)
+class Pace:
+    anchor_wall: float
+    anchor_sim: float
+    speed: float
+
+
+def clamp_speed(speed: float) -> float:
+    return min(SPEED_MAX, max(SPEED_MIN, float(speed)))
+
+
+def step_speed(current: float, direction: str) -> float:
+    """Next rung of the ladder up or down from `current`."""
+    if direction == "up":
+        return next((s for s in SPEED_LADDER if s > current + 1e-9), SPEED_MAX)
+    if direction == "down":
+        return next((s for s in reversed(SPEED_LADDER) if s < current - 1e-9), SPEED_MIN)
+    raise ValueError(f"direction must be up or down, got {direction!r}")
+
+
+def pins_from_json(raw: Any) -> tuple[Pin, ...]:
+    """Accept {"sparta": {"sha": ..., "path": ...}} or a list of the same rows."""
+    rows: list[Mapping[str, Any]] = []
+    if isinstance(raw, Mapping):
+        rows = [{**v, "team": k} for k, v in raw.items() if isinstance(v, Mapping)]
+    elif isinstance(raw, (list, tuple)):
+        rows = [r for r in raw if isinstance(r, Mapping)]
+    return tuple(
+        Pin(str(r["team"]), str(r.get("sha") or ""), str(r.get("path") or ""), str(r.get("source") or "bot"))
+        for r in rows
+        if r.get("team")
+    )
+
+
+def pins_to_json(pins: tuple[Pin, ...]) -> list[dict[str, str]]:
+    return [{"team": p.team, "sha": p.sha, "path": p.path, "source": p.source} for p in pins]
+
+
+def _begin(ctl: Control, now: float, label: str, **changes: Any) -> Control:
+    return replace(
+        ctl,
+        phase="starting",
+        paused=False,
+        winner=None,
+        ended_at=None,
+        auto_hold=False,
+        error=None,
+        last_action=label,
+        last_action_at=now,
+        generation=ctl.generation + 1,
+        **changes,
+    )
+
+
+def apply_command(ctl: Control, cmd: Command, now: float) -> Outcome:
+    kind = cmd.kind
+    args = cmd.args
+    if kind == "start":
+        round_no = int(args.get("round") or ctl.round_no + 1)
+        nxt = _begin(ctl, now, f"start round {round_no}", round_no=round_no, match_no=1, pins=pins_from_json(args.get("pins")))
+        return Outcome(nxt, "reset", True, f"round {round_no} starting as {nxt.match_id}")
+    if kind == "next":
+        nxt = _begin(ctl, now, "next match", match_no=max(ctl.match_no, 1) + 1)
+        return Outcome(nxt, "reset", True, f"next match {nxt.match_id} starting")
+    if kind == "restart":
+        nxt = _begin(ctl, now, "restart match", match_no=max(ctl.match_no, 1))
+        return Outcome(nxt, "reset", True, f"{nxt.match_id} restarting")
+    if kind == "end":
+        if ctl.phase in ("idle", "ended"):
+            return Outcome(ctl, None, False, f"no running match (phase {ctl.phase})")
+        return Outcome(
+            replace(ctl, phase="ended", paused=False, ended_at=now, auto_hold=True, last_action="end match", last_action_at=now),
+            None, True, f"{ctl.match_id} ended by admin",
+        )
+    if kind == "pause":
+        return Outcome(replace(ctl, paused=True, last_action="pause", last_action_at=now), None, True, "paused")
+    if kind == "resume":
+        return Outcome(replace(ctl, paused=False, last_action="resume", last_action_at=now), None, True, "resumed")
+    if kind == "speed":
+        if "step" in args:
+            try:
+                speed = step_speed(ctl.speed, str(args["step"]))
+            except ValueError as exc:
+                return Outcome(ctl, None, False, str(exc))
+        else:
+            try:
+                speed = clamp_speed(float(args["speed"]))
+            except (KeyError, TypeError, ValueError):
+                return Outcome(ctl, None, False, "speed number required")
+        return Outcome(replace(ctl, speed=speed, last_action=f"speed {speed:g}x", last_action_at=now), None, True, f"speed {speed:g}x")
+    if kind == "config":
+        try:
+            delay = float(args["auto_next_s"])
+        except (KeyError, TypeError, ValueError):
+            return Outcome(ctl, None, False, "auto_next_s number required")
+        delay = max(0.0, delay)
+        return Outcome(replace(ctl, auto_next_s=delay, last_action=f"auto-next {delay:g}s", last_action_at=now), None, True, f"auto-next {delay:g}s")
+    return Outcome(ctl, None, False, f"unknown action {kind}")
+
+
+def note_win(ctl: Control, winner: str | None, now: float) -> Control:
+    if ctl.phase != "running":
+        return ctl
+    return replace(ctl, phase="ended", winner=winner, ended_at=now, auto_hold=False)
+
+
+def note_started(ctl: Control, generation: int) -> Control:
+    """The reset for `generation` finished. A newer command can have superseded it."""
+    if ctl.generation != generation or ctl.phase != "starting":
+        return ctl
+    return replace(ctl, phase="running", error=None)
+
+
+def note_failed(ctl: Control, generation: int, error: str, now: float) -> Control:
+    if ctl.generation != generation:
+        return ctl
+    return replace(ctl, phase="idle", error=error, last_action_at=now)
+
+
+def is_auto_next_due(ctl: Control, now: float) -> bool:
+    return (
+        ctl.phase == "ended"
+        and ctl.winner is not None
+        and not ctl.auto_hold
+        and ctl.auto_next_s >= 0
+        and ctl.ended_at is not None
+        and now - ctl.ended_at >= ctl.auto_next_s
+    )
+
+
+def auto_next_in(ctl: Control, now: float) -> float | None:
+    """Seconds until auto-next fires, for the admin page. None when it will not."""
+    if ctl.phase != "ended" or ctl.winner is None or ctl.auto_hold or ctl.ended_at is None:
+        return None
+    return max(0.0, ctl.auto_next_s - (now - ctl.ended_at))
+
+
+def tick(ctl: Control, now: float) -> Outcome:
+    if is_auto_next_due(ctl, now):
+        out = apply_command(ctl, Command("next", {}), now)
+        return Outcome(replace(out.control, last_action="auto next match"), out.effect, out.ok, f"auto: {out.message}")
+    return Outcome(ctl)
+
+
+def rebase_pace(wall: float, sim: float, speed: float) -> Pace:
+    return Pace(anchor_wall=wall, anchor_sim=sim, speed=speed)
+
+
+def pace_sleep(pace: Pace, wall: float, sim: float) -> float:
+    """Seconds to wait so sim time advances `pace.speed` sim-seconds per wall-second.
+
+    0 when we are behind (step again at once). The engine bounds the top speed."""
+    due = (sim - pace.anchor_sim) / pace.speed
+    ahead = due - (wall - pace.anchor_wall)
+    return min(MAX_SLEEP_S, max(0.0, ahead))
+
+
+def measured_rate(samples: tuple[tuple[float, float], ...]) -> float | None:
+    """Sim seconds per wall second over (wall, sim) samples, oldest first."""
+    if len(samples) < 2:
+        return None
+    (w0, s0), (w1, s1) = samples[0], samples[-1]
+    if w1 - w0 < 1e-6:
+        return None
+    return max(0.0, (s1 - s0) / (w1 - w0))
+
+
+def push_sample(samples: tuple[tuple[float, float], ...], wall: float, sim: float, window_s: float = 3.0) -> tuple[tuple[float, float], ...]:
+    if samples and sim < samples[-1][1]:
+        samples = ()
+    kept = tuple(s for s in samples if wall - s[0] <= window_s)
+    return kept + ((wall, sim),)
+
+
+def status_json(ctl: Control, now: float, *, sim_t: float | None, rate: float | None) -> dict[str, Any]:
+    return {
+        "phase": ctl.phase,
+        "paused": ctl.paused,
+        "speed": ctl.speed,
+        "round": ctl.round_no,
+        "match_no": ctl.match_no,
+        "match": ctl.match_id,
+        "pins": pins_to_json(ctl.pins),
+        "auto_next_s": ctl.auto_next_s,
+        "auto_next_in": auto_next_in(ctl, now),
+        "winner": ctl.winner,
+        "error": ctl.error,
+        "last_action": ctl.last_action,
+        "sim_t": sim_t,
+        "measured_speed": None if rate is None else round(rate, 2),
+        "generation": ctl.generation,
+    }
