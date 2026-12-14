@@ -13,6 +13,7 @@
     <span class="pill on">Spectator</span>
     <span id="match" class="k">match</span>
     <span id="live" class="live"></span>
+    <a class="pill" id="histlink" href="#">History</a>
     <span class="clock" id="clock">0:00</span>
   </header>
   <main class="spectator">
@@ -45,5 +46,6 @@
   <script src="/static/js/sprites.js?v=ui25"></script>
   <script src="/static/js/minimap.js?v=ui25"></script>
   <script src="/static/js/spectator.js?v=ui25"></script>
+  <script>document.getElementById("histlink").href = "/history/" + location.pathname.split("/").filter(Boolean)[1];</script>
 </body>
 </html>

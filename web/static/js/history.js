@@ -1,0 +1,212 @@
+(function () {
+  const parts = location.pathname.split("/").filter(Boolean); // history, key, [match|team, id]
+  const KEY = parts[1] || "";
+  const route = parts[2] || "list";
+  const arg = decodeURIComponent(parts[3] || "");
+  const app = document.getElementById("app");
+  const e = escHtml;
+  const base = "/history/" + KEY;
+  const RES = [["food", "Food", "#C45C26"], ["wood", "Wood", "#6B8F3A"], ["stone", "Stone", "#A8A49A"], ["metal", "Metal", "#C9A227"]];
+
+  async function api(path) {
+    const sep = path.includes("?") ? "&" : "?";
+    const r = await fetch("/api/history/" + path + sep + "key=" + encodeURIComponent(KEY));
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+    return r.json();
+  }
+  const dur = (s) => fmtClock(s || 0);
+  const ord = (n) => n + (["th", "st", "nd", "rd"][(n % 100 - 20) % 10] || ["th", "st", "nd", "rd"][n % 100] || "th");
+  const sw = (c) => `<span class="sw" style="background:${e(c)}"></span>`;
+  const link = (path, text) => `<a href="${base}${path}">${text}</a>`;
+  const teamLink = (slug, name, color) => link("/team/" + encodeURIComponent(slug), `${sw(color)}${e(name)}`);
+
+  function nav(role, me) {
+    const n = document.getElementById("nav");
+    n.innerHTML = `<a href="${base}">Matches</a>` +
+      (role === "team" && me ? `<a href="${base}/team/${encodeURIComponent(me)}">My team</a><a href="/t/${KEY}">Live</a>` : role === "spectator" ? `<a href="/spectator/${KEY}">Live</a>` : role === "admin" ? `<a href="/admin/${KEY}">Live</a>` : "");
+    document.getElementById("who").textContent = role === "team" ? me : role;
+  }
+  function revealBadge(revealed) {
+    const r = document.getElementById("reveal");
+    r.className = "live" + (revealed ? "" : " stale");
+    r.textContent = revealed ? "Final retro: strategies open" : "Strategies hidden until final retro";
+  }
+
+  function chips(res) {
+    return `<div class="res compact">${RES.map(([k, l]) => `<div class="reschip ${k}"><span class="k">${l}</span><b>${res[k]}</b></div>`).join("")}</div>`;
+  }
+
+  /* ---------- match list ---------- */
+  async function listView() {
+    const d = await api("matches");
+    nav(d.viewer, d.me);
+    revealBadge(d.revealed);
+    const rounds = [...new Set(d.matches.map((m) => m.round).filter((r) => r != null))].sort((a, b) => b - a);
+    let active = "all";
+    function paint() {
+      const rows = d.matches.filter((m) => active === "all" || String(m.round) === active);
+      app.innerHTML = `
+        <section class="hhead">
+          <h2>All games</h2>
+          <p class="k note">Every ended match, all teams' results and stats. Code, prompts and strategy stay hidden until the final retro.</p>
+          <div class="chiprow" role="tablist" aria-label="Round filter">
+            <button type="button" class="chip ${active === "all" ? "on" : ""}" data-r="all">All rounds</button>
+            ${rounds.map((r) => `<button type="button" class="chip ${active === String(r) ? "on" : ""}" data-r="${r}">Round ${r}</button>`).join("")}
+          </div>
+        </section>
+        <section class="mlist">${rows.length ? rows.map(card).join("") : '<p class="k">No ended matches yet.</p>'}</section>`;
+      app.querySelectorAll("[data-r]").forEach((b) => b.addEventListener("click", () => { active = b.dataset.r; paint(); }));
+    }
+    function card(m) {
+      const live = m.status !== "ended";
+      const win = m.standings.find((s) => s.placement === 1);
+      const mine = m.standings.find((s) => s.slug === d.me);
+      return `<a class="mcard ${live ? "live" : ""}" href="${base}/match/${encodeURIComponent(m.id)}">
+        <div class="mc-top"><span class="rnd">Round ${m.round == null ? "–" : m.round}</span><b>${e(m.id)}</b>
+          <span class="k">${e(m.map || "")}</span><span class="mc-dur">${live ? '<span class="tag live">LIVE</span>' : dur(m.duration_s)}</span></div>
+        ${win ? `<div class="mc-win">${sw(win.color)}<b>${e(win.name)}</b> <span class="k">won</span></div>` : ""}
+        <div class="mc-strip">${m.standings.map((s) => `<span class="pip" title="${e(s.name)} ${ord(s.placement)}" style="background:${e(s.color)}"><i>${s.placement}</i></span>`).join("")}</div>
+        ${mine ? `<div class="mc-me k">You: ${ord(mine.placement)} of ${m.standings.length} · ${e(mine.result)}</div>` : ""}
+      </a>`;
+    }
+    paint();
+  }
+
+  /* ---------- match retro ---------- */
+  async function matchView() {
+    const d = await api("match/" + encodeURIComponent(arg));
+    nav(d.viewer, d.me);
+    revealBadge(d.revealed);
+    const m = d.match;
+    const teams = m.results;
+    const color = Object.fromEntries(teams.map((t) => [t.slug, t.color]));
+    const name = Object.fromEntries(teams.map((t) => [t.slug, t.name]));
+    const metric = (f) => teams.map((t) => ({ key: t.slug, label: t.name, color: t.color, dim: t.slug !== d.me && d.me, points: (m.series[t.slug] || []).map((p) => [p.t, f(p)]) }));
+    let focus = d.me && color[d.me] ? d.me : teams[0].slug;
+    const tabs = [
+      ["res", "Resources"], ["army", "Army size"], ["kills", "Kills"], ["pop", "Population"], ["gath", "Total gathered"],
+    ];
+    let tab = "res";
+
+    app.innerHTML = `
+      <section class="hhead">
+        <a class="back" href="${base}">‹ All games</a>
+        <h2>Round ${m.round == null ? "–" : m.round} · match ${e(m.id)}</h2>
+        <p class="k note">${e(m.map || "")} · ${dur(m.duration_s)} · ${m.winner ? "won by " + e(name[m.winner] || m.winner) : "no winner"}</p>
+      </section>
+      <div class="retro">
+        <div class="card chartcard">
+          <div class="chiprow" id="tabs" role="tablist"></div>
+          <div id="pick" class="chiprow pick"></div>
+          <div id="chart"></div>
+          <div id="legend" class="legend-h"></div>
+        </div>
+        <aside class="standcol">
+          <div class="card"><h2>Final standings</h2><div class="standings" id="stand"></div></div>
+          <div class="card"><h2>Key events</h2><ol class="killfeed hist-events" id="events"></ol></div>
+        </aside>
+      </div>`;
+
+    function drawTabs() {
+      document.getElementById("tabs").innerHTML = tabs.map(([k, l]) => `<button type="button" class="chip ${tab === k ? "on" : ""}" data-t="${k}">${l}</button>`).join("");
+      document.querySelectorAll("#tabs [data-t]").forEach((b) => b.addEventListener("click", () => { tab = b.dataset.t; drawTabs(); drawChart(); }));
+      const pick = document.getElementById("pick");
+      pick.style.display = tab === "res" ? "" : "none";
+      pick.innerHTML = tab === "res" ? teams.map((t) => `<button type="button" class="chip ${focus === t.slug ? "on" : ""}" data-f="${e(t.slug)}">${sw(t.color)}${e(t.name)}</button>`).join("") : "";
+      pick.querySelectorAll("[data-f]").forEach((b) => b.addEventListener("click", () => { focus = b.dataset.f; drawTabs(); drawChart(); }));
+    }
+    function drawChart() {
+      const host = document.getElementById("chart");
+      host.innerHTML = "";
+      let ch;
+      if (tab === "res") {
+        const pts = m.series[focus] || [];
+        ch = lineChart(RES.map(([k, l, c]) => ({ key: k, label: l, color: c, points: pts.map((p) => [p.t, p[k]]) })), { stacked: true, title: "Resources gathered by type, " + name[focus] });
+        document.getElementById("legend").innerHTML = RES.map(([k, l, c]) => `<span><i style="background:${c}"></i>${l}</span>`).join("") + `<span class="k">cumulative gathered, ${e(name[focus])}</span>`;
+      } else {
+        const f = { army: (p) => p.army, kills: (p) => p.kills, pop: (p) => p.pop, gath: (p) => p.food + p.wood + p.stone + p.metal }[tab];
+        ch = lineChart(metric(f), { title: tabs.find((x) => x[0] === tab)[1] });
+        document.getElementById("legend").innerHTML = teams.map((t) => `<span><i style="background:${t.color}"></i>${e(t.name)}</span>`).join("");
+      }
+      host.appendChild(ch);
+    }
+    document.getElementById("stand").innerHTML = teams.map((t) => `
+      <div class="st ${t.slug === d.me ? "me" : ""}">
+        <div class="st-top"><span class="rank">${t.placement}</span>${sw(t.color)}<b>${link("/team/" + encodeURIComponent(t.slug), e(t.name))}</b>
+          <small>${e(t.civ)}</small><span class="res-tag ${e(t.result)}">${e(t.result)}</span></div>
+        ${chips(t)}
+        <div class="st-force">
+          <span class="bit">${t.kills} killed</span><span class="bit">${t.losses} lost</span>
+          <span class="bit">pop ${t.pop_peak}</span><span class="bit">army ${t.army_peak}</span>
+          <span class="bit">${t.cc_destroyed} CC taken</span><span class="bit">${t.cc_lost} CC lost</span>
+        </div>
+        ${t.bot_sha ? `<div class="st-stats k">bot <code>${e(t.bot_sha)}</code></div>` : ""}
+      </div>`).join("");
+    document.getElementById("events").innerHTML = m.events.length ? m.events.map((ev) => {
+      const c = ev.team ? color[ev.team] : "#D9561F";
+      const icon = ev.kind === "admin" ? "crown" : ev.kind === "diplomacy" ? "dip" : "sword";
+      return `<li class="kf" style="--c:${e(c || "#D9561F")}"><span class="kf-time">${dur(ev.t)}</span>${eventIcon(icon)}<span>${e(ev.text)}</span></li>`;
+    }).join("") : '<li class="k">No key events recorded.</li>';
+    drawTabs();
+    drawChart();
+  }
+  function eventIcon(kind) {
+    if (kind === "crown") return '<svg class="kf-ico crown" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 12.5h12v1.5H2zm1-1.2 2.4-5.2 2.1 3.2L8 5.2l.5 4.1 2.1-3.2 2.4 5.2z"/></svg>';
+    if (kind === "dip") return '<svg class="kf-ico" viewBox="0 0 16 16" aria-hidden="true"><path fill="#9AA0A6" d="M8 1 10 6l5 .5-3.8 3.3L12.4 15 8 12.2 3.6 15l1.2-5.2L1 6.5 6 6z"/></svg>';
+    return '<svg class="kf-ico sword" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M13.8 1.2 9.2 5.8l1 1 4.6-4.6-1-1zM8.4 6.6 3.2 11.8H1.4L1 15l3.2-.4v-1.8l5.2-5.2-1-1z"/></svg>';
+  }
+
+  /* ---------- team across rounds ---------- */
+  async function teamView() {
+    const d = await api("team/" + encodeURIComponent(arg));
+    nav(d.viewer, d.me);
+    revealBadge(d.revealed);
+    const t = d.team;
+    const own = d.me === t.slug;
+    const xr = (v) => "R" + Math.round(v);
+    const placementLine = lineChart([{ key: "p", label: "Mean placement (lower is better)", color: t.color, points: t.rounds.map((r) => [r.round, r.metrics.placement.value]) }], { title: "placement", xfmt: xr, discrete: true });
+    const rows = (k) => t.rounds.map((r) => [r.round, r.metrics[k].value]);
+    const field = (k) => t.rounds.map((r) => [r.round, r.metrics[k].field_median]);
+    const cmp = (k, label) => lineChart([
+      { key: "f", label: "Field median", color: "#8A8F98", dim: true, points: field(k) },
+      { key: "m", label: t.name, color: t.color, points: rows(k) }], { title: label, xfmt: xr, discrete: true });
+    app.innerHTML = `
+      <section class="hhead teamhead" style="--c:${e(t.color)}">
+        <a class="back" href="${base}">‹ All games</a>
+        <h2>${sw(t.color)}${e(t.name)} <small class="k">${e(t.civ)}${own ? " · your team" : ""}</small></h2>
+        <p class="k note">${t.rounds.length} round(s) · ${t.matches.length} match(es).</p>
+      </section>
+      ${own ? '<section class="card briefing" id="brief"><h2>Round briefing</h2><p class="k">Loading…</p></section>' : ""}
+      <div class="trend">
+        <div class="card"><h2>Placement by round <span class="k">(1 = best)</span></h2><div id="c1"></div></div>
+        <div class="card"><h2>Kills per match vs field</h2><div id="c2"></div></div>
+        <div class="card"><h2>Resources gathered per match vs field</h2><div id="c3"></div></div>
+      </div>
+      <div class="card"><h2>Rounds</h2><div class="tablewrap"><table class="htable">
+        <thead><tr><th>Round</th><th>Rank</th><th>Wins</th><th>Kills</th><th>Lost</th><th>Gathered</th><th>Pop</th><th>Army</th></tr></thead>
+        <tbody>${t.rounds.map((r) => `<tr><td>${r.round}</td><td>${r.rank}/${r.of}</td><td>${r.wins}/${r.matches}</td>
+          ${["kills", "losses", "gathered", "pop_peak", "army_peak"].map((k) => `<td>${r.metrics[k].value}<small class="k"> (${ord(r.metrics[k].rank)})</small></td>`).join("")}</tr>`).join("")}</tbody></table></div></div>
+      <div class="card"><h2>Matches</h2><div class="tablewrap"><table class="htable">
+        <thead><tr><th>Match</th><th>Round</th><th>Place</th><th>Result</th><th>Kills</th><th>Lost</th><th>Gathered</th>${own || d.revealed || d.viewer !== "team" ? "<th>Bot</th>" : ""}</tr></thead>
+        <tbody>${t.matches.map((m) => `<tr><td>${link("/match/" + encodeURIComponent(m.match_id), e(m.match_id))}</td><td>${m.round == null ? "–" : m.round}</td>
+          <td>${m.placement}/${m.of}</td><td><span class="res-tag ${e(m.result)}">${e(m.result)}</span></td><td>${m.kills}</td><td>${m.losses}</td><td>${m.gathered}</td>
+          ${own || d.revealed || d.viewer !== "team" ? `<td><code>${e(m.bot_sha || "")}</code></td>` : ""}</tr>`).join("")}</tbody></table></div></div>`;
+    document.getElementById("c1").appendChild(placementLine);
+    document.getElementById("c2").appendChild(cmp("kills", "kills"));
+    document.getElementById("c3").appendChild(cmp("gathered", "gathered"));
+    if (own) briefing(document.getElementById("brief"));
+  }
+
+  async function briefing(host) {
+    try {
+      const b = await api("briefing");
+      host.innerHTML = renderBriefing(b);
+    } catch (err) {
+      host.innerHTML = '<h2>Round briefing</h2><p class="k">Available after the first round ends.</p>';
+    }
+  }
+  const views = { list: listView, match: matchView, team: teamView };
+  (views[route] || listView)().catch((err) => {
+    app.innerHTML = `<div class="card"><h2>Not available</h2><p class="k">${e(err.message)}. Live matches are hidden until they end.</p><p>${link("", "Back to all games")}</p></div>`;
+  });
+})();

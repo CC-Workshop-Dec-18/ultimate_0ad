@@ -150,3 +150,4 @@ class Settings:
     fake_mode: str = FAKE_MODE
     keys: dict[str, KeyRecord] = field(default_factory=mint_keys)
     match_id: str = os.environ.get("ARENA_MATCH", "A")
+    history_db: str = os.environ.get("ARENA_DB", "")

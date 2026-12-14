@@ -1,0 +1,94 @@
+/* History, retro and briefing. Reuses arena.css tokens: panels, chips, killfeed, standings. */
+body.history header { position: sticky; top: 0; z-index: 5; }
+.hnav { display: flex; gap: 6px; flex-wrap: wrap; }
+.hnav a, a.pill { color: var(--ink); text-decoration: none; padding: 5px 10px; border-radius: 999px; background: var(--panel); font-weight: 600; font-size: 13px; }
+.hnav a:hover, a.pill:hover { outline: 1px solid var(--acc); }
+body.history header .live { margin-left: auto; }
+
+main.hist { max-width: 1280px; margin: 0 auto; padding: 14px; padding-bottom: calc(24px + var(--safe)); display: flex; flex-direction: column; gap: 12px; }
+.hhead h2 { font-size: 22px; letter-spacing: .02em; text-transform: none; color: var(--ink); margin: 2px 0 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hhead .back { color: var(--dim); font-size: 13px; text-decoration: none; }
+.hhead .note { margin: 0; }
+.teamhead { border-left: 4px solid var(--c, var(--acc)); padding-left: 12px; }
+.chiprow { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.chip { border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.chip.on { background: var(--acc); border-color: var(--acc); color: #fff; }
+
+.mlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.mcard { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+.mcard:hover { border-color: var(--acc); }
+.mcard.live { border-color: var(--ok); }
+.mc-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.mc-top b { font-size: 18px; }
+.mc-top .rnd { color: var(--acc); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; font-weight: 700; }
+.mc-dur { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--dim); font-weight: 600; }
+.mc-win { display: flex; align-items: center; gap: 6px; font-size: 15px; }
+.mc-strip { display: flex; gap: 4px; }
+.pip { flex: 1; height: 22px; border-radius: 4px; display: grid; place-items: center; }
+.pip i { font-style: normal; font-size: 11px; font-weight: 800; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.7); }
+.mc-me { color: var(--ink); }
+
+.retro { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(300px, 480px); gap: 12px; align-items: start; }
+.standcol { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.chartcard { min-width: 0; }
+.chart { position: relative; margin: 0; }
+.chart svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .axis { fill: var(--dim); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart .cursor { stroke: #F4F4F5; stroke-opacity: .5; stroke-width: 1; }
+.chart-tip {
+  position: absolute; top: 8px; z-index: 2; pointer-events: none;
+  background: rgba(12,12,14,.92); border: 1px solid var(--line); border-radius: 8px;
+  padding: 6px 9px; font-size: 12px; display: flex; flex-direction: column; gap: 2px;
+  font-variant-numeric: tabular-nums; max-width: 60%;
+}
+.chart-tip span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.chart-tip i, .legend-h i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex: none; }
+.legend-h { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--ink); margin-top: 8px; }
+.legend-h span { display: inline-flex; align-items: center; gap: 6px; }
+
+.standings .st { border-left: 3px solid transparent; }
+.standings .st.me { border-left-color: var(--acc); background: #1b1917; }
+.standings .st a { color: var(--ink); text-decoration: none; }
+.standings .res.compact { gap: 6px; }
+.standings .reschip { padding: 5px 4px; }
+.standings .reschip b { font-size: 16px; }
+.res-tag { margin-left: auto; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; padding: 2px 8px; border-radius: 999px; background: #26262b; color: var(--dim); }
+.res-tag.win { background: rgba(61,220,132,.15); color: var(--ok); }
+.res-tag.eliminated { background: rgba(226,75,75,.15); color: var(--bad); }
+code { font-size: 12px; color: var(--dim); }
+
+.hist-events { max-height: 22em; }
+.hist-events .kf { font-size: 13px; }
+
+.trend { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.tablewrap { overflow-x: auto; }
+.htable td small { font-size: 11px; }
+.htable { min-width: 480px; font-variant-numeric: tabular-nums; }
+
+.briefing .bsum { font-size: 16px; font-weight: 650; margin: 0 0 10px; }
+.bgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 10px; }
+.bgrid h3 { margin: 0 0 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+h3.ok { color: var(--ok); } h3.bad { color: var(--bad); } h3.hint { color: var(--warn); }
+.blist { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.blist li { background: #161618; border-radius: 8px; padding: 7px 9px; font-size: 13px; border-left: 3px solid var(--c); }
+.blist.ok li { --c: var(--ok); } .blist.bad li { --c: var(--bad); } .blist.hint li { --c: var(--warn); }
+.bm { min-width: 0; }
+
+body.team aside .briefing { max-height: 46vh; overflow: auto; }
+body.team aside .briefing .bgrid { grid-template-columns: 1fr; }
+body.team aside .briefing .bm { display: none; }
+
+@media (max-width: 900px) {
+  main.hist { padding: 10px; }
+  .retro, .trend, .bgrid { grid-template-columns: 1fr; }
+  .hhead h2 { font-size: 19px; }
+  .mlist { grid-template-columns: 1fr; }
+  .hnav a { padding: 5px 8px; }
+  body.history header .live { margin-left: 0; width: 100%; }
+  body.team aside .briefing { max-height: none; }
+}
+
+.chart-tip[hidden] { display: none; }
+.chartcard { position: sticky; top: 56px; }
+@media (max-width: 900px) { .chartcard { position: static; } }

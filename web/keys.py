@@ -10,7 +10,7 @@ from web.config import KeyRecord, Settings, secret_ok
 
 log = logging.getLogger("arena.web")
 
-_PATH_SECRET = re.compile(r"(/(?:t|spectator|admin)/)[^/\s?]+", re.I)
+_PATH_SECRET = re.compile(r"(/(?:t|spectator|admin|history)/)[^/\s?]+", re.I)
 _QUERY_SECRET = re.compile(r"([?&]key=)[^&\s]+", re.I)
 
 
