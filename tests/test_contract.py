@@ -646,7 +646,7 @@ def _bwrap_usable() -> bool:
 
     try:
         return subprocess.run(
-            ["bwrap", "--ro-bind", "/", "/", "true"], capture_output=True, timeout=10
+            ["bwrap", "--unshare-all", "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "true"], capture_output=True, timeout=10
         ).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
