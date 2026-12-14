@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Arena — admin</title>
+  <link rel="stylesheet" href="/static/css/arena.css">
+</head>
+<body>
+  <header>
+    <h1>Arena</h1>
+    <span class="pill on">Admin</span>
+    <span id="live" class="live reconnecting">connecting</span>
+    <span id="clock">connecting…</span>
+  </header>
+  <main class="admin">
+    <div style="display:flex;flex-direction:column;gap:12px;min-height:0">
+      <canvas class="map" id="map" aria-label="overview"></canvas>
+      <div class="card">
+        <h2>Match controls (stub → WS2)</h2>
+        <div class="btnrow">
+          <button data-act="pause">Pause</button>
+          <button data-act="resume">Resume</button>
+          <button data-act="speed-1">1x</button>
+          <button data-act="speed-2">2x</button>
+          <button data-act="speed-4">4x</button>
+          <button data-act="restart">Restart</button>
+          <button data-act="end" class="acc">End match</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Lobby · assign people (stub)</h2>
+        <form id="add-member" class="btnrow" style="align-items:center">
+          <select name="player" id="player-select"></select>
+          <input name="name" placeholder="name" required>
+          <input name="github_login" placeholder="github login">
+          <button type="submit">Add member</button>
+        </form>
+        <div style="overflow:auto;margin-top:8px">
+          <table>
+            <thead><tr><th>Team</th><th>Civ</th><th>#</th><th>Members</th><th>Bot</th><th>Key</th><th>Bench</th></tr></thead>
+            <tbody id="lobby"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <aside>
+      <div class="card flex">
+        <h2>QR cards · print this column</h2>
+        <div class="qrs" id="qrs"></div>
+      </div>
+    </aside>
+  </main>
+  <div class="toast" id="toast"></div>
+  <script src="/static/js/common.js"></script>
+  <script src="/static/js/minimap.js"></script>
+  <script src="/static/js/admin.js"></script>
+</body>
+</html>

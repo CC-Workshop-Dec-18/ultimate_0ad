@@ -1,0 +1,125 @@
+"""Rival numbers and hidden units must never appear in a team payload."""
+
+from __future__ import annotations
+
+import json
+
+from web.filter import spectator_state, team_state
+from web.models import SpectatorState, TeamState
+
+
+def test_team_state_matches_spec_4_4(full_snap):
+    st = team_state(full_snap, player=1)
+    TeamState.model_validate(st.model_dump())
+    assert st.me.player == 1
+    assert st.me.team == "sparta"
+    assert "food" in st.me.res.model_dump()
+    assert isinstance(st.units, list) and st.units
+    assert isinstance(st.buildings, list) and st.buildings
+    assert isinstance(st.diplomacy, dict)
+    assert "enemyUnitsKilled" in st.stats
+
+
+def test_no_rival_resource_or_pop_leak(full_snap):
+    gaul = next(t for t in full_snap["teams"] if t["player"] == 2)
+    marker_food = 99999
+    marker_pop = 777
+    gaul["res"]["food"] = marker_food
+    gaul["pop"] = marker_pop
+    gaul["stats"]["secret"] = 424242
+    payload = json.dumps(team_state(full_snap, player=1).model_dump())
+    assert str(marker_food) not in payload
+    assert str(marker_pop) not in payload
+    assert "424242" not in payload
+    st = team_state(full_snap, player=1)
+    other = [r for r in st.scoreboard if r.player == 2][0]
+    assert other.hidden is True
+    assert other.pop is None
+    assert other.military is None
+
+
+def test_hidden_entities_omitted(full_snap):
+    vis = full_snap.setdefault("visibility", {})
+    vis["1"] = {}
+    st = team_state(full_snap, player=1)
+    assert st.visible_enemies == []
+    # Own units still present.
+    assert all(u.id for u in st.units)
+
+
+def test_visible_and_fogged_enemies_only(full_snap):
+    gaul = next(t for t in full_snap["teams"] if t["player"] == 2)
+    uid = gaul["units"][0]["id"]
+    bid = gaul["buildings"][0]["id"]
+    hidden_id = gaul["units"][1]["id"]
+    full_snap["visibility"] = {"1": {str(uid): "visible", str(bid): "fogged"}}
+    st = team_state(full_snap, player=1)
+    ids = {e.id: e for e in st.visible_enemies}
+    assert uid in ids and ids[uid].fogged is False
+    assert bid in ids and ids[bid].fogged is True
+    assert hidden_id not in ids
+
+
+def test_team_feed_hides_other_bot_github_linear(full_snap):
+    full_snap["feed"] = [
+        {"t": 1, "kind": "bot", "text": "sparta secret plan", "player": 1, "team": "sparta"},
+        {"t": 2, "kind": "bot", "text": "gaul secret plan", "player": 2, "team": "gaul"},
+        {"t": 3, "kind": "github", "text": "PR gaul", "player": 2, "team": "gaul"},
+        {"t": 4, "kind": "game", "text": "lost 1", "player": 1, "team": "sparta"},
+        {"t": 5, "kind": "runner", "text": "match live", "player": 0, "team": None},
+    ]
+    texts = [e.text for e in team_state(full_snap, player=1).feed]
+    assert "sparta secret plan" in texts
+    assert "lost 1" in texts
+    assert "match live" in texts
+    assert "gaul secret plan" not in texts
+    assert "PR gaul" not in texts
+
+
+def test_ws2_factions_envelope_normalizes(settings):
+    from web.store import Store
+
+    st = Store(settings)
+    st.apply_snap(
+        {
+            "type": "snap",
+            "match": "A",
+            "t": 12.0,
+            "step": 10,
+            "mapSize": 256,
+            "factions": [
+                {
+                    "slug": "sparta",
+                    "player": 1,
+                    "name": "Sparta",
+                    "civ": "spart",
+                    "color": "#D9561F",
+                    "units": [{"id": 1, "kind": "spearman", "cls": ["infantry"], "x": 1, "z": 1, "hp": 1}],
+                    "buildings": [{"id": 2, "kind": "civic_centre", "x": 2, "z": 2, "hp": 1}],
+                    "me": {
+                        "player": 1,
+                        "team": "sparta",
+                        "civ": "spart",
+                        "res": {"food": 10, "wood": 20, "stone": 0, "metal": 0},
+                        "pop": 4,
+                        "popLimit": 20,
+                        "phase": "village",
+                    },
+                }
+            ],
+        }
+    )
+    view = st.view_for(settings.keys["demo-sparta"])
+    assert view is not None
+    assert view["me"]["team"] == "sparta"
+    assert view["units"]
+
+
+def test_spectator_sees_all_numbers(full_snap):
+    spec = spectator_state(full_snap)
+    SpectatorState.model_validate(spec.model_dump())
+    assert len(spec.teams) == 8
+    assert spec.standings[0].rank == 1
+    foods = [t.res.food for t in spec.teams]
+    assert any(f > 0 for f in foods)
+    assert spec.kills

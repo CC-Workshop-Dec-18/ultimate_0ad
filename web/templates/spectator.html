@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Arena — spectator</title>
+  <link rel="stylesheet" href="/static/css/arena.css">
+</head>
+<body class="spectator">
+  <header>
+    <h1>Arena</h1>
+    <span class="pill on">Spectator</span>
+    <span id="match" class="k">match</span>
+    <span id="live" class="live reconnecting">connecting</span>
+    <span class="clock" id="clock">0:00</span>
+  </header>
+  <main class="spectator">
+    <div id="ticker" aria-label="kill ticker"><div id="ticker-track"></div></div>
+    <div class="mapwrap"><canvas class="map" id="map" aria-label="all teams"></canvas></div>
+    <aside>
+      <div class="card flex">
+        <h2>Standings</h2>
+        <div class="standings" id="standings"></div>
+      </div>
+    </aside>
+    <div class="card feedwrap">
+      <h2>Feed, all teams</h2>
+      <div class="feed" id="feed"></div>
+    </div>
+  </main>
+  <script src="/static/js/common.js"></script>
+  <script src="/static/js/minimap.js"></script>
+  <script src="/static/js/spectator.js"></script>
+</body>
+</html>

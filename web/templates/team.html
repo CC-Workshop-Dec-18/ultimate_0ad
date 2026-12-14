@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Arena — team</title>
+  <link rel="stylesheet" href="/static/css/arena.css">
+</head>
+<body>
+  <header>
+    <h1>Arena</h1>
+    <span class="pill on" id="who">team</span>
+    <span id="live" class="live reconnecting">connecting</span>
+    <span id="clock">connecting…</span>
+  </header>
+  <main class="team">
+    <canvas class="map" id="map" aria-label="minimap"></canvas>
+    <aside>
+      <div class="card">
+        <h2>Scoreboard</h2>
+        <div class="score compact" id="score"></div>
+      </div>
+      <div class="card">
+        <h2>Resources <span id="phase" class="k"></span></h2>
+        <div class="res" id="res"></div>
+      </div>
+      <div class="card">
+        <h2>Bot</h2>
+        <div class="bot" id="bot"></div>
+      </div>
+      <div class="card">
+        <h2>Diplomacy</h2>
+        <div class="dip" id="dip"></div>
+      </div>
+      <div class="card flex">
+        <h2 id="feedtitle">Feed</h2>
+        <div class="feed" id="feed"></div>
+      </div>
+    </aside>
+  </main>
+  <script src="/static/js/common.js"></script>
+  <script src="/static/js/minimap.js"></script>
+  <script src="/static/js/team.js"></script>
+</body>
+</html>

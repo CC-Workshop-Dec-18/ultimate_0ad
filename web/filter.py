@@ -1,0 +1,267 @@
+"""Server-side fog and team filtering. Browsers never see a rival's numbers."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from web.models import (
+    AdminState,
+    AdminTeam,
+    BotStatus,
+    Building,
+    FeedItem,
+    KillEvent,
+    MapInfo,
+    Me,
+    Member,
+    Resources,
+    ScoreboardRow,
+    SpectatorState,
+    SpectatorTeam,
+    Standing,
+    TeamState,
+    Unit,
+    VisibleEnemy,
+)
+
+PUBLIC_FEED_KINDS = frozenset({"runner", "game", "admin", "diplomacy"})
+TEAM_FEED_KINDS = frozenset({"bot", "github", "linear"})
+
+
+def _as_dict(snap: Any) -> dict[str, Any]:
+    if hasattr(snap, "model_dump"):
+        return snap.model_dump()
+    return dict(snap)
+
+
+def _teams(full: dict[str, Any]) -> list[dict[str, Any]]:
+    return list(full.get("teams") or [])
+
+
+def _team(full: dict[str, Any], player: int) -> dict[str, Any] | None:
+    for t in _teams(full):
+        if int(t["player"]) == player:
+            return t
+    return None
+
+
+def _vis_for(full: dict[str, Any], player: int) -> dict[str, str]:
+    vis = full.get("visibility") or {}
+    raw = vis.get(str(player))
+    if raw is None:
+        raw = vis.get(player)
+    if not raw:
+        return {}
+    return {str(k): v for k, v in raw.items()}
+
+
+def _military(team: dict[str, Any]) -> int:
+    n = 0
+    for u in team.get("units") or []:
+        cls = u.get("cls") or []
+        kind = u.get("kind") or ""
+        if any(c in ("infantry", "cavalry", "siege", "ship", "ranged", "melee") for c in cls):
+            n += 1
+        elif kind in ("infantry", "cavalry", "siege"):
+            n += 1
+    return n
+
+
+def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedItem]:
+    out: list[FeedItem] = []
+    for raw in full.get("feed") or []:
+        kind = raw.get("kind") or "game"
+        owner = raw.get("player")
+        team = raw.get("team")
+        own = owner == player or team == slug
+        match_wide = owner in (0, None) and kind in ("runner", "admin")
+        game_own = kind in ("game", "diplomacy") and (own or owner == 0)
+        if kind in TEAM_FEED_KINDS and not own:
+            continue
+        if not (own or match_wide or game_own):
+            continue
+        out.append(FeedItem.model_validate(raw))
+    return out[:80]
+
+
+def _map_public(full: dict[str, Any], scenery: bool) -> MapInfo:
+    m = full.get("map") or {}
+    scenery_list = m.get("scenery") or full.get("scenery") or []
+    return MapInfo(
+        size=float(m.get("size") or full.get("mapSize") or 320),
+        name=m.get("name") or "",
+        scenery=list(scenery_list) if scenery else [],
+    )
+
+
+def _bot(team: dict[str, Any]) -> BotStatus | None:
+    raw = team.get("bot")
+    if not raw:
+        return None
+    return BotStatus.model_validate(raw)
+
+
+def team_state(full: dict[str, Any], player: int) -> TeamState:
+    """SPEC 4.4 view for one player. Rival pop/military/resources are stripped."""
+    me_t = _team(full, player)
+    if me_t is None:
+        raise KeyError(f"no team for player {player}")
+    vis = _vis_for(full, player)
+    enemies: list[VisibleEnemy] = []
+    scoreboard: list[ScoreboardRow] = []
+    for other in _teams(full):
+        pid = int(other["player"])
+        hidden = pid != player
+        row = ScoreboardRow(
+            player=pid,
+            team=other.get("team") or other.get("slug") or f"p{pid}",
+            name=other.get("name") or f"Player {pid}",
+            color=other.get("color") or "#888",
+            hidden=hidden,
+            pop=None if hidden else int(other.get("pop") or 0),
+            military=None if hidden else _military(other),
+            phase=None if hidden else other.get("phase"),
+            state=None if hidden else other.get("state"),
+        )
+        scoreboard.append(row)
+        if pid == player:
+            continue
+        for u in list(other.get("units") or []) + list(other.get("buildings") or []):
+            mark = vis.get(str(u.get("id")))
+            if mark not in ("visible", "fogged"):
+                continue
+            enemies.append(
+                VisibleEnemy(
+                    id=int(u["id"]),
+                    owner=pid,
+                    kind=u.get("kind") or "unknown",
+                    x=float(u.get("x") or 0),
+                    z=float(u.get("z") or 0),
+                    fogged=mark == "fogged",
+                    cls=list(u.get("cls") or []),
+                    hp=u.get("hp"),
+                )
+            )
+    me = Me(
+        player=player,
+        team=me_t.get("team") or me_t.get("slug") or f"p{player}",
+        civ=me_t.get("civ") or "",
+        res=Resources.model_validate(me_t.get("res") or {}),
+        pop=int(me_t.get("pop") or 0),
+        popLimit=int(me_t.get("popLimit") or 0),
+        phase=me_t.get("phase") or "village",
+    )
+    stats = dict(me_t.get("stats") or {})
+    return TeamState(
+        match=str(full.get("match") or "A"),
+        t=float(full.get("t") or 0),
+        step=int(full.get("step") or 0),
+        status=str(full.get("status") or "running"),
+        me=me,
+        diplomacy={str(k): v for k, v in (me_t.get("diplomacy") or {}).items()},
+        units=[Unit.model_validate(u) for u in me_t.get("units") or []],
+        buildings=[Building.model_validate(b) for b in me_t.get("buildings") or []],
+        visible_enemies=enemies,
+        stats=stats,
+        feed=_feed_for_player(full, player, me.team),
+        bot=_bot(me_t),
+        scoreboard=scoreboard,
+        map=_map_public(full, scenery=True),
+    )
+
+
+def _standings(full: dict[str, Any]) -> list[Standing]:
+    rows: list[Standing] = []
+    teams = _teams(full)
+    def score(t: dict[str, Any]) -> tuple[int, float, int]:
+        state = t.get("state") or "active"
+        alive = 0 if state in ("defeated", "won") and state != "won" else 1
+        if state == "won":
+            alive = 2
+        stats = t.get("stats") or {}
+        return (alive, float(stats.get("percentMapControlled") or 0), int(stats.get("enemyUnitsKilled") or 0))
+
+    ranked = sorted(teams, key=score, reverse=True)
+    for i, t in enumerate(ranked, start=1):
+        stats = t.get("stats") or {}
+        rows.append(
+            Standing(
+                rank=i,
+                player=int(t["player"]),
+                team=t.get("team") or "",
+                name=t.get("name") or "",
+                color=t.get("color") or "#888",
+                percentMapControlled=float(stats.get("percentMapControlled") or 0),
+                enemyUnitsKilled=int(stats.get("enemyUnitsKilled") or 0),
+                unitsLost=int(stats.get("unitsLost") or 0),
+                pop=int(t.get("pop") or 0),
+                phase=t.get("phase") or "",
+                state=t.get("state") or "active",
+            )
+        )
+    return rows
+
+
+def spectator_state(full: dict[str, Any]) -> SpectatorState:
+    teams = [SpectatorTeam.model_validate(t) for t in _teams(full)]
+    kills = [KillEvent.model_validate(k) for k in full.get("kills") or []]
+    feed = [FeedItem.model_validate(e) for e in full.get("feed") or []]
+    return SpectatorState(
+        match=str(full.get("match") or "A"),
+        t=float(full.get("t") or 0),
+        step=int(full.get("step") or 0),
+        status=str(full.get("status") or "running"),
+        teams=teams,
+        standings=_standings(full),
+        feed=feed[:120],
+        kills=kills[:40],
+        map=_map_public(full, scenery=True),
+    )
+
+
+def admin_state(full: dict[str, Any], *, keys: dict[int, str], spectator_key: str, members: dict[int, list[Member]], benched: set[int], paused: bool, speed: float) -> AdminState:
+    teams: list[AdminTeam] = []
+    for t in _teams(full):
+        pid = int(t["player"])
+        teams.append(
+            AdminTeam(
+                player=pid,
+                team=t.get("team") or "",
+                name=t.get("name") or "",
+                civ=t.get("civ") or "",
+                color=t.get("color") or "#888",
+                key=keys.get(pid, ""),
+                members=list(members.get(pid) or []),
+                bot=_bot(t),
+                state=t.get("state") or "active",
+                benched=pid in benched,
+                units=[Unit.model_validate(u) for u in t.get("units") or []],
+                buildings=[Building.model_validate(b) for b in t.get("buildings") or []],
+            )
+        )
+    spec = spectator_key
+    return AdminState(
+        match=str(full.get("match") or "A"),
+        t=float(full.get("t") or 0),
+        step=int(full.get("step") or 0),
+        status=str(full.get("status") or "lobby"),
+        speed=speed,
+        paused=paused,
+        teams=teams,
+        spectator_key=spec,
+        spectator_path=f"/spectator/{spec}",
+        feed=[FeedItem.model_validate(e) for e in (full.get("feed") or [])][:40],
+        map=_map_public(full, scenery=True),
+    )
+
+
+def dump_team(state: TeamState) -> dict[str, Any]:
+    return state.model_dump(mode="json")
+
+
+def dump_spectator(state: SpectatorState) -> dict[str, Any]:
+    return state.model_dump(mode="json")
+
+
+def dump_admin(state: AdminState) -> dict[str, Any]:
+    return state.model_dump(mode="json")

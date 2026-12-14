@@ -1,0 +1,204 @@
+"""FastAPI app: team / spectator / admin pages, state API, browser WebSocket."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from web.config import Settings
+from web.fake import FakePublisher, port_open
+from web.ingest import ingest_loop
+from web.keys import lookup
+from web.qr import svg_response
+from web.store import Store
+
+log = logging.getLogger("arena.web")
+WEB_DIR = Path(__file__).resolve().parent
+STATIC = WEB_DIR / "static"
+TEMPLATES = WEB_DIR / "templates"
+
+
+def create_app(settings: Settings | None = None, *, ingest: bool = True) -> FastAPI:
+    settings = settings or Settings()
+    store = Store(settings)
+    stop = asyncio.Event()
+    tasks: list[asyncio.Task[Any]] = []
+    fake: FakePublisher | None = None
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        nonlocal fake
+        if ingest:
+            mode = (settings.fake_mode or "auto").lower()
+            occupied = await port_open(settings.runner_host, settings.runner_port)
+            start_fake = mode == "always" or (mode == "auto" and not occupied)
+            if start_fake:
+                if occupied and mode == "always":
+                    log.warning("port %s busy; not starting fake publisher", settings.runner_port)
+                else:
+                    fake = FakePublisher(settings, store.control)
+                    tasks.append(asyncio.create_task(fake.run(), name="fake-publisher"))
+                    try:
+                        await asyncio.wait_for(fake.ready.wait(), timeout=2)
+                        log.info("fake publisher on %s:%s", settings.runner_host, settings.runner_port)
+                    except TimeoutError:
+                        log.warning("fake publisher did not bind in time")
+            tasks.append(asyncio.create_task(ingest_loop(store, settings, stop=stop), name="ingest"))
+        yield
+        stop.set()
+        if fake:
+            fake.stop()
+        for t in tasks:
+            t.cancel()
+        for t in tasks:
+            try:
+                await t
+            except (asyncio.CancelledError, Exception):
+                pass
+
+    app = FastAPI(title="Arena web", lifespan=lifespan)
+    app.state.store = store
+    app.state.settings = settings
+
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    def page(name: str, status_code: int = 200) -> FileResponse:
+        return FileResponse(TEMPLATES / name, status_code=status_code, media_type="text/html")
+
+    @app.get("/")
+    async def root():
+        return page("home.html")
+
+    @app.get("/t/{key}")
+    async def team_page(key: str):
+        rec = lookup(settings, key)
+        if rec is None or rec.role != "team":
+            return page("denied.html", 403)
+        return page("team.html")
+
+    @app.get("/spectator/{key}")
+    async def spectator_page(key: str):
+        rec = lookup(settings, key)
+        if rec is None or rec.role != "spectator":
+            return page("denied.html", 403)
+        return page("spectator.html")
+
+    @app.get("/admin/{key}")
+    async def admin_page(key: str):
+        rec = lookup(settings, key)
+        if rec is None or rec.role != "admin":
+            return page("denied.html", 403)
+        return page("admin.html")
+
+    @app.get("/api/state")
+    async def api_state(key: str = Query("")):
+        rec = lookup(settings, key)
+        if rec is None:
+            return JSONResponse({"error": "unknown key"}, status_code=403)
+        view = store.view_for(rec)
+        if view is None:
+            return JSONResponse({"error": "no snapshot yet", "match": None}, status_code=503)
+        return view
+
+    @app.get("/api/qr")
+    async def api_qr(data: str = Query("")):
+        return svg_response(data)
+
+    @app.get("/api/health")
+    async def health():
+        return {"ok": True, "has_snap": store.full is not None, "viewers": len(store.clients)}
+
+    async def admin_rec(key: str):
+        rec = lookup(settings, key)
+        if rec is None or rec.role != "admin":
+            raise HTTPException(status_code=403, detail="admin key required")
+        return rec
+
+    @app.post("/api/admin/member")
+    async def admin_member(key: str = Query(""), player: int = Query(...), name: str = Query(""), github_login: str = Query("")):
+        await admin_rec(key)
+        from web.models import Member
+
+        if not name.strip():
+            raise HTTPException(400, "name required")
+        c = store.control
+        c.members.setdefault(player, []).append(Member(name=name.strip(), github_login=github_login.strip()))
+        if store.full is not None:
+            await store.broadcast()
+        return {"ok": True, "stub": True}
+
+    @app.post("/api/admin/action/{action}")
+    async def admin_action(action: str, key: str = Query("")):
+        await admin_rec(key)
+        t = float((store.full or {}).get("t") or 0)
+        c = store.control
+        text = None
+        if action == "pause":
+            c.paused = True
+            c.status = "paused"
+            text = "match paused (stub)"
+        elif action == "resume":
+            c.paused = False
+            c.status = "running"
+            text = "match resumed (stub)"
+        elif action == "end":
+            c.status = "ended"
+            c.paused = True
+            text = "match ended (stub)"
+        elif action == "restart":
+            c.status = "running"
+            c.paused = False
+            text = "match restart queued (stub)"
+        elif action.startswith("speed-"):
+            try:
+                c.speed = float(action.split("-", 1)[1].replace("x", ""))
+            except ValueError as exc:
+                raise HTTPException(400, "bad speed") from exc
+            text = f"speed {c.speed}x (stub)"
+        elif action.startswith("bench-"):
+            pid = int(action.split("-", 1)[1])
+            c.benched.add(pid)
+            text = f"benched player {pid} (stub)"
+        elif action.startswith("restore-"):
+            pid = int(action.split("-", 1)[1])
+            c.benched.discard(pid)
+            text = f"restored player {pid} (stub)"
+        elif action.startswith("starter-"):
+            pid = int(action.split("-", 1)[1])
+            text = f"swap player {pid} to starter bot (stub)"
+        else:
+            raise HTTPException(404, "unknown action")
+        c.note("admin", text, t)
+        if store.full is not None:
+            store.apply_snap(store.full)
+            await store.broadcast()
+        return {"ok": True, "action": action, "stub": True, "text": text}
+
+    @app.websocket("/ws")
+    async def ws(w: WebSocket, key: str = ""):
+        rec = lookup(settings, key)
+        await w.accept()
+        if rec is None:
+            await w.send_json({"type": "error", "error": "unknown key"})
+            await w.close(code=1008)
+            return
+        await store.register(w, rec)
+        try:
+            while True:
+                await w.receive_text()
+        except WebSocketDisconnect:
+            store.drop(w)
+        except Exception:
+            store.drop(w)
+
+    return app
+
+
+app = create_app()
