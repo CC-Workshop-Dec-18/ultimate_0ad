@@ -6,6 +6,16 @@ Workshop teams ship strategy in **merged PRs**. The runner loads `factions/<your
 
 ---
 
+## Objective (what “winning” means)
+
+Workshop matches use the engine victory condition **`conquest_units`** (`VictoryConditions` in `match/*.json`, script `ConquestUnits.js`).
+
+**You win when every enemy team has no military units left and no civic centres** (civil centres). Wipe their army and destroy their capitals — economy-only play or map control without eliminating those targets does **not** end the match.
+
+Plan for: scout under fog, `attack-walk` armies into fights, and target enemy `civic_centre` / military. Allied diplomacy is allowed, but only one team (or alliance) is left standing at conquest.
+
+---
+
 ## Two ways to play
 
 | Mode | Where code lives | How it runs |

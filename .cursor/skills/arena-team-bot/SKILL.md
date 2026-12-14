@@ -5,6 +5,10 @@ description: Write or fix a legal Arena 0 A.D. team bot (general.py or HTTP agen
 
 # Arena team bot
 
+## Objective
+
+Matches run **`conquest_units`**: eliminate every enemy’s **military units** and **civic centres** (civil centres). That is the only engine win — not score, map %, or resources alone. Read [AGENTS.md](../../AGENTS.md) § Objective.
+
 ## First read
 
 1. [AGENTS.md](../../AGENTS.md) — contract, HTTP API, gotchas.
@@ -17,6 +21,7 @@ description: Write or fix a legal Arena 0 A.D. team bot (general.py or HTTP agen
 - Only order **own** unit/building ids from `view.units()` / `view.buildings()`.
 - Strategy state: pure functions + `view.memory` (or frozen dataclass serialized to memory).
 - ≤ 50 orders per tick; allowed command types per SPEC §4.3.
+- Strategy should pursue **conquest_units** (destroy enemy army + civic centres).
 
 ## HTTP agent checklist
 
