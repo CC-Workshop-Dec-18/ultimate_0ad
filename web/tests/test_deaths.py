@@ -1,4 +1,5 @@
 from dataclasses import FrozenInstanceError
+from itertools import permutations
 
 import pytest
 
@@ -9,8 +10,10 @@ from web.deaths import (
     HOLD_SNAPS,
     book_from_json,
     book_to_json,
+    build_kill_ledger,
     counts_of,
     fix_soldier_plural,
+    is_kill_credit_line,
     kill_log_counts,
     kills_from_counts,
     kills_from_events,
@@ -18,6 +21,7 @@ from web.deaths import (
     merge_kills,
     new_sim,
     overlay_stats,
+    project_kill_ledger,
     rewrite_unknown_kill,
     sim_t,
     with_snapshot,
@@ -1180,14 +1184,20 @@ def test_fake_many_snaps_feed_units_equal_engine(settings):
 
 
 def _event_kill_logged(spec, teams):
+    return _kill_logged_from_events(getattr(spec, "events", spec), teams)
+
+
+def _kill_logged_from_events(events, teams):
     ev = [
         e
-        for e in spec.events
+        for e in (events or [])
         if getattr(e, "kind", None) == "kill" or (isinstance(e, dict) and e.get("kind") == "kill")
     ]
     rows = []
     for e in ev:
         data = dict(getattr(e, "data", ())) if not isinstance(e, dict) else (e.get("data") or {})
+        if not isinstance(data, dict):
+            data = dict(data or {})
         rows.append(
             {
                 "text": e.text if hasattr(e, "text") else e.get("text"),
@@ -1330,3 +1340,284 @@ def test_restart_omitted_kills_first_frame_does_not_double_feed(settings):
     team_feed = [e.text for e in sparta.feed if "Sparta killed" in (e.text or "")]
     assert "Sparta killed 6 soldiers" not in team_feed
     assert any("Sparta killed 6 Gaul swordsmen" in t for t in team_feed)
+
+
+def _assert_kill_surfaces(store: Store, engine: dict[int, int]) -> None:
+    spec = spectator_state(store.full)
+    teams = store.full["teams"]
+    logged = kill_log_counts(teams, _dump_rows(spec.kills), None)
+    feed_logged = kill_log_counts(teams, None, _dump_rows(spec.feed))
+    ev_logged = _event_kill_logged(spec, teams)
+    for pid, n in engine.items():
+        assert (logged.get(pid) or DeathCounts()).killed == n, (pid, logged, spec.kills)
+        assert (feed_logged.get(pid) or DeathCounts()).killed == n, (pid, feed_logged, spec.feed)
+        assert (ev_logged.get(pid) or DeathCounts()).killed == n, (pid, ev_logged)
+    for team in teams:
+        pid = int(team["player"])
+        view = team_state(store.full, pid)
+        v_k = kill_log_counts(teams, _dump_rows(view.kills), None)
+        v_f = kill_log_counts(teams, None, _dump_rows(view.feed))
+        v_e = _kill_logged_from_events(view.events, teams)
+        if pid in engine:
+            assert (v_k.get(pid) or DeathCounts()).killed == engine[pid]
+            assert (v_f.get(pid) or DeathCounts()).killed == engine[pid]
+            assert (v_e.get(pid) or DeathCounts()).killed == engine[pid]
+        aliases = {str(team.get("team") or "").lower(), str(team.get("name") or "").lower()}
+        aliases.discard("")
+
+        def _foreign(text, killer, vic) -> None:
+            if not is_kill_credit_line(str(text or "")):
+                return
+            if killer in aliases or vic in aliases:
+                return
+            raise AssertionError(text)
+
+        for row in list(view.kills) + list(view.feed):
+            _foreign(
+                getattr(row, "text", None),
+                str(getattr(row, "killer", None) or getattr(row, "team", None) or "").lower(),
+                str(getattr(row, "victim", None) or "").lower(),
+            )
+        for e in view.events:
+            data = e.get("data") if isinstance(e, dict) else dict(getattr(e, "data", ()) or {})
+            if not isinstance(data, dict):
+                data = dict(data or {})
+            _foreign(
+                e.get("text") if isinstance(e, dict) else getattr(e, "text", ""),
+                str(
+                    (e.get("killer") if isinstance(e, dict) else None)
+                    or (e.get("team") if isinstance(e, dict) else getattr(e, "team", None))
+                    or data.get("killer")
+                    or ""
+                ).lower(),
+                str((e.get("victim") if isinstance(e, dict) else None) or data.get("victim") or "").lower(),
+            )
+
+
+def _beta_gamma_line(n: int = 6, unit: str = "swordsmen") -> list[dict]:
+    who = f"{n} Gamma {unit}" if unit else f"{n} Gamma soldiers"
+    if unit == "soldiers":
+        who = f"{n} Gamma soldiers"
+    return [{"t": 104.0, "killer": "beta", "victim": "gamma", "text": f"Beta killed {who}"}]
+
+
+@pytest.mark.parametrize(
+    "order",
+    [
+        "engine_then_named",
+        "named_then_engine",
+        "together",
+        "engine_then_partial",
+        "partial_then_engine",
+        "together_partial",
+        "engine_only",
+        "named_only_then_engine_bump",
+    ],
+)
+def test_kill_ledger_permutes_engine_and_named_order(settings, order):
+    """Property: feed = kills = events = engine for every arrival order (S10 / S10c)."""
+    store = Store(settings)
+    alpha_u = [_unit(1 + i, 10, 10) for i in range(4)]
+    beta_u = [_unit(20 + i, 40, 40) for i in range(4)]
+    gamma_u = [_unit(30 + i, 90, 90) for i in range(8)]
+
+    def teams(bk=0, gk=0, gl=0):
+        return [
+            _team(1, "alpha", "Alpha", alpha_u, stats=_st()),
+            _team(2, "beta", "Beta", beta_u, stats=_st(killed=bk)),
+            _team(3, "gamma", "Gamma", gamma_u, stats=_st(lost=gl)),
+        ]
+
+    store.apply_snap(_snap(teams(), t=103))
+    line6 = _beta_gamma_line(6, "swordsmen")
+    if order == "engine_then_named":
+        store.apply_snap(_snap(teams(bk=6), t=104, kills=[]))
+        store.apply_snap(_snap(teams(bk=6), t=104.5, kills=line6))
+        store.apply_snap(_snap(teams(bk=6), t=105, kills=line6))
+        want = {2: 6}
+    elif order == "named_then_engine":
+        store.apply_snap(_snap(teams(), t=104, kills=line6))
+        store.apply_snap(_snap(teams(bk=6), t=104.5, kills=line6))
+        want = {2: 6}
+    elif order == "together":
+        store.apply_snap(_snap(teams(bk=6), t=104.5, kills=line6))
+        store.apply_snap(_snap(teams(bk=6), t=105, kills=line6))
+        want = {2: 6}
+    elif order == "engine_then_partial":
+        store.apply_snap(_snap(teams(bk=8), t=104, kills=[]))
+        store.apply_snap(_snap(teams(bk=8), t=104.5, kills=line6))
+        store.apply_snap(_snap(teams(bk=8), t=105, kills=line6))
+        want = {2: 8}
+    elif order == "partial_then_engine":
+        store.apply_snap(_snap(teams(bk=6), t=104, kills=line6))
+        store.apply_snap(_snap(teams(bk=8), t=104.5, kills=line6))
+        want = {2: 8}
+    elif order == "together_partial":
+        store.apply_snap(_snap(teams(bk=8), t=104.5, kills=line6))
+        store.apply_snap(_snap(teams(bk=8), t=105, kills=line6))
+        want = {2: 8}
+    elif order == "engine_only":
+        store.apply_snap(_snap(teams(bk=4), t=104, kills=[]))
+        store.apply_snap(_snap(teams(bk=4), t=105, kills=[]))
+        want = {2: 4}
+    else:
+        store.apply_snap(_snap(teams(bk=6), t=104, kills=line6))
+        store.apply_snap(_snap(teams(bk=8), t=104.5, kills=line6))
+        store.apply_snap(_snap(teams(bk=8), t=105, kills=line6))
+        want = {2: 8}
+    _assert_kill_surfaces(store, want)
+    spec = spectator_state(store.full)
+    texts = [k.text for k in spec.kills]
+    if order in ("engine_then_partial", "partial_then_engine", "together_partial", "named_only_then_engine_bump"):
+        assert any("Beta killed 6 Gamma swordsmen" in t for t in texts)
+        assert any(t == "Beta killed 2 soldiers" for t in texts)
+        assert "Beta killed 8 soldiers" not in texts
+    elif order in ("engine_then_named", "named_then_engine", "together"):
+        assert any("Beta killed 6 Gamma swordsmen" in t for t in texts)
+        assert "Beta killed 6 soldiers" not in texts
+    alpha = team_state(store.full, 1)
+    assert not any("Beta killed" in (k.text or "") for k in alpha.kills)
+    assert not any("Beta killed" in (e.text or "") for e in alpha.feed)
+
+
+def test_kill_ledger_restart_and_fresh_start_match_engine(settings):
+    """S10 restart + FakeMatch fresh start: all surfaces equal engine, including wiped/razed."""
+    from web.fake import FakeMatch
+    from web.store import ControlBus
+
+    first = Store(settings)
+    match = FakeMatch(settings, ControlBus(), seed=28)
+    for i in range(8):
+        if i:
+            match.tick()
+        first.apply_snap(match.snapshot())
+    restarted = Store(settings)
+    match = FakeMatch(settings, ControlBus(), seed=28)
+    for i in range(6):
+        if i:
+            match.tick()
+        snap = match.snapshot()
+        if i == 0:
+            snap["kills"] = []
+        restarted.apply_snap(snap)
+    teams = restarted.full["teams"]
+    engine = {int(t["player"]): int((t.get("stats") or {}).get("enemyUnitsKilled") or 0) for t in teams}
+    _assert_kill_surfaces(restarted, engine)
+
+    fresh = Store(settings)
+    match = FakeMatch(settings, ControlBus(), seed=28)
+    match.tick()
+    fresh.apply_snap(match.snapshot())
+    for _ in range(5):
+        match.tick()
+        fresh.apply_snap(match.snapshot())
+    teams = fresh.full["teams"]
+    engine = {int(t["player"]): int((t.get("stats") or {}).get("enemyUnitsKilled") or 0) for t in teams}
+    _assert_kill_surfaces(fresh, engine)
+
+
+def test_kill_ledger_wiped_razed_count_as_named(settings):
+    """D5: wiped/razed credit is named; remainder fill must not sit beside it."""
+    store = Store(settings)
+    a = [_unit(1, 10, 10)]
+    b = [_unit(20, 40, 40)]
+    c = [_unit(30, 90, 90)]
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "persia", "Persia", a, stats=_st()),
+                _team(2, "athens", "Athens", b, stats=_st()),
+                _team(3, "rome", "Rome", c, stats=_st()),
+            ],
+            t=10,
+        )
+    )
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "persia", "Persia", a, stats=_st(killed=16)),
+                _team(2, "athens", "Athens", b, stats=_st()),
+                _team(3, "rome", "Rome", c, stats=_st(killed=10)),
+            ],
+            t=104,
+            kills=[],
+        )
+    )
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "persia", "Persia", a, stats=_st(killed=16)),
+                _team(2, "athens", "Athens", b, stats=_st()),
+                _team(3, "rome", "Rome", c, stats=_st(killed=10)),
+            ],
+            t=104.5,
+            kills=[
+                {"t": 104.0, "killer": "persia", "victim": "athens", "text": "Persia wiped an Athenian pack"},
+                {"t": 104.0, "killer": "rome", "victim": "britons", "text": "Rome razed a Briton house"},
+            ],
+        )
+    )
+    _assert_kill_surfaces(store, {1: 16, 3: 10})
+    spec = spectator_state(store.full)
+    texts = [k.text for k in spec.kills]
+    assert any("wiped" in t for t in texts)
+    assert any("razed" in t for t in texts)
+    assert not any(t == "Persia killed 16 soldiers" for t in texts)
+    assert any("Persia killed 15 soldiers" in t for t in texts)
+    assert not any(t == "Rome killed 10 soldiers" for t in texts)
+    assert any("Rome killed 9 soldiers" in t for t in texts)
+
+
+def test_kill_ledger_permutes_row_order_on_every_surface():
+    """Named + blank + wiped + razed: every input order yields the same ledger."""
+    teams = [
+        _team(1, "persia", "Persia", [_unit(1, 10, 10)], stats=_st(killed=16)),
+        _team(2, "beta", "Beta", [_unit(20, 40, 40)], stats=_st(killed=8)),
+        _team(3, "rome", "Rome", [_unit(30, 90, 90)], stats=_st(killed=10)),
+        _team(4, "athens", "Athens", [_unit(40, 50, 50)], stats=_st()),
+    ]
+    named = {"t": 104.0, "killer": "beta", "victim": "gamma", "text": "Beta killed 6 Gamma swordsmen"}
+    blank = {"t": 103.0, "killer": "beta", "victim": "", "text": "Beta killed 8 soldiers"}
+    wiped = {"t": 104.0, "killer": "persia", "victim": "athens", "text": "Persia wiped an Athenian pack"}
+    razed = {"t": 104.0, "killer": "rome", "victim": "britons", "text": "Rome razed a Briton house"}
+    fill_p = {"t": 103.0, "killer": "persia", "victim": "", "text": "Persia killed 16 soldiers"}
+    fill_r = {"t": 103.0, "killer": "rome", "victim": "", "text": "Rome killed 10 soldiers"}
+    engine = {1: 16, 2: 8, 3: 10}
+    expected_named = {
+        "Beta killed 6 Gamma swordsmen",
+        "Persia wiped an Athenian pack",
+        "Rome razed a Briton house",
+    }
+    feed_copies = [
+        {**named, "victim": "", "team": "beta", "kind": "kill"},
+        {**wiped, "victim": "", "team": "persia", "kind": "kill"},
+        {**razed, "victim": "", "team": "rome", "kind": "kill"},
+    ]
+    for rows in permutations([named, blank, wiped, razed, fill_p, fill_r]):
+        mixed = list(rows) + feed_copies
+        ledger = build_kill_ledger(mixed, teams, 104.0, engine=engine)
+        by_pid = {}
+        named_texts = set()
+        blanks = []
+        for ln in ledger.lines:
+            if ln.player is not None:
+                by_pid[ln.player] = by_pid.get(ln.player, 0) + ln.n
+            if ln.blank:
+                blanks.append(ln)
+            else:
+                named_texts.add(ln.text)
+        assert by_pid == engine
+        assert named_texts == expected_named
+        assert {ln.text for ln in blanks} == {
+            "Beta killed 2 soldiers",
+            "Persia killed 15 soldiers",
+            "Rome killed 9 soldiers",
+        }
+        feed, kills, events = project_kill_ledger(mixed, mixed, mixed, teams, 104.0)
+        kill_texts = [k["text"] for k in kills]
+        feed_texts = [f["text"] for f in feed if is_kill_credit_line(str(f.get("text") or ""))]
+        event_texts = [e["text"] for e in events if is_kill_credit_line(str(e.get("text") or ""))]
+        assert kill_texts == feed_texts == event_texts
+        logged = kill_log_counts(teams, kills, None)
+        for pid, n in engine.items():
+            assert logged[pid].killed == n

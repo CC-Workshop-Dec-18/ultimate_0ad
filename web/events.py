@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
-from web.deaths import absorb_blank_fills, drop_superseded_losses, fix_soldier_plural, near_kill_row, recase_team_names, sim_t, soldiers_phrase
+from web.deaths import drop_superseded_losses, fix_soldier_plural, is_kill_credit_line, near_kill_row, project_kill_ledger, recase_team_names, sim_t, soldiers_phrase
 from web.feed import team_may_see_feed
 from web.labels import labeled_role
 from web.rejects import collected_rejects, feed_item_for_reject
@@ -439,9 +439,47 @@ def with_snapshot(
 
     pending_t = tuple((pid, res, amt) for (pid, res), amt in pending.items())
     seq = book.seq + len(acc)
-    events = tuple(
-        drop_superseded_losses(absorb_blank_fills(list(acc) + list(book.events), teams))
+    merged = list(acc) + list(book.events)
+    kill_like = [e for e in merged if e.kind == "kill" or is_kill_credit_line(e.text)]
+    other = [e for e in merged if e.kind != "kill" and not is_kill_credit_line(e.text)]
+    _, _, kill_events = project_kill_ledger(
+        [],
+        [],
+        [event_to_json(e) for e in kill_like],
+        teams,
+        t,
+        match=match,
+        fill_gaps=False,
     )
+    rebuilt: list[ArenaEvent] = []
+    for raw in kill_events:
+        pid = raw.get("player")
+        try:
+            pid_i = int(pid) if pid not in (None, "") else None
+        except (TypeError, ValueError):
+            pid_i = None
+        step_n = raw.get("step")
+        try:
+            step_i = int(step_n) if step_n not in (None, "") else step
+        except (TypeError, ValueError):
+            step_i = step
+        data = raw.get("data") or {}
+        if not isinstance(data, dict):
+            data = {}
+        rebuilt.append(
+            ArenaEvent(
+                id=str(raw.get("id") or f"{match}-{len(rebuilt)+1}-kill"),
+                match=match,
+                t=float(raw.get("t") or t),
+                kind="kill",
+                text=str(raw.get("text") or ""),
+                team=raw.get("team"),
+                player=pid_i,
+                data=tuple(sorted((str(k), str(v)) for k, v in data.items())),
+                step=step_i,
+            )
+        )
+    events = tuple(drop_superseded_losses(rebuilt + other))
     return EventBook(
         match=match,
         t=t,

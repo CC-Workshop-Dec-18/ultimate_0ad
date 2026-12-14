@@ -306,11 +306,22 @@ def test_team_history_labels_acting_team_from_killer_slug(full_snap):
 
 
 def test_team_feed_hides_other_bot_github_linear(full_snap):
+    full_snap["kills"] = [
+        {
+            "t": 4,
+            "kind": "kill",
+            "text": "Sparta killed 1 Gaul soldier(s)",
+            "player": 1,
+            "team": "sparta",
+            "killer": "sparta",
+            "victim": "gaul",
+        },
+    ]
     full_snap["feed"] = [
         {"t": 1, "kind": "bot", "text": "sparta secret plan", "player": 1, "team": "sparta"},
         {"t": 2, "kind": "bot", "text": "gaul secret plan", "player": 2, "team": "gaul"},
         {"t": 3, "kind": "github", "text": "PR gaul", "player": 2, "team": "gaul"},
-        {"t": 4, "kind": "kill", "text": "Sparta killed 1 Gaul soldier(s)", "player": 1, "team": "sparta"},
+        {"t": 4, "kind": "kill", "text": "Sparta killed 1 Gaul soldier(s)", "player": 1, "team": "sparta", "killer": "sparta", "victim": "gaul"},
         {"t": 5, "kind": "runner", "text": "match live", "player": 0, "team": None},
         {"t": 6, "kind": "github", "text": "PR #4 merged", "player": 1, "team": "sparta"},
         {"t": 7, "kind": "victory", "text": "Sparta is victorious", "player": 1, "team": "sparta"},

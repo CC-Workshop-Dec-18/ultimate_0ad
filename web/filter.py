@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from web.deaths import absorb_blank_fills, drop_superseded_losses, fix_soldier_plural, recase_team_names, sim_t
+from web.deaths import drop_superseded_losses, fix_soldier_plural, is_kill_credit_line, is_loss_line, recase_team_names, sim_t
 from web.fog import FOG_KEY, fold_fog, last_seen_for
 from web.feed import is_rare_feed, rare_feed_items, team_may_see_feed
 from web.events import FEED_KINDS, ArenaEvent, event_to_json, events_for_player
@@ -257,6 +257,9 @@ def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedI
     for raw in full.get("events") or []:
         if not isinstance(raw, dict):
             continue
+        text = str(raw.get("text") or "")
+        if (is_kill_credit_line(text) or str(raw.get("kind") or "") == "kill") and not is_loss_line(text):
+            continue
         if str(raw.get("kind") or "") not in FEED_KINDS and not is_rare_feed(raw):
             continue
         if not team_may_see_feed(raw, player, slug, name, match_ended=ended):
@@ -264,6 +267,9 @@ def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedI
         add(dict(raw))
     for raw in full.get("feed") or []:
         if not is_rare_feed(raw):
+            continue
+        text = str(raw.get("text") or "")
+        if (is_kill_credit_line(text) or str(raw.get("kind") or "") == "kill") and not is_loss_line(text):
             continue
         if not team_may_see_feed(raw, player, slug, name, match_ended=ended):
             continue
@@ -284,10 +290,7 @@ def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedI
             continue
         add(row)
     collapsed = drop_superseded_losses(
-        absorb_blank_fills(
-            _collapse_feed([e.model_dump() if hasattr(e, "model_dump") else dict(e) for e in out]),
-            roster,
-        )
+        _collapse_feed([e.model_dump() if hasattr(e, "model_dump") else dict(e) for e in out])
     )
     items = [_feed_item(e, roster) for e in collapsed]
     items.sort(key=lambda e: (e.t, e.step or 0), reverse=True)
@@ -535,10 +538,21 @@ def spectator_state(full: dict[str, Any]) -> SpectatorState:
             )
         )
     kills = _kills_for(full)
-    feed_raw = list(rare_feed_items(full.get("feed")))
+    feed_raw = [
+        e
+        for e in rare_feed_items(full.get("feed"))
+        if is_loss_line(str(e.get("text") or ""))
+        or (
+            not is_kill_credit_line(str(e.get("text") or ""))
+            and str(e.get("kind") or "") != "kill"
+        )
+    ]
     seen = {_feed_key(e) for e in feed_raw if isinstance(e, dict)}
     for e in full.get("events") or []:
         if not isinstance(e, dict):
+            continue
+        text = str(e.get("text") or "")
+        if (is_kill_credit_line(text) or str(e.get("kind") or "") == "kill") and not is_loss_line(text):
             continue
         if str(e.get("kind") or "") not in FEED_KINDS and not is_rare_feed(e):
             continue
@@ -561,11 +575,11 @@ def spectator_state(full: dict[str, Any]) -> SpectatorState:
                 "text": k.get("text"),
                 "team": k.get("killer") or k.get("team"),
                 "player": k.get("player"),
+                "killer": k.get("killer"),
+                "victim": k.get("victim"),
             }
         )
-    feed_raw = drop_superseded_losses(
-        absorb_blank_fills(_collapse_feed(feed_raw), _teams(full))
-    )
+    feed_raw = drop_superseded_losses(_collapse_feed(feed_raw))
     feed_raw.sort(key=lambda e: (float(e.get("t") or 0), int(e.get("step") or 0)), reverse=True)
     errs = _errors_of(full)
     return SpectatorState(

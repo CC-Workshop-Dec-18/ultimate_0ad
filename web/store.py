@@ -13,17 +13,15 @@ from web.config import KeyRecord, Settings, default_deaths_file
 from web.control import overlay_control
 from web.deaths import (
     DeathBook,
-    absorb_kill_surfaces,
+    project_kill_ledger,
+    build_kill_ledger,
     book_from_json,
     book_to_json,
     fix_soldier_plural,
     is_placeholder_match,
-    kill_log_counts,
     kills_from_counts,
-    kills_from_events,
     match_id_of,
     merge_kills,
-    fill_kill_gaps,
     union_kills,
     new_sim,
     recase_team_names,
@@ -376,22 +374,21 @@ class Store:
         kills = merge_kills(incoming, self.deaths.last_events, out["teams"], t)
         if not any(str(k.get("text") or "").strip() for k in kills):
             kills = kills_from_counts(self.deaths, out["teams"], t)
-        if not self.deaths.pending:
-            derived = {
-                pid: c.killed
-                for pid, c in kill_log_counts(
-                    out["teams"],
-                    kills_from_events(self.deaths.last_events, out["teams"], t),
-                    None,
-                ).items()
-            }
-            kills, self._kill_covered = fill_kill_gaps(
-                kills,
-                out["teams"],
-                t,
-                covered=self._kill_covered,
-                derived=derived,
-            )
+        loss_rows = [k for k in kills if is_loss_line(str(k.get("text") or ""))]
+        ledger = build_kill_ledger(
+            kills,
+            out["teams"],
+            t,
+            fill_gaps=not self.deaths.pending,
+        )
+        kills = ledger.kills() + loss_rows
+        covered: dict[int, int] = {}
+        for ln in ledger.lines:
+            if ln.player is None:
+                continue
+            pid = int(ln.player)
+            covered[pid] = covered.get(pid, 0) + int(ln.n)
+        self._kill_covered = covered
         if kills:
             self._persisted_kills = kills[:40]
         else:
@@ -446,7 +443,15 @@ class Store:
             feed.append(row)
         if reset:
             feed = [e for e in feed if float(e.get("t") or 0) + 0.05 >= t]
-        feed, kills, ev_json = absorb_kill_surfaces(feed, out.get("kills"), ev_json, out["teams"])
+        feed, kills, ev_json = project_kill_ledger(
+            feed,
+            out.get("kills"),
+            ev_json,
+            out["teams"],
+            t,
+            match=str(out.get("match") or ""),
+            fill_gaps=not self.deaths.pending,
+        )
         out["feed"] = feed[:120]
         out["kills"] = kills[:40]
         out["events"] = ev_json
