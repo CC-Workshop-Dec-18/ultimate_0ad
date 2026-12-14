@@ -1281,3 +1281,52 @@ def test_fake_fresh_start_named_absorbs_stat_first_fill(settings):
     texts = [k.text for k in spec.kills if "killed" in (k.text or "").lower()]
     assert not any(t == "Sparta killed 6 soldiers" for t in texts)
     assert any("Sparta killed 6 Gaul swordsmen" in t for t in texts)
+
+
+def test_restart_omitted_kills_first_frame_does_not_double_feed(settings):
+    """D3b / restart.py: persisted deaths + first runner frame kills [] must not show 12 vs 6."""
+    from web.config import KeyRecord
+    from web.fake import FakeMatch
+    from web.store import ControlBus
+
+    spec_rec = KeyRecord(key="s" * 24, role="spectator", slug="s", name="S", color="#fff")
+    first = Store(settings)
+    match = FakeMatch(settings, ControlBus(), seed=28)
+    for i in range(8):
+        if i:
+            match.tick()
+        first.apply_snap(match.snapshot())
+    assert first.deaths_path.exists()
+
+    restarted = Store(settings)
+    match = FakeMatch(settings, ControlBus(), seed=28)
+    for i in range(6):
+        if i:
+            match.tick()
+        snap = match.snapshot()
+        if i == 0:
+            snap["kills"] = []
+        restarted.apply_snap(snap)
+
+    spec = spectator_state(restarted.full)
+    teams = restarted.full["teams"]
+    logged = kill_log_counts(teams, _dump_rows(spec.kills), None)
+    feed_logged = kill_log_counts(teams, None, _dump_rows(spec.feed))
+    ev_logged = _event_kill_logged(spec, teams)
+    assert logged[1].killed == 6
+    assert feed_logged[1].killed == 6
+    assert ev_logged[1].killed == 6
+    assert next(s for s in spec.standings if s.team == "sparta").enemyUnitsKilled == 6
+    sparta_feed = [e.text for e in spec.feed if "Sparta killed" in (e.text or "")]
+    assert "Sparta killed 6 Gaul swordsmen" in sparta_feed
+    assert "Sparta killed 6 soldiers" not in sparta_feed
+    full_feed = [e.get("text") for e in (restarted.full.get("feed") or []) if "Sparta killed" in str(e.get("text") or "")]
+    assert "Sparta killed 6 soldiers" not in full_feed
+    view = restarted.view_for(spec_rec)
+    assert view is not None
+    view_feed = [e["text"] for e in view["feed"] if "Sparta killed" in e["text"]]
+    assert view_feed == ["Sparta killed 6 Gaul swordsmen"]
+    sparta = team_state(restarted.full, 1)
+    team_feed = [e.text for e in sparta.feed if "Sparta killed" in (e.text or "")]
+    assert "Sparta killed 6 soldiers" not in team_feed
+    assert any("Sparta killed 6 Gaul swordsmen" in t for t in team_feed)

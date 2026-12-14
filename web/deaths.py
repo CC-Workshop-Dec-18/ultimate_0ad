@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, is_dataclass, replace
 from typing import Any, Mapping
 
 _COUNT_RE = re.compile(r"(\d+)")
+_BLANK_FILL_TEXT = re.compile(r"^.+?\s+killed\s+\d+\s+soldiers?\s*$", re.I)
 _SOLDIER_TEAM = re.compile(r"(\d+)\s+(\S+)\s+soldier\(s\)", re.I)
 _SOLDIER_BARE = re.compile(r"(\d+)\s+soldier\(s\)", re.I)
 _UNKNOWN_KILL = re.compile(r"^\s*unknown\s+killed\s+(.+?)\s*$", re.I)
@@ -163,12 +164,23 @@ def _row_text(row: Any) -> str:
     return str(getattr(row, "text", "") or "")
 
 
+def _row_data(row: Any) -> dict[str, Any]:
+    if isinstance(row, Mapping):
+        data = row.get("data")
+        if isinstance(data, Mapping):
+            return dict(data)
+        return {}
+    data = getattr(row, "data", ()) or ()
+    return dict(data) if not isinstance(data, Mapping) else dict(data)
+
+
 def _row_victim(row: Any) -> str:
     if isinstance(row, Mapping):
-        return str(row.get("victim") or "")
-    data = getattr(row, "data", ()) or ()
-    blob = dict(data) if not isinstance(data, Mapping) else dict(data)
-    return str(blob.get("victim") or "")
+        vic = str(row.get("victim") or "")
+        if vic:
+            return vic
+        return str(_row_data(row).get("victim") or "")
+    return str(_row_data(row).get("victim") or "")
 
 
 def _row_t(row: Any) -> float:
@@ -179,14 +191,23 @@ def _row_t(row: Any) -> float:
 
 def _row_killer(row: Any) -> str:
     if isinstance(row, Mapping):
-        return str(row.get("killer") or row.get("team") or "").lower()
-    data = getattr(row, "data", ()) or ()
-    blob = dict(data) if not isinstance(data, Mapping) else dict(data)
-    return str(blob.get("killer") or getattr(row, "team", None) or "").lower()
+        killer = str(row.get("killer") or row.get("team") or "").lower()
+        if killer:
+            return killer
+        return str(_row_data(row).get("killer") or "").lower()
+    return str(_row_data(row).get("killer") or getattr(row, "team", None) or "").lower()
 
 
 def _named_victim(row: Any) -> str:
     return str(_row_victim(row) or victim_key_from_text(_row_text(row)) or "").strip().lower()
+
+
+def _is_blank_fill_row(row: Any) -> bool:
+    """True for gap fills ('X killed N soldiers') with no verifiable victim."""
+    text = _row_text(row).strip()
+    if not text or is_loss_line(text) or not _BLANK_FILL_TEXT.match(text):
+        return False
+    return not _named_victim(row)
 
 
 def _with_text(row: Any, text: str) -> Any:
@@ -233,11 +254,15 @@ def absorb_blank_fills(
     *,
     engine: Mapping[int, int] | None = None,
     window: float = HOLD_SECONDS,
+    peers: list[Any] | tuple[Any, ...] | None = None,
 ) -> list[Any]:
     """Drop or shrink blank fills so named + fill for a killer never exceeds engine.
 
     A named row arriving within the hold window of a blank fill consumes that
     fill first. Remainder fills (engine still ahead of the named count) stay.
+    `peers` (kills/events/feed from the other surfaces) count toward logged and
+    named times but are not themselves filtered — so a blank that only lives on
+    the feed still yields to a named row that only lives on kills.
     """
     items = list(rows or [])
     if not teams and not engine:
@@ -246,28 +271,29 @@ def absorb_blank_fills(
     eng = {int(pid): int(n) for pid, n in (engine or engine_kill_stats(teams or [])).items()}
     named_at: dict[int, list[float]] = {}
     logged: dict[int, int] = {}
-    for row in items:
+    universe = items + [r for r in (peers or []) if r is not None]
+    seen_keys: set[tuple[float, str]] = set()
+    for row in universe:
         text = _row_text(row)
         if is_loss_line(text) or "killed" not in text.lower():
             continue
+        key = (_row_t(row), fix_soldier_plural(text))
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
         pid = _killer_pid(row, idx)
         if pid is None:
             continue
         n = _count_in_text(text)
         logged[pid] = logged.get(pid, 0) + n
-        if _named_victim(row):
+        if not _is_blank_fill_row(row):
             named_at.setdefault(pid, []).append(_row_t(row))
     excess = {pid: int(logged.get(pid, 0)) - int(eng.get(pid, 0)) for pid in set(logged) | set(eng)}
     out: list[Any] = []
     for row in items:
         text = _row_text(row)
         pid = _killer_pid(row, idx)
-        blank = (
-            "killed" in text.lower()
-            and not is_loss_line(text)
-            and pid is not None
-            and not _named_victim(row)
-        )
+        blank = pid is not None and _is_blank_fill_row(row)
         if not blank:
             out.append(row)
             continue
@@ -289,6 +315,28 @@ def absorb_blank_fills(
             continue
         out.append(_with_text(row, _blank_fill_text(row, n)))
     return out
+
+
+def absorb_kill_surfaces(
+    feed: list[Any] | None,
+    kills: list[Any] | None,
+    events: list[Any] | None,
+    teams: list[Mapping[str, Any]] | None,
+) -> tuple[list[Any], list[Any], list[Any]]:
+    """Run absorb once over the union of feed, kills, and events.
+
+    Each surface is filtered against the same logged-vs-engine excess, so a
+    blank fill that only lives on the feed still yields to a named row that
+    only lives on kills or events.
+    """
+    feed_l = list(feed or [])
+    kills_l = list(kills or [])
+    events_l = list(events or [])
+    union = feed_l + kills_l + events_l
+    feed_l = absorb_blank_fills(feed_l, teams, peers=union)
+    kills_l = absorb_blank_fills(kills_l, teams, peers=union)
+    events_l = absorb_blank_fills(events_l, teams, peers=union)
+    return drop_superseded_losses(feed_l), drop_superseded_losses(kills_l), drop_superseded_losses(events_l)
 
 
 def drop_superseded_losses(rows: list[Any] | tuple[Any, ...] | None) -> list[Any]:

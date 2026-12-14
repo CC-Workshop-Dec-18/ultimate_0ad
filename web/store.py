@@ -13,7 +13,7 @@ from web.config import KeyRecord, Settings, default_deaths_file
 from web.control import overlay_control
 from web.deaths import (
     DeathBook,
-    absorb_blank_fills,
+    absorb_kill_surfaces,
     book_from_json,
     book_to_json,
     fix_soldier_plural,
@@ -425,12 +425,31 @@ class Store:
                 continue
             seen.add(key)
             feed.append(e)
+        for k in out.get("kills") or []:
+            if not isinstance(k, dict) or not str(k.get("text") or "").strip():
+                continue
+            row = {
+                "t": k.get("t") or 0,
+                "kind": str(k.get("kind") or "kill"),
+                "text": k.get("text"),
+                "team": k.get("killer") or k.get("team"),
+                "player": k.get("player"),
+                "killer": k.get("killer"),
+                "victim": k.get("victim"),
+            }
+            if not is_rare_feed(row):
+                continue
+            key = _fk(row)
+            if key in seen:
+                continue
+            seen.add(key)
+            feed.append(row)
         if reset:
             feed = [e for e in feed if float(e.get("t") or 0) + 0.05 >= t]
-        out["feed"] = drop_superseded_losses(absorb_blank_fills(feed, out["teams"]))[:120]
-        out["kills"] = drop_superseded_losses(
-            absorb_blank_fills(list(out.get("kills") or []), out["teams"])
-        )[:40]
+        feed, kills, ev_json = absorb_kill_surfaces(feed, out.get("kills"), ev_json, out["teams"])
+        out["feed"] = feed[:120]
+        out["kills"] = kills[:40]
+        out["events"] = ev_json
         if out.get("kills"):
             self._persisted_kills = list(out["kills"])[:40]
         from web.rejects import all_rejects, reject_to_json

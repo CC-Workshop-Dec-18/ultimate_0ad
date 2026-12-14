@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from web.deaths import drop_superseded_losses, fix_soldier_plural, recase_team_names, sim_t
+from web.deaths import absorb_blank_fills, drop_superseded_losses, fix_soldier_plural, recase_team_names, sim_t
 from web.fog import FOG_KEY, fold_fog, last_seen_for
 from web.feed import is_rare_feed, rare_feed_items, team_may_see_feed
 from web.events import FEED_KINDS, ArenaEvent, event_to_json, events_for_player
@@ -284,7 +284,10 @@ def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedI
             continue
         add(row)
     collapsed = drop_superseded_losses(
-        _collapse_feed([e.model_dump() if hasattr(e, "model_dump") else dict(e) for e in out])
+        absorb_blank_fills(
+            _collapse_feed([e.model_dump() if hasattr(e, "model_dump") else dict(e) for e in out]),
+            roster,
+        )
     )
     items = [_feed_item(e, roster) for e in collapsed]
     items.sort(key=lambda e: (e.t, e.step or 0), reverse=True)
@@ -560,7 +563,9 @@ def spectator_state(full: dict[str, Any]) -> SpectatorState:
                 "player": k.get("player"),
             }
         )
-    feed_raw = drop_superseded_losses(_collapse_feed(feed_raw))
+    feed_raw = drop_superseded_losses(
+        absorb_blank_fills(_collapse_feed(feed_raw), _teams(full))
+    )
     feed_raw.sort(key=lambda e: (float(e.get("t") or 0), int(e.get("step") or 0)), reverse=True)
     errs = _errors_of(full)
     return SpectatorState(
