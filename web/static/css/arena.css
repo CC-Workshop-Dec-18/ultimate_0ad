@@ -218,15 +218,25 @@ body.spectator .clock {
   grid-column: 1 / -1; grid-row: 1;
   background: #0E0E10; border-radius: 10px; overflow: hidden; height: 48px;
   display: flex; align-items: center; border: 1px solid var(--line);
+  padding: 0 16px; box-sizing: border-box;
 }
 #ticker-track {
-  display: flex; gap: 40px; white-space: nowrap; padding: 0 20px;
-  font-size: 18px; font-weight: 650;
+  display: flex; gap: 40px; white-space: nowrap; padding: 0;
+  font-size: 18px; font-weight: 650; min-width: 0; width: 100%;
 }
 #ticker-track.loop {
-  animation: ticker 28s linear infinite;
+  gap: 0;
+  animation: ticker 28s steps(3) infinite;
 }
-#ticker-track span { color: var(--acc); }
+#ticker-track .tick {
+  color: var(--acc);
+  box-sizing: border-box;
+  display: inline-flex; align-items: center;
+  flex: 0 0 auto; padding: 0 8px;
+}
+#ticker-track.loop .tick {
+  overflow: hidden; text-overflow: ellipsis;
+}
 @keyframes ticker {
   from { transform: translateX(0); }
   to { transform: translateX(-50%); }

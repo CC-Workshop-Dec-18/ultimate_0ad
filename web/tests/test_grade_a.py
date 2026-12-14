@@ -75,6 +75,22 @@ def test_ticker_does_not_loop_a_single_victory():
     assert "#ticker-track.loop" in css
 
 
+def test_ticker_starts_on_line_boundary_not_mid_word():
+    """Kill lines must not appear as 'illed 1 Sparta…' at the left edge."""
+    js = (ROOT / "static/js/spectator.js").read_text()
+    ticker_fn = js.split("function ticker(s)", 1)[1].split("let feedKey", 1)[0]
+    assert 'class="tick"' in ticker_fn
+    assert "steps(" in ticker_fn
+    assert "clientWidth" in js
+    assert "paddingLeft" in js
+    assert "layoutTicks" in js
+    assert "join(\" · \")" not in ticker_fn
+    css = (ROOT / "static/css/arena.css").read_text()
+    assert "#ticker-track .tick" in css
+    assert "steps(" in css
+    assert "text-overflow: ellipsis" in css
+
+
 def test_spectator_ticker_state_has_kills_from_deaths_not_empty_kills(settings):
     store = Store(settings)
     gaul_u = [_unit(200 + i, 90, 40 + i) for i in range(6)]

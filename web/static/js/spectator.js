@@ -37,6 +37,18 @@
   }
 
   let tickerKey = "";
+  function layoutTicks() {
+    const el = $("ticker");
+    const track = $("ticker-track");
+    if (!el || !track || !track.classList.contains("loop")) return;
+    const cs = getComputedStyle(el);
+    const w = el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+    if (w <= 0) return;
+    track.querySelectorAll(".tick").forEach((span) => {
+      span.style.flex = "0 0 " + w + "px";
+      span.style.width = w + "px";
+    });
+  }
   function uniqueTexts(list) {
     const out = [];
     const seen = new Set();
@@ -72,28 +84,35 @@
     const el = $("ticker");
     const track = $("ticker-track");
     const key = lines.join("|");
-    if (key === tickerKey) return;
-    tickerKey = key;
-    if (!lines.length) {
-      if (track) track.innerHTML = "";
-      if (track) track.classList.remove("loop");
-      if (el) el.hidden = true;
-      return;
-    }
-    if (el) el.hidden = false;
-    const bits = lines.map((t) => `<span>${esc(t)}</span>`);
-    if (lines.length >= 3) {
-      if (track) {
-        track.classList.add("loop");
-        track.innerHTML = bits.concat(bits).join(" · ");
+    if (key !== tickerKey) {
+      tickerKey = key;
+      if (!lines.length) {
+        if (track) {
+          track.innerHTML = "";
+          track.classList.remove("loop");
+          track.style.animation = "";
+        }
+        if (el) el.hidden = true;
+        return;
       }
-    } else {
-      if (track) {
+      if (el) el.hidden = false;
+      const bits = lines.map((t) => `<span class="tick">${esc(t)}</span>`);
+      if (lines.length >= 3) {
+        if (track) {
+          track.classList.add("loop");
+          track.innerHTML = bits.concat(bits).join("");
+          track.style.animation = "ticker " + (lines.length * 4.5) + "s steps(" + lines.length + ") infinite";
+        }
+      } else if (track) {
         track.classList.remove("loop");
-        track.innerHTML = bits.join(" · ");
+        track.style.animation = "";
+        track.innerHTML = bits.join("");
       }
     }
+    layoutTicks();
+    requestAnimationFrame(layoutTicks);
   }
+  window.addEventListener("resize", layoutTicks);
 
   let feedKey = "";
   function feed(s) {
