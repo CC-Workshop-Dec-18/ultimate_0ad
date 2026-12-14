@@ -121,3 +121,46 @@ def test_team_page_links_history(hc, hs) -> None:
     k = key_of(hs, "team", "rome")
     html = hc.get(f"/t/{k}").text
     assert "teambrief.js" in html and 'id="brief"' in html
+
+
+def test_whoami_and_nav_on_every_page(hc, hs) -> None:
+    tk, sk, ak = key_of(hs, "team", "rome"), key_of(hs, "spectator"), key_of(hs, "admin")
+    assert hc.get(f"/api/whoami?key={tk}").json() == {"role": "team", "slug": "rome", "name": "Rome"}
+    assert hc.get(f"/api/whoami?key={sk}").json()["role"] == "spectator"
+    assert hc.get("/api/whoami?key=bad").status_code == 403
+    pages = [f"/t/{tk}", f"/spectator/{sk}", f"/admin/{ak}", f"/history/{tk}", f"/history/{tk}/season",
+             f"/history/{tk}/match/R1A", f"/history/{tk}/team/rome", f"/history/{ak}/season"]
+    for url in pages:
+        r = hc.get(url)
+        assert r.status_code == 200 and "/static/js/nav.js" in r.text and "/static/css/nav.css" in r.text, url
+    assert hc.get("/history/bad/season").status_code == 403
+
+
+def test_season_api(hc, hs) -> None:
+    k = key_of(hs, "team", "rome")
+    d = hc.get(f"/api/history/season?key={k}").json()
+    s = d["season"]
+    assert s["matches"] == 6 and s["rounds"] == [1, 2, 3] and len(s["teams"]) == 8
+    assert len(s["trend"]) == 24 and d["me"] == "rome"
+    top = s["teams"][0]
+    assert top["wins"] >= s["teams"][-1]["wins"] and top["match_ids"]
+    text = json.dumps(d)
+    assert "bot_sha" not in text and "rush_v3" not in text
+    assert hc.get("/api/history/season?key=bad").status_code == 403
+
+
+def test_season_excludes_live_for_everyone_but_counts_ended(hc, hs) -> None:
+    spec = hc.get(f"/api/history/season?key={key_of(hs, 'spectator')}").json()["season"]
+    assert spec["matches"] == 6  # the running R4A has no results to aggregate
+
+
+def test_match_highlights_and_chip_stats(hc, hs) -> None:
+    k = key_of(hs, "team", "rome")
+    d = hc.get(f"/api/history/match/R1A?key={k}").json()
+    h = d["highlights"]
+    assert h["winner"]["slug"] == d["match"]["winner"] and h["duration_s"] == 600.0
+    assert h["top_killer"]["value"] == max(r["kills"] for r in d["match"]["results"])
+    cards = hc.get(f"/api/history/matches?key={k}").json()["matches"]
+    chip = cards[0]["standings"][0]
+    assert {"kills", "losses", "gathered"} <= set(chip)
+    assert all(c["status"] == "ended" for c in cards)

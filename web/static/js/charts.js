@@ -44,13 +44,14 @@
       });
     }
     const vmax = niceMax(stack ? Math.max(...stack.map((r) => r[r.length - 1]), 0) : Math.max(...lines.flatMap((l) => l.points.map((p) => p[1])), 0));
+    const dec = opts.decimals != null ? opts.decimals : (vmax < 5 ? 1 : 0);
     const x = (t) => PAD.l + ((t - tmin) / ((tmax - tmin) || 1)) * (W - PAD.l - PAD.r);
     const y = (v) => H - PAD.b - (v / vmax) * (H - PAD.t - PAD.b);
     for (let i = 0; i <= 4; i++) {
       const v = (vmax * i) / 4;
       el("line", { x1: PAD.l, x2: W - PAD.r, y1: y(v), y2: y(v), class: "grid" }, svg);
       const t = el("text", { x: PAD.l - 6, y: y(v) + 4, class: "axis", "text-anchor": "end" }, svg);
-      t.textContent = Math.round(v);
+      t.textContent = dec ? v.toFixed(dec) : Math.round(v);
     }
     const nx = opts.discrete ? Math.max(ts.length - 1, 1) : Math.min(5, Math.max(ts.length - 1, 1));
     for (let i = 0; i <= nx; i++) {
@@ -88,7 +89,7 @@
         const p = l.points.find((q) => q[0] === best);
         return p ? { l, v: p[1] } : null;
       }).filter(Boolean).sort((a, b) => b.v - a.v);
-      tip.innerHTML = `<b>${(opts.xfmt || fmtT)(best)}</b>` + rows.map((r) => `<span><i style="background:${r.l.color}"></i>${g.escHtml(r.l.label)} <b>${Math.round(r.v)}</b></span>`).join("");
+      tip.innerHTML = `<b>${(opts.xfmt || fmtT)(best)}</b>` + rows.map((r) => `<span><i style="background:${r.l.color}"></i>${g.escHtml(r.l.label)} <b>${dec ? r.v.toFixed(dec) : Math.round(r.v)}</b></span>`).join("");
       tip.hidden = false;
       const left = ((x(best) / W) * 100);
       tip.style.left = left > 60 ? "auto" : left + "%";

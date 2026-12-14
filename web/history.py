@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from arena import briefing as br
 from arena import history_db as hdb
+from arena.season import build_season, match_highlights
 from arena.history import MatchRecord, MatchSummary, TeamResult
 from arena.visibility import Viewer, can_see_bot_sha, can_see_match, visible_record
 from web.config import KeyRecord, Settings
@@ -34,6 +35,11 @@ class StandingChip:
     color: str
     placement: int
     result: str
+    kills: int = 0
+    losses: int = 0
+    gathered: int = 0
+    pop_peak: int = 0
+    army_peak: int = 0
 
 
 @dataclass(frozen=True)
@@ -101,7 +107,7 @@ def match_card(rec: MatchRecord) -> MatchCard:
         duration_s=rec.duration_s,
         winner=rec.winner,
         standings=tuple(
-            StandingChip(r.slug, r.name, r.color, r.placement, r.result) for r in rec.results
+            StandingChip(r.slug, r.name, r.color, r.placement, r.result, r.kills, r.losses, r.gathered, r.pop_peak, r.army_peak) for r in rec.results
         ),
         teams=tuple(r.slug for r in rec.results),
     )
@@ -197,6 +203,10 @@ def history_router(settings: Settings) -> APIRouter:
     async def history_home(key: str):
         return page(key)
 
+    @router.get("/history/{key}/season")
+    async def history_season(key: str):
+        return page(key)
+
     @router.get("/history/{key}/match/{match_id}")
     async def history_match(key: str, match_id: str):
         return page(key)
@@ -204,6 +214,26 @@ def history_router(settings: Settings) -> APIRouter:
     @router.get("/history/{key}/team/{slug}")
     async def history_team(key: str, slug: str):
         return page(key)
+
+    @router.get("/api/whoami")
+    async def api_whoami(key: str = Query("")):
+        rec = lookup(settings, key)
+        if rec is None:
+            return denied()
+        return {"role": rec.role, "slug": rec.slug if rec.role == "team" else "", "name": rec.name}
+
+    @router.get("/api/history/season")
+    async def api_season(key: str = Query("")):
+        """All ended matches, aggregated. Team keys see every team's stats (comparison view)."""
+        rec = lookup(settings, key)
+        if rec is None:
+            return denied()
+        viewer = viewer_of(rec)
+        with open_history(settings) as conn:
+            records = hdb.load_ended_records(conn) if conn else ()
+            revealed = hdb.is_revealed(conn) if conn else False
+        records = tuple(r for r in records if can_see_match(viewer, r.status))
+        return hdb.to_json({"revealed": revealed, "me": viewer.slug, "viewer": rec.role, "season": build_season(records)})
 
     @router.get("/api/history/matches")
     async def api_matches(key: str = Query("")):
@@ -235,7 +265,7 @@ def history_router(settings: Settings) -> APIRouter:
         shown = visible_record(viewer, record, revealed) if record else None
         if shown is None:
             return JSONResponse({"error": "no such match"}, status_code=404)
-        return hdb.to_json({"revealed": revealed, "me": viewer.slug, "viewer": rec.role, "match": shown})
+        return hdb.to_json({"revealed": revealed, "me": viewer.slug, "viewer": rec.role, "match": shown, "highlights": match_highlights(shown)})
 
     @router.get("/api/history/team/{slug}")
     async def api_team(slug: str, key: str = Query("")):
