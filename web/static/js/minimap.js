@@ -195,8 +195,8 @@
   }
 
   function hqBadgeKind(zoom) {
-    if (!(zoom > 0.92)) return "pip";
-    if (zoom < 1.35) return "compact";
+    if (!(zoom > 1.12)) return "pip";
+    if (zoom < 1.55) return "compact";
     return "full";
   }
   g.hqBadgeKind = hqBadgeKind;

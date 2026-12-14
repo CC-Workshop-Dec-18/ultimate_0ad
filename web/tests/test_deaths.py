@@ -27,6 +27,10 @@ def _unit(i: int, x: float, z: float, hp: float = 1.0) -> dict:
     return {"id": i, "kind": "swordsman", "cls": ["infantry"], "x": x, "z": z, "hp": hp}
 
 
+def _st(killed: int = 0, lost: int = 0, pct: int = 12) -> dict:
+    return {"enemyUnitsKilled": killed, "unitsLost": lost, "percentMapControlled": pct}
+
+
 def _team(player: int, slug: str, name: str, units: list, **extra) -> dict:
     row = {
         "player": player,
@@ -79,14 +83,18 @@ def test_first_snapshot_is_not_a_death():
     assert len(book.living) == 3
 
 
-def test_vanished_units_name_the_other_team_in_a_two_team_match():
+def test_vanished_units_are_lost_without_engine_kill_delta():
+    """H3: 2 teams, engine stats stay 0 — vanished units are lost, not kills."""
     sparta_u = [_unit(i, 10 + i, 10) for i in range(1, 6)]
     gaul_u = [_unit(100 + i, 80, 80) for i in range(15)]
-    start = [_team(1, "sparta", "Sparta", sparta_u), _team(2, "gaul", "Gaul", gaul_u)]
+    start = [
+        _team(1, "sparta", "Sparta", sparta_u, stats=_st()),
+        _team(2, "gaul", "Gaul", gaul_u, stats=_st()),
+    ]
     book = with_snapshot(DeathBook(), start, "A", t=1)
     end = [
-        _team(1, "sparta", "Sparta", [], pop=0, state="defeated"),
-        _team(2, "gaul", "Gaul", gaul_u, state="won"),
+        _team(1, "sparta", "Sparta", [], pop=0, state="defeated", stats=_st()),
+        _team(2, "gaul", "Gaul", gaul_u, state="won", stats=_st()),
     ]
     book = with_snapshot(book, end, "A", t=1.2)
     assert counts_of(book, 1).lost == 0
@@ -96,13 +104,13 @@ def test_vanished_units_name_the_other_team_in_a_two_team_match():
     ga = counts_of(book, 2)
     assert sp.lost == 5
     assert sp.killed == 0
-    assert ga.killed == 5
+    assert ga.killed == 0
     assert ga.lost == 0
-    assert all(ev.killer == 2 for ev in book.last_events)
+    assert all(ev.killer is None for ev in book.last_events)
     lines = kills_from_events(book.last_events, end, 1.4)
     assert lines
-    assert any("Gaul killed" in k["text"] and "Sparta" in k["text"] for k in lines)
-    assert not any(k["text"].lower().endswith("lost") for k in lines)
+    assert all("lost" in k["text"].lower() for k in lines)
+    assert not any("killed" in k["text"].lower() for k in lines)
     assert not any("unknown" in k["text"].lower() for k in lines)
 
 
@@ -116,8 +124,8 @@ def test_hp_zero_counts_once_then_vanish_does_not_double():
     sp = counts_of(book, 1)
     ga = counts_of(book, 2)
     assert sp.lost == 1
-    assert ga.killed == 1
-    assert all(ev.killer == 2 for ev in book.last_events)
+    assert ga.killed == 0
+    assert all(ev.killer is None for ev in book.last_events)
 
 
 def test_new_match_resets_the_book():
@@ -174,8 +182,8 @@ def test_gaul_win_standings_count_real_deaths(settings):
     store.apply_snap(
         _snap(
             [
-                _team(1, "sparta", "Sparta", [], pop=0, state="defeated", stats=zero),
-                _team(2, "gaul", "Gaul", gaul_u, pop=15, state="won", stats=zero),
+                _team(1, "sparta", "Sparta", [], pop=0, state="defeated", stats=_st(lost=8)),
+                _team(2, "gaul", "Gaul", gaul_u, pop=15, state="won", stats=_st(killed=8)),
             ],
             t=40,
             feed=[{"t": 40, "kind": "victory", "text": "Gaul wins", "player": 2, "team": "gaul"}],
@@ -258,8 +266,8 @@ def test_kills_and_counts_persist_across_store_reload(settings):
     )
     end = _snap(
         [
-            _team(1, "sparta", "Sparta", [], pop=0, state="defeated", stats=zero),
-            _team(2, "gaul", "Gaul", gaul_u, pop=15, state="won", stats=zero),
+            _team(1, "sparta", "Sparta", [], pop=0, state="defeated", stats=_st(lost=8)),
+            _team(2, "gaul", "Gaul", gaul_u, pop=15, state="won", stats=_st(killed=8)),
         ],
         t=40,
         feed=[{"t": 40, "kind": "victory", "text": "Gaul wins", "player": 2, "team": "gaul"}],
@@ -296,8 +304,8 @@ def test_store_rewind_drops_previous_match_tally(settings):
     store.apply_snap(
         _snap(
             [
-                _team(1, "sparta", "Sparta", [], pop=0, state="defeated", stats=zero),
-                _team(2, "gaul", "Gaul", gaul_u, pop=15, state="won", stats=zero),
+                _team(1, "sparta", "Sparta", [], pop=0, state="defeated", stats=_st(lost=8)),
+                _team(2, "gaul", "Gaul", gaul_u, pop=15, state="won", stats=_st(killed=8)),
             ],
             t=612,
             feed=[{"t": 612, "kind": "victory", "text": "Gaul wins", "player": 2, "team": "gaul"}],
@@ -687,7 +695,7 @@ def test_apply_event_rewrites_unknown_killed(settings):
     )
     spec = spectator_state(store.full)
     texts = [k.text for k in spec.kills] + [e.text for e in spec.feed]
-    assert any("Sparta killed 1 Gaul soldier" in (t or "") for t in texts)
+    assert any("lost" in (t or "").lower() for t in texts)
     assert not any("unknown" in (t or "").lower() for t in texts)
 
 
@@ -751,7 +759,7 @@ def test_unknown_killer_uses_cased_team_name(settings):
     )
     spec = spectator_state(store.full)
     texts = [k.text for k in spec.kills] + [e.text for e in spec.feed]
-    assert any("Alpha killed 1 Beta soldier" in (t or "") for t in texts)
+    assert any("1 Beta soldier lost" in (t or "") for t in texts)
     assert not any("beta soldier" in (t or "") for t in texts)
     assert not any("unknown" in (t or "").lower() for t in texts)
 
@@ -786,6 +794,36 @@ def test_header_omits_minted_run_id(settings):
     store.apply_snap(named)
     spec = spectator_state(store.full)
     assert spec.run_id == "run-9"
+
+
+def test_hold_window_unique_delta_names_killer(settings):
+    """H2: 3 teams, gamma's kill stat rises by beta's loss count across the hold window."""
+    zero = _st()
+    store = Store(settings)
+    alpha_u = [_unit(1, 10, 10), _unit(2, 11, 10), _unit(3, 12, 10)]
+    beta_u = [_unit(20, 40, 40), _unit(21, 41, 40), _unit(22, 42, 40)]
+    gamma_u = [_unit(30, 90, 90), _unit(31, 91, 90), _unit(32, 92, 90)]
+    start = [
+        _team(1, "alpha", "Alpha", alpha_u, pop=3, stats=zero),
+        _team(2, "beta", "Beta", beta_u, pop=3, stats=zero),
+        _team(3, "gamma", "Gamma", gamma_u, pop=3, stats=zero),
+    ]
+    store.apply_snap(_snap(start, t=10))
+    later = [
+        _team(1, "alpha", "Alpha", alpha_u, pop=3, stats=zero),
+        _team(2, "beta", "Beta", beta_u[:1], pop=1, stats=_st(lost=2)),
+        _team(3, "gamma", "Gamma", gamma_u, pop=3, stats=_st(killed=2)),
+    ]
+    store.apply_snap(_snap(later, t=11))
+    store.apply_snap(_snap(later, t=13))
+    store.apply_snap(_snap(later, t=20))
+    store.apply_snap(_snap(later, t=40))
+    spec = spectator_state(store.full)
+    texts = [k.text for k in spec.kills] + [e.text for e in spec.feed]
+    assert any("Gamma killed 2 Beta soldiers" in t for t in texts)
+    assert not any(t.lower().endswith("lost") for t in texts)
+    assert next(s for s in spec.standings if s.team == "gamma").enemyUnitsKilled == 2
+    assert next(s for s in spec.standings if s.team == "beta").unitsLost == 2
 
 
 def test_hex_match_id_change_resets_death_book(settings):

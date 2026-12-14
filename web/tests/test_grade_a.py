@@ -163,8 +163,8 @@ def test_spectator_ticker_state_has_kills_from_deaths_not_empty_kills(settings):
     store.apply_snap(
         _snap(
             [
-                _team(1, "sparta", "Sparta", [], pop=0, state="defeated"),
-                _team(2, "gaul", "Gaul", gaul_u, pop=6, state="won"),
+                _team(1, "sparta", "Sparta", [], pop=0, state="defeated", stats={"enemyUnitsKilled": 0, "unitsLost": 4, "percentMapControlled": 0}),
+                _team(2, "gaul", "Gaul", gaul_u, pop=6, state="won", stats={"enemyUnitsKilled": 4, "unitsLost": 0, "percentMapControlled": 20}),
             ],
             t=40,
             kills=[],
@@ -315,6 +315,7 @@ def test_map_inertia_killfeed_and_label_declutter():
     assert "held < pause" in js
     iso = (ROOT / "static/js/iso.js").read_text()
     assert "zoom <= zmin" in iso
+    assert "g.ZOOM_MIN = 1" in iso
     assert "function hqBadgeKind" in js
     assert 'return "pip"' in js.split("function hqBadgeKind", 1)[1].split("g.hqBadgeKind", 1)[0]
     assert "drawHqPip" in js
@@ -406,8 +407,8 @@ def test_deathbook_appends_kill_lines_matching_standings(settings):
     store.apply_snap(
         _snap(
             [
-                _team(1, "sparta", "Sparta", [], pop=0, state="defeated"),
-                _team(2, "gaul", "Gaul", gaul_u, pop=5, state="won"),
+                _team(1, "sparta", "Sparta", [], pop=0, state="defeated", stats={"enemyUnitsKilled": 0, "unitsLost": 3, "percentMapControlled": 0}),
+                _team(2, "gaul", "Gaul", gaul_u, pop=5, state="won", stats={"enemyUnitsKilled": 3, "unitsLost": 0, "percentMapControlled": 20}),
             ],
             t=20,
             kills=[],

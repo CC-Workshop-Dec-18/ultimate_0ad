@@ -47,6 +47,152 @@ def test_hidden_entities_omitted(full_snap):
     assert all(u.id for u in st.units)
 
 
+def test_fogged_enemy_stays_at_last_seen_not_live_coords():
+    """H1: fogged unit 2 x 100→140→180 and hp 1.0→0.4→0.1 stay at last-seen."""
+    from copy import deepcopy
+
+    from web.fog import FOG_KEY
+
+    def _snap(x: float, hp: float, mark: str, units: list | None = None) -> dict:
+        u2 = {"id": 2, "kind": "swordsman", "cls": ["infantry"], "x": x, "z": 50, "hp": hp}
+        return {
+            "match": "A",
+            "t": 10 if mark == "visible" else 11,
+            "step": 10,
+            "teams": [
+                {
+                    "player": 1,
+                    "team": "sparta",
+                    "name": "Sparta",
+                    "civ": "sparta",
+                    "color": "#D9561F",
+                    "res": {"food": 0, "wood": 0, "stone": 0, "metal": 0},
+                    "pop": 1,
+                    "popLimit": 20,
+                    "phase": "village",
+                    "units": [{"id": 1, "kind": "spearman", "cls": ["infantry"], "x": 10, "z": 10, "hp": 1}],
+                    "buildings": [{"id": 101, "kind": "civic_centre", "x": 10, "z": 10, "hp": 1}],
+                    "stats": {"enemyUnitsKilled": 0, "unitsLost": 0, "percentMapControlled": 0},
+                    "state": "active",
+                },
+                {
+                    "player": 2,
+                    "team": "gaul",
+                    "name": "Gaul",
+                    "civ": "gaul",
+                    "color": "#3D8A3E",
+                    "res": {"food": 0, "wood": 0, "stone": 0, "metal": 0},
+                    "pop": 1,
+                    "popLimit": 20,
+                    "phase": "village",
+                    "units": units if units is not None else [u2],
+                    "buildings": [{"id": 201, "kind": "civic_centre", "x": 80, "z": 80, "hp": 1}],
+                    "stats": {"enemyUnitsKilled": 0, "unitsLost": 0, "percentMapControlled": 0},
+                    "state": "active",
+                },
+            ],
+            "visibility": {"1": {"2": mark, "201": "fogged"}},
+            "map": {"size": 320, "name": "valley", "scenery": []},
+            "feed": [],
+            "kills": [],
+        }
+
+    seen = _snap(100, 1.0, "visible")
+    st = team_state(seen, 1)
+    hit = next(e for e in st.visible_enemies if e.id == 2)
+    assert hit.fogged is False
+    assert hit.x == 100.0 and hit.hp == 1.0
+    fog_blob = seen[FOG_KEY]
+
+    for x, hp in ((140.0, 0.4), (180.0, 0.1)):
+        fogged = _snap(x, hp, "fogged")
+        fogged[FOG_KEY] = deepcopy(fog_blob)
+        st = team_state(fogged, 1)
+        hit = next(e for e in st.visible_enemies if e.id == 2)
+        assert hit.fogged is True
+        assert hit.x == 100.0
+        assert hit.z == 50.0
+        assert hit.hp == 1.0
+        assert hit.kind == "swordsman"
+        dumped = json.dumps(st.model_dump())
+        assert "140" not in dumped
+        assert "180" not in dumped
+        assert "0.4" not in dumped
+        assert "0.1" not in dumped
+        fog_blob = fogged[FOG_KEY]
+
+    dead = _snap(180, 0.1, "fogged", units=[])
+    dead[FOG_KEY] = deepcopy(fog_blob)
+    st = team_state(dead, 1)
+    hit = next(e for e in st.visible_enemies if e.id == 2)
+    assert hit.fogged is True
+    assert hit.x == 100.0
+    assert hit.hp == 1.0
+    assert FOG_KEY not in st.model_dump()
+
+
+def test_store_team_view_freezes_fogged_and_omits_fog_book(settings):
+    from web.filter import dump_team
+    from web.store import Store
+
+    def snap(x: float, hp: float, mark: str, *, gone: bool = False) -> dict:
+        units = [] if gone else [{"id": 2, "kind": "swordsman", "cls": ["infantry"], "x": x, "z": 50, "hp": hp}]
+        return {
+            "match": "A",
+            "t": 10 if mark == "visible" else 12,
+            "step": 10,
+            "teams": [
+                _team_row(1, "sparta", "Sparta", [{"id": 1, "kind": "spearman", "cls": ["infantry"], "x": 10, "z": 10, "hp": 1}]),
+                _team_row(2, "gaul", "Gaul", units),
+            ],
+            "visibility": {"1": {"2": mark}},
+            "map": {"size": 320, "name": "valley", "scenery": []},
+            "feed": [],
+            "kills": [],
+        }
+
+    def _team_row(player: int, slug: str, name: str, units: list) -> dict:
+        return {
+            "player": player,
+            "team": slug,
+            "name": name,
+            "civ": slug,
+            "color": "#D9561F",
+            "res": {"food": 0, "wood": 0, "stone": 0, "metal": 0},
+            "pop": len(units),
+            "popLimit": 20,
+            "phase": "village",
+            "units": units,
+            "buildings": [{"id": 900 + player, "kind": "civic_centre", "x": 10, "z": 10, "hp": 1}],
+            "stats": {"enemyUnitsKilled": 0, "unitsLost": 0, "percentMapControlled": 0},
+            "state": "active",
+        }
+
+    store = Store(settings)
+    store.apply_snap(snap(100, 1.0, "visible"))
+    store.apply_snap(snap(140, 0.4, "fogged"))
+    view = dump_team(team_state(store.full, 1))
+    hit = next(e for e in view["visible_enemies"] if e["id"] == 2)
+    assert hit["fogged"] is True
+    assert hit["x"] == 100.0
+    assert hit["hp"] == 1.0
+    blob = json.dumps(view)
+    assert "_fog" not in blob
+    assert "140" not in blob
+    assert "0.4" not in blob
+    store.apply_snap(snap(180, 0.1, "fogged"))
+    view = dump_team(team_state(store.full, 1))
+    hit = next(e for e in view["visible_enemies"] if e["id"] == 2)
+    assert hit["x"] == 100.0 and hit["hp"] == 1.0
+    store.apply_snap(snap(180, 0.1, "fogged", gone=True))
+    view = dump_team(team_state(store.full, 1))
+    hit = next(e for e in view["visible_enemies"] if e["id"] == 2)
+    assert hit["x"] == 100.0
+    events_blob = json.dumps(view.get("events") or []) + json.dumps(view.get("kills") or [])
+    assert "180" not in events_blob
+    assert "0.1" not in json.dumps(view["visible_enemies"])
+
+
 def test_visible_and_fogged_enemies_only(full_snap):
     gaul = next(t for t in full_snap["teams"] if t["player"] == 2)
     uid = gaul["units"][0]["id"]
@@ -56,7 +202,12 @@ def test_visible_and_fogged_enemies_only(full_snap):
     st = team_state(full_snap, player=1)
     ids = {e.id: e for e in st.visible_enemies}
     assert uid in ids and ids[uid].fogged is False
-    assert bid in ids and ids[bid].fogged is True
+    assert bid not in ids
+    assert hidden_id not in ids
+    full_snap["visibility"] = {"1": {str(uid): "fogged", str(bid): "fogged"}}
+    st = team_state(full_snap, player=1)
+    ids = {e.id: e for e in st.visible_enemies}
+    assert uid in ids and ids[uid].fogged is True
     assert hidden_id not in ids
 
 

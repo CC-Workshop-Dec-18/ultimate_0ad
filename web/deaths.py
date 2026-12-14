@@ -449,12 +449,13 @@ def infer_killer_pid(
     victim: int,
     living_ids: set[int] | list[int],
     deltas: Mapping[int, int] | None = None,
+    *,
+    loss_n: int = 1,
 ) -> int | None:
-    """Killer when it is known: the other living team, or a unique kill-stat delta."""
-    others = [p for p in living_ids if p != victim]
-    if len(others) == 1:
-        return others[0]
-    cands = [p for p, n in (deltas or {}).items() if n > 0 and p != victim]
+    """Killer only when exactly one rival's engine kill stat rose by `loss_n`."""
+    del living_ids
+    n = int(loss_n)
+    cands = [p for p, d in (deltas or {}).items() if p != victim and int(d) == n and n > 0]
     if len(cands) == 1:
         return cands[0]
     return None
@@ -472,37 +473,7 @@ def resolve_killer_name(
     raw = str(killer or "").strip()
     if raw.lower() not in ("", "unknown", "someone"):
         return display_team_name(teams, raw)
-    idx = _player_index(teams)
-    vpid = idx.get(str(victim or "").strip().lower())
-    cand = str(team or "").strip()
-    if cand.lower() not in ("", "unknown", "someone"):
-        cpid = idx.get(cand.lower())
-        if vpid is None or cpid != vpid:
-            return display_team_name(teams, cand)
-    if player is not None:
-        try:
-            pp = int(player)
-        except (TypeError, ValueError):
-            pp = None
-        if pp is not None and pp != vpid:
-            for row in teams:
-                try:
-                    if int(row["player"]) == pp:
-                        return str(row.get("name") or row.get("team") or "")
-                except (KeyError, TypeError, ValueError):
-                    continue
-    living = living_player_ids(teams, living_units(list(teams)))
-    if vpid is not None:
-        living.add(vpid)
-    other = infer_killer_pid(vpid if vpid is not None else -1, living)
-    if other is None:
-        return ""
-    for row in teams:
-        try:
-            if int(row["player"]) == other:
-                return str(row.get("name") or row.get("team") or "")
-        except (KeyError, TypeError, ValueError):
-            continue
+    del victim, team, player, teams
     return ""
 
 
@@ -599,17 +570,11 @@ def with_snapshot(
         for pid in set(curr_engine) | set(prev_engine)
     }
     living_ids = living_player_ids(teams, book.living)
+    queued: list[tuple[int, int, bool]] = []
 
-    def confirm(owner: int, *, emit: bool) -> None:
-        sole = infer_killer_pid(owner, living_ids)
-        killer = sole if sole is not None else infer_killer_pid(owner, living_ids, deltas)
-        if killer is not None and sole is None and killer in deltas:
-            deltas[killer] = max(0, deltas[killer] - 1)
-        _bump(acc, owner, lost=1)
-        if killer is not None:
-            _bump(acc, killer, killed=1)
-        if emit:
-            events.append(DeathEvent(victim=owner, killer=killer))
+    def queue_confirm(uid: int, owner: int, *, emit: bool) -> None:
+        dead.add(uid)
+        queued.append((uid, owner, emit))
 
     for uid, owner, vt, snaps in book.pending:
         if uid in curr_ids:
@@ -617,13 +582,11 @@ def with_snapshot(
         if uid in dead:
             continue
         if owner in victims:
-            dead.add(uid)
-            confirm(owner, emit=False)
+            queue_confirm(uid, owner, emit=False)
             continue
         age = (t - vt) if t > 0 and vt > 0 else 0.0
         if snaps + 1 >= HOLD_SNAPS or age >= HOLD_SECONDS or jumped:
-            dead.add(uid)
-            confirm(owner, emit=True)
+            queue_confirm(uid, owner, emit=True)
             continue
         still.append((uid, owner, vt, snaps + 1))
 
@@ -631,8 +594,7 @@ def with_snapshot(
         if uid in curr_ids or uid in dead or uid in pending_ids or any(p[0] == uid for p in still):
             return
         if owner in victims or jumped:
-            dead.add(uid)
-            confirm(owner, emit=not (owner in victims))
+            queue_confirm(uid, owner, emit=not (owner in victims))
             return
         still.append((uid, owner, t, 0))
         pending_ids.add(uid)
@@ -653,7 +615,27 @@ def with_snapshot(
             except (KeyError, TypeError, ValueError):
                 continue
             consider(uid, pid)
+
+    loss_n: dict[int, int] = {}
+    for _uid, owner, _emit in queued:
+        loss_n[owner] = loss_n.get(owner, 0) + 1
+    remaining = dict(deltas)
+    assigned: dict[int, int | None] = {}
+    for owner, n in loss_n.items():
+        killer = infer_killer_pid(owner, living_ids, remaining, loss_n=n)
+        assigned[owner] = killer
+        if killer is not None:
+            remaining[killer] = 0
+    for _uid, owner, emit in queued:
+        killer = assigned.get(owner)
+        _bump(acc, owner, lost=1)
+        if killer is not None:
+            _bump(acc, killer, killed=1)
+        if emit:
+            events.append(DeathEvent(victim=owner, killer=killer))
+
     ranked = tuple(sorted(acc.items()))
+    engine_out = book.engine_kills if still else tuple(sorted(curr_engine.items()))
     return DeathBook(
         match=match,
         t=t,
@@ -663,7 +645,7 @@ def with_snapshot(
         dead_ids=frozenset(dead),
         last_events=tuple(events),
         pending=tuple(still),
-        engine_kills=tuple(sorted(curr_engine.items())),
+        engine_kills=engine_out,
     )
 
 

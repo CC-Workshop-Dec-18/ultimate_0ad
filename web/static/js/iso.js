@@ -40,7 +40,7 @@
     return [rx, ry];
   };
 
-  g.ZOOM_MIN = 0.5;
+  g.ZOOM_MIN = 1;
   g.ZOOM_MAX = 14;
 
   g.defaultCam = function defaultCam(mapSize, zoom) {

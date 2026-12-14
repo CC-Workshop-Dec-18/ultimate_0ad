@@ -59,6 +59,7 @@ class VisibleEnemy(BaseModel):
     hp: float | None = None
     vx: float = 0.0
     vz: float = 0.0
+    last_seen_t: float | None = None
 
 
 class FeedItem(BaseModel):
