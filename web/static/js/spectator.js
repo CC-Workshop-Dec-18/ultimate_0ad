@@ -116,7 +116,7 @@
 
   startArena((d) => {
     snap = d;
-    $("clock").textContent = fmt(d.t);
+    $("clock").textContent = fmt(gameTime(d));
     const map = (d.map && d.map.name) || "";
     $("match").textContent = ["match " + (d.match || "A"), map, d.status || "running"].filter(Boolean).join(" · ");
     renderLegend($("legend"), d, { fog: false });

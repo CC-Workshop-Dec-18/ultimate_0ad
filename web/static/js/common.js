@@ -12,6 +12,19 @@
     const s = Math.floor(t % 60);
     return m + ":" + String(s).padStart(2, "0");
   };
+  g.gameTime = (s) => {
+    if (!s) return 0;
+    let t = Number(s.t);
+    if (t > 0) return t;
+    const step = Number(s.step);
+    if (step > 0) t = step * 0.2;
+    const lists = (s.feed || []).concat(s.kills || [], s.events || []);
+    for (const e of lists) {
+      const n = Number(e && e.t);
+      if (n > t) t = n;
+    }
+    return t > 0 ? t : 0;
+  };
   g.setLive = (state) => {
     const el = $("live");
     if (!el) return;

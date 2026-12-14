@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from web.deaths import sim_t
 from web.feed import is_rare_feed, rare_feed_items, team_may_see_feed
 from web.events import FEED_KINDS, ArenaEvent, event_to_json, events_for_player
 from web.labels import counted_force, counted_seen, force_to_json, legend_to_json, resource_labels_to_json
@@ -232,7 +233,7 @@ def team_state(full: dict[str, Any], player: int) -> TeamState:
     seen_counts, fogged_n = counted_seen(enemies)
     return TeamState(
         match=str(full.get("match") or "A"),
-        t=float(full.get("t") or 0),
+        t=sim_t(full),
         step=int(full.get("step") or 0),
         status=str(full.get("status") or "running"),
         me=me,
@@ -333,7 +334,7 @@ def spectator_state(full: dict[str, Any]) -> SpectatorState:
     errs = _errors_of(full)
     return SpectatorState(
         match=str(full.get("match") or "A"),
-        t=float(full.get("t") or 0),
+        t=sim_t(full),
         step=int(full.get("step") or 0),
         status=str(full.get("status") or "running"),
         teams=teams,
@@ -372,7 +373,7 @@ def admin_state(full: dict[str, Any], *, keys: dict[int, str], spectator_key: st
     spec = spectator_key
     return AdminState(
         match=str(full.get("match") or "A"),
-        t=float(full.get("t") or 0),
+        t=sim_t(full),
         step=int(full.get("step") or 0),
         status=str(full.get("status") or "lobby"),
         speed=speed,

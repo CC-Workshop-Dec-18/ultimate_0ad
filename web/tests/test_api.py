@@ -165,6 +165,23 @@ def test_spectator_has_all_teams(client):
         assert "civilians" in t["force"]
     assert any(i["label"] == "Food" for i in body["resource_labels"])
     assert any(i["label"] == "Infantry" for i in body["legend"])
+    assert body["t"] > 0
+
+
+def test_js_clock_uses_game_time():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    common = (root / "static/js/common.js").read_text()
+    assert "g.gameTime" in common
+    assert "step * 0.2" in common
+    spec = (root / "static/js/spectator.js").read_text()
+    assert "fmt(gameTime(d))" in spec
+    assert "fmt(d.t)" not in spec
+    team = (root / "static/js/team.js").read_text()
+    assert "fmt(gameTime(d))" in team
+    admin = (root / "static/js/admin.js").read_text()
+    assert "fmt(gameTime(d))" in admin
 
 
 def test_team_html_has_legend_and_hides_keys(client):

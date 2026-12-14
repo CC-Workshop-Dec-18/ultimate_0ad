@@ -16,6 +16,7 @@ from web.config import Settings
 from web.fake import FakePublisher, port_open
 from web.ingest import ingest_loop
 from web.keys import RedactKeysFilter, lookup
+from web.deaths import sim_t
 from web.maps import map_name_of
 from web.qr import svg_response
 from web.rejects import all_rejects, team_rejects, team_rejects_to_json
@@ -188,7 +189,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
             "viewers": len(store.clients),
             "match": full.get("match"),
             "status": full.get("status"),
-            "t": full.get("t"),
+            "t": sim_t(full),
             "map": map_name_of(full) or (m or {}).get("name") or "",
             "mapSize": (m or {}).get("size") or full.get("mapSize"),
         }

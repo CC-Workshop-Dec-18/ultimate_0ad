@@ -19,6 +19,9 @@ from web.deaths import (
     merge_kills,
     new_sim,
     overlay_stats,
+    parse_t,
+    sim_t,
+    snap_t,
     with_snapshot,
 )
 from web.events import EventBook, event_to_json, feed_from_events, with_snapshot as with_events
@@ -90,7 +93,8 @@ class Store:
                     "bot": msg.get("bot"),
                 }
             )
-            full.update({"t": msg.get("t", full.get("t")), "step": msg.get("step", full.get("step")), "match": msg.get("match", full.get("match")), "teams": teams})
+            t = snap_t(msg) or sim_t(full)
+            full.update({"t": t, "step": msg.get("step", full.get("step")), "match": msg.get("match", full.get("match")), "teams": teams})
             if msg.get("feed"):
                 full["feed"] = msg["feed"]
             if msg.get("rejects"):
@@ -107,12 +111,17 @@ class Store:
         snap = dict(msg)
         snap.pop("type", None)
         prev = self.full
+        clock = snap_t(snap)
         rewind = prev is not None and new_sim(
             str(prev.get("match") or ""),
-            float(prev.get("t") or 0),
+            parse_t((prev or {}).get("t")),
             str(snap.get("match") or prev.get("match") or ""),
-            float(snap.get("t") or 0),
+            clock,
         )
+        if clock > 0:
+            snap["t"] = clock
+        else:
+            snap["t"] = max(sim_t(snap), sim_t(prev))
         if rewind:
             self._persisted_kills = []
             self.chronicle = EventBook()
@@ -152,7 +161,9 @@ class Store:
         ev = dict(msg.get("event") or msg)
         ev.pop("type", None)
         kind = str(ev.get("kind") or msg.get("kind") or "runner").lower()
-        t = float(ev["t"] if ev.get("t") is not None else (self.full or {}).get("t") or 0)
+        event_t = parse_t(ev["t"] if ev.get("t") is not None else ev.get("t_game"))
+        prev_t = sim_t(self.full)
+        t = event_t if event_t > 0 else prev_t
         text = str(ev.get("text") or "")
         player = ev.get("player")
         team = ev.get("team")
@@ -169,8 +180,8 @@ class Store:
                 "errors": [],
             }
         )
-        if ev.get("t") is not None:
-            full["t"] = t
+        if t > 0:
+            full["t"] = max(parse_t(full.get("t")), t)
         feed_item: dict[str, Any] = {"t": t, "kind": kind, "text": text, "player": player, "team": team}
         if kind in ("kill", "killed") or ev.get("killer"):
             feed_item["kind"] = "kill"
@@ -252,7 +263,7 @@ class Store:
         if not teams:
             return snap
         prev = self.deaths
-        t = float(snap.get("t") or 0)
+        t = sim_t(snap)
         match = str(snap.get("match") or "")
         reset = new_sim(prev.match, prev.t, match, t)
         self.deaths = with_snapshot(self.deaths, teams, match, t=t)
@@ -425,4 +436,7 @@ def _normalize_runner_snap(msg: dict[str, Any]) -> dict[str, Any]:
             m = dict(m)
             m["name"] = label
             out["map"] = m
+    t = snap_t(out)
+    if t > 0:
+        out["t"] = t
     return out

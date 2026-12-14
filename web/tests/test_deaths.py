@@ -11,6 +11,7 @@ from web.deaths import (
     kills_from_counts,
     new_sim,
     overlay_stats,
+    sim_t,
     with_snapshot,
 )
 from web.filter import spectator_state
@@ -309,3 +310,80 @@ def test_store_rewind_drops_previous_match_tally(settings):
     )
     spec = spectator_state(fresh.full)
     assert next(s for s in spec.standings if s.team == "gaul").enemyUnitsKilled == 0
+
+
+def test_missing_t_is_not_a_rewind():
+    assert not new_sim("A", 687, "A", 0)
+    assert not new_sim("A", 687, "A", None)
+    assert new_sim("A", 612, "A", 229)
+    assert new_sim("A", 10, "B", 1)
+
+
+def test_clock_uses_sim_t_not_zero():
+    """Live bug: spectator clock 0:00 while feed said 11:26."""
+    assert sim_t({"t": 687}) == 687
+    assert sim_t({"t": 0, "step": 3435}) == pytest.approx(687.0)
+    assert sim_t({"t": 0, "feed": [{"t": 686, "kind": "kill", "text": "Gaul killed 1 Sparta soldier(s)"}]}) == 686
+    assert sim_t({"t": 0, "kills": [{"t": 686, "text": "Gaul killed 1 Sparta soldier(s)"}]}) == 686
+    assert sim_t({"t": 687, "feed": [{"t": 686, "kind": "kill", "text": "x"}]}) == 687
+
+
+def test_zero_t_snap_keeps_clock_and_tally(settings):
+    """A snap that omits t must not wipe the clock or treat the match as a restart."""
+    zero = {"enemyUnitsKilled": 0, "unitsLost": 0, "percentMapControlled": 0}
+    store = Store(settings)
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "sparta", "Sparta", [_unit(1, 20, 20)], pop=1, stats=zero),
+                _team(2, "gaul", "Gaul", [_unit(2, 90, 40), _unit(3, 91, 40)], pop=2, stats=zero),
+            ],
+            t=680,
+        )
+    )
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "sparta", "Sparta", [_unit(1, 20, 20)], pop=1, stats=zero),
+                _team(2, "gaul", "Gaul", [_unit(2, 90, 40)], pop=1, stats=zero),
+            ],
+            t=687,
+            kills=[{"t": 686, "killer": "sparta", "victim": "gaul", "text": "Sparta killed 1 Gaul soldier(s)"}],
+        )
+    )
+    blank = _snap(
+        [
+            _team(1, "sparta", "Sparta", [_unit(1, 20, 20)], pop=1, stats=zero),
+            _team(2, "gaul", "Gaul", [_unit(2, 90, 40)], pop=1, stats=zero),
+        ],
+        t=0,
+        kills=[{"t": 686, "killer": "sparta", "victim": "gaul", "text": "Sparta killed 1 Gaul soldier(s)"}],
+        feed=[{"t": 686, "kind": "kill", "text": "Sparta killed 1 Gaul soldier(s)", "player": 1, "team": "sparta"}],
+    )
+    blank["t"] = 0
+    store.apply_snap(blank)
+    spec = spectator_state(store.full)
+    assert spec.t == pytest.approx(687.0)
+    assert next(s for s in spec.standings if s.team == "sparta").enemyUnitsKilled >= 1
+    store.apply_event({"type": "event", "kind": "gather", "t": 0, "text": "Sparta gathered 40 food", "team": "sparta", "player": 1})
+    spec = spectator_state(store.full)
+    assert spec.t == pytest.approx(687.0)
+
+
+def test_spectator_clock_matches_feed_when_snap_omits_t(settings):
+    store = Store(settings)
+    snap = _snap(
+        [
+            _team(1, "sparta", "Sparta", [_unit(1, 20, 20)], pop=1),
+            _team(2, "gaul", "Gaul", [_unit(2, 90, 40)], pop=1),
+        ],
+        t=0,
+        feed=[{"t": 686, "kind": "kill", "text": "Gaul killed 1 Sparta soldier(s)", "player": 2, "team": "gaul"}],
+        kills=[{"t": 686, "killer": "gaul", "victim": "sparta", "text": "Gaul killed 1 Sparta soldier(s)"}],
+    )
+    snap["t"] = 0
+    store.apply_snap(snap)
+    spec = spectator_state(store.full)
+    assert spec.t == 686
+    assert spec.feed
+    assert spec.feed[0].t == 686

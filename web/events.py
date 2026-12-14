@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
+from web.deaths import sim_t
 from web.labels import labeled_role
 from web.rejects import collected_rejects, feed_item_for_reject
 
@@ -188,8 +189,8 @@ def with_snapshot(
 ) -> EventBook:
     """Fold this snap into the chronicle. First sighting is not a train or a death."""
     match = str(snap.get("match") or "")
-    t = float(snap.get("t") or 0)
-    if match != book.match or (book.t > 0 and t + 0.05 < book.t):
+    t = sim_t(snap, fallback=book.t)
+    if match != book.match or (book.t > 0 and t > 0 and t + 0.05 < book.t):
         book = EventBook(match=match, t=t)
     teams = list(snap.get("teams") or [])
     if not teams:

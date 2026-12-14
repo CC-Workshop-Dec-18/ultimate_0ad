@@ -15,6 +15,44 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 _COUNT_RE = re.compile(r"(\d+)")
+STEP_SECONDS = 0.2
+
+
+def parse_t(raw: Any) -> float:
+    if raw is None or raw == "":
+        return 0.0
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def snap_t(msg: Mapping[str, Any] | None) -> float:
+    """Sim seconds from this frame's clock fields. 0 means unknown, not a restart."""
+    msg = msg or {}
+    for key in ("t", "t_game", "gameTime", "elapsed"):
+        n = parse_t(msg.get(key))
+        if n > 0:
+            return n
+    step = parse_t(msg.get("step"))
+    if step > 0:
+        return step * STEP_SECONDS
+    return 0.0
+
+
+def sim_t(msg: Mapping[str, Any] | None, *, fallback: float = 0.0) -> float:
+    """Game time for the match clock: snap t, else step, else latest event t."""
+    n = snap_t(msg)
+    if n > 0:
+        return n
+    best = 0.0
+    for key in ("feed", "kills", "events"):
+        for e in (msg or {}).get(key) or []:
+            if isinstance(e, Mapping):
+                best = max(best, parse_t(e.get("t") or e.get("t_game")))
+    if best > 0:
+        return best
+    return float(fallback or 0)
 
 
 @dataclass(frozen=True)
@@ -44,10 +82,18 @@ class DeathBook:
 
 
 def new_sim(book_match: str, book_t: float, match: str, t: float) -> bool:
-    """True on a new match id, or when sim time jumps backward (restart)."""
+    """True on a new match id, or when sim time jumps backward (restart).
+
+    Missing or zero t is unknown, not a restart — a live snap often omits t
+    while kill lines still carry the real game time.
+    """
     if str(match or "") != str(book_match or ""):
         return True
-    return float(book_t or 0) > 0 and float(t or 0) + 0.05 < float(book_t)
+    previous = parse_t(book_t)
+    incoming = parse_t(t)
+    if incoming <= 0 or previous <= 0:
+        return False
+    return incoming + 0.05 < previous
 
 
 def counts_of(book: DeathBook, player: int) -> DeathCounts:
@@ -158,7 +204,9 @@ def with_snapshot(
 ) -> DeathBook:
     """Fold this snapshot's living units into the book. First sighting is not a death."""
     match = str(match or "")
-    t = float(t or 0)
+    t = parse_t(t)
+    if t <= 0:
+        t = parse_t(book.t)
     if new_sim(book.match, book.t, match, t):
         book = DeathBook(match=match, t=t)
     if not teams:

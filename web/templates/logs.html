@@ -30,7 +30,7 @@
       <div class="feed" id="feed"><div class="k">Kills, trains, gathers, rejects, diplomacy, victory — no walking ticks.</div></div>
     </div>
   </main>
-  <script src="/static/js/common.js?v=ui10"></script>
+  <script src="/static/js/common.js?v=ui11"></script>
   <script>
     (function () {
       const key = new URLSearchParams(location.search).get("key") || "";
@@ -40,7 +40,7 @@
           const map = h.map || "map unknown";
           const bits = ["match " + (h.match || "—"), map, h.status || "", h.has_snap ? "live snap" : "no snap"];
           $("where").textContent = bits.filter(Boolean).join(" · ");
-          $("clock").textContent = h.t != null ? fmt(h.t) : "";
+          $("clock").textContent = fmt(gameTime(h));
           $("meta").innerHTML = `<p><b>${esc(map)}</b> · match ${esc(h.match || "—")} · ${esc(h.status || "—")} · ${h.viewers || 0} viewers</p>`;
           setLive(h.has_snap ? "live" : "offline");
         } catch (_) {
