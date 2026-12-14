@@ -9,6 +9,7 @@ from typing import Any, Mapping
 _FILE = re.compile(r"([^/\\]+?)(?:\.xml)?$", re.I)
 
 # Live 2p map is Mainland Giant; the engine still files it as azure_coast_2p.
+NEUTRAL_MAP_NAME = "Map"
 ALIASES = {
     "azure_coast_2p": "Mainland Giant",
     "azure_coast": "Mainland Giant",
@@ -26,10 +27,10 @@ class MapName:
 
 
 def display_map_name(raw: str) -> str:
-    """Engine slug or path → human label. azure_coast_2p is Mainland Giant."""
+    """Engine slug or path → human label. Blank is a neutral 'Map', not Giant."""
     text = (raw or "").strip()
     if not text:
-        return "Mainland Giant"
+        return NEUTRAL_MAP_NAME
     if " " in text and "/" not in text and "\\" not in text and not text.lower().endswith(".xml"):
         aliased = ALIASES.get(text.lower())
         return aliased or text

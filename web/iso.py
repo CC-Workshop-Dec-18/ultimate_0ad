@@ -96,6 +96,9 @@ def clamp_cam(cam: IsoCam, map_size: float, zmin: float = ZOOM_MIN, zmax: float 
     size = float(map_size or 0)
     pad = size * 0.25
     zoom = min(zmax, max(zmin, float(cam.zoom)))
+    half = size / 2.0
+    if zoom <= zmin + 1e-6:
+        return IsoCam(zoom=zoom, focus_x=half, focus_z=half)
     fx = min(size + pad, max(-pad, float(cam.focus_x)))
     fz = min(size + pad, max(-pad, float(cam.focus_z)))
     return IsoCam(zoom=zoom, focus_x=fx, focus_z=fz)

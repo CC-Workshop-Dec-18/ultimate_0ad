@@ -54,6 +54,8 @@
     const size = Number(mapSize) || 0;
     const pad = size * 0.25;
     const zoom = Math.min(zmax, Math.max(zmin, cam.zoom));
+    const half = size / 2;
+    if (zoom <= zmin + 1e-6) return { zoom: zoom, focus_x: half, focus_z: half };
     const fx = Math.min(size + pad, Math.max(-pad, cam.focus_x));
     const fz = Math.min(size + pad, Math.max(-pad, cam.focus_z));
     return { zoom: zoom, focus_x: fx, focus_z: fz };

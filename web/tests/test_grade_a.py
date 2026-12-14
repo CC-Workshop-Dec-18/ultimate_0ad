@@ -178,7 +178,8 @@ def test_spectator_ticker_state_has_kills_from_deaths_not_empty_kills(settings):
     sparta = next(s for s in spec.standings if s.team == "sparta")
     assert sparta.unitsLost == 4
     texts = [k.text for k in spec.kills]
-    assert any("lost" in t.lower() for t in texts)
+    assert any("Gaul killed" in t and "Sparta" in t for t in texts)
+    assert not any(t.lower().endswith("lost") for t in texts)
     assert not any("unknown" in t.lower() for t in texts)
     feed_texts = [e.text for e in spec.feed]
     assert any(t in feed_texts for t in texts)
@@ -186,13 +187,14 @@ def test_spectator_ticker_state_has_kills_from_deaths_not_empty_kills(settings):
 
 def test_map_name_is_mainland_giant_never_slug_or_blank():
     assert display_map_name("azure_coast_2p") == "Mainland Giant"
-    assert display_map_name("") == "Mainland Giant"
+    assert display_map_name("") == "Map"
     assert display_map_name("azure_coast") == "Mainland Giant"
     snap = _snap([], map_name="azure_coast_2p")
     assert map_name_of(snap) == "Mainland Giant"
-    assert map_name_of({"map": {"size": 320, "name": ""}}) == "Mainland Giant"
+    assert map_name_of({"map": {"size": 320, "name": ""}}) == "Map"
     assert map_name_of({"mapName": "azure_coast_2p"}) == "Mainland Giant"
     assert "azure" not in map_name_of(snap).lower()
+    assert "mainland" not in display_map_name("").lower()
 
 
 def test_ws2_blank_map_and_zero_stats_are_inferred(settings):
@@ -229,7 +231,8 @@ def test_ws2_blank_map_and_zero_stats_are_inferred(settings):
         }
     )
     spec = spectator_state(store.full)
-    assert spec.map and spec.map.name == "Mainland Giant"
+    assert spec.map and spec.map.name == "Map"
+    assert spec.map.name != "Mainland Giant"
     assert all(row.percentMapControlled > 0 for row in spec.standings)
 
 
@@ -239,6 +242,8 @@ def test_live_badge_stays_live_after_state_paint():
     assert "haveSnap = true" in js
     assert "setLive(\"live\")" in js
     assert "if (haveSnap && wsOpened) setLive(\"reconnecting\")" in js
+    assert "wsIsOpen" in js
+    assert "armStaleTimer" in js
     apply = js.split("function applySnap(d)", 1)[1].split("async function pullState", 1)[0]
     assert "paintConn" in apply
     assert '"live"' in apply
@@ -257,7 +262,9 @@ def test_live_badge_waits_for_snapshot_and_goes_stale():
     js = (ROOT / "static/js/common.js").read_text()
     css = (ROOT / "static/css/arena.css").read_text()
     onopen = js.split("ws.onopen = ()", 1)[1].split("ws.onmessage", 1)[0]
-    assert "if (haveSnap) paintConn(\"live\")" in onopen
+    assert "if (haveSnap)" in onopen
+    assert "paintConn(\"live\")" in onopen
+    assert "armStaleTimer" in onopen
     assert "paintConn(\"live\")" not in onopen.split("if (haveSnap)", 1)[0]
     paint = js.split("function paintConn", 1)[1].split("function applySnap", 1)[0]
     assert "!haveSnap" in paint
@@ -271,6 +278,11 @@ def test_live_badge_waits_for_snapshot_and_goes_stale():
     assert "median * 3" in js
     assert ".live.stale" in css
     assert 'state === "stale" ? "stale"' in js
+    arm = js.split("function armStaleTimer", 1)[1].split("function armStale(", 1)[0]
+    assert "wsIsOpen" in arm
+    assert 'setLive("reconnecting")' in arm
+    assert 'setLive("stale")' in arm
+    assert "readyState === 1" in js.split("function wsIsOpen", 1)[1].split("function armStaleTimer", 1)[0]
 
 
 def test_map_inertia_killfeed_and_label_declutter():
@@ -298,7 +310,15 @@ def test_map_inertia_killfeed_and_label_declutter():
     fling = js.split('a.mode === "fling"', 1)[1].split("const u = easeOut", 1)[0]
     assert "/ 1000" in fling
     assert "Math.exp(" in fling
-    assert "held < 80" in js
+    assert "held < 80" not in js
+    assert "panVel.dt" in js
+    assert "held < pause" in js
+    iso = (ROOT / "static/js/iso.js").read_text()
+    assert "zoom <= zmin" in iso
+    assert "function hqBadgeKind" in js
+    assert 'return "pip"' in js.split("function hqBadgeKind", 1)[1].split("g.hqBadgeKind", 1)[0]
+    assert "drawHqPip" in js
+    assert "cam.zoom" in js.split("for (const badge of badges)", 1)[1].split("function tryLabel", 1)[0]
     assert "function clusterUnitGroups" in js
     show = js.split("function showPersonLabel", 1)[1].split("function groupNoun", 1)[0]
     assert "4.2" in show
@@ -400,10 +420,11 @@ def test_deathbook_appends_kill_lines_matching_standings(settings):
     assert sparta.unitsLost == 3
     assert spec.kills
     kill_texts = [k.text.lower() for k in spec.kills]
-    assert any("lost" in t and "sparta" in t for t in kill_texts)
+    assert any("gaul killed" in t and "sparta" in t for t in kill_texts)
+    assert not any(t.endswith("lost") for t in kill_texts)
     assert not any("unknown" in t for t in kill_texts)
     feed_texts = [e.text.lower() for e in spec.feed]
     assert any(t in feed_texts for t in kill_texts)
     assert len(spec.feed) == len({e.text for e in spec.feed})
     team = team_state(store.full, 1)
-    assert any("lost" in k.text.lower() for k in team.kills)
+    assert any("gaul killed" in k.text.lower() and "sparta" in k.text.lower() for k in team.kills)

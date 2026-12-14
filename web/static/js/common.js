@@ -279,6 +279,23 @@
     return Math.max(STALE_FLOOR_MS, median * 3);
   }
 
+  function wsIsOpen() {
+    return !!(ws && ws.readyState === 1);
+  }
+
+  function armStaleTimer() {
+    if (staleTimer) clearTimeout(staleTimer);
+    staleTimer = setTimeout(() => {
+      staleTimer = 0;
+      if (!haveSnap || g.matchEnded(lastSnap)) return;
+      if (!wsIsOpen()) {
+        setLive("reconnecting");
+        return;
+      }
+      setLive("stale");
+    }, staleWait());
+  }
+
   function armStale() {
     const now = performance.now();
     if (lastSnapAt > 0) {
@@ -286,12 +303,7 @@
       if (snapGaps.length > 16) snapGaps.shift();
     }
     lastSnapAt = now;
-    if (staleTimer) clearTimeout(staleTimer);
-    staleTimer = setTimeout(() => {
-      staleTimer = 0;
-      if (!haveSnap || g.matchEnded(lastSnap)) return;
-      setLive("stale");
-    }, staleWait());
+    armStaleTimer();
   }
 
   function paintConn(fallback) {
@@ -334,7 +346,10 @@
       if (my !== gen) return;
       wsOpened = true;
       delay = 400;
-      if (haveSnap) paintConn("live");
+      if (haveSnap) {
+        paintConn("live");
+        armStaleTimer();
+      }
     };
     ws.onmessage = (m) => {
       if (my !== gen) return;

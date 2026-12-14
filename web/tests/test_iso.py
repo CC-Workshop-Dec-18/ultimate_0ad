@@ -184,6 +184,21 @@ def test_clamp_label_stays_inside_mobile_canvas():
     assert y2 >= 20 - 1e-6
 
 
+def test_min_zoom_centres_map():
+    from web.iso import IsoCam, ZOOM_MIN, clamp_cam, default_cam
+
+    off = IsoCam(ZOOM_MIN, 40.0, 280.0)
+    centred = clamp_cam(off, 320)
+    assert centred.zoom == pytest.approx(ZOOM_MIN)
+    assert centred.focus_x == pytest.approx(160.0)
+    assert centred.focus_z == pytest.approx(160.0)
+    mid = default_cam(320, 1.9)
+    held = clamp_cam(IsoCam(1.9, 40.0, 280.0), 320)
+    assert held.focus_x == pytest.approx(40.0)
+    assert held.focus_z == pytest.approx(280.0)
+    assert mid.focus_x == pytest.approx(160.0)
+
+
 def test_vision_ellipse_scales_with_fit():
     small = fitted_iso(IsoView(320, 400, 300))
     big = fitted_iso(IsoView(320, 800, 600))

@@ -194,28 +194,71 @@
     cx.closePath();
   }
 
-  function drawHqBadge(cx, fit, badge, canvasW, canvasH, taken, narrow) {
+  function hqBadgeKind(zoom) {
+    if (!(zoom > 0.92)) return "pip";
+    if (zoom < 1.35) return "compact";
+    return "full";
+  }
+  g.hqBadgeKind = hqBadgeKind;
+
+  function badgeHits(taken, x, y, w, h) {
+    for (const t of taken) {
+      const hh = t.h || h;
+      if (Math.abs(t.x - x) * 2 < t.w + w && Math.abs(t.y - y) < (hh + h) / 2) return true;
+    }
+    return false;
+  }
+
+  function drawHqPip(cx, sx, sy, uh, color, taken) {
+    const r = Math.max(4, Math.min(7, uh * 0.22));
+    const px = sx;
+    const py = sy - Math.max(5, uh * 0.28);
+    if (badgeHits(taken, px, py, r * 2 + 6, r * 2 + 6)) return false;
+    taken.push({ x: px, y: py, w: r * 2 + 8, h: r * 2 + 8 });
+    cx.save();
+    cx.beginPath();
+    cx.arc(px, py, r, 0, Math.PI * 2);
+    cx.fillStyle = color || "#888";
+    cx.fill();
+    cx.strokeStyle = "rgba(255,255,255,0.85)";
+    cx.lineWidth = 1.4;
+    cx.stroke();
+    cx.restore();
+    return true;
+  }
+
+  function drawHqBadge(cx, fit, badge, canvasW, canvasH, taken, narrow, zoom) {
     const uh = spriteH(fit, "civic");
     const [sx, sy] = g.screenXY(fit, badge.x, badge.z);
-    const fs = narrow ? 11 : 13;
+    let kind = hqBadgeKind(zoom);
+    if (kind === "pip") {
+      drawHqPip(cx, sx, sy, uh, badge.color, taken);
+      return;
+    }
+    const zScale = kind === "compact" ? 0.72 : Math.max(0.78, Math.min(1, 0.5 + zoom * 0.26));
+    const fs = (narrow ? 11 : 13) * zScale;
     const inf = String(badge.infantry == null ? 0 : badge.infantry);
     const civ = String(badge.civilians == null ? 0 : badge.civilians);
     cx.font = "700 " + fs + "px ui-sans-serif, system-ui, sans-serif";
-    const infW = Math.max(10, cx.measureText(inf).width);
-    const civW = Math.max(10, cx.measureText(civ).width);
-    const icon = narrow ? 8 : 10;
-    const padX = 8;
-    const gap = 7;
-    const bar = 4;
-    const tw = bar + padX + icon + 4 + infW + gap + icon + 4 + civW + padX;
-    const th = Math.max(22, fs + 12);
-    const ty = sy - uh * 0.92;
+    const infW = Math.max(10 * zScale, cx.measureText(inf).width);
+    const civW = Math.max(10 * zScale, cx.measureText(civ).width);
+    const icon = (narrow ? 8 : 10) * zScale;
+    const padX = 8 * zScale;
+    const gap = 7 * zScale;
+    const bar = 4 * zScale;
+    const tw = bar + padX + icon + 4 * zScale + infW + gap + icon + 4 * zScale + civW + padX;
+    const th = Math.max(16 * zScale, fs + 12 * zScale);
+    const ty = sy - uh * (kind === "compact" ? 0.7 : 0.92);
     const pos = g.clampLabel(sx, ty, tw, th, canvasW, canvasH, narrow ? 6 : 8);
+    if (badgeHits(taken, pos[0], pos[1] - th / 2, tw, th + 10)) {
+      drawHqPip(cx, sx, sy, uh, badge.color, taken);
+      return;
+    }
     taken.push({ x: pos[0], y: pos[1] - th / 2, w: tw, h: th + 10 });
     const x = pos[0] - tw / 2;
     const y = pos[1] - th;
     cx.save();
-    roundRect(cx, x, y, tw, th, 6);
+    roundRect(cx, x, y, tw, th, 6 * zScale);
     cx.fillStyle = "rgba(12,12,14,0.92)";
     cx.fill();
     cx.strokeStyle = "rgba(255,255,255,0.12)";
@@ -229,7 +272,7 @@
     cx.beginPath();
     cx.arc(cursor + icon / 2, mid, icon / 2, 0, Math.PI * 2);
     cx.fill();
-    cursor += icon + 4;
+    cursor += icon + 4 * zScale;
     cx.fillStyle = "#F6F1E4";
     cx.font = "700 " + fs + "px ui-sans-serif, system-ui, sans-serif";
     cx.textAlign = "left";
@@ -240,7 +283,7 @@
     cx.beginPath();
     cx.arc(cursor + icon / 2, mid, icon * 0.38, 0, Math.PI * 2);
     cx.fill();
-    cursor += icon + 4;
+    cursor += icon + 4 * zScale;
     cx.fillStyle = "#F6F1E4";
     cx.fillText(civ, cursor, mid + 0.5);
     cx.restore();
@@ -489,7 +532,7 @@
     let lastTap = 0;
     let didGesture = false;
     let lastMapPtr = null;
-    let panVel = { vx: 0, vy: 0, t: 0 };
+    let panVel = { vx: 0, vy: 0, t: 0, dt: 16 };
 
     function camNow() {
       return cams.get(cv);
@@ -549,7 +592,7 @@
         lastMid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
       } else if (pointers.size === 1 && !pinching) {
         dragging = true;
-        panVel = { vx: 0, vy: 0, t: performance.now() };
+        panVel = { vx: 0, vy: 0, t: performance.now(), dt: 16 };
         const cam = camNow();
         if (cam) cam.anim = null;
         cv.classList.add("dragging");
@@ -584,7 +627,7 @@
         snapCam(cam, g.panCam(base, cam, r.width, r.height, e.movementX, e.movementY));
         const now = performance.now();
         const dt = Math.max(1, now - (panVel.t || now));
-        panVel = { vx: e.movementX / dt * 1000, vy: e.movementY / dt * 1000, t: now };
+        panVel = { vx: e.movementX / dt * 1000, vy: e.movementY / dt * 1000, t: now, dt };
         markUser();
       }
     });
@@ -599,7 +642,8 @@
       if (pointers.size === 0) {
         const held = performance.now() - panVel.t;
         const speed = Math.hypot(panVel.vx, panVel.vy);
-        if (dragging && didGesture && held < 80 && speed > 80) {
+        const pause = Math.max(48, (panVel.dt || 16) * 2.5);
+        if (dragging && didGesture && held < pause && speed > 80) {
           const cam = camNow();
           if (cam) cam.anim = { mode: "fling", vx: panVel.vx, vy: panVel.vy, t0: performance.now(), last: performance.now() };
         }
@@ -773,7 +817,7 @@
     const narrow = r.width < 520;
     const badges = collectHqBadges(snap);
     for (const badge of badges) {
-      drawHqBadge(cx, fit, badge, r.width, r.height, taken, narrow);
+      drawHqBadge(cx, fit, badge, r.width, r.height, taken, narrow, cam.zoom);
     }
     function tryLabel(sx, sy, uh, text, role) {
       if (!text) return false;

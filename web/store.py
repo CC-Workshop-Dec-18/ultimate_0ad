@@ -27,6 +27,8 @@ from web.deaths import (
     soldiers_phrase,
     display_team_name,
     drop_superseded_losses,
+    is_loss_line,
+    resolve_killer_name,
     overlay_stats,
     parse_t,
     sim_t,
@@ -215,15 +217,18 @@ class Store:
             feed_item["kind"] = "kill"
             teams = list(full.get("teams") or [])
             text = recase_team_names(rewrite_unknown_kill(text), teams)
-            killer_name = str(ev.get("killer") or team or "").strip()
-            if killer_name.lower() in ("unknown", "someone"):
-                killer_name = ""
             victim_name = display_team_name(teams, str(ev.get("victim") or ""))
-            if not text:
-                if killer_name:
-                    text = f"{killer_name} killed {soldiers_phrase(1, victim_name or 'a soldier')}"
-                else:
-                    text = f"{soldiers_phrase(1, victim_name)} lost"
+            killer_name = resolve_killer_name(
+                teams,
+                killer=str(ev.get("killer") or ""),
+                victim=str(ev.get("victim") or victim_name or ""),
+                team=str(team or ""),
+                player=player if player is not None else None,
+            )
+            if killer_name and (not text or is_loss_line(text)):
+                text = f"{killer_name} killed {soldiers_phrase(1, victim_name or 'a soldier')}"
+            elif not text:
+                text = f"{soldiers_phrase(1, victim_name)} lost"
             feed_item["text"] = text
             kill = {
                 "t": t,

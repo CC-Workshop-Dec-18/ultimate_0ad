@@ -59,7 +59,7 @@ def test_display_map_name_from_engine_slug():
     assert display_map_name("Mainland Giant") == "Mainland Giant"
     assert display_map_name("azure_coast_2p") == "Mainland Giant"
     assert display_map_name("maps/skirmishes/azure_coast_2p.xml") == "Mainland Giant"
-    assert display_map_name("") == "Mainland Giant"
+    assert display_map_name("") == "Map"
     assert display_map_name("azure_coast") == "Mainland Giant"
 
 
@@ -67,8 +67,9 @@ def test_map_name_of_live_snap_is_not_hardcoded():
     assert map_name_of(_snap([], map_name="Mainland Giant")) == "Mainland Giant"
     assert map_name_of({"mapName": "mainland_giant"}) == "Mainland Giant"
     assert map_name_of(_snap([], map_name="azure_coast_2p")) == "Mainland Giant"
-    assert map_name_of({"map": {"name": ""}}) == "Mainland Giant"
+    assert map_name_of({"map": {"name": ""}}) == "Map"
     assert "azure" not in map_name_of(_snap([])).lower()
+    assert "mainland" not in map_name_of({"map": {"name": ""}}).lower()
 
 
 def test_event_book_is_frozen():
