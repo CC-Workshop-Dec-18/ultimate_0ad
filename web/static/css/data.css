@@ -1,0 +1,13 @@
+.data-main { display: grid; gap: 1rem; padding: 1rem; max-width: 72rem; margin: 0 auto; }
+@media (min-width: 60rem) { .data-main { grid-template-columns: 2fr 1fr; align-items: start; } }
+.data textarea { width: 100%; box-sizing: border-box; font: 0.95rem/1.4 ui-monospace, monospace; padding: 0.6rem; border-radius: 0.5rem; background: #0f1218; color: inherit; border: 1px solid #2c3441; }
+.data .row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin: 0.6rem 0; }
+.data button { min-height: 2.75rem; padding: 0 1.2rem; font-size: 1rem; border-radius: 0.5rem; cursor: pointer; }
+.data .out { overflow: auto; max-height: 60vh; border: 1px solid #2c3441; border-radius: 0.5rem; }
+.data table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+.data th, .data td { padding: 0.35rem 0.6rem; border-bottom: 1px solid #222a36; text-align: left; white-space: nowrap; }
+.data th { position: sticky; top: 0; background: #181d27; }
+.data .err { color: #ff8a80; padding: 0.75rem; }
+.data .tbl { margin-bottom: 0.7rem; }
+.data .tbl b { cursor: pointer; }
+.data .cols { color: #9aa6b8; font-size: 0.85rem; }

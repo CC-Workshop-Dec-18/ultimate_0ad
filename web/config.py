@@ -162,6 +162,7 @@ class Settings:
     league_dir: Path = field(default_factory=default_league_dir)
     submit_policy: SubmitPolicy = DEFAULT_POLICY
     history_db: str = os.environ.get("ARENA_DB", str(Path(__file__).resolve().parent.parent / "data" / "arena.db"))
+    public_db: str = os.environ.get("ARENA_PUBLIC_DB", str(Path(__file__).resolve().parent.parent / "data" / "arena_public.db"))
     runner_admin: str = field(default_factory=lambda: os.environ.get("ARENA_RUNNER_ADMIN", "").strip())
     round_teams: tuple[str, ...] = field(default_factory=lambda: tuple(x.strip() for x in os.environ.get("ARENA_ROUND_TEAMS", "").split(",") if x.strip()))
     round_countdown_s: float = field(default_factory=lambda: float(os.environ.get("ARENA_ROUND_COUNTDOWN", "15")))

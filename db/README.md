@@ -94,3 +94,12 @@ python3 -m arena public build --out data/arena_public.db      # rebuild only
 - `strategy_versions` maps an accepted bot's upload hash to a public `version_no` ("rome v4"; 0 is the starter).
 - `arena_public.db` (tables `matches_public`, `team_results`, `team_series`, `version_summary`, `head_to_head`, `leaderboard`, `tournaments_public`, `meta`) holds ended-match stats only: no hashes, code, prompts, strategy text, events, orders, rejects or live matches. It is rebuilt and swapped in atomically.
 - Standings (`arena/standings.py`, pure): headless games only; each team ranked on its current version; only games between both teams' current versions count, the first `standings_quota` (default 4) per pair; pair win rate shrunk toward 0.5 by `standings_shrink` (default 2) pseudo-games; score is the mean over rivals; teams below quota vs any rival are provisional and rank below complete teams. Queue volume and extra versions cannot raise a score. Tune with `league_state` keys.
+
+## Team data endpoint (read-only SQL, CSV, Parquet)
+
+`web/data.py` serves `arena_public.db` (`ARENA_PUBLIC_DB`, default `data/arena_public.db`). Any team, spectator or admin key works: `Authorization: Bearer <key>` or `?key=`.
+
+- `POST /api/data/sql` `{"sql": "SELECT ..."}` and `GET /api/data/query?q=...&format=csv|json` (for spreadsheets: `=IMPORTDATA(url)`).
+- `GET /api/data/schema`, `GET /api/data/revision` (changes after every ingested game), `GET /api/data/export/<table>.csv|.parquet` (Parquet needs `pip install 'arena[duckdb]'`, else 501).
+- Browser SQL box: `/data/<key>`. Starter notebook: `notebooks/arena_starter.ipynb`.
+- Guards (`arena/public_sql.py`): file opened `mode=ro` + `query_only`; authorizer allows SELECT only (no ATTACH, PRAGMA, writes, `sqlite_*` tables, `load_extension`, `readfile`, `zeroblob`); 4,000-character SQL, 100 kB values, 50,000 rows, 3 s timeout; 30 queries per minute per key and one query at a time per key.

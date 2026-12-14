@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from web.config import Settings
+from web.data import data_router
 from web.history import history_router
 from web.fake import FakePublisher, port_open
 from web.ingest import ingest_loop
@@ -116,6 +117,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
         return FileResponse(STATIC / "favicon.svg", media_type="image/svg+xml")
 
     app.include_router(history_router(settings))
+    app.include_router(data_router(settings))
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     def page(name: str, status_code: int = 200) -> FileResponse:

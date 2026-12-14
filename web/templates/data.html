@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Arena — query the results</title>
+  <link rel="icon" href="/favicon.ico" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/arena.css?v=ui25">
+  <link rel="stylesheet" href="/static/css/nav.css?v=n1">
+  <link rel="stylesheet" href="/static/css/data.css?v=d1">
+</head>
+<body class="data">
+  <header>
+    <h1>Arena</h1>
+    <span class="pill on">query the results</span>
+    <span id="rev" class="live"></span>
+  </header>
+  <main class="data-main">
+    <section class="card">
+      <h2>Query</h2>
+      <p class="k">Finished games only. SELECT queries over the tables listed below; no code, prompts or live matches are in this data.</p>
+      <label for="sql">SQL</label>
+      <textarea id="sql" rows="6" spellcheck="false">SELECT rank, slug, version, round(score, 3) AS score, games_vs_each_min, provisional
+FROM leaderboard
+ORDER BY tournament_id, rank</textarea>
+      <div class="row">
+        <button id="run" type="button">Run query</button>
+        <a id="csv" href="#" download="arena.csv">Download CSV</a>
+        <span id="status" class="k" role="status"></span>
+      </div>
+      <div id="out" class="out" tabindex="0"></div>
+    </section>
+    <section class="card">
+      <h2>Tables</h2>
+      <div id="tables"></div>
+      <p class="k">Whole tables: <span id="exports"></span></p>
+    </section>
+  </main>
+  <script src="/static/js/data.js?v=d1"></script>
+</body>
+</html>
