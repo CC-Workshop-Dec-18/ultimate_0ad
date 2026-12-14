@@ -1,0 +1,5 @@
+[
+  {"step": 0, "team": "rome", "json": [{"type": "attack-walk", "entities": [4211, 4212], "x": 380, "z": 410}]},
+  {"step": 0, "team": "cart", "json": [{"type": "stance", "entities": [5120], "name": "defensive"}]},
+  {"step": 50, "team": "rome", "json": [{"type": "train", "entities": [301], "unit_kind": "swordsman", "count": 2}]}
+]

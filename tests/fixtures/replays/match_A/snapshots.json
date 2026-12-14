@@ -1,0 +1,143 @@
+[
+  {
+    "t_game": 0.0,
+    "team": null,
+    "json": {
+      "match": "A",
+      "t": 0.0,
+      "step": 0,
+      "teams": {
+        "rome": {"player": 1, "civ": "rome", "pop": 16, "phase": "village", "state": "active"},
+        "cart": {"player": 2, "civ": "cart", "pop": 16, "phase": "village", "state": "active"}
+      }
+    }
+  },
+  {
+    "t_game": 0.0,
+    "team": "rome",
+    "json": {
+      "match": "A", "t": 0.0, "step": 0,
+      "me": {"player": 1, "team": "rome", "civ": "rome", "res": {"food": 300, "wood": 300, "stone": 200, "metal": 200}, "pop": 16, "popLimit": 20, "phase": "village"},
+      "diplomacy": {"2": "enemy"},
+      "units": [
+        {"id": 4211, "kind": "swordsman", "cls": ["infantry", "melee"], "x": 300, "z": 310, "hp": 1.0},
+        {"id": 4212, "kind": "swordsman", "cls": ["infantry", "melee"], "x": 302, "z": 310, "hp": 1.0}
+      ],
+      "buildings": [{"id": 301, "kind": "civic_centre", "x": 300, "z": 310, "hp": 1.0}],
+      "visible_enemies": [],
+      "stats": {"enemyUnitsKilled": 0, "unitsLost": 0, "percentMapControlled": 4},
+      "feed": [{"t": 0, "kind": "runner", "text": "match A started"}]
+    }
+  },
+  {
+    "t_game": 0.0,
+    "team": "cart",
+    "json": {
+      "match": "A", "t": 0.0, "step": 0,
+      "me": {"player": 2, "team": "cart", "civ": "cart", "res": {"food": 300, "wood": 300, "stone": 200, "metal": 200}, "pop": 16, "popLimit": 20, "phase": "village"},
+      "diplomacy": {"1": "enemy"},
+      "units": [
+        {"id": 5120, "kind": "spearman", "cls": ["infantry", "melee"], "x": 400, "z": 410, "hp": 1.0}
+      ],
+      "buildings": [{"id": 501, "kind": "civic_centre", "x": 400, "z": 410, "hp": 1.0}],
+      "visible_enemies": [],
+      "stats": {"enemyUnitsKilled": 0, "unitsLost": 0, "percentMapControlled": 4},
+      "feed": [{"t": 0, "kind": "runner", "text": "match A started"}]
+    }
+  },
+  {
+    "t_game": 10.0,
+    "team": null,
+    "json": {
+      "match": "A",
+      "t": 10.0,
+      "step": 50,
+      "teams": {
+        "rome": {"player": 1, "civ": "rome", "pop": 22, "phase": "village", "state": "active"},
+        "cart": {"player": 2, "civ": "cart", "pop": 18, "phase": "village", "state": "active"}
+      }
+    }
+  },
+  {
+    "t_game": 10.0,
+    "team": "rome",
+    "json": {
+      "match": "A", "t": 10.0, "step": 50,
+      "me": {"player": 1, "team": "rome", "civ": "rome", "res": {"food": 220, "wood": 540, "stone": 0, "metal": 100}, "pop": 22, "popLimit": 40, "phase": "village"},
+      "diplomacy": {"2": "enemy"},
+      "units": [
+        {"id": 4211, "kind": "swordsman", "cls": ["infantry", "melee"], "x": 380, "z": 400, "hp": 0.4}
+      ],
+      "buildings": [{"id": 301, "kind": "civic_centre", "x": 300, "z": 310, "hp": 1.0}],
+      "visible_enemies": [
+        {"id": 5120, "owner": 2, "kind": "spearman", "x": 390, "z": 408, "fogged": false}
+      ],
+      "stats": {"enemyUnitsKilled": 2, "unitsLost": 4, "percentMapControlled": 11},
+      "feed": [{"t": 10, "kind": "game", "text": "lost 4 swordsmen near (380, 410)"}]
+    }
+  },
+  {
+    "t_game": 10.0,
+    "team": "cart",
+    "json": {
+      "match": "A", "t": 10.0, "step": 50,
+      "me": {"player": 2, "team": "cart", "civ": "cart", "res": {"food": 180, "wood": 400, "stone": 50, "metal": 80}, "pop": 18, "popLimit": 40, "phase": "village"},
+      "diplomacy": {"1": "enemy"},
+      "units": [
+        {"id": 5120, "kind": "spearman", "cls": ["infantry", "melee"], "x": 390, "z": 408, "hp": 0.7}
+      ],
+      "buildings": [{"id": 501, "kind": "civic_centre", "x": 400, "z": 410, "hp": 0.8}],
+      "visible_enemies": [
+        {"id": 4211, "owner": 1, "kind": "swordsman", "x": 380, "z": 400, "fogged": false}
+      ],
+      "stats": {"enemyUnitsKilled": 4, "unitsLost": 2, "percentMapControlled": 9},
+      "feed": []
+    }
+  },
+  {
+    "t_game": 20.0,
+    "team": null,
+    "json": {
+      "match": "A",
+      "t": 20.0,
+      "step": 100,
+      "teams": {
+        "rome": {"player": 1, "civ": "rome", "pop": 28, "phase": "town", "state": "active"},
+        "cart": {"player": 2, "civ": "cart", "pop": 0, "phase": "village", "state": "defeated"}
+      }
+    }
+  },
+  {
+    "t_game": 20.0,
+    "team": "rome",
+    "json": {
+      "match": "A", "t": 20.0, "step": 100,
+      "me": {"player": 1, "team": "rome", "civ": "rome", "res": {"food": 100, "wood": 200, "stone": 20, "metal": 40}, "pop": 28, "popLimit": 50, "phase": "town"},
+      "diplomacy": {"2": "enemy"},
+      "units": [
+        {"id": 4301, "kind": "swordsman", "cls": ["infantry", "melee"], "x": 400, "z": 410, "hp": 1.0},
+        {"id": 4302, "kind": "cavalry_spearman", "cls": ["cavalry", "melee"], "x": 398, "z": 408, "hp": 0.9}
+      ],
+      "buildings": [{"id": 301, "kind": "civic_centre", "x": 300, "z": 310, "hp": 1.0}],
+      "visible_enemies": [],
+      "stats": {"enemyUnitsKilled": 18, "unitsLost": 6, "percentMapControlled": 62},
+      "feed": [{"t": 20, "kind": "game", "text": "cart capital destroyed"}]
+    }
+  },
+  {
+    "t_game": 20.0,
+    "team": "cart",
+    "json": {
+      "match": "A", "t": 20.0, "step": 100,
+      "me": {"player": 2, "team": "cart", "civ": "cart", "res": {"food": 0, "wood": 0, "stone": 0, "metal": 0}, "pop": 0, "popLimit": 0, "phase": "village"},
+      "diplomacy": {"1": "enemy"},
+      "units": [],
+      "buildings": [{"id": 501, "kind": "civic_centre", "x": 400, "z": 410, "hp": 0.0}],
+      "visible_enemies": [
+        {"id": 4301, "owner": 1, "kind": "swordsman", "x": 400, "z": 410, "fogged": false}
+      ],
+      "stats": {"enemyUnitsKilled": 6, "unitsLost": 18, "percentMapControlled": 3},
+      "feed": [{"t": 20, "kind": "game", "text": "cart capital destroyed"}]
+    }
+  }
+]

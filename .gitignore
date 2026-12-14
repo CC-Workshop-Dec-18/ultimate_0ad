@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+dist/
+build/
+
+# SQLite (WAL sidecar files included)
+*.db
+*.db-wal
+*.db-shm
+
+# Export output
+export/
+*.parquet
+timeline.json

@@ -1,0 +1,4 @@
+start {"mapType":"scenario","map":"maps/scenarios/arcadia","settings":{"Size":320,"Seed":42}}
+turn 0
+turn 1
+end

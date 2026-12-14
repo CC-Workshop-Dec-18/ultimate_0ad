@@ -1,0 +1,8 @@
+[
+  {"t_game": 0.0, "team": "rome", "json": {"enemyUnitsKilled": 0, "unitsLost": 0, "percentMapControlled": 4, "resourcesGathered": {"food": 0, "wood": 0, "stone": 0, "metal": 0}}},
+  {"t_game": 0.0, "team": "cart", "json": {"enemyUnitsKilled": 0, "unitsLost": 0, "percentMapControlled": 4, "resourcesGathered": {"food": 0, "wood": 0, "stone": 0, "metal": 0}}},
+  {"t_game": 10.0, "team": "rome", "json": {"enemyUnitsKilled": 2, "unitsLost": 4, "percentMapControlled": 11, "resourcesGathered": {"food": 400, "wood": 200, "stone": 0, "metal": 50}}},
+  {"t_game": 10.0, "team": "cart", "json": {"enemyUnitsKilled": 4, "unitsLost": 2, "percentMapControlled": 9, "resourcesGathered": {"food": 300, "wood": 250, "stone": 0, "metal": 40}}},
+  {"t_game": 20.0, "team": "rome", "json": {"enemyUnitsKilled": 18, "unitsLost": 6, "percentMapControlled": 62, "resourcesGathered": {"food": 900, "wood": 400, "stone": 20, "metal": 80}}},
+  {"t_game": 20.0, "team": "cart", "json": {"enemyUnitsKilled": 6, "unitsLost": 18, "percentMapControlled": 3, "resourcesGathered": {"food": 350, "wood": 260, "stone": 0, "metal": 40}}}
+]

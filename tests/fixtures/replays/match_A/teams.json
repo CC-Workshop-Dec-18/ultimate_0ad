@@ -1,0 +1,22 @@
+[
+  {
+    "slug": "rome",
+    "name": "Rome",
+    "color": "#C94A3A",
+    "civ": "rome",
+    "player_id": 1,
+    "key_hash": "sha256:rome-key",
+    "repo_url": "https://github.com/mjveilleux/ultimate_0ad",
+    "linear_team_key": "rome"
+  },
+  {
+    "slug": "cart",
+    "name": "Carthage",
+    "color": "#2F6FDE",
+    "civ": "cart",
+    "player_id": 2,
+    "key_hash": "sha256:cart-key",
+    "repo_url": "https://github.com/mjveilleux/ultimate_0ad",
+    "linear_team_key": "cart"
+  }
+]
