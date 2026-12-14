@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import WebSocket
 
 from web.config import KeyRecord, Settings
+from web.deaths import DeathBook, overlay_stats, with_snapshot
 from web.filter import admin_state, dump_admin, dump_spectator, dump_team, spectator_state, team_state
 from web.keys import admin_record, spectator_record
 from web.models import Member
@@ -38,6 +39,7 @@ class Store:
         self.control = ControlBus()
         self.clients: dict[WebSocket, KeyRecord] = {}
         self.lock = asyncio.Lock()
+        self.deaths = DeathBook()
 
     def player_keys(self) -> dict[int, str]:
         return {r.player: r.key for r in self.settings.keys.values() if r.role == "team" and r.player is not None}
@@ -82,8 +84,8 @@ class Store:
                 str(e["id"]): ("fogged" if e.get("fogged") else "visible") for e in msg.get("visible_enemies") or []
             }
             full["visibility"] = vis
-            self.full = full
-            return full
+            self.full = self._fold_deaths(full)
+            return self.full
         snap = dict(msg)
         snap.pop("type", None)
         if self.control.events:
@@ -96,8 +98,20 @@ class Store:
             snap["status"] = "paused"
         elif self.control.status:
             snap.setdefault("status", self.control.status)
-        self.full = snap
-        return snap
+        self.full = self._fold_deaths(snap)
+        return self.full
+
+    def _fold_deaths(self, snap: dict[str, Any]) -> dict[str, Any]:
+        """Standings killed/lost come from vanished units, not leftover 0 stats."""
+        teams = list(snap.get("teams") or [])
+        if not teams:
+            return snap
+        self.deaths = with_snapshot(self.deaths, teams, str(snap.get("match") or ""))
+        out = dict(snap)
+        out["teams"] = overlay_stats(
+            teams, self.deaths, kills=out.get("kills"), feed=out.get("feed")
+        )
+        return out
 
     def view_for(self, rec: KeyRecord) -> dict[str, Any] | None:
         full = self.full

@@ -1,0 +1,173 @@
+from dataclasses import FrozenInstanceError
+
+import pytest
+
+from web.deaths import DeathBook, DeathCounts, overlay_stats, with_snapshot
+from web.filter import spectator_state
+from web.store import Store
+
+
+def _unit(i: int, x: float, z: float, hp: float = 1.0) -> dict:
+    return {"id": i, "kind": "swordsman", "cls": ["infantry"], "x": x, "z": z, "hp": hp}
+
+
+def _team(player: int, slug: str, name: str, units: list, **extra) -> dict:
+    row = {
+        "player": player,
+        "team": slug,
+        "name": name,
+        "civ": slug,
+        "color": "#D9561F" if slug == "sparta" else "#3D8A3E",
+        "res": {"food": 10, "wood": 10, "stone": 0, "metal": 0},
+        "pop": len(units),
+        "popLimit": 50,
+        "phase": "village",
+        "units": units,
+        "buildings": [{"id": 900 + player, "kind": "civic_centre", "x": 10, "z": 10, "hp": 1}],
+        "stats": {"enemyUnitsKilled": 0, "unitsLost": 0, "percentMapControlled": 12},
+        "state": extra.get("state", "active"),
+    }
+    row.update(extra)
+    row["pop"] = extra.get("pop", len(units))
+    return row
+
+
+def _snap(teams: list, *, t: float = 1, feed=None, kills=None, match: str = "A") -> dict:
+    return {
+        "match": match,
+        "t": t,
+        "step": int(t),
+        "status": "running",
+        "teams": teams,
+        "feed": feed or [],
+        "kills": kills or [],
+        "map": {"size": 320, "name": "valley", "scenery": []},
+    }
+
+
+def test_death_book_is_frozen():
+    book = DeathBook()
+    with pytest.raises(FrozenInstanceError):
+        book.match = "B"  # type: ignore[misc]
+    with pytest.raises(FrozenInstanceError):
+        DeathCounts(1, 2).killed = 3  # type: ignore[misc]
+
+
+def test_first_snapshot_is_not_a_death():
+    teams = [
+        _team(1, "sparta", "Sparta", [_unit(1, 10, 10), _unit(2, 12, 10)]),
+        _team(2, "gaul", "Gaul", [_unit(10, 80, 80)]),
+    ]
+    book = with_snapshot(DeathBook(), teams, "A")
+    assert book.counts == ()
+    assert len(book.living) == 3
+
+
+def test_vanished_units_are_lost_and_nearest_enemy_killed():
+    sparta_u = [_unit(i, 10 + i, 10) for i in range(1, 6)]
+    gaul_u = [_unit(100 + i, 80, 80) for i in range(15)]
+    start = [_team(1, "sparta", "Sparta", sparta_u), _team(2, "gaul", "Gaul", gaul_u)]
+    book = with_snapshot(DeathBook(), start, "A")
+    end = [
+        _team(1, "sparta", "Sparta", [], pop=0, state="defeated"),
+        _team(2, "gaul", "Gaul", gaul_u, state="won"),
+    ]
+    book = with_snapshot(book, end, "A")
+    sp = next(c for p, c in book.counts if p == 1)
+    ga = next(c for p, c in book.counts if p == 2)
+    assert sp.lost == 5
+    assert sp.killed == 0
+    assert ga.killed == 5
+    assert ga.lost == 0
+
+
+def test_hp_zero_counts_once_then_vanish_does_not_double():
+    a = [_team(1, "sparta", "Sparta", [_unit(1, 4, 4)]), _team(2, "gaul", "Gaul", [_unit(9, 9, 9)])]
+    book = with_snapshot(DeathBook(), a, "A")
+    b = [_team(1, "sparta", "Sparta", [_unit(1, 4, 4, hp=0)]), _team(2, "gaul", "Gaul", [_unit(9, 9, 9)])]
+    book = with_snapshot(book, b, "A")
+    c = [_team(1, "sparta", "Sparta", []), _team(2, "gaul", "Gaul", [_unit(9, 9, 9)])]
+    book = with_snapshot(book, c, "A")
+    sp = next(x for p, x in book.counts if p == 1)
+    ga = next(x for p, x in book.counts if p == 2)
+    assert sp.lost == 1
+    assert ga.killed == 1
+
+
+def test_new_match_resets_the_book():
+    start = [_team(1, "sparta", "Sparta", [_unit(1, 1, 1)]), _team(2, "gaul", "Gaul", [_unit(2, 8, 8)])]
+    book = with_snapshot(DeathBook(), start, "A")
+    book = with_snapshot(book, [_team(1, "sparta", "Sparta", []), _team(2, "gaul", "Gaul", [_unit(2, 8, 8)])], "A")
+    counts_lost = next(c.lost for p, c in book.counts if p == 1)
+    assert counts_lost == 1
+    book = with_snapshot(book, start, "B")
+    assert book.match == "B"
+    assert book.counts == ()
+    assert book.dead_ids == frozenset()
+
+
+def test_overlay_keeps_runner_stats_if_higher():
+    teams = [
+        _team(1, "sparta", "Sparta", [_unit(1, 1, 1)], stats={"enemyUnitsKilled": 11, "unitsLost": 3, "percentMapControlled": 1}),
+        _team(2, "gaul", "Gaul", [_unit(2, 9, 9)]),
+    ]
+    out = overlay_stats(teams, DeathBook())
+    assert out[0]["stats"]["enemyUnitsKilled"] == 11
+    assert out[0]["stats"]["unitsLost"] == 3
+
+
+def test_gaul_win_standings_count_real_deaths(settings):
+    """Mason: Gaul 15 inf, Sparta pop 0, Gaul wins, standings must not stay 0/0."""
+    gaul_u = [_unit(200 + i, 90, 40 + i) for i in range(15)]
+    sparta_u = [_unit(10 + i, 20, 20 + i) for i in range(8)]
+    store = Store(settings)
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "sparta", "Sparta", sparta_u, pop=8),
+                _team(2, "gaul", "Gaul", gaul_u, pop=15),
+            ],
+            t=10,
+        )
+    )
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "sparta", "Sparta", [], pop=0, state="defeated"),
+                _team(2, "gaul", "Gaul", gaul_u, pop=15, state="won"),
+            ],
+            t=40,
+            feed=[{"t": 40, "kind": "victory", "text": "Gaul wins", "player": 2, "team": "gaul"}],
+        )
+    )
+    spec = spectator_state(store.full)
+    gaul = next(s for s in spec.standings if s.team == "gaul")
+    sparta = next(s for s in spec.standings if s.team == "sparta")
+    assert gaul.enemyUnitsKilled == 8
+    assert gaul.unitsLost == 0
+    assert gaul.pop == 15
+    assert gaul.state == "won"
+    assert sparta.unitsLost == 8
+    assert sparta.enemyUnitsKilled == 0
+    assert sparta.pop == 0
+    assert "Gaul wins" in [e.text for e in spec.feed]
+
+
+def test_kill_log_is_lower_bound_when_we_missed_the_units(settings):
+    store = Store(settings)
+    gaul_u = [_unit(200 + i, 90, 40) for i in range(15)]
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "sparta", "Sparta", [], pop=0, state="defeated"),
+                _team(2, "gaul", "Gaul", gaul_u, pop=15, state="won"),
+            ],
+            kills=[{"t": 1, "killer": "gaul", "victim": "sparta", "text": "Gaul killed 8 Sparta soldier(s)"}],
+            feed=[{"t": 40, "kind": "victory", "text": "Gaul wins", "player": 2, "team": "gaul"}],
+        )
+    )
+    spec = spectator_state(store.full)
+    gaul = next(s for s in spec.standings if s.team == "gaul")
+    sparta = next(s for s in spec.standings if s.team == "sparta")
+    assert gaul.enemyUnitsKilled == 8
+    assert sparta.unitsLost == 8
