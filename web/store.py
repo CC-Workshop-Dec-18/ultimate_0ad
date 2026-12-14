@@ -26,7 +26,7 @@ from web.deaths import (
 )
 from web.events import EventBook, event_to_json, feed_from_events, with_snapshot as with_events
 from web.feed import is_rare_feed
-from web.filter import admin_state, dump_admin, dump_spectator, dump_team, spectator_state, team_state
+from web.filter import admin_state, dump_admin, dump_spectator, dump_team, match_status, spectator_state, team_state
 from web.maps import map_name_of
 from web.keys import admin_record, spectator_record
 from web.models import Member
@@ -154,6 +154,11 @@ class Store:
         elif self.control.status:
             snap.setdefault("status", self.control.status)
         self.full = self._fold_deaths(snap)
+        if self.full is not None:
+            st = match_status(self.full)
+            if self.control.paused and st != "ended":
+                st = "paused"
+            self.full["status"] = st
         return self.full
 
     def apply_event(self, msg: dict[str, Any]) -> dict[str, Any]:

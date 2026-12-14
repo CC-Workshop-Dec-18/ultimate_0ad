@@ -178,6 +178,9 @@ def test_js_clock_uses_game_time():
     spec = (root / "static/js/spectator.js").read_text()
     assert "fmt(gameTime(d))" in spec
     assert "fmt(d.t)" not in spec
+    assert "function matchBits(d)" in spec
+    assert 'bits.push("ended")' in spec
+    assert 'd.status || "running"' not in spec
     team = (root / "static/js/team.js").read_text()
     assert "fmt(gameTime(d))" in team
     admin = (root / "static/js/admin.js").read_text()

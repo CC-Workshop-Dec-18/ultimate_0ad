@@ -114,11 +114,25 @@
     }).join("");
   }
 
+  function matchBits(d) {
+    const map = (d.map && d.map.name) || "";
+    const bits = ["match " + (d.match || "A"), map];
+    const winner = (d.standings || []).find((r) => r.state === "won")
+      || (d.teams || []).find((t) => t.state === "won");
+    const st = String(d.status || "").toLowerCase();
+    if (st === "ended" || winner) {
+      bits.push("ended");
+      if (winner) bits.push((winner.name || winner.team || "winner") + " won");
+    } else {
+      bits.push(st || "running");
+    }
+    return bits.filter(Boolean).join(" · ");
+  }
+
   startArena((d) => {
     snap = d;
     $("clock").textContent = fmt(gameTime(d));
-    const map = (d.map && d.map.name) || "";
-    $("match").textContent = ["match " + (d.match || "A"), map, d.status || "running"].filter(Boolean).join(" · ");
+    $("match").textContent = matchBits(d);
     renderLegend($("legend"), d, { fog: false });
     standings(d);
     ticker(d);

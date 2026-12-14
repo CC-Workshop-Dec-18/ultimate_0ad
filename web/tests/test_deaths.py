@@ -180,6 +180,8 @@ def test_gaul_win_standings_count_real_deaths(settings):
     assert "Gaul wins" in [e.text for e in spec.feed]
     assert spec.kills
     assert any("killed" in (k.text or "").lower() for k in spec.kills)
+    assert spec.status == "ended"
+    assert store.full["status"] == "ended"
     assert any("killed" in (e.text or "").lower() for e in spec.feed)
 
 

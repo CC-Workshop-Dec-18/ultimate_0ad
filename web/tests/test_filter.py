@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from web.filter import spectator_state, team_state
+from web.filter import match_status, match_winner_name, spectator_state, team_state
 from web.models import SpectatorState, TeamState
 
 
@@ -183,3 +183,57 @@ def test_spectator_sees_all_numbers(full_snap):
     kinds = {s.get("k") for s in spec.map.scenery}
     if kinds:
         assert kinds & {"tree", "food", "stone", "metal", "rock"}
+
+
+def test_match_status_ended_when_gaul_won():
+    """Runner often leaves status=running after a wipe. Header must not."""
+    def team(player, slug, name, state, pop):
+        return {
+            "player": player,
+            "team": slug,
+            "name": name,
+            "civ": slug,
+            "color": "#888",
+            "state": state,
+            "pop": pop,
+            "popLimit": 20,
+            "phase": "village",
+            "units": [],
+            "buildings": [],
+            "res": {"food": 0, "wood": 0, "stone": 0, "metal": 0},
+            "stats": {},
+        }
+
+    full = {
+        "match": "A",
+        "t": 812,
+        "status": "running",
+        "teams": [
+            team(1, "sparta", "Sparta", "defeated", 0),
+            team(2, "gaul", "Gaul", "won", 11),
+        ],
+        "feed": [{"t": 800, "kind": "victory", "text": "Gaul wins", "team": "gaul", "player": 2}],
+        "events": [],
+        "kills": [],
+        "map": {"size": 320, "name": "Mainland Giant", "scenery": []},
+    }
+    assert match_status(full) == "ended"
+    assert match_winner_name(full) == "Gaul"
+    spec = spectator_state(full)
+    assert spec.status == "ended"
+    assert spec.standings[0].state == "won"
+
+
+def test_match_status_running_while_both_active():
+    full = {
+        "match": "A",
+        "status": "running",
+        "teams": [
+            {"player": 1, "team": "sparta", "name": "Sparta", "state": "active", "pop": 8, "units": [{"id": 1}], "res": {}},
+            {"player": 2, "team": "gaul", "name": "Gaul", "state": "active", "pop": 8, "units": [{"id": 2}], "res": {}},
+        ],
+        "feed": [],
+        "events": [],
+        "kills": [],
+    }
+    assert match_status(full) == "running"

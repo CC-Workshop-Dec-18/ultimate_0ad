@@ -95,7 +95,7 @@
 
   startArena((d) => {
     snap = d;
-    const st = d.paused ? "paused" : (d.status || "running");
+    const st = d.status === "ended" ? "ended" : (d.paused ? "paused" : (d.status || "running"));
     $("clock").textContent = fmt(gameTime(d)) + " · " + st + " · " + (d.speed || 1) + "x";
     table(d);
     qrs(d);

@@ -41,6 +41,47 @@ def _teams(full: dict[str, Any]) -> list[dict[str, Any]]:
     return list(full.get("teams") or [])
 
 
+def _team_state(team: dict[str, Any]) -> str:
+    return str(team.get("state") or "active").lower()
+
+
+def match_status(full: dict[str, Any]) -> str:
+    """Diegetic match status. Won/defeated/victory beats a leftover 'running'."""
+    teams = _teams(full)
+    raw = str(full.get("status") or "").strip().lower()
+    winners = [t for t in teams if _team_state(t) == "won"]
+    defeated = [t for t in teams if _team_state(t) in ("defeated", "dead", "eliminated")]
+    if winners:
+        return "ended"
+    if teams and defeated and len(teams) - len(defeated) <= 1:
+        return "ended"
+    for blob in (full.get("feed") or []), (full.get("events") or []):
+        for e in blob:
+            if isinstance(e, dict) and str(e.get("kind") or "").lower() == "victory":
+                return "ended"
+    if raw in ("ended", "over", "finished", "complete"):
+        return "ended"
+    if raw == "paused":
+        return "paused"
+    if raw == "lobby":
+        return "lobby"
+    return raw or "running"
+
+
+def match_winner_name(full: dict[str, Any]) -> str:
+    for t in _teams(full):
+        if _team_state(t) == "won":
+            return str(t.get("name") or t.get("team") or "").strip()
+    for blob in (full.get("feed") or []), (full.get("events") or []):
+        for e in blob:
+            if not isinstance(e, dict) or str(e.get("kind") or "").lower() != "victory":
+                continue
+            name = str(e.get("team") or e.get("text") or "").strip()
+            if name:
+                return name.replace(" wins", "").replace(" won", "").strip()
+    return ""
+
+
 def _team(full: dict[str, Any], player: int) -> dict[str, Any] | None:
     for t in _teams(full):
         if int(t["player"]) == player:
@@ -235,7 +276,7 @@ def team_state(full: dict[str, Any], player: int) -> TeamState:
         match=str(full.get("match") or "A"),
         t=sim_t(full),
         step=int(full.get("step") or 0),
-        status=str(full.get("status") or "running"),
+        status=match_status(full),
         me=me,
         diplomacy={str(k): v for k, v in (me_t.get("diplomacy") or {}).items()},
         units=[Unit.model_validate(u) for u in me_t.get("units") or []],
@@ -336,7 +377,7 @@ def spectator_state(full: dict[str, Any]) -> SpectatorState:
         match=str(full.get("match") or "A"),
         t=sim_t(full),
         step=int(full.get("step") or 0),
-        status=str(full.get("status") or "running"),
+        status=match_status(full),
         teams=teams,
         standings=_standings(full),
         feed=[FeedItem.model_validate(e) for e in feed_raw][:120],
@@ -371,11 +412,18 @@ def admin_state(full: dict[str, Any], *, keys: dict[int, str], spectator_key: st
             )
         )
     spec = spectator_key
+    inferred = match_status(full)
+    if inferred == "ended":
+        status = "ended"
+    elif paused or inferred == "paused":
+        status = "paused"
+    else:
+        status = str(full.get("status") or "lobby")
     return AdminState(
         match=str(full.get("match") or "A"),
         t=sim_t(full),
         step=int(full.get("step") or 0),
-        status=str(full.get("status") or "lobby"),
+        status=status,
         speed=speed,
         paused=paused,
         teams=teams,
