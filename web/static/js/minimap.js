@@ -23,7 +23,7 @@
     if (c.includes("ship") || k.includes("ship") || k.includes("boat")) return "ship";
     if (k === "tree" || k === "wood") return "tree";
     if (k === "rock") return "rock";
-    if (k === "food" || k === "berry") return "food";
+    if (k === "food" || k === "berry" || k === "fish" || k === "game") return "food";
     if (k === "stone") return "stone";
     if (k === "metal" || k === "ore") return "metal";
     return "infantry";
@@ -772,7 +772,7 @@
     const dt = liveDt(snap);
     const bits = [];
     for (const s of scenery) {
-      bits.push({ x: s.x, z: s.z, role: g.roleOf(s.k, []), color: "#888", fogged: false, kind: s.k });
+      bits.push({ x: s.x, z: s.z, role: g.roleOf(s.k, []), color: "#888", fogged: s.visible === false, kind: s.k });
     }
     if (snap.teams) {
       for (const t of snap.teams) {
@@ -805,7 +805,7 @@
         const band = Math.abs(Math.floor(b.x * 3 + b.z * 7)) % 3;
         h *= [0.82, 1, 1.18][band];
       }
-      g.drawSprite(cx, b.role, b.color, sx, sy, h, false);
+      g.drawSprite(cx, b.role, b.color, sx, sy, h, !!b.fogged);
     }
     if (fog) applyFog(cx, fit, snap, r.width, r.height, dpr);
     actors.sort((a, b) => g.drawOrderKey(a.x, a.z) - g.drawOrderKey(b.x, b.z));

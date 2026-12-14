@@ -40,6 +40,7 @@ from web.feed import is_rare_feed
 from web.filter import admin_state, dump_admin, dump_spectator, dump_team, match_status, spectator_state, team_state
 from web.maps import map_name_of
 from web.keys import admin_record, spectator_record
+from web.nodes import NodeBook, apply_to_snap, payloads_of, with_payloads
 from web.models import Member
 
 
@@ -73,6 +74,7 @@ class Store:
         self._deaths_from_disk = False
         self.deaths = self._load_deaths()
         self.chronicle = EventBook()
+        self.nodes = NodeBook()
 
     def player_keys(self) -> dict[int, str]:
         return {r.player: r.key for r in self.settings.keys.values() if r.role == "team" and r.player is not None}
@@ -137,6 +139,7 @@ class Store:
         if rewind:
             self._persisted_kills = []
             self.chronicle = EventBook()
+            self.nodes = NodeBook()
             if clock > 0:
                 snap["t"] = clock
             else:
@@ -145,6 +148,8 @@ class Store:
             snap["t"] = clock
         else:
             snap["t"] = max(sim_t(snap), sim_t(prev))
+        self.nodes = with_payloads(self.nodes, payloads_of(snap))
+        snap = apply_to_snap(snap, self.nodes)
         same_run = prev is not None and (
             is_placeholder_match(incoming_match)
             or is_placeholder_match(str(prev.get("match") or ""))
