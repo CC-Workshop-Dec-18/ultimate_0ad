@@ -12,14 +12,16 @@ from typing import Any, Mapping, Sequence
 from runner.fog import (
     FOGGED,
     VISIBLE,
-    FogCache,
+    FogState,
+    FoggedTeamView,
     Los,
     SeenRecord,
     assert_no_hidden_leaks,
     entity_hp,
     entity_position,
-    prune_cache,
+    prune_missing,
     remember_visible_entities,
+    with_seen,
 )
 
 # Heuristic until WS3's catalog.json lands. Not a substitute for templates.
@@ -292,44 +294,48 @@ def _emit_other(
     eid: int,
     status: Los,
     ent: Mapping[str, Any] | None,
-    cache: FogCache,
-) -> dict[str, Any] | None:
-    rec = cache.get(observer, eid)
+    fog: FogState,
+) -> tuple[dict[str, Any] | None, FogState]:
+    rec = fog.record_of(observer, eid)
     live = _record_from_entity(eid, ent) if ent is not None else None
 
     if status == VISIBLE:
         src = live or rec
         if src is None:
-            return None
-        return _unit_entry(
-            src.entity_id,
-            src.owner,
-            src.template,
-            src.x,
-            src.z,
-            src.hp,
-            building=src.is_building,
-            fogged=False,
+            return None, fog
+        return (
+            _unit_entry(
+                src.entity_id,
+                src.owner,
+                src.template,
+                src.x,
+                src.z,
+                src.hp,
+                building=src.is_building,
+                fogged=False,
+            ),
+            fog,
         )
 
     # Fogged: never use a live position we did not previously see.
     if rec is None:
         if live is not None and live.is_building:
-            # First sighting already fogged (explored tile, structure):
-            # buildings do not move, so the engine position is the last seen.
             rec = live
-            cache.remember(observer, rec)
+            fog = with_seen(fog, observer, rec)
         else:
-            return None
-    return _unit_entry(
-        rec.entity_id,
-        rec.owner,
-        rec.template,
-        rec.x,
-        rec.z,
-        rec.hp,
-        building=rec.is_building,
-        fogged=True,
+            return None, fog
+    return (
+        _unit_entry(
+            rec.entity_id,
+            rec.owner,
+            rec.template,
+            rec.x,
+            rec.z,
+            rec.hp,
+            building=rec.is_building,
+            fogged=True,
+        ),
+        fog,
     )
 
 
@@ -342,25 +348,25 @@ def build_team_state(
     entities: Mapping[Any, Mapping[str, Any]],
     players: Mapping[Any, Mapping[str, Any]] | Sequence[Mapping[str, Any]],
     vis: Mapping[int, Mapping[int, Los]],
-    cache: FogCache,
+    fog: FogState,
     meta: TeamMeta | None = None,
     stats: Mapping[str, Any] | None = None,
     feed: Sequence[Mapping[str, Any]] | None = None,
     enforce_leaks: bool = True,
-) -> dict[str, Any]:
-    """Fogged SPEC §4.4 payload for one team. Apply before any I/O."""
+) -> FoggedTeamView:
+    """Next team JSON and fog state. Fog applied before any I/O."""
     observer = int(observer)
     ents = _entities(entities)
     plist = _player_map(players)
 
-    remember_visible_entities(
-        cache,
+    fog = remember_visible_entities(
+        fog,
         observer=observer,
         vis=vis,
         entities=ents,
         is_building=is_building,
     )
-    prune_cache(cache, observer, ents)
+    fog = prune_missing(fog, observer, ents)
 
     units, buildings = _emit_own(observer, ents)
     visible_enemies: list[dict[str, Any]] = []
@@ -379,7 +385,7 @@ def build_team_state(
             continue
         if owner == 0:
             continue
-        entry = _emit_other(observer, eid, status, ent, cache)
+        entry, fog = _emit_other(observer, eid, status, ent, fog)
         if entry is not None:
             visible_enemies.append(entry)
 
@@ -397,7 +403,7 @@ def build_team_state(
     }
     if enforce_leaks:
         assert_no_hidden_leaks(payload, observer=observer, vis=vis)
-    return payload
+    return FoggedTeamView(payload=payload, fog=fog)
 
 
 def build_spectator_state(

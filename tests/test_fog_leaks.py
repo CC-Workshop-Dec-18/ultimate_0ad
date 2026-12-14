@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import unittest
 from pathlib import Path
@@ -12,7 +13,7 @@ from runner.fog import (
     FOGGED,
     HIDDEN,
     VISIBLE,
-    FogCache,
+    FogState,
     FogQueryError,
     SeenRecord,
     apply_shared_los,
@@ -24,6 +25,7 @@ from runner.fog import (
     spectator_state,
     team_state,
     visibility_iife,
+    with_seen,
 )
 from runner.teamstate import is_building
 
@@ -35,6 +37,7 @@ from tests.fakes import (
     snapshot_two_players,
     spearman,
     spectator_view,
+    team_tick,
     team_view,
 )
 
@@ -167,8 +170,8 @@ class TestNoHiddenLeaks(unittest.TestCase):
 
 class TestLastSeenBuildings(unittest.TestCase):
     def test_fogged_building_keeps_last_seen_position(self) -> None:
-        cache = FogCache()
-        cache.remember(
+        fog = with_seen(
+            FogState(),
             1,
             SeenRecord(
                 entity_id=201,
@@ -190,7 +193,7 @@ class TestLastSeenBuildings(unittest.TestCase):
             },
             vis={1: {201: FOGGED}, 2: {}},
         )
-        view = team_view(snap, 1, cache=cache)
+        view = team_view(snap, 1, fog=fog)
         enemy = {e["id"]: e for e in view["visible_enemies"]}
         self.assertEqual((enemy[201]["x"], enemy[201]["z"]), (82, 82))
         self.assertTrue(enemy[201]["fogged"])
@@ -201,7 +204,6 @@ class TestLastSeenBuildings(unittest.TestCase):
         self.assertNotIn(200, ids_in_view(view))
 
     def test_visible_then_fogged_unit_uses_last_seen(self) -> None:
-        cache = FogCache()
         snap_vis = snapshot_two_players(
             entities={
                 100: spearman(1, 10, 10),
@@ -209,7 +211,7 @@ class TestLastSeenBuildings(unittest.TestCase):
             },
             vis={1: {200: VISIBLE}, 2: {}},
         )
-        team_view(snap_vis, 1, cache=cache)
+        tick = team_tick(snap_vis, 1, FogState())
         snap_fog = snapshot_two_players(
             entities={
                 100: spearman(1, 10, 10),
@@ -217,10 +219,22 @@ class TestLastSeenBuildings(unittest.TestCase):
             },
             vis={1: {200: FOGGED}, 2: {}},
         )
-        view = team_view(snap_fog, 1, cache=cache)
+        view = team_tick(snap_fog, 1, tick.fog).payload
         enemy = {e["id"]: e for e in view["visible_enemies"]}
         self.assertEqual((enemy[200]["x"], enemy[200]["z"]), (50, 50))
         self.assertTrue(enemy[200]["fogged"])
+
+    def test_with_seen_does_not_mutate_previous(self) -> None:
+        previous = FogState()
+        nxt = with_seen(
+            previous,
+            1,
+            SeenRecord(1, 2, "structures/x", 1.0, 2.0, 1.0, True),
+        )
+        self.assertEqual(previous.seen, {})
+        self.assertIsNotNone(nxt.record_of(1, 1))
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            previous.match_id = "nope"  # type: ignore[misc]
 
 
 class TestSharedLos(unittest.TestCase):

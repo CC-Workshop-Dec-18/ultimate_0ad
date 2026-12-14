@@ -1,9 +1,10 @@
-"""Fog of war: one batched /evaluate query and a last-seen building cache.
+"""Fog of war: one batched /evaluate query and last-seen building state.
 
-Runner-only. Bots and HTTP clients must never call `/evaluate` or import
-the visibility IIFE. The runner calls `query_visibility` on a decision
-tick, then `build_team_state` (in `teamstate.py`) before anything leaves
-the process.
+Runner-only. Bots and HTTP clients must never call `/evaluate`. Core
+helpers are frozen dataclasses and pure functions (previous state in,
+next state out). The WS2 hook names (`query_visibility`, `team_state`,
+`spectator_state`) are the I/O adapter: they hold one `FogState` because
+the match loop does not thread last-seen across ticks.
 
 Engine fact (SPEC §1): `GetLosVisibility(ent, player)` returns
 `"visible"`, `"fogged"` or `"hidden"`. Hidden is omitted from the map —
@@ -13,7 +14,8 @@ absence means hidden.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any, Callable, Iterable, Literal, Mapping, Sequence
 
 VISIBLE: Literal["visible"] = "visible"
@@ -42,33 +44,86 @@ class SeenRecord:
     is_building: bool
 
 
-class FogCache:
-    """Per-observer last-seen records, used for fogged buildings.
+def _proxy_seen(
+    seen: Mapping[int, Mapping[int, SeenRecord]] | None,
+) -> Mapping[int, Mapping[int, SeenRecord]]:
+    if not seen:
+        return MappingProxyType({})
+    return MappingProxyType(
+        {
+            int(obs): MappingProxyType({int(eid): rec for eid, rec in recs.items()})
+            for obs, recs in seen.items()
+        }
+    )
 
-    Visible entities update the cache each tick. Fogged buildings are
-    emitted from this cache so a later live position never leaks.
+
+def _proxy_vis(
+    vis: Mapping[int, Mapping[int, Los]] | None,
+) -> Mapping[int, Mapping[int, Los]]:
+    if not vis:
+        return MappingProxyType({})
+    return MappingProxyType(
+        {
+            int(p): MappingProxyType({int(e): s for e, s in ents.items() if s in (VISIBLE, FOGGED)})
+            for p, ents in vis.items()
+        }
+    )
+
+
+@dataclass(frozen=True)
+class FogState:
+    """Last-seen records plus the last full vis map.
+
+    Tick helpers take this in and return a new instance. Do not mutate
+    `seen` / `last_vis`; they are mapping proxies.
     """
 
-    def __init__(self) -> None:
-        self._seen: dict[int, dict[int, SeenRecord]] = {}
+    seen: Mapping[int, Mapping[int, SeenRecord]] = field(default_factory=dict)
+    last_vis: Mapping[int, Mapping[int, Los]] = field(default_factory=dict)
+    match_id: str | None = None
 
-    def remember(self, observer: int, record: SeenRecord) -> None:
-        self._seen.setdefault(int(observer), {})[int(record.entity_id)] = record
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "seen", _proxy_seen(self.seen))
+        object.__setattr__(self, "last_vis", _proxy_vis(self.last_vis))
 
-    def get(self, observer: int, entity_id: int) -> SeenRecord | None:
-        return self._seen.get(int(observer), {}).get(int(entity_id))
+    def record_of(self, observer: int, entity_id: int) -> SeenRecord | None:
+        return self.seen.get(int(observer), {}).get(int(entity_id))
 
-    def prune(self, observer: int, keep_ids: Iterable[int]) -> None:
-        store = self._seen.get(int(observer))
-        if not store:
-            return
-        keep = {int(i) for i in keep_ids}
-        for eid in list(store):
-            if eid not in keep:
-                del store[eid]
 
-    def observers(self) -> tuple[int, ...]:
-        return tuple(self._seen)
+@dataclass(frozen=True)
+class FoggedTeamView:
+    """SPEC 4.4 JSON plus the next fog state."""
+
+    payload: dict[str, Any]
+    fog: FogState
+
+
+def with_seen(previous: FogState, observer: int, record: SeenRecord) -> FogState:
+    """Return previous fog with one last-seen record replaced."""
+    seen = {obs: dict(recs) for obs, recs in previous.seen.items()}
+    bucket = dict(seen.get(int(observer), {}))
+    bucket[int(record.entity_id)] = record
+    seen[int(observer)] = bucket
+    return FogState(seen=seen, last_vis=previous.last_vis, match_id=previous.match_id)
+
+
+def without_missing(previous: FogState, observer: int, live_ids: Iterable[int]) -> FogState:
+    """Drop last-seen records whose entity is gone from the snapshot."""
+    keep = {int(i) for i in live_ids}
+    recs = {eid: rec for eid, rec in previous.seen.get(int(observer), {}).items() if eid in keep}
+    seen = {obs: dict(r) for obs, r in previous.seen.items()}
+    seen[int(observer)] = recs
+    return FogState(seen=seen, last_vis=previous.last_vis, match_id=previous.match_id)
+
+
+def with_last_vis(previous: FogState, vis: Mapping[int, Mapping[int, Los]]) -> FogState:
+    return FogState(seen=previous.seen, last_vis=vis, match_id=previous.match_id)
+
+
+def bound_to_match(previous: FogState, match_id: str | None) -> FogState:
+    if previous.match_id == match_id:
+        return previous
+    return FogState(match_id=match_id)
 
 
 def visibility_iife(player_ids: Sequence[int]) -> str:
@@ -147,18 +202,23 @@ def _as_evaluate(source: Any) -> EvaluateFn:
     raise FogQueryError("/evaluate callable is missing")
 
 
-def query_visibility(evaluate: Any, player_ids: Sequence[int]) -> VisibilityMap:
-    """One batched `/evaluate` per decision tick. Runner-owned `evaluate` only.
-
-    `evaluate` is either `game.evaluate` or the game object itself (WS2 passes
-    `self.game`). Never expose this to bots or HTTP clients.
-    """
+def visibility_from_evaluate(evaluate: Any, player_ids: Sequence[int]) -> VisibilityMap:
+    """Pure given `evaluate`'s result: one batched `/evaluate`, no stored state."""
     fn = _as_evaluate(evaluate)
     raw = fn(visibility_iife(player_ids))
     if raw is None:
         raise FogQueryError("visibility /evaluate returned None (wrap scripts in an IIFE)")
-    vis = normalize_visibility(raw, player_ids)
-    _remember_last_vis(vis)
+    return normalize_visibility(raw, player_ids)
+
+
+def query_visibility(evaluate: Any, player_ids: Sequence[int]) -> VisibilityMap:
+    """WS2 hook: `fog.query_visibility(game, player_ids)`.
+
+    Stores the vis map on the hook session so `team_state` can apply
+    sharedLos from the full per-player result.
+    """
+    vis = visibility_from_evaluate(evaluate, player_ids)
+    _set_hook(with_last_vis(_hook_fog(), vis))
     return vis
 
 
@@ -275,14 +335,15 @@ def entity_hp(ent: Mapping[str, Any]) -> float | None:
 
 
 def remember_visible_entities(
-    cache: FogCache,
+    previous: FogState,
     *,
     observer: int,
     vis: Mapping[int, Mapping[int, Los]],
     entities: Mapping[Any, Mapping[str, Any]],
     is_building: Callable[[Mapping[str, Any], str], bool],
-) -> None:
-    """Store last-seen data for the observer's own entities and currently visible others."""
+) -> FogState:
+    """Next fog with last-seen data for own entities and currently visible others."""
+    state = previous
     revealed = vis.get(int(observer), {})
     for raw_id, ent in entities.items():
         try:
@@ -297,7 +358,8 @@ def remember_visible_entities(
         if pos is None:
             continue
         template = str(ent.get("template") or "")
-        cache.remember(
+        state = with_seen(
+            state,
             observer,
             SeenRecord(
                 entity_id=eid,
@@ -309,21 +371,21 @@ def remember_visible_entities(
                 is_building=is_building(ent, template),
             ),
         )
+    return state
 
 
-def prune_cache(
-    cache: FogCache,
+def prune_missing(
+    previous: FogState,
     observer: int,
     entities: Mapping[Any, Mapping[str, Any]],
-) -> None:
-    """Drop records whose entity no longer exists in the snapshot."""
+) -> FogState:
     live: set[int] = set()
     for raw_id in entities:
         try:
             live.add(int(raw_id))
         except (TypeError, ValueError):
             continue
-    cache.prune(observer, live)
+    return without_missing(previous, observer, live)
 
 
 def assert_no_hidden_leaks(
@@ -372,33 +434,23 @@ def assert_no_hidden_leaks(
         )
 
 
-# --- WS2 hooks (loop.py imports these names from runner.fog) -----------------
+# --- WS2 hook session: the only stored FogState (loop does not thread it) ---
 
-_CACHE = FogCache()
-_LAST_VIS: VisibilityMap = {}
-_MATCH_ID: Any = None
+_HOOK = FogState()
+
+
+def _hook_fog() -> FogState:
+    return _HOOK
+
+
+def _set_hook(next_state: FogState) -> None:
+    global _HOOK
+    _HOOK = next_state
 
 
 def reset_fog() -> None:
-    """Clear last-seen and last vis. Call on match reset if the runner wants a fresh cache."""
-    global _CACHE, _LAST_VIS, _MATCH_ID
-    _CACHE = FogCache()
-    _LAST_VIS = {}
-    _MATCH_ID = None
-
-
-def _remember_last_vis(vis: VisibilityMap) -> None:
-    global _LAST_VIS
-    _LAST_VIS = {p: dict(ents) for p, ents in vis.items()}
-
-
-def _bind_match(config: Any) -> None:
-    global _MATCH_ID, _CACHE, _LAST_VIS
-    match_id = getattr(config, "id", None)
-    if match_id != _MATCH_ID:
-        _MATCH_ID = match_id
-        _CACHE = FogCache()
-        _LAST_VIS = {}
+    """Replace the WS2 hook session with an empty FogState."""
+    _set_hook(FogState())
 
 
 def _players_from_raw(raw: Mapping[str, Any]) -> dict[int, dict[str, Any]]:
@@ -421,20 +473,22 @@ def _player_ids(config: Any, raw: Mapping[str, Any]) -> list[int]:
     return [p for p in _players_from_raw(raw) if p != 0]
 
 
-def _coerce_vis(
+def coerce_vis(
     vis: Mapping[Any, Any] | None,
     observer: int,
     player_ids: Sequence[int],
+    previous: FogState,
 ) -> VisibilityMap:
+    """Build a full vis map from a WS2 per-player slice or a nested map."""
     if vis is None:
-        if _LAST_VIS:
-            return {p: dict(_LAST_VIS.get(p, {})) for p in player_ids}
+        if previous.last_vis:
+            return {p: dict(previous.last_vis.get(p, {})) for p in player_ids}
         return {int(p): {} for p in player_ids}
     if vis and all(isinstance(v, Mapping) for v in vis.values()):
         return normalize_visibility(vis, player_ids)
     wrapped = {int(observer): dict(vis)}
     full = normalize_visibility(wrapped, player_ids)
-    for p, ents in _LAST_VIS.items():
+    for p, ents in previous.last_vis.items():
         if p != int(observer):
             full.setdefault(int(p), dict(ents))
     return full
@@ -464,9 +518,9 @@ def team_state(
     """WS2 hook: `fog.team_state(raw, player_id, config, vis)`."""
     from runner.teamstate import build_team_state
 
-    _bind_match(config)
+    fog = bound_to_match(_hook_fog(), str(getattr(config, "id", None)))
     player_ids = _player_ids(config, raw)
-    vis_map = _coerce_vis(vis, int(player_id), player_ids)
+    vis_map = coerce_vis(vis, int(player_id), player_ids, fog)
     vis_map = apply_shared_los(
         vis_map,
         player_ids=player_ids,
@@ -474,7 +528,7 @@ def team_state(
         entities=raw.get("entities") or {},
     )
     t_ms = raw.get("timeElapsed") or 0
-    return build_team_state(
+    tick = build_team_state(
         match=str(getattr(config, "id", "A")),
         t=float(t_ms) / 1000.0,
         step=int(raw.get("step") or 0),
@@ -482,18 +536,20 @@ def team_state(
         entities=raw.get("entities") or {},
         players=raw.get("players") or {},
         vis=vis_map,
-        cache=_CACHE,
+        fog=fog,
         meta=_meta_for(config, int(player_id)),
         stats=None,
         feed=None,
     )
+    _set_hook(with_last_vis(tick.fog, vis_map))
+    return tick.payload
 
 
 def spectator_state(raw: Mapping[str, Any], config: Any) -> dict[str, Any]:
     """WS2 hook: `fog.spectator_state(raw, config)`. Omniscient; no fog."""
     from runner.teamstate import TeamMeta, build_spectator_state
 
-    _bind_match(config)
+    _set_hook(bound_to_match(_hook_fog(), str(getattr(config, "id", None))))
     metas = {}
     for team in getattr(config, "teams", None) or ():
         pid = int(team.player_id)

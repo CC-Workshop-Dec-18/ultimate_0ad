@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from runner.fog import FogCache, normalize_visibility
+from runner.fog import FogState, FoggedTeamView, normalize_visibility
 from runner.teamstate import TeamMeta, build_spectator_state, build_team_state
 
 
@@ -126,7 +126,11 @@ def snapshot_two_players(**kwargs: Any) -> dict[str, Any]:
     }
 
 
-def team_view(snap: dict[str, Any], observer: int, cache: FogCache | None = None) -> dict[str, Any]:
+def team_tick(
+    snap: dict[str, Any],
+    observer: int,
+    fog: FogState | None = None,
+) -> FoggedTeamView:
     player_ids = [p for p in snap["players"] if p != 0]
     vis = normalize_visibility(snap["vis"], player_ids)
     return build_team_state(
@@ -137,11 +141,15 @@ def team_view(snap: dict[str, Any], observer: int, cache: FogCache | None = None
         entities=snap["entities"],
         players=snap["players"],
         vis=vis,
-        cache=cache or FogCache(),
+        fog=fog or FogState(),
         meta=snap["metas"].get(observer),
         stats=snap.get("stats", {}).get(observer) if isinstance(snap.get("stats"), dict) else snap.get("stats"),
         feed=snap.get("feed"),
     )
+
+
+def team_view(snap: dict[str, Any], observer: int, fog: FogState | None = None) -> dict[str, Any]:
+    return team_tick(snap, observer, fog).payload
 
 
 def spectator_view(snap: dict[str, Any]) -> dict[str, Any]:

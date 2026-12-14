@@ -20,7 +20,7 @@ from runner.fog import (
     FOGGED,
     HIDDEN,
     VISIBLE,
-    FogCache,
+    FogState,
     apply_shared_los,
     assert_no_hidden_leaks,
     normalize_visibility,
@@ -146,7 +146,7 @@ class TestFogProperties(unittest.TestCase):
                 players=players,
                 entities=entities,
             )
-            cache = FogCache()
+            fog = FogState()
             # Two ticks: first to populate last-seen, second after positions shift.
             for tick in (0, 1):
                 if tick == 1:
@@ -159,7 +159,7 @@ class TestFogProperties(unittest.TestCase):
                         ]
                 metas = _metas(players)
                 for observer in range(1, n_players + 1):
-                    payload = build_team_state(
+                    result = build_team_state(
                         match="A",
                         t=i * 0.2,
                         step=i,
@@ -167,7 +167,7 @@ class TestFogProperties(unittest.TestCase):
                         entities=entities,
                         players=players,
                         vis=vis,
-                        cache=cache,
+                        fog=fog,
                         meta=metas[observer],
                         stats={
                             "enemyUnitsKilled": rng.randint(0, 20),
@@ -179,6 +179,8 @@ class TestFogProperties(unittest.TestCase):
                             {"t": i, "team": (observer % n_players) + 1, "kind": "bot", "text": "secret"},
                         ],
                     )
+                    payload = result.payload
+                    fog = result.fog
                     try:
                         assert_no_hidden_leaks(payload, observer=observer, vis=vis)
                     except AssertionError:
