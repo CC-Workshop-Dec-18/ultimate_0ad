@@ -1,0 +1,25 @@
+# Option B team-repo check. Same name (`check`) as the monorepo workflow so
+# the ruleset required status matches. No 0 A.D. No secrets in this file.
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Contract tests (no 0 A.D.)
+        timeout-minutes: 1
+        run: python3 contract_smoke.py --bot .

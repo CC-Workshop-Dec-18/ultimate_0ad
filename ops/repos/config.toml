@@ -1,0 +1,40 @@
+# Team-repo layout for Arena (SPEC 5.1 / WS8).
+#
+# Option A (default): monorepo. CODEOWNERS gives each team its factions/<slug>/
+# folder. Anyone in the repo can read rival bots.
+# Option B: one private repo per team (arena-team-<slug>), created from the
+# template in ops/repos/template/. The runner pulls each with a read-only
+# token. The public/monorepo holds the SDK, runner, and rules.
+#
+# Mason decides A vs B before Thursday 17 Dec 2026 (code freeze 8 PM Alaska).
+# Do not flip this in a drive-by PR. This file is the flag; default is A.
+
+mode = "monorepo" # monorepo | private_team_repos
+
+[github]
+# User namespace until Mason creates a workshop org. Teams (CODEOWNERS
+# @org/team) need an org; personal accounts cannot have GitHub Teams.
+owner = "mjveilleux"
+org = "" # e.g. "uaa-arena" once created; empty = user namespace
+arena_repo = "ultimate_0ad"
+template_repo = "arena-team-template"
+team_repo_prefix = "arena-team-"
+
+[ruleset]
+name = "arena-protected-default"
+required_check = "check"
+required_approvals = 1
+require_code_owner_review = true
+# Approval must come from someone other than the author / last pusher.
+require_last_push_approval = true
+require_extra_approval_for_unattributed_changes = true
+# Copilot must not auto-review via this ruleset. Approvals-off is an org/repo
+# Copilot policy Mason clicks (see README); it is not a ruleset rule.
+copilot_code_review = false
+
+[optional_desktop_battle]
+# Documented only. Not a required check in WS8.
+enabled = false
+duration_seconds = 60
+opponent = "starter_economy"
+workflow_example = "ops/repos/desktop-battle.yml.example"

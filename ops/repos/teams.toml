@@ -1,0 +1,59 @@
+# Workshop factions. Edit slugs, GitHub teams, and logins before --apply.
+# github_team is used in CODEOWNERS as @<org>/<github_team> when github.org is set.
+# github_logins are used when there is no org (user namespace) or as extra owners.
+
+[[teams]]
+slug = "rome"
+name = "Rome"
+civ = "rome"
+github_team = "arena-rome"
+github_logins = []
+
+[[teams]]
+slug = "athen"
+name = "Athens"
+civ = "athen"
+github_team = "arena-athen"
+github_logins = []
+
+[[teams]]
+slug = "brit"
+name = "Britons"
+civ = "brit"
+github_team = "arena-brit"
+github_logins = []
+
+[[teams]]
+slug = "gaul"
+name = "Gauls"
+civ = "gaul"
+github_team = "arena-gaul"
+github_logins = []
+
+[[teams]]
+slug = "pers"
+name = "Persians"
+civ = "pers"
+github_team = "arena-pers"
+github_logins = []
+
+[[teams]]
+slug = "cart"
+name = "Carthage"
+civ = "cart"
+github_team = "arena-cart"
+github_logins = []
+
+[[teams]]
+slug = "maur"
+name = "Mauryas"
+civ = "maur"
+github_team = "arena-maur"
+github_logins = []
+
+[[teams]]
+slug = "han"
+name = "Han"
+civ = "han"
+github_team = "arena-han"
+github_logins = []
