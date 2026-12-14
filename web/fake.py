@@ -55,6 +55,7 @@ class FakeMatch:
         self.kills: list[dict[str, Any]] = []
         self._victories: set[str] = set()
         self.scenery = self._scenery()
+        self._explored: dict[int, set[int]] = {}
         self._boot_teams()
         for t in self.teams:
             for u in t["units"]:
@@ -95,6 +96,24 @@ class FakeMatch:
             scatter("stone", self.rng.uniform(24, size - 24), self.rng.uniform(24, size - 24), 5, 8)
         for _ in range(4):
             scatter("metal", self.rng.uniform(40, size - 40), self.rng.uniform(40, size - 40), 4, 7)
+        for i, row in enumerate(out):
+            row["id"] = 50000 + i
+        return out
+
+    def _team_nodes(self) -> dict[str, dict[str, Any]]:
+        """Per-team explored scenery, like the runner's fogged `team_nodes`."""
+        out: dict[str, dict[str, Any]] = {}
+        for team in self.teams:
+            sources = [(u["x"], u["z"]) for u in team["units"]] + [(b["x"], b["z"]) for b in team["buildings"]]
+            explored = self._explored.setdefault(team["player"], set())
+            for node in self.scenery:
+                if any(math.hypot(node["x"] - sx, node["z"] - sz) < 60 for sx, sz in sources):
+                    explored.add(node["id"])
+            out[str(team["player"])] = {
+                "full": True,
+                "rows": [dict(n) for n in self.scenery if n["id"] in explored],
+                "removed": [],
+            }
         return out
 
     def _boot_teams(self) -> None:
@@ -406,6 +425,7 @@ class FakeMatch:
             "errors": list(self.rejects),
             "kills": list(self.kills),
             "visibility": self._visibility(),
+            "team_nodes": self._team_nodes(),
         }
 
 
