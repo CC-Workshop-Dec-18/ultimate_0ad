@@ -129,6 +129,21 @@ def test_ws2_factions_envelope_normalizes(settings):
     assert view["units"]
 
 
+def test_team_force_is_own_army_only(full_snap):
+    st = team_state(full_snap, player=1)
+    assert st.force["infantry"] >= 1
+    assert st.force["civilians"] >= 1
+    gaul = next(t for t in full_snap["teams"] if t["player"] == 2)
+    gaul_n = len(gaul["units"])
+    own_n = len(next(t for t in full_snap["teams"] if t["player"] == 1)["units"])
+    assert st.force["infantry"] + st.force["cavalry"] + st.force["civilians"] == own_n
+    assert gaul_n != own_n
+    dumped = json.dumps(st.model_dump())
+    assert "legend" in dumped
+    assert any(i["label"] == "Civilians" for i in st.legend)
+    assert any(i["label"] == "Food" for i in st.resource_labels)
+
+
 def test_spectator_sees_all_numbers(full_snap):
     spec = spectator_state(full_snap)
     SpectatorState.model_validate(spec.model_dump())
@@ -137,3 +152,6 @@ def test_spectator_sees_all_numbers(full_snap):
     foods = [t.res.food for t in spec.teams]
     assert any(f > 0 for f in foods)
     assert spec.kills
+    assert all(t.force for t in spec.teams)
+    assert any(t.force.get("civilians", 0) >= 1 for t in spec.teams)
+    assert any(i["label"] == "Trees" for i in spec.legend)

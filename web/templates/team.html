@@ -2,11 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Arena — team</title>
   <link rel="stylesheet" href="/static/css/arena.css">
 </head>
-<body>
+<body class="team">
   <header>
     <h1>Arena</h1>
     <span class="pill on" id="who">team</span>
@@ -14,15 +14,28 @@
     <span id="clock">connecting…</span>
   </header>
   <main class="team">
-    <canvas class="map" id="map" aria-label="minimap"></canvas>
+    <div class="mapwrap">
+      <canvas class="map" id="map" aria-label="Your map. Fog hides what your units cannot see."></canvas>
+      <p class="map-caption" id="mapcap">Your vision · fog hides the rest</p>
+      <ul class="legend" id="legend" aria-label="Map legend"></ul>
+    </div>
     <aside>
-      <div class="card">
-        <h2>Scoreboard</h2>
-        <div class="score compact" id="score"></div>
-      </div>
       <div class="card">
         <h2>Resources <span id="phase" class="k"></span></h2>
         <div class="res" id="res"></div>
+      </div>
+      <div class="card">
+        <h2>Your army</h2>
+        <div class="force" id="force"></div>
+      </div>
+      <div class="card">
+        <h2>In sight</h2>
+        <div class="force" id="seen"></div>
+      </div>
+      <div class="card">
+        <h2>Scoreboard</h2>
+        <p class="k note">Rivals show as ? — you only see your own numbers.</p>
+        <div class="score compact" id="score"></div>
       </div>
       <div class="card">
         <h2>Bot</h2>
@@ -39,6 +52,7 @@
     </aside>
   </main>
   <script src="/static/js/common.js"></script>
+  <script src="/static/js/labels.js"></script>
   <script src="/static/js/minimap.js"></script>
   <script src="/static/js/team.js"></script>
 </body>

@@ -123,6 +123,11 @@ class TeamState(BaseModel):
     scoreboard: list[ScoreboardRow] = Field(default_factory=list)
     map: MapInfo | None = None
     status: str = "running"
+    force: dict[str, int] = Field(default_factory=dict)
+    seen: dict[str, int] = Field(default_factory=dict)
+    fogged: int = 0
+    legend: list[dict[str, str]] = Field(default_factory=list)
+    resource_labels: list[dict[str, str]] = Field(default_factory=list)
 
 
 class KillEvent(BaseModel):
@@ -151,6 +156,7 @@ class SpectatorTeam(BaseModel):
     state: str = "active"
     bot: BotStatus | None = None
     sharedLos: bool = False
+    force: dict[str, int] = Field(default_factory=dict)
 
 
 class Standing(BaseModel):
@@ -180,6 +186,8 @@ class SpectatorState(BaseModel):
     rejects: list[dict[str, Any]] = Field(default_factory=list)
     kills: list[KillEvent] = Field(default_factory=list)
     map: MapInfo | None = None
+    legend: list[dict[str, str]] = Field(default_factory=list)
+    resource_labels: list[dict[str, str]] = Field(default_factory=list)
 
 
 class Member(BaseModel):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from web.labels import counted_force, counted_seen, force_to_json, legend_to_json, resource_labels_to_json
 from web.rejects import all_rejects, reject_to_json, team_rejects
 from web.models import (
     AdminState,
@@ -153,6 +154,7 @@ def team_state(full: dict[str, Any], player: int) -> TeamState:
         phase=me_t.get("phase") or "village",
     )
     stats = dict(me_t.get("stats") or {})
+    seen_counts, fogged_n = counted_seen(enemies)
     return TeamState(
         match=str(full.get("match") or "A"),
         t=float(full.get("t") or 0),
@@ -169,6 +171,11 @@ def team_state(full: dict[str, Any], player: int) -> TeamState:
         bot=_bot(me_t),
         scoreboard=scoreboard,
         map=_map_public(full, scenery=True),
+        force=force_to_json(counted_force(me_t.get("units") or [], me_t.get("buildings") or [])),
+        seen=force_to_json(seen_counts),
+        fogged=fogged_n,
+        legend=legend_to_json(),
+        resource_labels=resource_labels_to_json(),
     )
 
 
@@ -205,7 +212,16 @@ def _standings(full: dict[str, Any]) -> list[Standing]:
 
 
 def spectator_state(full: dict[str, Any]) -> SpectatorState:
-    teams = [SpectatorTeam.model_validate(t) for t in _teams(full)]
+    teams: list[SpectatorTeam] = []
+    for raw in _teams(full):
+        row = SpectatorTeam.model_validate(raw)
+        teams.append(
+            row.model_copy(
+                update={
+                    "force": force_to_json(counted_force(raw.get("units") or [], raw.get("buildings") or []))
+                }
+            )
+        )
     kills = [KillEvent.model_validate(k) for k in full.get("kills") or []]
     feed = [FeedItem.model_validate(e) for e in full.get("feed") or []]
     return SpectatorState(
@@ -219,6 +235,8 @@ def spectator_state(full: dict[str, Any]) -> SpectatorState:
         rejects=[reject_to_json(r) for r in all_rejects(full).rejects],
         kills=kills[:40],
         map=_map_public(full, scenery=True),
+        legend=legend_to_json(),
+        resource_labels=resource_labels_to_json(),
     )
 
 

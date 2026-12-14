@@ -76,5 +76,6 @@ only subscribes.
 
 ## Screenshots
 
-`web/screenshots/team.png` (order reject in feed), `team-rejected.png` (bot code reject),
-`spectator.png`, `admin.png` (generated against the fake publisher).
+`web/screenshots/team.png` and `team-mobile.png` (legend, Food/Wood/Stone/Metal, army counts),
+`spectator.png` and `spectator-mobile.png` (every team’s resources and force),
+`team-rejected.png`, `admin.png`.

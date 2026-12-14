@@ -117,6 +117,25 @@ def test_spectator_has_all_teams(client):
     assert len(body["teams"]) == 8
     assert body["standings"]
     assert body["kills"] is not None
+    for t in body["teams"]:
+        assert "food" in t["res"]
+        assert "infantry" in t["force"]
+        assert "civilians" in t["force"]
+    assert any(i["label"] == "Food" for i in body["resource_labels"])
+    assert any(i["label"] == "Infantry" for i in body["legend"])
+
+
+def test_team_html_has_legend_and_hides_keys(client):
+    sparta = _key(client, "sparta")
+    html = client.get(f"/t/{sparta}").text
+    assert "Your army" in html
+    assert 'id="legend"' in html
+    assert 'id="force"' in html
+    assert _key(client, "gaul") not in html
+    spec_html = client.get(f"/spectator/{_key(client, role='spectator')}").text
+    assert "Standings" in spec_html
+    assert "Resources, infantry" in spec_html
+    assert _key(client, "sparta") not in spec_html
 
 
 def test_admin_has_keys_and_qr(client):

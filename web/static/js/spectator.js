@@ -2,25 +2,45 @@
   let snap = null;
   loopMinimap("map", () => snap, { fog: false });
 
-  function standings(s) {
-    const rows = s.standings || [];
-    $("standings").innerHTML = rows.map((r) =>
-      `<div class="st">
-        <span class="rank">${r.rank}</span>
-        <span><span class="sw" style="background:${r.color}"></span> <b>${r.name}</b>
-          <small style="color:var(--dim)"> ${r.phase || ""} ${r.state && r.state !== "active" ? r.state : ""}</small></span>
-        <span>${r.enemyUnitsKilled} k / ${r.unitsLost} l</span>
-        <span class="pct">${Math.round(r.percentMapControlled)}%</span>
-      </div>`
+  function forceBits(force) {
+    const lines = forceLines(force);
+    if (!lines.length) return "<span class='k'>no army</span>";
+    return lines.map((r) => `<span class="bit"><i class="lg ${r.key === "civilians" ? "civilian" : r.key}"></i>${r.n} ${r.label}</span>`).join("");
+  }
+
+  function resBits(t, labels) {
+    return (labels || resourceLabels(snap)).map((r) =>
+      `<span class="rbit ${r.id}"><span class="k">${r.label}</span> ${Math.round((t.res || {})[r.id] || 0)}</span>`
     ).join("");
+  }
+
+  function standings(s) {
+    const byP = {};
+    (s.teams || []).forEach((t) => { byP[t.player] = t; });
+    const labels = resourceLabels(s);
+    $("standings").innerHTML = (s.standings || []).map((r) => {
+      const t = byP[r.player] || {};
+      const st = r.state && r.state !== "active" ? r.state : "";
+      return `<article class="st">
+        <div class="st-top">
+          <span class="rank">${r.rank}</span>
+          <span class="sw" style="background:${r.color}"></span>
+          <b>${esc(r.name)}</b>
+          <small>${esc(r.phase || "")}${st ? " · " + st : ""}</small>
+          <span class="pct">${Math.round(r.percentMapControlled)}% map</span>
+        </div>
+        <div class="st-res">${resBits(t, labels)}</div>
+        <div class="st-force">${forceBits(t.force)}</div>
+        <div class="st-stats">${r.enemyUnitsKilled} killed · ${r.unitsLost} lost · pop ${r.pop}</div>
+      </article>`;
+    }).join("");
   }
 
   function ticker(s) {
     const kills = s.kills || [];
     const bits = (kills.length ? kills : [{ text: "waiting for first blood" }]).map((k) =>
-      `<span>${k.text}</span>`
+      `<span>${esc(k.text)}</span>`
     );
-    // Duplicate for a seamless marquee.
     $("ticker-track").innerHTML = bits.concat(bits).join(" · ");
   }
 
@@ -34,7 +54,7 @@
       const c = reject ? "var(--bad)" : (t ? t.color : "#777");
       const n = t ? t.name : "Arena";
       const kind = reject ? (e.source || "reject") : e.kind;
-      return `<div class="ev${reject ? " reject" : ""}" style="--c:${c}"><small>${fmt(e.t)} · ${n} · ${kind}</small><br>${e.text}</div>`;
+      return `<div class="ev${reject ? " reject" : ""}" style="--c:${c}"><small>${fmt(e.t)} · ${esc(n)} · ${esc(kind)}</small><br>${esc(e.text)}</div>`;
     }).join("");
   }
 
@@ -42,6 +62,7 @@
     snap = d;
     $("clock").textContent = fmt(d.t);
     $("match").textContent = "match " + (d.match || "A") + " · " + (d.status || "running");
+    renderLegend($("legend"), d, { fog: false });
     standings(d);
     ticker(d);
     feed(d);
