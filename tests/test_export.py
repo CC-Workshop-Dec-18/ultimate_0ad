@@ -88,3 +88,19 @@ def test_cli_export_duckdb(tmp_path: Path) -> None:
     )
     assert (out / "events.parquet").is_file()
     assert (out / "events.jsonl").is_file()
+
+
+def test_export_includes_history_tables(tmp_path: Path) -> None:
+    from arena.history_demo import seed_demo_league
+
+    conn = migrated_db(tmp_path / "h.db")
+    seed_demo_league(conn, with_live=False)
+    out = tmp_path / "export"
+    counts = export_jsonl(conn, out, match_id="R1A")
+    assert counts["history_results"] == 8 and counts["history_series"] == 8 * 21
+    assert counts["history_events"] > 0
+    files = export_parquet(tmp_path / "h.db", out)
+    n = duckdb.connect().execute(
+        f"SELECT COUNT(*) FROM read_parquet('{files['history_results']}')"
+    ).fetchone()[0]
+    assert n == 48

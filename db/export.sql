@@ -12,3 +12,6 @@ COPY (SELECT * FROM arena.stats) TO 'export/stats.parquet' (FORMAT PARQUET);
 COPY (SELECT * FROM arena.orders_log) TO 'export/orders_log.parquet' (FORMAT PARQUET);
 COPY (SELECT * FROM arena.prs) TO 'export/prs.parquet' (FORMAT PARQUET);
 COPY (SELECT * FROM arena.issues) TO 'export/issues.parquet' (FORMAT PARQUET);
+COPY (SELECT * FROM arena.history_results) TO 'export/history_results.parquet' (FORMAT PARQUET);
+COPY (SELECT * FROM arena.history_series) TO 'export/history_series.parquet' (FORMAT PARQUET);
+COPY (SELECT * FROM arena.history_events) TO 'export/history_events.parquet' (FORMAT PARQUET);

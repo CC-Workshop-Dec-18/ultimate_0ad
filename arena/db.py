@@ -18,6 +18,9 @@ SCHEMA_TABLES = (
     "orders_log",
     "prs",
     "issues",
+    "history_results",
+    "history_series",
+    "history_events",
 )
 
 ORDERS_LOG_DAYS = 7

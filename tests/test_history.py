@@ -168,3 +168,11 @@ def test_cli_history(tmp_path: Path, capsys) -> None:
     assert '"team": "sparta"' in out
     assert main(["history", "briefing", "--db", db, "--team", "nobody"]) == 1
     assert main(["history", "reveal", "--db", db]) == 0
+
+
+def test_key_events_use_display_names(league) -> None:
+    rec = load_record(league, "R1A")
+    text = " | ".join(e.text for e in rec.events)
+    assert "Rome declared enemy on Gaul" in text
+    assert "Carthage capital destroyed" in text
+    assert "rome " not in text and "cart " not in text
