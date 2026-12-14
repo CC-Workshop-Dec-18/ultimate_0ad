@@ -1,0 +1,28 @@
+{
+  "id": "eight",
+  "map": "maps/random/mainland",
+  "map_type": "random",
+  "size": 256,
+  "seed": 0,
+  "speed": 1.0,
+  "decision_interval_steps": 5,
+  "teams_locked": true,
+  "victory": ["conquest"],
+  "starting_resources": "medium",
+  "ceasefire": 2,
+  "save_replay": true,
+  "game_host": "127.0.0.1",
+  "game_port": 6000,
+  "publish_port": 8100,
+  "engine_player_cap": 8,
+  "teams": [
+    {"slug": "rome", "name": "Rome", "civ": "rome", "player_id": 1, "color": "#C0392B", "team": 1, "bot": "idle"},
+    {"slug": "athens", "name": "Athens", "civ": "athen", "player_id": 2, "color": "#2980B9", "team": 2, "bot": "idle"},
+    {"slug": "sparta", "name": "Sparta", "civ": "spart", "player_id": 3, "color": "#D9561F", "team": 3, "bot": "idle"},
+    {"slug": "gaul", "name": "Gaul", "civ": "gaul", "player_id": 4, "color": "#27AE60", "team": 4, "bot": "idle"},
+    {"slug": "carthage", "name": "Carthage", "civ": "cart", "player_id": 5, "color": "#8E44AD", "team": 5, "bot": "idle"},
+    {"slug": "persia", "name": "Persia", "civ": "pers", "player_id": 6, "color": "#F1C40F", "team": 6, "bot": "idle"},
+    {"slug": "maurya", "name": "Maurya", "civ": "maur", "player_id": 7, "color": "#E67E22", "team": 7, "bot": "idle"},
+    {"slug": "briton", "name": "Briton", "civ": "brit", "player_id": 8, "color": "#1ABC9C", "team": 8, "bot": "idle"}
+  ]
+}
