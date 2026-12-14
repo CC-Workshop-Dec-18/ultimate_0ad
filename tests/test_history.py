@@ -176,3 +176,31 @@ def test_key_events_use_display_names(league) -> None:
     assert "Rome declared enemy on Gaul" in text
     assert "Carthage capital destroyed" in text
     assert "rome " not in text and "cart " not in text
+
+
+def test_season_stats(league) -> None:
+    from arena.season import build_season
+
+    season = build_season(load_ended_records(league))
+    assert season.matches == 6 and season.rounds == (1, 2, 3)
+    assert len(season.teams) == 8 and len(season.trend) == 8 * 3
+    assert sum(t.wins for t in season.teams) == 6
+    top = season.teams[0]
+    assert top.wins == max(t.wins for t in season.teams)
+    assert len(top.match_ids) == 6 and len(top.win_ids) == top.wins
+    t = next(t for t in season.teams if t.slug == "sparta")
+    assert t.kd == round(t.kills / max(t.losses, 1), 2)
+    assert t.avg_gathered == round(t.avg_food + t.avg_wood + t.avg_stone + t.avg_metal, 1) or abs(
+        t.avg_gathered - (t.avg_food + t.avg_wood + t.avg_stone + t.avg_metal)
+    ) < 1
+    assert build_season(()).teams == ()
+
+
+def test_match_highlights(league) -> None:
+    from arena.season import match_highlights
+
+    rec = load_record(league, "R1A")
+    h = match_highlights(rec)
+    assert h.winner.slug == rec.winner and h.duration_s == 600.0
+    assert h.top_killer.value == max(r.kills for r in rec.results)
+    assert h.top_gatherer.value == max(r.gathered for r in rec.results)
