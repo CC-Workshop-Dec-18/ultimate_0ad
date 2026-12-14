@@ -12,7 +12,7 @@ import json
 import threading
 from base64 import b64encode
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import Any, Callable
 
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -21,6 +21,8 @@ GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 class SnapshotHub:
     def __init__(self) -> None:
         self.latest: dict[str, Any] | None = None
+        # Late joiners need full resource nodes, not the last delta.
+        self.full_provider: Callable[[], dict[str, Any] | None] | None = None
         self._lock = threading.Lock()
         self._ws_clients: list[Any] = []
 
@@ -44,10 +46,18 @@ class SnapshotHub:
                     except OSError:
                         pass
 
+    def connect_snapshot(self) -> dict[str, Any] | None:
+        provider = self.full_provider
+        if provider is not None:
+            full = provider()
+            if full is not None:
+                return full
+        return self.latest
+
     def add_ws(self, sock: Any) -> None:
+        snap = self.connect_snapshot()
         with self._lock:
             self._ws_clients.append(sock)
-            snap = self.latest
         if snap is not None:
             try:
                 _ws_send(sock, json.dumps({"type": "snap", **snap}))
@@ -80,7 +90,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         if self.path.split("?")[0] in {"/snap", "/snapshot", "/"}:
-            body = json.dumps(self.hub.latest or {}).encode("utf-8")
+            body = json.dumps(self.hub.connect_snapshot() or {}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))

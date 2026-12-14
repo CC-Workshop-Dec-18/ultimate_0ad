@@ -17,6 +17,14 @@ import urllib.request
 from typing import Any, Protocol
 
 from runner.config import MatchConfig
+from runner.resources import (
+    NodeObservation,
+    NodeStatic,
+    observation_iife,
+    parse_observation,
+    parse_statics,
+    statics_iife,
+)
 
 
 class GameEngine(Protocol):
@@ -24,6 +32,10 @@ class GameEngine(Protocol):
     def step(self, commands: list[tuple[int, dict[str, Any]]]) -> dict[str, Any]: ...
     def evaluate(self, code: str) -> Any: ...
     def templates(self, names: list[str]) -> dict[str, str]: ...
+    def resource_nodes(self) -> tuple[NodeStatic, ...]: ...
+    def resource_observation(
+        self, player_ids: list[int], statics: tuple[NodeStatic, ...]
+    ) -> NodeObservation: ...
     def close(self) -> None: ...
 
 
@@ -66,6 +78,16 @@ class HttpGame:
             return json.loads(raw)
         except json.JSONDecodeError:
             return raw
+
+    def resource_nodes(self) -> tuple[NodeStatic, ...]:
+        return parse_statics(self.evaluate(statics_iife()))
+
+    def resource_observation(
+        self, player_ids: list[int], statics: tuple[NodeStatic, ...]
+    ) -> NodeObservation:
+        return parse_observation(
+            self.evaluate(observation_iife(player_ids, statics)), player_ids
+        )
 
     def templates(self, names: list[str]) -> dict[str, str]:
         raw = self._post("templates", "\n".join(names))
