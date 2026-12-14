@@ -7,7 +7,14 @@ from typing import Any
 from web.deaths import drop_superseded_losses, fix_soldier_plural, recase_team_names, sim_t
 from web.feed import is_rare_feed, rare_feed_items, team_may_see_feed
 from web.events import FEED_KINDS, ArenaEvent, event_to_json, events_for_player
-from web.labels import counted_force, counted_seen, force_to_json, legend_to_json, resource_labels_to_json
+from web.labels import (
+    collect_hq_badges,
+    counted_force,
+    counted_seen,
+    force_to_json,
+    legend_to_json,
+    resource_labels_to_json,
+)
 from web.maps import map_name_of
 from web.rejects import all_rejects, feed_item_for_reject, reject_to_json, team_rejects
 from web.models import (
@@ -428,6 +435,7 @@ def team_state(full: dict[str, Any], player: int) -> TeamState:
         fogged=fogged_n,
         legend=legend_to_json(),
         resource_labels=resource_labels_to_json(),
+        hq_badges=collect_hq_badges(_teams(full), player=player),
     )
 
 
@@ -522,6 +530,7 @@ def spectator_state(full: dict[str, Any]) -> SpectatorState:
         map=_map_public(full, scenery=True),
         legend=legend_to_json(),
         resource_labels=resource_labels_to_json(),
+        hq_badges=collect_hq_badges(_teams(full)),
     )
 
 

@@ -143,6 +143,7 @@ class TeamState(BaseModel):
     fogged: int = 0
     legend: list[dict[str, str]] = Field(default_factory=list)
     resource_labels: list[dict[str, str]] = Field(default_factory=list)
+    hq_badges: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class SpectatorTeam(BaseModel):
@@ -198,6 +199,7 @@ class SpectatorState(BaseModel):
     map: MapInfo | None = None
     legend: list[dict[str, str]] = Field(default_factory=list)
     resource_labels: list[dict[str, str]] = Field(default_factory=list)
+    hq_badges: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class Member(BaseModel):

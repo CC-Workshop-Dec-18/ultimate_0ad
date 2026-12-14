@@ -312,6 +312,12 @@ def test_map_inertia_killfeed_and_label_declutter():
     assert "candidates.sort" in js
     assert "fs + 14" in js
     assert "return false" in js.split("function tryLabel", 1)[1].split("const candidates", 1)[0]
+    assert "function collectHqBadges" in js
+    assert "function drawHqBadge" in js
+    collect = js.split("function collectHqBadges", 1)[1].split("g.collectHqBadges", 1)[0]
+    assert "visible_enemies" not in collect
+    assert "hq_badges" in collect
+    assert "drawHqBadge(cx" in js
 
 
 def test_team_state_includes_kills_and_events(settings):

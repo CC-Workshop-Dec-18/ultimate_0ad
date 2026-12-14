@@ -166,6 +166,32 @@ def test_spectator_has_all_teams(client):
     assert any(i["label"] == "Food" for i in body["resource_labels"])
     assert any(i["label"] == "Infantry" for i in body["legend"])
     assert body["t"] > 0
+    assert body["hq_badges"]
+    assert len(body["hq_badges"]) == len(body["teams"])
+    assert {b["player"] for b in body["hq_badges"]} == {t["player"] for t in body["teams"]}
+
+
+def test_team_api_state_omits_rival_hq_badges(client):
+    sparta = _key(client, "sparta")
+    body = client.get("/api/state", params={"key": sparta}).json()
+    me = body["me"]["player"]
+    assert body["hq_badges"]
+    assert all(b["player"] == me for b in body["hq_badges"])
+    spec = client.get("/api/state", params={"key": _key(client, role="spectator")}).json()
+    rival_players = [t["player"] for t in spec["teams"] if t["player"] != me]
+    assert rival_players
+    team_badge_players = {b["player"] for b in body["hq_badges"]}
+    assert team_badge_players.isdisjoint(set(rival_players))
+    dumped = json.dumps(body["hq_badges"])
+    for t in spec["teams"]:
+        if t["player"] == me:
+            continue
+        inf = (t.get("force") or {}).get("infantry")
+        civ = (t.get("force") or {}).get("civilians")
+        if inf and inf != body["hq_badges"][0].get("infantry"):
+            assert str(inf) not in dumped
+        if civ and civ != body["hq_badges"][0].get("civilians"):
+            assert str(civ) not in dumped
 
 
 def test_js_clock_uses_game_time():

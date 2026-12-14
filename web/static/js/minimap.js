@@ -139,6 +139,113 @@
     return role === "civic" ? sy - h * 1.02 : sy - h * 0.78;
   }
 
+  function countRole(units, role) {
+    return (units || []).filter((u) => g.roleOf(u.kind, u.cls) === role).length;
+  }
+
+  function civicOf(buildings) {
+    return (buildings || []).find((b) => g.roleOf(b.kind, b.cls) === "civic");
+  }
+
+  function collectHqBadges(snap) {
+    if (!snap) return [];
+    if (Array.isArray(snap.hq_badges) && snap.hq_badges.length) return snap.hq_badges;
+    const out = [];
+    if (snap.teams) {
+      for (const t of snap.teams) {
+        const civic = civicOf(t.buildings);
+        if (!civic) continue;
+        const force = t.force || {};
+        out.push({
+          player: t.player,
+          color: t.color || "#888",
+          x: civic.x,
+          z: civic.z,
+          infantry: force.infantry != null ? force.infantry : countRole(t.units, "infantry"),
+          civilians: force.civilians != null ? force.civilians : countRole(t.units, "civilian"),
+        });
+      }
+      return out;
+    }
+    const civic = civicOf(snap.buildings);
+    if (!civic) return out;
+    const meColor = (snap.scoreboard || []).find((s) => !s.hidden)?.color || "#D9561F";
+    const force = snap.force || {};
+    out.push({
+      player: snap.me && snap.me.player,
+      color: meColor,
+      x: civic.x,
+      z: civic.z,
+      infantry: force.infantry != null ? force.infantry : countRole(snap.units, "infantry"),
+      civilians: force.civilians != null ? force.civilians : countRole(snap.units, "civilian"),
+    });
+    return out;
+  }
+  g.collectHqBadges = collectHqBadges;
+
+  function roundRect(cx, x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2);
+    cx.beginPath();
+    cx.moveTo(x + rr, y);
+    cx.arcTo(x + w, y, x + w, y + h, rr);
+    cx.arcTo(x + w, y + h, x, y + h, rr);
+    cx.arcTo(x, y + h, x, y, rr);
+    cx.arcTo(x, y, x + w, y, rr);
+    cx.closePath();
+  }
+
+  function drawHqBadge(cx, fit, badge, canvasW, canvasH, taken, narrow) {
+    const uh = spriteH(fit, "civic");
+    const [sx, sy] = g.screenXY(fit, badge.x, badge.z);
+    const fs = narrow ? 11 : 13;
+    const inf = String(badge.infantry == null ? 0 : badge.infantry);
+    const civ = String(badge.civilians == null ? 0 : badge.civilians);
+    cx.font = "700 " + fs + "px ui-sans-serif, system-ui, sans-serif";
+    const infW = Math.max(10, cx.measureText(inf).width);
+    const civW = Math.max(10, cx.measureText(civ).width);
+    const icon = narrow ? 8 : 10;
+    const padX = 8;
+    const gap = 7;
+    const bar = 4;
+    const tw = bar + padX + icon + 4 + infW + gap + icon + 4 + civW + padX;
+    const th = Math.max(22, fs + 12);
+    const ty = sy - uh * 0.92;
+    const pos = g.clampLabel(sx, ty, tw, th, canvasW, canvasH, narrow ? 6 : 8);
+    taken.push({ x: pos[0], y: pos[1] - th / 2, w: tw, h: th + 10 });
+    const x = pos[0] - tw / 2;
+    const y = pos[1] - th;
+    cx.save();
+    roundRect(cx, x, y, tw, th, 6);
+    cx.fillStyle = "rgba(12,12,14,0.92)";
+    cx.fill();
+    cx.strokeStyle = "rgba(255,255,255,0.12)";
+    cx.lineWidth = 1;
+    cx.stroke();
+    cx.fillStyle = badge.color || "#888";
+    cx.fillRect(x, y + 1, bar, th - 2);
+    let cursor = x + bar + padX;
+    const mid = y + th / 2;
+    cx.fillStyle = badge.color || "#D9561F";
+    cx.beginPath();
+    cx.arc(cursor + icon / 2, mid, icon / 2, 0, Math.PI * 2);
+    cx.fill();
+    cursor += icon + 4;
+    cx.fillStyle = "#F6F1E4";
+    cx.font = "700 " + fs + "px ui-sans-serif, system-ui, sans-serif";
+    cx.textAlign = "left";
+    cx.textBaseline = "middle";
+    cx.fillText(inf, cursor, mid + 0.5);
+    cursor += infW + gap;
+    cx.fillStyle = "#E8D5B5";
+    cx.beginPath();
+    cx.arc(cursor + icon / 2, mid, icon * 0.38, 0, Math.PI * 2);
+    cx.fill();
+    cursor += icon + 4;
+    cx.fillStyle = "#F6F1E4";
+    cx.fillText(civ, cursor, mid + 0.5);
+    cx.restore();
+  }
+
   function drawUnitLabel(cx, sx, sy, h, text, role, canvasW, canvasH) {
     if (!text) return;
     const narrow = (typeof window !== "undefined" && window.innerWidth < 520);
@@ -664,6 +771,10 @@
     }
     const taken = [];
     const narrow = r.width < 520;
+    const badges = collectHqBadges(snap);
+    for (const badge of badges) {
+      drawHqBadge(cx, fit, badge, r.width, r.height, taken, narrow);
+    }
     function tryLabel(sx, sy, uh, text, role) {
       if (!text) return false;
       if (sx < -40 || sx > r.width + 40 || sy < -40 || sy > r.height + 40) return false;
@@ -672,7 +783,8 @@
       const ty = labelY(sy, uh, role);
       const pos = g.clampLabel(sx, ty, tw, fs, r.width, r.height, narrow ? 8 : 10);
       for (const t of taken) {
-        if (Math.abs(t.x - pos[0]) * 2 < t.w + tw && Math.abs(t.y - pos[1]) < fs + 14) return false;
+        const hh = t.h || fs + 14;
+        if (Math.abs(t.x - pos[0]) * 2 < t.w + tw && Math.abs(t.y - pos[1]) < hh) return false;
       }
       taken.push({ x: pos[0], y: pos[1], w: tw, h: fs + 14 });
       drawUnitLabel(cx, sx, sy, uh, text, role, r.width, r.height);
@@ -681,6 +793,7 @@
     const candidates = [];
     if (cam.zoom < 4.2) {
       for (const grp of clusterUnitGroups(actors, fit, cam.zoom)) {
+        if (badges.length && (grp.role === "infantry" || grp.role === "civilian")) continue;
         candidates.push({ pri: grp.n, sx: grp.sx, sy: grp.sy, h: grp.h, text: grp.text, role: grp.role });
       }
     }
@@ -688,6 +801,7 @@
       if (b.fogged) continue;
       const uh = spriteH(fit, b.role);
       if (b.role === "civic") {
+        if (badges.length) continue;
         if (!showPersonLabel(uh, b.role, cam.zoom)) continue;
         const [sx, sy] = g.screenXY(fit, b.x, b.z);
         candidates.push({ pri: 1000, sx, sy, h: uh, text: prettyLabel(b.kind, b.role), role: b.role });

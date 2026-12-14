@@ -173,6 +173,54 @@ def counted_seen(enemies: Iterable[Any] = ()) -> tuple[ForceCounts, int]:
     return visible, fogged
 
 
+def civic_xz(buildings: Iterable[Any] = ()) -> tuple[float, float] | None:
+    """World (x, z) of the first civic centre, or None."""
+    for ent in buildings or []:
+        if labeled_role(_kind(ent), _cls(ent)) != "civic":
+            continue
+        if isinstance(ent, Mapping):
+            return (float(ent.get("x") or 0), float(ent.get("z") or 0))
+        return (float(getattr(ent, "x", 0) or 0), float(getattr(ent, "z", 0) or 0))
+    return None
+
+
+def collect_hq_badges(
+    teams: Iterable[Any] = (),
+    *,
+    player: int | None = None,
+) -> list[dict[str, Any]]:
+    """One infantry+civilian chip per team, anchored at its civic centre.
+
+    Spectator (player is None) gets every team. A team view gets only that
+    player's badge — never rival counts, even if their HQ is in sight.
+    """
+    out: list[dict[str, Any]] = []
+    for team in teams or []:
+        if not isinstance(team, Mapping):
+            continue
+        try:
+            pid = int(team["player"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if player is not None and pid != player:
+            continue
+        xz = civic_xz(team.get("buildings") or [])
+        if xz is None:
+            continue
+        counts = counted_force(team.get("units") or [])
+        out.append(
+            {
+                "player": pid,
+                "color": str(team.get("color") or "#888"),
+                "x": xz[0],
+                "z": xz[1],
+                "infantry": counts.infantry,
+                "civilians": counts.civilians,
+            }
+        )
+    return out
+
+
 def force_to_json(counts: ForceCounts) -> dict[str, int]:
     return {
         "infantry": counts.infantry,

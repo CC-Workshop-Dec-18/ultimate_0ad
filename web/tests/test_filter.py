@@ -223,6 +223,31 @@ def test_ws2_factions_envelope_normalizes(settings):
     assert spec.standings[0].percentMapControlled > 0
 
 
+def test_team_hq_badge_hides_rival_counts_even_if_hq_visible(full_snap):
+    """0 A.D. does not show enemy pop. Team /api/state must not carry rival HQ chips."""
+    gaul = next(t for t in full_snap["teams"] if t["player"] == 2)
+    gaul["units"] = [
+        {"id": 5000 + i, "kind": "swordsman", "cls": ["infantry"], "x": 80, "z": 80, "hp": 1} for i in range(17)
+    ] + [
+        {"id": 6000 + i, "kind": "citizen", "cls": ["worker"], "x": 81, "z": 81, "hp": 1} for i in range(11)
+    ]
+    gaul["buildings"] = [{"id": 7000, "kind": "civic_centre", "cls": ["civic"], "x": 80, "z": 80, "hp": 1}]
+    vis = full_snap.setdefault("visibility", {})
+    vis["1"] = {str(gaul["buildings"][0]["id"]): "visible", str(gaul["units"][0]["id"]): "visible"}
+    st = team_state(full_snap, player=1)
+    assert st.hq_badges
+    assert all(b["player"] == 1 for b in st.hq_badges)
+    dumped_badges = json.dumps(st.hq_badges)
+    assert '"player": 2' not in dumped_badges
+    assert "17" not in dumped_badges
+    assert "11" not in dumped_badges
+    spec = spectator_state(full_snap)
+    gaul_badge = next(b for b in spec.hq_badges if b["player"] == 2)
+    assert gaul_badge["infantry"] == 17
+    assert gaul_badge["civilians"] == 11
+    assert len(spec.hq_badges) >= 2
+
+
 def test_team_force_is_own_army_only(full_snap):
     st = team_state(full_snap, player=1)
     assert st.force["infantry"] >= 1
