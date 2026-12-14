@@ -2,14 +2,14 @@
 
 Runner stats are often left at 0. Spectator standings count units that vanish
 (or drop to hp 0) between snapshots, and take a lower bound from the kill log.
-Engine coordinates of living units are only used to attribute the nearest enemy
-as the killer. Frozen dataclasses; pure `with_snapshot`.
+Killers come from the engine or runner; vanished units without a reported killer
+are "unknown", never the nearest living enemy. Frozen dataclasses; pure `with_snapshot`.
 """
 
 from __future__ import annotations
 
-import math
 import re
+import uuid
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Mapping
@@ -18,6 +18,31 @@ _COUNT_RE = re.compile(r"(\d+)")
 _SOLDIER_TEAM = re.compile(r"(\d+)\s+(\S+)\s+soldier\(s\)", re.I)
 _SOLDIER_BARE = re.compile(r"(\d+)\s+soldier\(s\)", re.I)
 STEP_SECONDS = 0.2
+PLACEHOLDER_MATCH = frozenset({"", "a", "match", "default", "none"})
+
+
+def is_placeholder_match(match: str | None) -> bool:
+    return str(match or "").strip().lower() in PLACEHOLDER_MATCH
+
+
+def match_id_of(snap: Mapping[str, Any] | None) -> str:
+    """Runner run/session id when present. Bare 'A' is a placeholder, not a match."""
+    snap = snap or {}
+    for key in ("match_id", "run_id", "game_id", "session", "matchId", "runId"):
+        v = str(snap.get(key) or "").strip()
+        if v and not is_placeholder_match(v):
+            return v
+    v = str(snap.get("match") or "").strip()
+    if v and not is_placeholder_match(v):
+        return v
+    return ""
+
+
+def fresh_match_id(raw: str | None = None) -> str:
+    v = str(raw or "").strip()
+    if v and not is_placeholder_match(v):
+        return v
+    return uuid.uuid4().hex[:12]
 
 
 def soldiers_phrase(n: int, who: str = "") -> str:
@@ -89,7 +114,7 @@ class DeathCounts:
 
 @dataclass(frozen=True)
 class DeathEvent:
-    """One unit death this snapshot. `killer` is None if no living enemy remained."""
+    """One unit death this snapshot. `killer` is None unless the engine named one."""
 
     victim: int
     killer: int | None
@@ -107,19 +132,29 @@ class DeathBook:
     last_events: tuple[DeathEvent, ...] = ()
 
 
-def new_sim(book_match: str, book_t: float, match: str, t: float) -> bool:
-    """True on a new match id, or when sim time jumps backward (restart).
+def new_sim(book_match: str, book_t: float, match: str, t: float, *, from_disk: bool = False) -> bool:
+    """True on a new match id, a clock rewind, or a persisted log that is not this run.
 
-    Missing or zero t is unknown, not a restart — a live snap often omits t
-    while kill lines still carry the real game time.
+    Bare 'A' is a placeholder and does not identify a match. Missing or zero t is
+    unknown, not a restart. A file loaded from disk whose clock jumped forward
+    (old match t=174, new match t=500, same placeholder id) is a new match.
     """
-    if str(match or "") != str(book_match or ""):
+    incoming_id = str(match or "")
+    stored = str(book_match or "")
+    if incoming_id and stored and not is_placeholder_match(incoming_id) and incoming_id != stored:
+        return True
+    if stored and not is_placeholder_match(stored) and incoming_id and not is_placeholder_match(incoming_id) and incoming_id != stored:
         return True
     previous = parse_t(book_t)
     incoming = parse_t(t)
-    if incoming <= 0 or previous <= 0:
-        return False
-    return incoming + 0.05 < previous
+    if incoming > 0 and previous > 0 and incoming + 0.05 < previous:
+        return True
+    if from_disk and previous > 0:
+        if incoming <= 1:
+            return True
+        if incoming > previous + 8:
+            return True
+    return False
 
 
 def counts_of(book: DeathBook, player: int) -> DeathCounts:
@@ -152,21 +187,6 @@ def living_units(teams: list[Mapping[str, Any]]) -> tuple[tuple[int, int, float,
 def _bump(acc: dict[int, DeathCounts], player: int, *, killed: int = 0, lost: int = 0) -> None:
     cur = acc.get(player, DeathCounts())
     acc[player] = DeathCounts(killed=cur.killed + killed, lost=cur.lost + lost)
-
-
-def _nearest_enemy(
-    living: tuple[tuple[int, int, float, float], ...], owner: int, x: float, z: float
-) -> int | None:
-    best_pid: int | None = None
-    best_d = math.inf
-    for _uid, pid, ex, ez in living:
-        if pid == owner:
-            continue
-        d = math.hypot(ex - x, ez - z)
-        if d < best_d or (d == best_d and best_pid is not None and pid < best_pid):
-            best_d = d
-            best_pid = pid
-    return best_pid
 
 
 def _count_in_text(text: str) -> int:
@@ -227,14 +247,19 @@ def with_snapshot(
     teams: list[Mapping[str, Any]],
     match: str = "",
     t: float = 0.0,
+    *,
+    from_disk: bool = False,
 ) -> DeathBook:
     """Fold this snapshot's living units into the book. First sighting is not a death."""
-    match = str(match or "")
+    incoming = str(match or "")
     t = parse_t(t)
     if t <= 0:
         t = parse_t(book.t)
-    if new_sim(book.match, book.t, match, t):
-        book = DeathBook(match=match, t=t)
+    if new_sim(book.match, book.t, incoming, t, from_disk=from_disk):
+        book = DeathBook(match=fresh_match_id(incoming), t=t)
+    elif not book.match:
+        book = DeathBook(match=fresh_match_id(incoming), t=t)
+    match = book.match
     if not teams:
         return book
     curr = living_units(list(teams))
@@ -247,10 +272,7 @@ def with_snapshot(
             continue
         _bump(acc, owner, lost=1)
         dead.add(uid)
-        killer = _nearest_enemy(curr, owner, x, z)
-        if killer is not None:
-            _bump(acc, killer, killed=1)
-        events.append(DeathEvent(victim=owner, killer=killer))
+        events.append(DeathEvent(victim=owner, killer=None))
     for team in teams:
         try:
             pid = int(team["player"])
@@ -268,10 +290,7 @@ def with_snapshot(
                 continue
             _bump(acc, pid, lost=1)
             dead.add(uid)
-            killer = _nearest_enemy(curr, pid, float(u.get("x") or 0), float(u.get("z") or 0))
-            if killer is not None:
-                _bump(acc, killer, killed=1)
-            events.append(DeathEvent(victim=pid, killer=killer))
+            events.append(DeathEvent(victim=pid, killer=None))
     ranked = tuple(sorted(acc.items()))
     return DeathBook(
         match=match,
@@ -344,7 +363,10 @@ def kills_from_events(
     grouped = Counter((e.killer, e.victim) for e in events)
     out: list[dict[str, Any]] = []
     for (killer, victim), n in grouped.items():
-        ks, kn = names.get(killer, ("", "Someone")) if killer is not None else ("", "Someone")
+        if killer is None:
+            ks, kn = "", "unknown"
+        else:
+            ks, kn = names.get(killer, ("", "unknown"))
         vs, vn = names.get(victim, ("", "a soldier"))
         out.append(
             {
@@ -399,11 +421,24 @@ def merge_kills(
             row["text"] = fix_soldier_plural(str(row["text"]))
         return row
 
-    if not extra:
-        return [_row(k) for k in (existing or [])][:40]
-    seen = {(k.get("text"), k.get("t")) for k in extra}
-    kept = [_row(k) for k in (existing or []) if (k.get("text"), k.get("t")) not in seen]
-    return ([_row(k) for k in extra] + kept)[:40]
+    kept = [_row(k) for k in (existing or [])]
+    seen = {(k.get("text"), k.get("t")) for k in kept}
+    victims = {str(k.get("victim") or "").lower() for k in kept if k.get("victim")}
+    blobs = " ".join(str(k.get("text") or "").lower() for k in kept)
+    out = list(kept)
+    for k in extra:
+        row = _row(k)
+        key = (row.get("text"), row.get("t"))
+        if key in seen:
+            continue
+        vic = str(row.get("victim") or "").lower()
+        if vic and (vic in victims or vic in blobs):
+            continue
+        seen.add(key)
+        if vic:
+            victims.add(vic)
+        out.insert(0, row)
+    return out[:40]
 
 
 def book_to_json(book: DeathBook) -> dict[str, Any]:

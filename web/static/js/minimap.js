@@ -77,9 +77,10 @@
     return "";
   }
 
-  function showPersonLabel(h, role) {
-    if (role === "civic") return h >= 44;
-    if (role === "infantry" || role === "cavalry" || role === "civilian") return h >= 52;
+  function showPersonLabel(h, role, zoom) {
+    const z = zoom == null ? 0 : zoom;
+    if (role === "civic") return z >= 2.6 && h >= 44;
+    if (role === "infantry" || role === "cavalry" || role === "civilian") return z >= 4.2 && h >= 52;
     return false;
   }
 
@@ -250,6 +251,13 @@
   function tickCam(cam, base, w, h) {
     const a = cam.anim;
     if (!a) return;
+    if (a.mode === "fling") {
+      snapCam(cam, g.panCam(base, cam, w, h, a.vx, a.vy));
+      a.vx *= 0.92;
+      a.vy *= 0.92;
+      if (Math.hypot(a.vx, a.vy) < 0.4) cam.anim = null;
+      return;
+    }
     const u = easeOut((performance.now() - a.t0) / a.dur);
     if (a.mode === "zoom") {
       const z1 = a.z0 + (a.tz - a.z0) * u;
@@ -319,6 +327,7 @@
     let lastTap = 0;
     let didGesture = false;
     let lastMapPtr = null;
+    let panVel = { vx: 0, vy: 0, t: 0 };
 
     function camNow() {
       return cams.get(cv);
@@ -378,6 +387,9 @@
         lastMid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
       } else if (pointers.size === 1 && !pinching) {
         dragging = true;
+        panVel = { vx: 0, vy: 0, t: performance.now() };
+        const cam = camNow();
+        if (cam) cam.anim = null;
         cv.classList.add("dragging");
       }
     });
@@ -408,6 +420,7 @@
         if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) didGesture = true;
         cam.anim = null;
         snapCam(cam, g.panCam(base, cam, r.width, r.height, e.movementX, e.movementY));
+        panVel = { vx: e.movementX, vy: e.movementY, t: performance.now() };
         markUser();
       }
     });
@@ -420,6 +433,11 @@
         lastMid = null;
       }
       if (pointers.size === 0) {
+        const speed = Math.hypot(panVel.vx, panVel.vy);
+        if (dragging && didGesture && speed > 2) {
+          const cam = camNow();
+          if (cam) cam.anim = { mode: "fling", vx: panVel.vx, vy: panVel.vy, t0: performance.now() };
+        }
         dragging = false;
         cv.classList.remove("dragging");
         try { cv.releasePointerCapture(e.pointerId); } catch (_) { /* already */ }
@@ -590,7 +608,7 @@
     const narrow = r.width < 520;
     for (const b of actors.slice().reverse()) {
       const uh = spriteH(fit, b.role);
-      if (!showPersonLabel(uh, b.role) || b.fogged) continue;
+      if (!showPersonLabel(uh, b.role, cam.zoom) || b.fogged) continue;
       const [sx, sy] = g.screenXY(fit, b.x, b.z);
       if (sx < -40 || sx > r.width + 40 || sy < -40 || sy > r.height + 40) continue;
       const text = prettyLabel(b.kind, b.role);

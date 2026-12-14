@@ -284,6 +284,58 @@ def test_team_kills_are_own_side_not_fogged_rivals(full_snap):
     assert "Rome killed 3 Carthage soldiers" in spec_kills
 
 
+def test_team_events_hide_rival_on_rival_fights(full_snap):
+    """Team /api/state events: own fights + public victory. Not Persia-on-Athens."""
+    full_snap["events"] = [
+        {
+            "id": "1",
+            "kind": "kill",
+            "text": "Sparta killed 1 Gaul soldier",
+            "team": "sparta",
+            "player": 1,
+            "t": 10,
+            "data": {"killer": "sparta", "victim": "gaul"},
+        },
+        {
+            "id": "2",
+            "kind": "kill",
+            "text": "Persia wiped an Athenian pack",
+            "team": "persia",
+            "player": 5,
+            "t": 11,
+            "data": {"killer": "persia", "victim": "athens"},
+        },
+        {
+            "id": "3",
+            "kind": "kill",
+            "text": "Rome razed a Briton house",
+            "team": "rome",
+            "player": 3,
+            "t": 12,
+            "data": {"killer": "rome", "victim": "britons"},
+        },
+        {
+            "id": "4",
+            "kind": "victory",
+            "text": "Rome is victorious over a Briton raid",
+            "team": "rome",
+            "player": 3,
+            "t": 13,
+            "data": {},
+        },
+    ]
+    sparta = team_state(full_snap, player=1)
+    texts = [e["text"] if isinstance(e, dict) else e.text for e in sparta.events]
+    blob = " ".join(texts).lower()
+    assert any("sparta killed" in t.lower() for t in texts)
+    assert "persia wiped" not in blob
+    assert "rome razed" not in blob
+    assert any("victorious" in t.lower() for t in texts)
+    spec = spectator_state(full_snap)
+    spec_texts = [e["text"] if isinstance(e, dict) else e.text for e in spec.events]
+    assert any("persia wiped" in t.lower() for t in spec_texts)
+
+
 def test_match_status_ended_when_gaul_won():
     """Runner often leaves status=running after a wipe. Header must not."""
     def team(player, slug, name, state, pop):
@@ -336,3 +388,21 @@ def test_match_status_running_while_both_active():
         "kills": [],
     }
     assert match_status(full) == "running"
+
+
+def test_victory_raid_line_does_not_end_match():
+    """A feed victory while teams are still fighting is not ENDED."""
+    full = {
+        "match": "A",
+        "status": "running",
+        "teams": [
+            {"player": 1, "team": "sparta", "name": "Sparta", "state": "active", "pop": 8, "units": [{"id": 1}], "res": {}},
+            {"player": 2, "team": "gaul", "name": "Gaul", "state": "active", "pop": 8, "units": [{"id": 2}], "res": {}},
+            {"player": 3, "team": "rome", "name": "Rome", "state": "active", "pop": 8, "units": [{"id": 3}], "res": {}},
+        ],
+        "feed": [{"t": 96, "kind": "victory", "text": "Rome is victorious over a Briton raid", "team": "rome", "player": 3}],
+        "events": [{"t": 96, "kind": "victory", "text": "Rome is victorious over a Briton raid", "team": "rome"}],
+        "kills": [],
+    }
+    assert match_status(full) == "running"
+    assert match_winner_name(full)  # feed still names Rome; match is not over

@@ -46,20 +46,16 @@ def _team_state(team: dict[str, Any]) -> str:
 
 
 def match_status(full: dict[str, Any]) -> str:
-    """Diegetic match status. Won/defeated/victory beats a leftover 'running'."""
+    """Runner end, a team won, or all-but-one defeated. A victory feed line is not enough."""
     teams = _teams(full)
     raw = str(full.get("status") or "").strip().lower()
     winners = [t for t in teams if _team_state(t) == "won"]
     defeated = [t for t in teams if _team_state(t) in ("defeated", "dead", "eliminated")]
+    if raw in ("ended", "over", "finished", "complete"):
+        return "ended"
     if winners:
         return "ended"
     if teams and defeated and len(teams) - len(defeated) <= 1:
-        return "ended"
-    for blob in (full.get("feed") or []), (full.get("events") or []):
-        for e in blob:
-            if isinstance(e, dict) and str(e.get("kind") or "").lower() == "victory":
-                return "ended"
-    if raw in ("ended", "over", "finished", "complete"):
         return "ended"
     if raw == "paused":
         return "paused"
@@ -322,6 +318,11 @@ def _events_json(full: dict[str, Any], player: int | None = None, slug: str = ""
             step = int(e["step"]) if e.get("step") is not None else None
         except (TypeError, ValueError):
             step = None
+        data = dict(e.get("data") or {}) if isinstance(e.get("data"), dict) else {}
+        if e.get("killer"):
+            data.setdefault("killer", e.get("killer"))
+        if e.get("victim"):
+            data.setdefault("victim", e.get("victim"))
         parsed.append(
             ArenaEvent(
                 id=str(e.get("id") or ""),
@@ -329,15 +330,15 @@ def _events_json(full: dict[str, Any], player: int | None = None, slug: str = ""
                 t=float(e.get("t") or 0),
                 kind=str(e.get("kind") or ""),
                 text=str(e.get("text") or ""),
-                team=e.get("team"),
+                team=e.get("team") or e.get("killer"),
                 player=pid,
-                data=tuple((str(k), str(v)) for k, v in (e.get("data") or {}).items())
-                if isinstance(e.get("data"), dict)
-                else (),
+                data=tuple((str(k), str(v)) for k, v in data.items()),
                 step=step,
             )
         )
-    return [event_to_json(e) for e in events_for_player(parsed, player, slug)][:240]
+    me_t = _team(full, player) if player is not None else None
+    name = str((me_t or {}).get("name") or "")
+    return [event_to_json(e) for e in events_for_player(parsed, player, slug, name)][:240]
 
 
 def _bot(team: dict[str, Any]) -> BotStatus | None:

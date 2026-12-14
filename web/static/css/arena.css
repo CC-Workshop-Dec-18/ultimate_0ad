@@ -41,17 +41,23 @@ header h1 { font-size: 15px; margin: 0 4px 0 0; letter-spacing: .08em; text-tran
 #clock, .clock { margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums; font-weight: 600; }
 .live { color: var(--ok); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; font-weight: 700; }
 .live.ended { color: var(--acc); }
-.live.reconnecting { color: var(--warn); }
+.live.reconnecting, .live.stale { color: var(--warn); }
 .live.offline { color: var(--bad); }
 
-main.team, main.admin {
+main.admin {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 12px;
+  padding: 12px; padding-bottom: calc(12px + var(--safe));
+  height: calc(100dvh - 52px);
+}
+main.team {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 12px;
+  grid-template-rows: auto minmax(0, 1fr);
   padding: 12px; padding-bottom: calc(12px + var(--safe));
   height: calc(100dvh - 52px);
 }
 main.spectator {
   display: grid;
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1.35fr) minmax(320px, 460px);
   gap: 12px; padding: 12px; padding-bottom: calc(12px + var(--safe));
   height: calc(100dvh - 64px);
@@ -81,7 +87,9 @@ canvas.map.dragging { cursor: grabbing; }
 }
 .team .mapwrap, .admin .mapwrap { min-height: 240px; }
 main.admin canvas.map { min-height: 220px; height: 36vh; border-radius: 12px; }
-.spectator .mapwrap { grid-column: 1; grid-row: 1; }
+.spectator .killfeed, .team .killfeed { grid-column: 1; grid-row: 1; }
+.spectator .mapwrap { grid-column: 1; grid-row: 2; }
+.team .mapwrap { grid-column: 1; grid-row: 2; }
 .spectator .mapwrap canvas { height: 100%; }
 
 .map-caption {
@@ -155,7 +163,7 @@ i.lg, .lg i {
 aside {
   display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto;
 }
-.spectator aside { grid-column: 2; grid-row: 1; }
+.spectator aside, .team aside { grid-column: 2; grid-row: 1 / span 2; }
 .card {
   background: var(--panel); border-radius: 10px; padding: 12px 14px;
   border: 1px solid var(--line);
@@ -217,13 +225,15 @@ body.spectator .clock {
 }
 .spectator .map-caption, body.team .map-caption { display: none; }
 .killfeed {
-  position: absolute; top: 10px; left: 10px; z-index: 3;
+  position: relative; top: auto; left: auto; z-index: 1;
   margin: 0; padding: 0; list-style: none;
   display: flex; flex-direction: column; gap: 4px;
-  max-width: min(420px, 48%);
-  pointer-events: none;
-  overflow: hidden;
-  clip-path: inset(0);
+  max-width: none; width: 100%;
+  max-height: 11.5em;
+  pointer-events: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  clip-path: none;
 }
 .killfeed .kf {
   display: flex; align-items: center; gap: 8px;
@@ -350,21 +360,21 @@ input {
   .killfeed {
     position: relative; top: auto; left: auto;
     max-width: none; width: 100%;
-    max-height: 9.5em; overflow: hidden;
-    clip-path: inset(0);
-    padding: 6px 8px 0; gap: 3px;
-    background: rgba(12, 12, 14, .9);
+    max-height: 12em; overflow-y: auto;
+    clip-path: none;
+    padding: 0 0 4px; gap: 3px;
+    background: transparent;
     border-radius: 0;
     text-shadow: none;
-    flex: none; z-index: 3;
-    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 16px), transparent);
-    mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 16px), transparent);
+    flex: none; z-index: 1;
+    -webkit-mask-image: none;
+    mask-image: none;
   }
   .killfeed .kf {
     font-size: 12px; padding: 3px 8px;
     background: rgba(22, 22, 24, .92);
   }
-  .killfeed .kf.fresh { animation: kf-in-clip .28s ease-out; }
+  .killfeed .kf.fresh { animation: kf-in .32s ease-out; }
   @keyframes kf-in-clip {
     from { opacity: 0; }
     to { opacity: 1; }

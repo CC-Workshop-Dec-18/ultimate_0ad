@@ -9,6 +9,8 @@ from web.deaths import (
     book_to_json,
     counts_of,
     kills_from_counts,
+    kills_from_events,
+    match_id_of,
     new_sim,
     overlay_stats,
     sim_t,
@@ -74,7 +76,7 @@ def test_first_snapshot_is_not_a_death():
     assert len(book.living) == 3
 
 
-def test_vanished_units_are_lost_and_nearest_enemy_killed():
+def test_vanished_units_are_lost_without_guessing_killer():
     sparta_u = [_unit(i, 10 + i, 10) for i in range(1, 6)]
     gaul_u = [_unit(100 + i, 80, 80) for i in range(15)]
     start = [_team(1, "sparta", "Sparta", sparta_u), _team(2, "gaul", "Gaul", gaul_u)]
@@ -84,12 +86,16 @@ def test_vanished_units_are_lost_and_nearest_enemy_killed():
         _team(2, "gaul", "Gaul", gaul_u, state="won"),
     ]
     book = with_snapshot(book, end, "A")
-    sp = next(c for p, c in book.counts if p == 1)
-    ga = next(c for p, c in book.counts if p == 2)
+    sp = counts_of(book, 1)
+    ga = counts_of(book, 2)
     assert sp.lost == 5
     assert sp.killed == 0
-    assert ga.killed == 5
+    assert ga.killed == 0
     assert ga.lost == 0
+    assert all(ev.killer is None for ev in book.last_events)
+    lines = kills_from_events(book.last_events, end, 1)
+    assert lines
+    assert all("unknown" in k["text"].lower() for k in lines)
 
 
 def test_hp_zero_counts_once_then_vanish_does_not_double():
@@ -99,10 +105,11 @@ def test_hp_zero_counts_once_then_vanish_does_not_double():
     book = with_snapshot(book, b, "A")
     c = [_team(1, "sparta", "Sparta", []), _team(2, "gaul", "Gaul", [_unit(9, 9, 9)])]
     book = with_snapshot(book, c, "A")
-    sp = next(x for p, x in book.counts if p == 1)
-    ga = next(x for p, x in book.counts if p == 2)
+    sp = counts_of(book, 1)
+    ga = counts_of(book, 2)
     assert sp.lost == 1
-    assert ga.killed == 1
+    assert ga.killed == 0
+    assert all(ev.killer is None for ev in book.last_events)
 
 
 def test_new_match_resets_the_book():
@@ -169,7 +176,7 @@ def test_gaul_win_standings_count_real_deaths(settings):
     spec = spectator_state(store.full)
     gaul = next(s for s in spec.standings if s.team == "gaul")
     sparta = next(s for s in spec.standings if s.team == "sparta")
-    assert gaul.enemyUnitsKilled == 8
+    assert gaul.enemyUnitsKilled == 0
     assert gaul.unitsLost == 0
     assert gaul.pop == 15
     assert gaul.state == "won"
@@ -254,7 +261,7 @@ def test_kills_and_counts_persist_across_store_reload(settings):
     spec = spectator_state(fresh.full)
     gaul = next(s for s in spec.standings if s.team == "gaul")
     sparta = next(s for s in spec.standings if s.team == "sparta")
-    assert gaul.enemyUnitsKilled == 8
+    assert gaul.enemyUnitsKilled == 0
     assert sparta.unitsLost == 8
     assert spec.kills
     assert any("killed" in (k.text or "").lower() for k in spec.kills)
@@ -286,7 +293,8 @@ def test_store_rewind_drops_previous_match_tally(settings):
         )
     )
     spec = spectator_state(store.full)
-    assert next(s for s in spec.standings if s.team == "gaul").enemyUnitsKilled == 8
+    assert next(s for s in spec.standings if s.team == "gaul").enemyUnitsKilled == 0
+    assert next(s for s in spec.standings if s.team == "sparta").unitsLost == 8
     store.apply_snap(
         _snap(
             [
@@ -319,6 +327,11 @@ def test_missing_t_is_not_a_rewind():
     assert not new_sim("A", 687, "A", None)
     assert new_sim("A", 612, "A", 229)
     assert new_sim("A", 10, "B", 1)
+    assert match_id_of({"match": "A"}) == ""
+    assert match_id_of({"match_id": "run-9", "match": "A"}) == "run-9"
+    assert new_sim("deadbeef", 174, "A", 500, from_disk=True)
+    assert not new_sim("deadbeef", 40, "A", 40, from_disk=True)
+    assert not new_sim("A", 174, "A", 500)
 
 
 def test_clock_uses_sim_t_not_zero():
@@ -389,3 +402,80 @@ def test_spectator_clock_matches_feed_when_snap_omits_t(settings):
     assert spec.t == 686
     assert spec.feed
     assert spec.feed[0].t == 686
+
+
+def test_forward_clock_after_disk_load_drops_old_kills(settings):
+    """Persisted match A at t=174 must not leak into a new match at t=500."""
+    zero = {"enemyUnitsKilled": 0, "unitsLost": 0, "percentMapControlled": 0}
+    gaul_u = [_unit(200 + i, 90, 40 + i) for i in range(15)]
+    sparta_u = [_unit(10 + i, 20, 20 + i) for i in range(8)]
+    first = Store(settings)
+    first.apply_snap(
+        _snap(
+            [
+                _team(1, "sparta", "Sparta", sparta_u, pop=8, stats=zero),
+                _team(2, "gaul", "Gaul", gaul_u, pop=15, stats=zero),
+            ],
+            t=10,
+        )
+    )
+    first.apply_snap(
+        _snap(
+            [
+                _team(1, "sparta", "Sparta", [], pop=0, state="defeated", stats=zero),
+                _team(2, "gaul", "Gaul", gaul_u, pop=15, state="won", stats=zero),
+            ],
+            t=174,
+            kills=[{"t": 170, "killer": "gaul", "victim": "sparta", "text": "Gaul killed 8 Sparta soldiers"}],
+        )
+    )
+    assert first.deaths_path.exists()
+    assert any("Gaul killed" in (k.get("text") or "") for k in first._persisted_kills)
+
+    fresh = Store(settings)
+    fresh.apply_snap(
+        _snap(
+            [
+                _team(1, "sparta", "Sparta", [_unit(1, 20, 20)], pop=1, stats=zero),
+                _team(2, "gaul", "Gaul", [_unit(2, 90, 40)], pop=1, stats=zero),
+            ],
+            t=500,
+            kills=[],
+        )
+    )
+    spec = spectator_state(fresh.full)
+    assert not spec.kills
+    assert next(s for s in spec.standings if s.team == "sparta").unitsLost == 0
+    assert next(s for s in spec.standings if s.team == "gaul").enemyUnitsKilled == 0
+    assert not any("Gaul killed 8" in (k.text or "") for k in spec.kills)
+
+
+def test_runner_kill_is_not_duplicated_as_unknown(settings):
+    """Engine named the killer; vanished units must not add a second unknown line."""
+    zero = {"enemyUnitsKilled": 0, "unitsLost": 0, "percentMapControlled": 0}
+    store = Store(settings)
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "sparta", "Sparta", [_unit(1, 10, 10)], pop=1, stats=zero),
+                _team(2, "gaul", "Gaul", [_unit(10, 80, 80)], pop=1, stats=zero),
+            ],
+            t=1,
+        )
+    )
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "sparta", "Sparta", [], pop=0, stats=zero),
+                _team(2, "gaul", "Gaul", [_unit(10, 80, 80)], pop=1, stats=zero),
+            ],
+            t=2,
+            kills=[{"t": 2, "killer": "gaul", "victim": "sparta", "text": "Gaul killed 1 Sparta soldier"}],
+        )
+    )
+    spec = spectator_state(store.full)
+    texts = [k.text for k in spec.kills]
+    assert texts.count("Gaul killed 1 Sparta soldier") == 1
+    assert not any("unknown" in (t or "").lower() for t in texts)
+    ev_kills = [e.text for e in spec.feed if "killed" in (e.text or "").lower()]
+    assert ev_kills.count("Gaul killed 1 Sparta soldier") == 1

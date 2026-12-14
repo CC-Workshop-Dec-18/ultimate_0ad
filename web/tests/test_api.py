@@ -344,3 +344,18 @@ def test_spectator_rejects_sees_all_teams(client):
     assert (2, "bot") in sources
     st = client.get("/api/state", params={"key": spec}).json()
     assert st["rejects"]
+
+
+def test_team_api_state_and_logs_scope_events(client):
+    """Team keys must not receive rival-on-rival chronicle lines."""
+    sparta = _key(client, "sparta")
+    state = client.get("/api/state", params={"key": sparta}).json()
+    logs = client.get("/api/logs", params={"key": sparta}).json()
+    for body in (state, logs):
+        blob = json.dumps(body.get("events") or []).lower()
+        assert "persia wiped" not in blob
+        assert "rome razed" not in blob
+        assert "athenian" not in blob
+    spec = _key(client, role="spectator")
+    spec_blob = json.dumps(client.get("/api/state", params={"key": spec}).json().get("events") or []).lower()
+    assert "persia wiped" in spec_blob or "rome razed" in spec_blob

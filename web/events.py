@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from web.deaths import fix_soldier_plural, sim_t, soldiers_phrase
+from web.feed import team_may_see_feed
 from web.labels import labeled_role
 from web.rejects import collected_rejects, feed_item_for_reject
 
@@ -201,7 +202,8 @@ def with_snapshot(
     first = not book.unit_ids and not book.res
 
     have_kill = {e.text for e in book.events if e.kind == "kill"}
-    if death_events:
+    reported_kills = [k for k in (snap.get("kills") or []) if isinstance(k, Mapping) and k.get("text")]
+    if death_events and not reported_kills:
         grouped: dict[tuple[int | None, int], int] = {}
         for ev in death_events:
             key = (getattr(ev, "killer", None), getattr(ev, "victim", None))
@@ -209,7 +211,7 @@ def with_snapshot(
         for (killer, victim), n in grouped.items():
             kt = idx.get(killer) if killer is not None else None
             vt = idx.get(victim) if victim is not None else None
-            kn = _name(kt) if kt else "Someone"
+            kn = _name(kt) if kt else "unknown"
             vn = _name(vt) if vt else "a soldier"
             ks = _slug(kt) if kt else None
             vs = _slug(vt) if vt else None
@@ -223,7 +225,7 @@ def with_snapshot(
                 t=t,
                 team=ks,
                 player=killer,
-                data={"victim": vs or "", "n": n},
+                data={"victim": vs or "", "killer": ks or "unknown", "n": n},
                 step=step,
             )
             have_kill.add(text)
@@ -242,6 +244,7 @@ def with_snapshot(
             t=float(raw.get("t") or t),
             team=str(raw.get("killer") or raw.get("team") or "") or None,
             player=raw.get("player") if raw.get("player") is not None else None,
+            data={"victim": str(raw.get("victim") or ""), "killer": str(raw.get("killer") or raw.get("team") or "")},
             step=step,
         )
         have_kill.add(text)
@@ -419,18 +422,25 @@ def with_snapshot(
     )
 
 
-def events_for_player(events: tuple[ArenaEvent, ...] | list[ArenaEvent], player: int, slug: str) -> list[ArenaEvent]:
+def events_for_player(
+    events: tuple[ArenaEvent, ...] | list[ArenaEvent], player: int, slug: str, name: str = ""
+) -> list[ArenaEvent]:
+    """Own events plus public victory. Rival-on-rival fights stay off the team's log."""
     out: list[ArenaEvent] = []
     for e in events:
-        if e.kind in ("kill", "victory"):
-            out.append(e)
-            continue
-        if e.kind == "diplomacy":
-            other = dict(e.data).get("other")
-            if e.player == player or other == str(player):
-                out.append(e)
-            continue
-        if e.player == player or e.team == slug:
+        data = dict(e.data)
+        raw = {
+            "kind": e.kind,
+            "text": e.text,
+            "team": e.team,
+            "player": e.player,
+            "killer": data.get("killer") or e.team,
+            "victim": data.get("victim"),
+            "data": data,
+            "rejected": e.kind == "reject",
+            "source": data.get("source"),
+        }
+        if team_may_see_feed(raw, player, slug, name):
             out.append(e)
     return out
 

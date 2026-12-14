@@ -16,7 +16,9 @@ from web.deaths import (
     book_from_json,
     book_to_json,
     fix_soldier_plural,
+    is_placeholder_match,
     kills_from_counts,
+    match_id_of,
     merge_kills,
     new_sim,
     overlay_stats,
@@ -60,6 +62,7 @@ class Store:
         self.lock = asyncio.Lock()
         self.deaths_path = Path(getattr(settings, "deaths_path", None) or default_deaths_file())
         self._persisted_kills: list[dict[str, Any]] = []
+        self._deaths_from_disk = False
         self.deaths = self._load_deaths()
         self.chronicle = EventBook()
 
@@ -113,10 +116,11 @@ class Store:
         snap.pop("type", None)
         prev = self.full
         clock = snap_t(snap)
+        incoming_match = match_id_of(snap) or str(snap.get("match") or (prev or {}).get("match") or "")
         rewind = prev is not None and new_sim(
-            str(prev.get("match") or ""),
+            str(self.deaths.match or prev.get("match") or ""),
             parse_t((prev or {}).get("t")),
-            str(snap.get("match") or prev.get("match") or ""),
+            incoming_match,
             clock,
         )
         if clock > 0:
@@ -126,7 +130,12 @@ class Store:
         if rewind:
             self._persisted_kills = []
             self.chronicle = EventBook()
-        if prev and not rewind and str(snap.get("match") or prev.get("match") or "") == str(prev.get("match") or ""):
+        same_run = prev is not None and (
+            is_placeholder_match(incoming_match)
+            or is_placeholder_match(str(prev.get("match") or ""))
+            or incoming_match == str(prev.get("match") or "")
+        )
+        if prev and not rewind and same_run:
             if not snap.get("kills") and (prev.get("kills") or self._persisted_kills):
                 snap["kills"] = list(prev.get("kills") or self._persisted_kills)
             if not snap.get("rejects") and prev.get("rejects"):
@@ -248,9 +257,12 @@ class Store:
         try:
             raw = json.loads(path.read_text())
             self._persisted_kills = [dict(k) for k in (raw.get("kills") or [])]
-            return book_from_json(raw)
+            book = book_from_json(raw)
+            self._deaths_from_disk = bool(book.t or book.counts or book.dead_ids or self._persisted_kills)
+            return book
         except (OSError, json.JSONDecodeError, TypeError, ValueError):
             self._persisted_kills = []
+            self._deaths_from_disk = False
             return DeathBook()
 
     def _save_deaths(self) -> None:
@@ -270,9 +282,11 @@ class Store:
             return snap
         prev = self.deaths
         t = sim_t(snap)
-        match = str(snap.get("match") or "")
-        reset = new_sim(prev.match, prev.t, match, t)
-        self.deaths = with_snapshot(self.deaths, teams, match, t=t)
+        match = match_id_of(snap) or str(snap.get("match") or "")
+        from_disk = self._deaths_from_disk
+        reset = new_sim(prev.match, prev.t, match, t, from_disk=from_disk)
+        self.deaths = with_snapshot(self.deaths, teams, match, t=t, from_disk=from_disk)
+        self._deaths_from_disk = False
         if reset:
             self._persisted_kills = []
             self.chronicle = EventBook()

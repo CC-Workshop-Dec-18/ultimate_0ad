@@ -28,8 +28,13 @@
   g.setLive = (state) => {
     const el = $("live");
     if (!el) return;
-    el.className = "live " + state;
-    el.textContent = state === "live" ? "live" : state === "ended" ? "ended" : state === "reconnecting" ? "reconnecting" : "offline";
+    el.className = state ? "live " + state : "live";
+    el.textContent = state === "live" ? "live"
+      : state === "ended" ? "ended"
+      : state === "reconnecting" ? "reconnecting"
+      : state === "stale" ? "stale"
+      : state === "offline" ? "offline"
+      : "";
   };
   g.ready = () => { document.body.dataset.ready = "1"; };
 
@@ -252,14 +257,27 @@
   let wsOpened = false;
   let gen = 0;
   let timer = 0;
+  let staleTimer = 0;
   let lastSnap = null;
+  const STALE_MS = 4000;
 
   g.onArenaSnap = (fn) => { onSnap = fn; };
 
+  function armStale() {
+    if (staleTimer) clearTimeout(staleTimer);
+    staleTimer = setTimeout(() => {
+      staleTimer = 0;
+      if (!haveSnap || g.matchEnded(lastSnap)) return;
+      setLive("stale");
+    }, STALE_MS);
+  }
+
   function paintConn(fallback) {
-    if (g.matchEnded(lastSnap)) setLive("ended");
-    else if (fallback === "reconnecting") setLive("reconnecting");
-    else setLive("live");
+    if (g.matchEnded(lastSnap)) { setLive("ended"); return; }
+    if (fallback === "reconnecting") { setLive("reconnecting"); return; }
+    if (fallback === "stale") { setLive("stale"); return; }
+    if (!haveSnap) { setLive(""); return; }
+    setLive("live");
   }
 
   function applySnap(d) {
@@ -268,6 +286,7 @@
     d._at = performance.now();
     lastSnap = d;
     paintConn("live");
+    armStale();
     onSnap(d);
   }
 
@@ -293,7 +312,7 @@
       if (my !== gen) return;
       wsOpened = true;
       delay = 400;
-      paintConn("live");
+      if (haveSnap) paintConn("live");
     };
     ws.onmessage = (m) => {
       if (my !== gen) return;

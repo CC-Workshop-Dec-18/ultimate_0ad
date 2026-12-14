@@ -86,11 +86,12 @@ def test_killfeed_is_stacked_rare_events_not_a_marquee():
     assert "paintKillfeed" in js
     assert "mine" in fn
     assert ".killfeed" in css
-    assert "position: absolute" in css
+    assert "position: relative" in css.split(".killfeed {", 1)[1].split(".killfeed .kf", 1)[0]
     assert "@media (max-width: 900px)" in css
-    assert "clip-path: inset(0)" in css
-    assert "mask-image: linear-gradient(to bottom" in css
-    assert css.index(".killfeed {") < css.index("position: relative; top: auto; left: auto")
+    assert "clip-path: none" in css.split(".killfeed {", 1)[1]
+    assert "mask-image: linear-gradient(to bottom" not in css.split(".killfeed {", 1)[1].split("@media (max-width: 900px)", 1)[0]
+    kf_mobile = css.split("@media (max-width: 900px)", 1)[1].split(".killfeed {", 1)[1].split(".killfeed .kf", 1)[0]
+    assert "mask-image: none" in kf_mobile or "mask-image:" not in kf_mobile
     assert "Feed, all teams" not in html
     assert "<h2>History</h2>" in html
     assert "<h2>History</h2>" in team_html
@@ -171,7 +172,9 @@ def test_spectator_ticker_state_has_kills_from_deaths_not_empty_kills(settings):
     spec = spectator_state(store.full)
     assert spec.kills
     gaul = next(s for s in spec.standings if s.team == "gaul")
-    assert gaul.enemyUnitsKilled == 4
+    assert gaul.enemyUnitsKilled == 0
+    sparta = next(s for s in spec.standings if s.team == "sparta")
+    assert sparta.unitsLost == 4
     texts = [k.text for k in spec.kills]
     assert any("killed" in t.lower() for t in texts)
     feed_texts = [e.text for e in spec.feed]
@@ -246,6 +249,46 @@ def test_live_badge_stays_live_after_state_paint():
         html = (ROOT / "templates" / name).read_text()
         assert "CONNECTING" not in html
         assert "connecting" not in html.lower()
+
+
+def test_live_badge_waits_for_snapshot_and_goes_stale():
+    js = (ROOT / "static/js/common.js").read_text()
+    css = (ROOT / "static/css/arena.css").read_text()
+    onopen = js.split("ws.onopen = ()", 1)[1].split("ws.onmessage", 1)[0]
+    assert "if (haveSnap) paintConn(\"live\")" in onopen
+    assert "paintConn(\"live\")" not in onopen.split("if (haveSnap)", 1)[0]
+    paint = js.split("function paintConn", 1)[1].split("function applySnap", 1)[0]
+    assert "!haveSnap" in paint
+    assert '"stale"' in paint or "stale" in paint
+    apply = js.split("function applySnap(d)", 1)[1].split("async function pullState", 1)[0]
+    assert "armStale" in apply
+    assert "function armStale" in js
+    assert "STALE_MS" in js.split("function armStale", 1)[1].split("function paintConn", 1)[0]
+    assert "const STALE_MS = 4000" in js
+    assert ".live.stale" in css
+    assert 'state === "stale" ? "stale"' in js
+
+
+def test_map_inertia_killfeed_and_label_declutter():
+    spec = (ROOT / "templates/spectator.html").read_text()
+    team = (ROOT / "templates/team.html").read_text()
+    css = (ROOT / "static/css/arena.css").read_text()
+    js = (ROOT / "static/js/minimap.js").read_text()
+    for html in (spec, team):
+        wrap = html.split('class="mapwrap"', 1)[1].split("</div>", 1)[0]
+        assert "killfeed" not in wrap
+        assert html.index('id="killfeed"') < html.index('class="mapwrap"')
+    kf = css.split(".killfeed {", 1)[1].split(".killfeed .kf", 1)[0]
+    assert "position: relative" in kf
+    assert "overflow-y: auto" in kf
+    mobile = css.split("@media (max-width: 900px)", 1)[1]
+    mobile_kf = mobile.split(".killfeed {", 1)[1].split(".killfeed .kf", 1)[0]
+    assert "mask-image: none" in mobile_kf or "mask-image:" not in mobile_kf
+    assert "mode === \"fling\"" in js
+    assert "vx" in js.split("mode === \"fling\"", 1)[1].split("function targetZoomOf", 1)[0] or "a.vx" in js
+    show = js.split("function showPersonLabel", 1)[1].split("function labelY", 1)[0]
+    assert "4.2" in show
+    assert "2.6" in show
 
 
 def test_team_state_includes_kills_and_events(settings):
@@ -324,13 +367,14 @@ def test_deathbook_appends_kill_lines_matching_standings(settings):
     spec = spectator_state(store.full)
     gaul = next(s for s in spec.standings if s.team == "gaul")
     sparta = next(s for s in spec.standings if s.team == "sparta")
-    assert gaul.enemyUnitsKilled == 3
+    assert gaul.enemyUnitsKilled == 0
     assert sparta.unitsLost == 3
     assert spec.kills
     kill_texts = [k.text.lower() for k in spec.kills]
     assert any("killed" in t and "sparta" in t for t in kill_texts)
+    assert any("unknown" in t for t in kill_texts)
     feed_texts = [e.text.lower() for e in spec.feed]
     assert any(t in feed_texts for t in kill_texts)
     assert len(spec.feed) == len({e.text for e in spec.feed})
-    team = team_state(store.full, 2)
+    team = team_state(store.full, 1)
     assert any("killed" in k.text.lower() for k in team.kills)
