@@ -1,0 +1,43 @@
+# Civ metadata for the 7 attendee teams plus Mason's meta team.
+# GitHub logins for invites live in roster.yaml (source of truth).
+
+[[teams]]
+slug = "rome"
+name = "Rome"
+civ = "rome"
+
+[[teams]]
+slug = "athen"
+name = "Athens"
+civ = "athen"
+
+[[teams]]
+slug = "brit"
+name = "Britons"
+civ = "brit"
+
+[[teams]]
+slug = "gaul"
+name = "Gauls"
+civ = "gaul"
+
+[[teams]]
+slug = "pers"
+name = "Persians"
+civ = "pers"
+
+[[teams]]
+slug = "cart"
+name = "Carthage"
+civ = "cart"
+
+[[teams]]
+slug = "maur"
+name = "Mauryas"
+civ = "maur"
+
+[[teams]]
+slug = "mason"
+name = "Mason (meta)"
+civ = "rome"
+meta = true

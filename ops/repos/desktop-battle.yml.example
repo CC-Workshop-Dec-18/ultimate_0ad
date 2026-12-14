@@ -1,0 +1,30 @@
+# OPTIONAL desktop check — not required for WS8, not installed under
+# .github/workflows/. Copy to .github/workflows/ only after a self-hosted
+# runner exists on Mason's GPU desktop (behind Tailscale).
+#
+# A 60-second windowed battle against starter_economy. Needs 0 A.D. R28,
+# xvfb or a real display, and the WS2 runner. GitHub-hosted `check` never
+# runs this.
+#
+# name: desktop-battle
+# on:
+#   workflow_dispatch:
+#   pull_request:
+#     types: [labeled]
+# jobs:
+#   battle:
+#     if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'desktop-battle')
+#     runs-on: [self-hosted, arena-desktop]
+#     timeout-minutes: 5
+#     steps:
+#       - uses: actions/checkout@v4
+#       - run: make battle-60s OPPONENT=starter_economy
+#         timeout-minutes: 2
+name: desktop-battle-example
+on:
+  workflow_dispatch:
+jobs:
+  documented-only:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Not a required check. See ops/repos/README.md."

@@ -1,0 +1,20 @@
+# Workshop roster: 7 attendee teams + Mason's meta team.
+# Fill GitHub usernames before `python3 ops/repos/setup.py create --apply`.
+# One team per login. Empty lists mean create the repo and invite no one yet.
+# Do not put tokens in this file.
+
+owner: mjveilleux
+template_repo: arena-team-template
+repo_prefix: arena-team-
+meta_slug: mason
+
+teams:
+  rome: []
+  athen: []
+  brit: []
+  gaul: []
+  pers: []
+  cart: []
+  maur: []
+  mason:
+    - mjveilleux

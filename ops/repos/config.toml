@@ -1,0 +1,37 @@
+# Optional private per-team repos (SPEC 5.1 / WS8).
+#
+# Main workshop path: keyed zip upload into league/active/<team>/ (WS9).
+# This flag is for the optional GitHub repos: members push to
+# arena-team-<slug>, then `setup.py pull` writes the same layout.
+# Shared-repo / fork+PR is rejected. Do not flip this in a drive-by PR.
+
+mode = "private_team_repos" # private_team_repos | monorepo
+
+[github]
+# Personal account (no org). GitHub Teams are unavailable.
+owner = "mjveilleux"
+org = ""
+arena_repo = "ultimate_0ad"
+template_repo = "arena-team-template"
+team_repo_prefix = "arena-team-"
+
+# Optional team repos: members push directly to main.
+# Do not apply a ruleset or auto-merge.
+skip_rulesets = true
+
+[ruleset]
+# Unused for the workshop (kept so the payload is still in git).
+name = "arena-protected-default"
+required_check = "check"
+required_approvals = 0
+require_code_owner_review = false
+require_last_push_approval = false
+require_extra_approval_for_unattributed_changes = false
+copilot_code_review = false
+
+[optional_desktop_battle]
+# Documented only. Not a required check in WS8.
+enabled = false
+duration_seconds = 60
+opponent = "starter_economy"
+workflow_example = "ops/repos/desktop-battle.yml.example"
