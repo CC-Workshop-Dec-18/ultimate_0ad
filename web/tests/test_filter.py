@@ -109,7 +109,9 @@ def test_ws2_factions_envelope_normalizes(settings):
             ],
         }
     )
-    view = st.view_for(settings.keys["demo-sparta"])
+    from web.keys import by_slug
+
+    view = st.view_for(by_slug(settings, "sparta"))
     assert view is not None
     assert view["me"]["team"] == "sparta"
     assert view["units"]

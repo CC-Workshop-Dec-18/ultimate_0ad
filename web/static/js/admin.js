@@ -69,14 +69,25 @@
 
   function qrs(s) {
     const origin = location.origin;
-    const cards = [{ label: "Spectator", href: origin + "/spectator/" + s.spectator_key, sub: "/spectator/…" }];
+    const cards = [{
+      label: "Spectator",
+      href: origin + "/spectator/" + s.spectator_key,
+      sub: "/spectator/" + s.spectator_key,
+      note: "projector secret · do not share"
+    }];
     (s.teams || []).forEach((t) => {
-      cards.push({ label: t.name, href: origin + "/t/" + t.key, sub: "/t/" + t.key });
+      cards.push({
+        label: t.name,
+        href: origin + "/t/" + t.key,
+        sub: "/t/" + t.key,
+        note: "private URL = password · do not share"
+      });
     });
     $("qrs").innerHTML = cards.map((c) =>
       `<div class="qr">
         <img alt="QR ${c.label}" src="/api/qr?data=${encodeURIComponent(c.href)}">
         <div><b>${c.label}</b></div>
+        <div class="note">${c.note}</div>
         <code>${c.sub}</code>
       </div>`
     ).join("");

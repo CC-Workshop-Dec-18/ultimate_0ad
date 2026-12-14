@@ -7,13 +7,13 @@ import logging
 import sys
 from pathlib import Path
 
-# Allow `python web/__main__.py` from the repo root or web/.
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from web.config import ADMIN_KEY, DEMO_TEAMS, SPECTATOR_KEY, Settings  # noqa: E402
 from web.app import create_app  # noqa: E402
+from web.config import Settings, default_keys_file, load_or_mint_keys  # noqa: E402
+from web.keys import by_role, mask  # noqa: E402
 
 
 def main() -> None:
@@ -27,6 +27,8 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     s = Settings()
+    keys_path = default_keys_file()
+    s.keys = load_or_mint_keys(keys_path)
     if args.host:
         s.web_host = args.host
     if args.port:
@@ -38,13 +40,18 @@ def main() -> None:
     if args.no_fake:
         s.fake_mode = "never"
 
+    spec = by_role(s, "spectator")
+    admin = by_role(s, "admin")
     print("Arena web")
     print(f"  http://{s.web_host}:{s.web_port}")
     print(f"  runner {s.runner_ws}  fake={s.fake_mode}")
-    print(f"  spectator  /spectator/{SPECTATOR_KEY.key}")
-    print(f"  admin      /admin/{ADMIN_KEY.key}")
-    for rec in DEMO_TEAMS:
-        print(f"  {rec.name:<10} /t/{rec.key}")
+    print(f"  keys file {keys_path}  (gitignored; URL is the password)")
+    print(f"  spectator  /spectator/{spec.key if spec else ''}")
+    print(f"  admin      /admin/{admin.key if admin else ''}")
+    for rec in s.keys.values():
+        if rec.role == "team":
+            print(f"  {rec.name:<10} /t/{rec.key}")
+    print(f"  (logs redact keys; printed once here. mask e.g. {mask(admin.key) if admin else '—'})")
 
     import uvicorn
 

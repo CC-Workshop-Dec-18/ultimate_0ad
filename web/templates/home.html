@@ -9,8 +9,12 @@
 <body>
   <div class="home card">
     <h1>Arena</h1>
-    <p>Use the private link on your team card. The projector uses the spectator key. Admin is a separate key.</p>
-    <p>No access: this index does not list keys.</p>
+    <p>Your team card has a private URL. That URL <b>is the password</b>. Scan the QR or paste the key here. Do not share it with other teams.</p>
+    <form action="/enter" method="get" class="btnrow" style="margin:16px 0">
+      <input name="key" type="text" autocomplete="off" spellcheck="false" placeholder="paste your private key" required>
+      <button type="submit" class="acc">Open my view</button>
+    </form>
+    <p>This page does not list teams, keys, or URLs. Spectator and admin each have their own secret.</p>
   </div>
 </body>
 </html>

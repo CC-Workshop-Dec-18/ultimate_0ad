@@ -3,12 +3,16 @@
 Team page, projector spectator, and admin stubs. FastAPI + WebSocket.
 Fog and rival numbers are stripped **on the server** before `/api/state` or `/ws`.
 
+Each team has a **high-entropy secret**. The private URL `/t/<key>` **is the password**.
+Rivals cannot guess it (`demo-sparta` and team slugs are rejected). A team key cannot
+open spectator/admin or another team's `/api/state`. Spectator and admin have their
+own secrets. The index does not list keys or team URLs.
+
 WS0 may not have landed yet; this folder is self-contained. The runner (WS2)
 publishes full snapshots on `ws://127.0.0.1:8100`. If nothing is listening there,
 this process starts a **fake publisher** on that port and subscribes to it.
 
-No public tunnels. HTTP binds `127.0.0.1:8000` by default. Demo keys below are
-obvious fakes, not production secrets. There is no GitHub or Linear poller.
+No public tunnels. HTTP binds `127.0.0.1:8000` by default. There is no GitHub or Linear poller.
 
 ## Run against fake snapshots
 
@@ -19,16 +23,9 @@ python3 -m pip install -r web/requirements.txt
 python3 -m web --fake
 ```
 
-Then open (same machine only):
-
-| Page | URL |
-|---|---|
-| Sparta (team) | http://127.0.0.1:8000/t/demo-sparta |
-| Gaul | http://127.0.0.1:8000/t/demo-gaul |
-| Spectator | http://127.0.0.1:8000/spectator/demo-spectator |
-| Admin | http://127.0.0.1:8000/admin/demo-admin |
-
-Other demo team keys: `demo-rome`, `demo-carthage`, `demo-persia`, `demo-athens`, `demo-britons`, `demo-mauryas`.
+Startup prints one private URL per team, plus spectator and admin. Keys are stored in
+`web/.local-keys.json` (gitignored) so QR cards stay valid across restarts. Scan the
+admin QR, or paste the key on http://127.0.0.1:8000/ (Open my view).
 
 `--fake` always starts the publisher on `127.0.0.1:8100`. The default
 (`ARENA_FAKE=auto`) starts it only when that port is free. `--no-fake` waits
@@ -40,7 +37,7 @@ python3 -m pytest web/tests -q    # filter + API tests, no 0 A.D. required
 ```
 
 Env: `ARENA_WEB_HOST`, `ARENA_WEB_PORT`, `ARENA_RUNNER_WS` (default
-`ws://127.0.0.1:8100`), `ARENA_FAKE=auto|always|never`.
+`ws://127.0.0.1:8100`), `ARENA_FAKE=auto|always|never`, `ARENA_KEYS_FILE`.
 
 ## Runner protocol (8100)
 

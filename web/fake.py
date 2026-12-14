@@ -16,7 +16,7 @@ from typing import Any
 import websockets
 from websockets.asyncio.server import ServerConnection, serve
 
-from web.config import DEMO_TEAMS, Settings
+from web.config import TEAM_DEFS, Settings
 from web.store import ControlBus
 
 KINDS_INF = ["swordsman", "spearman", "skirmisher"]
@@ -76,8 +76,8 @@ class FakeMatch:
         return out
 
     def _boot_teams(self) -> None:
-        n = len(DEMO_TEAMS)
-        for i, rec in enumerate(DEMO_TEAMS):
+        n = len(TEAM_DEFS)
+        for i, rec in enumerate(TEAM_DEFS):
             ang = (i / n) * math.tau - math.pi / 2
             cx = self.size * 0.5 + math.cos(ang) * self.size * 0.32
             cz = self.size * 0.5 + math.sin(ang) * self.size * 0.32
@@ -115,9 +115,9 @@ class FakeMatch:
                             "vz": self.rng.uniform(-4, 4),
                         }
                     )
-            ally = DEMO_TEAMS[(i + 1) % n].player if i % 4 == 0 else None
+            ally = TEAM_DEFS[(i + 1) % n].player if i % 4 == 0 else None
             diplomacy = {}
-            for other in DEMO_TEAMS:
+            for other in TEAM_DEFS:
                 if other.player == rec.player:
                     continue
                 if ally and other.player == ally:

@@ -207,6 +207,6 @@ class AdminState(BaseModel):
     paused: bool = False
     teams: list[AdminTeam]
     spectator_key: str
-    spectator_path: str = "/spectator/demo-spectator"
+    spectator_path: str = ""
     feed: list[FeedItem] = Field(default_factory=list)
     map: MapInfo | None = None

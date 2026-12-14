@@ -1,24 +1,70 @@
 from __future__ import annotations
 
-from web.config import ADMIN_KEY, DEMO_TEAMS, SPECTATOR_KEY
+import json
+
+from web.config import MIN_KEY_LEN, secret_ok
+from web.keys import by_role, by_slug
 
 
-SPARTA = DEMO_TEAMS[0].key
-GAUL = DEMO_TEAMS[1].key
+def _key(client, slug: str | None = None, role: str = "team") -> str:
+    s = client.app.state.settings
+    rec = by_slug(s, slug) if slug else by_role(s, role)
+    assert rec is not None
+    return rec.key
 
 
 def test_pages_ok(client):
-    assert client.get(f"/t/{SPARTA}").status_code == 200
-    assert client.get(f"/spectator/{SPECTATOR_KEY.key}").status_code == 200
-    assert client.get(f"/admin/{ADMIN_KEY.key}").status_code == 200
+    sparta = _key(client, "sparta")
+    spec = _key(client, role="spectator")
+    admin = _key(client, role="admin")
+    assert client.get(f"/t/{sparta}").status_code == 200
+    assert client.get(f"/spectator/{spec}").status_code == 200
+    assert client.get(f"/admin/{admin}").status_code == 200
     assert client.get("/t/nope").status_code == 403
     assert client.get("/spectator/nope").status_code == 403
     assert client.get("/admin/nope").status_code == 403
     assert client.get("/").status_code == 200
 
 
+def test_guessable_keys_rejected(client):
+    for guess in ("demo-sparta", "sparta", "demo-admin", "demo-spectator", "admin"):
+        assert client.get(f"/t/{guess}").status_code == 403
+        assert client.get("/api/state", params={"key": guess}).status_code == 403
+        assert not secret_ok(guess)
+
+
+def test_keys_are_high_entropy(client):
+    for rec in client.app.state.settings.keys.values():
+        assert len(rec.key) >= MIN_KEY_LEN
+        assert secret_ok(rec.key)
+        assert not rec.key.startswith("demo-")
+
+
+def test_enter_redirects_to_role_url(client):
+    sparta = _key(client, "sparta")
+    r = client.get("/enter", params={"key": sparta}, follow_redirects=False)
+    assert r.status_code == 303
+    assert r.headers["location"] == f"/t/{sparta}"
+    spec = _key(client, role="spectator")
+    r = client.get("/enter", params={"key": spec}, follow_redirects=False)
+    assert r.headers["location"] == f"/spectator/{spec}"
+    assert client.get("/enter", params={"key": "demo-sparta"}).status_code == 403
+
+
+def test_team_cannot_open_other_roles(client):
+    sparta = _key(client, "sparta")
+    spec = _key(client, role="spectator")
+    admin = _key(client, role="admin")
+    assert client.get(f"/spectator/{sparta}").status_code == 403
+    assert client.get(f"/admin/{sparta}").status_code == 403
+    assert client.get(f"/t/{spec}").status_code == 403
+    assert client.get(f"/t/{admin}").status_code == 403
+
+
 def test_api_state_team_is_filtered(client):
-    r = client.get("/api/state", params={"key": SPARTA})
+    sparta = _key(client, "sparta")
+    gaul = _key(client, "gaul")
+    r = client.get("/api/state", params={"key": sparta})
     assert r.status_code == 200
     body = r.json()
     assert body["me"]["team"] == "sparta"
@@ -29,12 +75,33 @@ def test_api_state_team_is_filtered(client):
         assert row["pop"] is None
         assert row["military"] is None
     assert "visibility" not in body
-    # Gaul food from the fake match must not appear as a leaked number on this page
-    # (scoreboard hides it; resources are only `me.res`).
-    assert "res" in body["me"]
-    gaul = client.get("/api/state", params={"key": GAUL}).json()
-    assert gaul["me"]["team"] == "gaul"
-    assert gaul["me"]["res"]["food"] != body["me"]["res"]["food"] or True
+    gaul_body = client.get("/api/state", params={"key": gaul}).json()
+    assert gaul_body["me"]["team"] == "gaul"
+    assert gaul_body["me"]["player"] == 2
+
+
+def test_team_cannot_fetch_rival_state(client):
+    sparta = _key(client, "sparta")
+    gaul = _key(client, "gaul")
+    body = client.get("/api/state", params={"key": sparta}).json()
+    assert body["role"] == "team"
+    assert body["me"]["team"] == "sparta"
+    dumped = json.dumps(body)
+    assert gaul not in dumped
+    assert _key(client, role="spectator") not in dumped
+    assert _key(client, role="admin") not in dumped
+    html = client.get(f"/t/{sparta}").text
+    assert gaul not in html
+    assert "/t/" + _key(client, "rome") not in html
+
+
+def test_spectator_state_has_no_team_keys(client):
+    spec = _key(client, role="spectator")
+    body = json.dumps(client.get("/api/state", params={"key": spec}).json())
+    s = client.app.state.settings
+    for rec in s.keys.values():
+        if rec.role != "spectator":
+            assert rec.key not in body
 
 
 def test_api_state_unknown_key(client):
@@ -42,7 +109,8 @@ def test_api_state_unknown_key(client):
 
 
 def test_spectator_has_all_teams(client):
-    r = client.get("/api/state", params={"key": SPECTATOR_KEY.key})
+    spec = _key(client, role="spectator")
+    r = client.get("/api/state", params={"key": spec})
     assert r.status_code == 200
     body = r.json()
     assert body["role"] == "spectator"
@@ -52,46 +120,54 @@ def test_spectator_has_all_teams(client):
 
 
 def test_admin_has_keys_and_qr(client):
-    r = client.get("/api/state", params={"key": ADMIN_KEY.key})
+    admin = _key(client, role="admin")
+    sparta = _key(client, "sparta")
+    r = client.get("/api/state", params={"key": admin})
     assert r.status_code == 200
     body = r.json()
     assert body["role"] == "admin"
-    assert body["teams"][0]["key"].startswith("demo-")
-    qr = client.get("/api/qr", params={"data": "http://127.0.0.1:8000/t/demo-sparta"})
+    assert secret_ok(body["teams"][0]["key"])
+    assert body["teams"][0]["key"] == sparta
+    qr = client.get("/api/qr", params={"data": f"http://127.0.0.1:8000/t/{sparta}"})
     assert qr.status_code == 200
     assert b"<svg" in qr.content
     assert client.get("/api/qr", params={"data": "x" * 600}).status_code == 400
 
 
 def test_admin_actions_need_admin_key(client):
-    assert client.post("/api/admin/action/pause", params={"key": SPARTA}).status_code == 403
-    r = client.post("/api/admin/action/pause", params={"key": ADMIN_KEY.key})
+    sparta = _key(client, "sparta")
+    admin = _key(client, role="admin")
+    assert client.post("/api/admin/action/pause", params={"key": sparta}).status_code == 403
+    r = client.post("/api/admin/action/pause", params={"key": admin})
     assert r.status_code == 200
     assert r.json()["stub"] is True
-    st = client.get("/api/state", params={"key": ADMIN_KEY.key}).json()
+    st = client.get("/api/state", params={"key": admin}).json()
     assert st["paused"] is True
-    client.post("/api/admin/action/resume", params={"key": ADMIN_KEY.key})
+    client.post("/api/admin/action/resume", params={"key": admin})
 
 
 def test_admin_add_member(client):
+    admin = _key(client, role="admin")
     r = client.post(
         "/api/admin/member",
-        params={"key": ADMIN_KEY.key, "player": 1, "name": "Ada", "github_login": "ada"},
+        params={"key": admin, "player": 1, "name": "Ada", "github_login": "ada"},
     )
     assert r.status_code == 200
-    st = client.get("/api/state", params={"key": ADMIN_KEY.key}).json()
+    st = client.get("/api/state", params={"key": admin}).json()
     names = [m["name"] for m in st["teams"][0]["members"]]
     assert "Ada" in names
 
 
 def test_websocket_sends_filtered_snap(client):
-    with client.websocket_connect(f"/ws?key={SPARTA}") as ws:
+    sparta = _key(client, "sparta")
+    with client.websocket_connect(f"/ws?key={sparta}") as ws:
         msg = ws.receive_json()
         assert msg["type"] == "snap"
         assert msg["role"] == "team"
         assert msg["me"]["team"] == "sparta"
         hidden = [r for r in msg["scoreboard"] if r["hidden"]]
         assert hidden and hidden[0]["pop"] is None
+        assert _key(client, "gaul") not in json.dumps(msg)
 
 
 def test_websocket_rejects_bad_key(client):

@@ -9,13 +9,13 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from web.config import Settings
 from web.fake import FakePublisher, port_open
 from web.ingest import ingest_loop
-from web.keys import lookup
+from web.keys import RedactKeysFilter, lookup
 from web.qr import svg_response
 from web.store import Store
 
@@ -66,6 +66,8 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
     app = FastAPI(title="Arena web", lifespan=lifespan)
     app.state.store = store
     app.state.settings = settings
+    logging.getLogger("uvicorn.access").addFilter(RedactKeysFilter())
+    logging.getLogger("arena.web").addFilter(RedactKeysFilter())
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
@@ -75,6 +77,17 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
     @app.get("/")
     async def root():
         return page("home.html")
+
+    @app.get("/enter")
+    async def enter(key: str = ""):
+        rec = lookup(settings, key.strip())
+        if rec is None:
+            return page("denied.html", 403)
+        if rec.role == "team":
+            return RedirectResponse(url=f"/t/{rec.key}", status_code=303)
+        if rec.role == "spectator":
+            return RedirectResponse(url=f"/spectator/{rec.key}", status_code=303)
+        return RedirectResponse(url=f"/admin/{rec.key}", status_code=303)
 
     @app.get("/t/{key}")
     async def team_page(key: str):
