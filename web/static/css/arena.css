@@ -221,8 +221,10 @@ body.spectator .clock {
 }
 #ticker-track {
   display: flex; gap: 40px; white-space: nowrap; padding: 0 20px;
-  animation: ticker 28s linear infinite;
   font-size: 18px; font-weight: 650;
+}
+#ticker-track.loop {
+  animation: ticker 28s linear infinite;
 }
 #ticker-track span { color: var(--acc); }
 @keyframes ticker {

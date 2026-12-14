@@ -158,6 +158,32 @@ def test_zoom_does_not_depend_on_units():
     assert a == b
 
 
+def test_button_zoom_pins_cursor_or_visible_unit_not_centre():
+    from web.iso import button_zoom_point
+
+    assert button_zoom_point(960, 720, (80, 400), [(80, 400)]) == (80.0, 400.0)
+    sx, sy = button_zoom_point(960, 720, None, [(40, 360)])
+    assert sx == pytest.approx(40.0)
+    assert sy == pytest.approx(360.0)
+    assert (sx, sy) != (480.0, 360.0)
+    cx, cy = button_zoom_point(800, 600, None, [])
+    assert cx == pytest.approx(400.0)
+    assert cy == pytest.approx(300.0)
+
+
+def test_clamp_label_stays_inside_mobile_canvas():
+    from web.iso import clamp_label
+
+    x, y = clamp_label(8, 12, 120, 13, 390, 280, pad=8)
+    assert x - 60 >= 8 - 1e-6
+    assert x + 60 <= 390 - 8 + 1e-6
+    assert y >= 8 + 13 - 1e-6
+    assert y <= 280 - 8 + 1e-6
+    x2, y2 = clamp_label(380, 4, 90, 12, 390, 280, pad=8)
+    assert x2 + 45 <= 390 - 8 + 1e-6
+    assert y2 >= 20 - 1e-6
+
+
 def test_vision_ellipse_scales_with_fit():
     small = fitted_iso(IsoView(320, 400, 300))
     big = fitted_iso(IsoView(320, 800, 600))

@@ -2,7 +2,16 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from web.deaths import DeathBook, DeathCounts, book_from_json, book_to_json, counts_of, overlay_stats, with_snapshot
+from web.deaths import (
+    DeathBook,
+    DeathCounts,
+    book_from_json,
+    book_to_json,
+    counts_of,
+    kills_from_counts,
+    overlay_stats,
+    with_snapshot,
+)
 from web.filter import spectator_state
 from web.store import Store
 
@@ -155,6 +164,17 @@ def test_gaul_win_standings_count_real_deaths(settings):
     assert "Gaul wins" in [e.text for e in spec.feed]
     assert spec.kills
     assert any("killed" in (k.text or "").lower() for k in spec.kills)
+    assert any("killed" in (e.text or "").lower() for e in spec.feed)
+
+
+def test_kills_from_counts_fill_feed_when_log_empty():
+    teams = [
+        _team(1, "sparta", "Sparta", []),
+        _team(2, "gaul", "Gaul", [_unit(10, 80, 80)]),
+    ]
+    book = DeathBook(match="A", counts=((2, DeathCounts(killed=29, lost=16)), (1, DeathCounts(killed=0, lost=29))))
+    lines = kills_from_counts(book, teams, 90)
+    assert any("29" in k["text"] and "Gaul" in k["text"] for k in lines)
 
 
 def test_kill_log_is_lower_bound_when_we_missed_the_units(settings):

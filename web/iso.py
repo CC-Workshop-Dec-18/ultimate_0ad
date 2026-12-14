@@ -151,6 +151,50 @@ def pan_cam(
     return clamp_cam(IsoCam(cam.zoom, fx, fz), base.map_size)
 
 
+def button_zoom_point(
+    width: float,
+    height: float,
+    cursor: tuple[float, float] | None,
+    units: list[tuple[float, float]] | tuple[tuple[float, float], ...] | None,
+) -> tuple[float, float]:
+    """Screen point +/- should pin. Cursor if it is on the map; else visible units."""
+    w = float(width)
+    h = float(height)
+    if cursor is not None:
+        sx, sy = float(cursor[0]), float(cursor[1])
+        if 0.0 <= sx <= w and 0.0 <= sy <= h:
+            return (sx, sy)
+    pts = [(float(x), float(y)) for x, y in (units or [])]
+    visible = [(x, y) for x, y in pts if -4.0 <= x <= w + 4.0 and -4.0 <= y <= h + 4.0]
+    if visible:
+        return (sum(p[0] for p in visible) / len(visible), sum(p[1] for p in visible) / len(visible))
+    if pts:
+        cx, cy = w / 2.0, h / 2.0
+        return min(pts, key=lambda p: (p[0] - cx) ** 2 + (p[1] - cy) ** 2)
+    return (w / 2.0, h / 2.0)
+
+
+def clamp_label(
+    sx: float,
+    sy: float,
+    text_w: float,
+    font: float,
+    width: float,
+    height: float,
+    pad: float = 8.0,
+) -> tuple[float, float]:
+    """Keep a centered label fully inside the canvas."""
+    w = float(width)
+    h = float(height)
+    half = max(1.0, float(text_w) / 2.0)
+    pad = float(pad)
+    x = min(w - pad - half, max(pad + half, float(sx)))
+    if w < pad * 2.0 + float(text_w):
+        x = w / 2.0
+    y = min(h - pad, max(pad + float(font), float(sy)))
+    return (x, y)
+
+
 def zoom_toward(
     base: IsoFit,
     cam: IsoCam,

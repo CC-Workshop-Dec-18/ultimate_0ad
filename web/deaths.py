@@ -268,6 +268,35 @@ def kills_from_events(
     return out
 
 
+def kills_from_counts(
+    book: DeathBook,
+    teams: list[Mapping[str, Any]],
+    t: float,
+) -> list[dict[str, Any]]:
+    """Feed lines from the tally when the kill log was empty (late join / missed snaps)."""
+    names: dict[int, tuple[str, str]] = {}
+    for team in teams:
+        try:
+            pid = int(team["player"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        names[pid] = (str(team.get("team") or ""), str(team.get("name") or team.get("team") or "Unknown"))
+    out: list[dict[str, Any]] = []
+    for pid, c in book.counts:
+        if c.killed <= 0:
+            continue
+        ks, kn = names.get(pid, ("", "Someone"))
+        out.append(
+            {
+                "t": t,
+                "killer": ks,
+                "victim": "",
+                "text": f"{kn} killed {c.killed}",
+            }
+        )
+    return out
+
+
 def merge_kills(
     existing: list[Mapping[str, Any]] | None,
     events: tuple[DeathEvent, ...] | list[DeathEvent],

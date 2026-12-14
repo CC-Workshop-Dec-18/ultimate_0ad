@@ -37,39 +37,62 @@
   }
 
   let tickerKey = "";
+  function uniqueTexts(list) {
+    const out = [];
+    const seen = new Set();
+    for (const raw of list) {
+      const t = String(raw || "").trim();
+      if (!t || seen.has(t)) continue;
+      seen.add(t);
+      out.push(t);
+    }
+    return out;
+  }
   function tickerLines(s) {
-    const kills = s.kills || [];
-    if (kills.length) return kills.map((k) => k.text).filter(Boolean);
+    const kills = uniqueTexts((s.kills || []).map((k) => k.text));
+    if (kills.length) return kills;
     const tallied = (s.standings || []).filter((r) => (r.enemyUnitsKilled || 0) > 0);
-    if (tallied.length) return tallied.map((r) => r.name + " " + r.enemyUnitsKilled + " killed");
+    if (tallied.length) return uniqueTexts(tallied.map((r) => r.name + " " + r.enemyUnitsKilled + " killed"));
     const feed = (s.feed || []).concat(s.events || []);
-    const blood = feed.filter((e) => e.kind === "kill").map((e) => e.text).filter(Boolean);
+    const blood = uniqueTexts(feed.filter((e) => e.kind === "kill").map((e) => e.text));
     if (blood.length) return blood;
-    const wins = feed.filter((e) => e.kind === "victory").map((e) => e.text).filter(Boolean);
-    if (wins.length) return wins;
+    const wins = uniqueTexts(feed.filter((e) => e.kind === "victory").map((e) => e.text));
+    if (wins.length) return wins.slice(0, 1);
     const winner = (s.standings || []).find((r) => r.state === "won");
     if (winner) return [winner.name + " wins"];
     if ((s.status || "") === "ended") return ["match over"];
     const anyDeath = (s.standings || []).some((r) => (r.enemyUnitsKilled || 0) > 0 || (r.unitsLost || 0) > 0);
     if (!anyDeath) return ["waiting for first blood"];
     const lost = (s.standings || []).filter((r) => (r.unitsLost || 0) > 0);
-    if (lost.length) return lost.map((r) => r.name + " " + r.unitsLost + " lost");
+    if (lost.length) return uniqueTexts(lost.map((r) => r.name + " " + r.unitsLost + " lost"));
     return [];
   }
   function ticker(s) {
     const lines = tickerLines(s);
     const el = $("ticker");
+    const track = $("ticker-track");
     const key = lines.join("|");
     if (key === tickerKey) return;
     tickerKey = key;
     if (!lines.length) {
-      $("ticker-track").innerHTML = "";
+      if (track) track.innerHTML = "";
+      if (track) track.classList.remove("loop");
       if (el) el.hidden = true;
       return;
     }
     if (el) el.hidden = false;
     const bits = lines.map((t) => `<span>${esc(t)}</span>`);
-    $("ticker-track").innerHTML = bits.concat(bits).join(" · ");
+    if (lines.length >= 3) {
+      if (track) {
+        track.classList.add("loop");
+        track.innerHTML = bits.concat(bits).join(" · ");
+      }
+    } else {
+      if (track) {
+        track.classList.remove("loop");
+        track.innerHTML = bits.join(" · ");
+      }
+    }
   }
 
   let feedKey = "";

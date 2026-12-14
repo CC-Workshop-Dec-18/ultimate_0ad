@@ -71,6 +71,10 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
     logging.getLogger("uvicorn.access").addFilter(RedactKeysFilter())
     logging.getLogger("arena.web").addFilter(RedactKeysFilter())
 
+    @app.get("/favicon.ico")
+    async def favicon():
+        return FileResponse(STATIC / "favicon.svg", media_type="image/svg+xml")
+
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     def page(name: str, status_code: int = 200) -> FileResponse:

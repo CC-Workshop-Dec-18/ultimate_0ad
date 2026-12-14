@@ -99,6 +99,37 @@
     return g.clampCam({ zoom: cam.zoom, focus_x: focus[0], focus_z: focus[1] }, base.map_size);
   };
 
+  g.buttonZoomPoint = function buttonZoomPoint(width, height, cursor, units) {
+    if (cursor && cursor.length >= 2) {
+      const sx = cursor[0], sy = cursor[1];
+      if (sx >= 0 && sx <= width && sy >= 0 && sy <= height) return [sx, sy];
+    }
+    const pts = (units || []).map((p) => [p[0], p[1]]);
+    const vis = pts.filter((p) => p[0] >= -4 && p[0] <= width + 4 && p[1] >= -4 && p[1] <= height + 4);
+    if (vis.length) {
+      return [vis.reduce((s, p) => s + p[0], 0) / vis.length, vis.reduce((s, p) => s + p[1], 0) / vis.length];
+    }
+    if (pts.length) {
+      const cx = width / 2, cy = height / 2;
+      let best = pts[0], bestD = Infinity;
+      for (const p of pts) {
+        const d = (p[0] - cx) * (p[0] - cx) + (p[1] - cy) * (p[1] - cy);
+        if (d < bestD) { bestD = d; best = p; }
+      }
+      return best;
+    }
+    return [width / 2, height / 2];
+  };
+
+  g.clampLabel = function clampLabel(sx, sy, textW, font, width, height, pad) {
+    pad = pad == null ? 8 : pad;
+    const half = Math.max(1, textW / 2);
+    let x = Math.min(width - pad - half, Math.max(pad + half, sx));
+    if (width < pad * 2 + textW) x = width / 2;
+    const y = Math.min(height - pad, Math.max(pad + font, sy));
+    return [x, y];
+  };
+
   g.zoomToward = function zoomToward(base, cam, width, height, sx, sy, targetZoom, t) {
     t = Math.min(1, Math.max(0, t));
     const z0 = cam.zoom;

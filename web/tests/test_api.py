@@ -36,6 +36,21 @@ def test_pages_do_not_flash_connecting(client):
     assert "connecting" not in team.lower()
 
 
+def test_favicon_is_present(client):
+    from pathlib import Path
+
+    r = client.get("/favicon.ico")
+    assert r.status_code == 200
+    assert r.content
+    assert "svg" in (r.headers.get("content-type") or "").lower() or r.content[:20].strip().startswith(b"<svg")
+    spec = _key(client, role="spectator")
+    html = client.get(f"/spectator/{spec}").text
+    assert "/favicon.ico" in html
+    js = (Path(__file__).resolve().parents[1] / "static/js/minimap.js").read_text()
+    assert "buttonZoomPoint" in js
+    assert "clampLabel" in js
+
+
 def test_pages_ok(client):
     sparta = _key(client, "sparta")
     spec = _key(client, role="spectator")

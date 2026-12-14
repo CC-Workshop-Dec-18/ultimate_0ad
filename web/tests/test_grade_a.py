@@ -59,6 +59,20 @@ def test_ticker_prefers_standings_and_first_blood_only_when_no_deaths():
     assert 'if (!anyDeath) return ["waiting for first blood"]' in fn
     assert fn.index("kills.length") < fn.index("waiting for first blood")
     assert fn.index("tallied") < fn.index("waiting for first blood")
+    assert "uniqueTexts" in js
+    assert "wins.slice(0, 1)" in fn
+    ticker_fn = js.split("function ticker(s)", 1)[1].split("let feedKey", 1)[0]
+    assert "classList.add(\"loop\")" in ticker_fn
+    assert "lines.length >= 3" in ticker_fn
+
+
+def test_ticker_does_not_loop_a_single_victory():
+    js = (ROOT / "static/js/spectator.js").read_text()
+    ticker_fn = js.split("function ticker(s)", 1)[1].split("let feedKey", 1)[0]
+    assert "bits.concat(bits)" in ticker_fn
+    assert "lines.length >= 3" in ticker_fn
+    css = (ROOT / "static/css/arena.css").read_text()
+    assert "#ticker-track.loop" in css
 
 
 def test_spectator_ticker_state_has_kills_from_deaths_not_empty_kills(settings):
@@ -94,6 +108,7 @@ def test_spectator_ticker_state_has_kills_from_deaths_not_empty_kills(settings):
     assert any("killed" in t.lower() for t in texts)
     feed_texts = [e.text for e in spec.feed]
     assert any(t in feed_texts for t in texts)
+    assert any("killed" in t.lower() for t in feed_texts)
 
 
 def test_map_name_is_mainland_giant_never_slug_or_blank():

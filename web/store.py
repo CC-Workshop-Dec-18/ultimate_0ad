@@ -11,7 +11,15 @@ from fastapi import WebSocket
 
 from web.config import KeyRecord, Settings, default_deaths_file
 from web.control import overlay_control
-from web.deaths import DeathBook, book_from_json, book_to_json, merge_kills, overlay_stats, with_snapshot
+from web.deaths import (
+    DeathBook,
+    book_from_json,
+    book_to_json,
+    kills_from_counts,
+    merge_kills,
+    overlay_stats,
+    with_snapshot,
+)
 from web.events import EventBook, event_to_json, feed_from_events, with_snapshot as with_events
 from web.filter import admin_state, dump_admin, dump_spectator, dump_team, spectator_state, team_state
 from web.maps import map_name_of
@@ -243,6 +251,8 @@ class Store:
         t = float(out.get("t") or 0)
         incoming = list(out.get("kills") or self._persisted_kills)
         kills = merge_kills(incoming, self.deaths.last_events, out["teams"], t)
+        if not any(str(k.get("text") or "").strip() for k in kills):
+            kills = kills_from_counts(self.deaths, out["teams"], t)
         if kills:
             self._persisted_kills = kills[:40]
         else:

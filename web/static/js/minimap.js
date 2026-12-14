@@ -87,20 +87,25 @@
     return role === "civic" ? sy - h * 1.02 : sy - h * 0.78;
   }
 
-  function drawUnitLabel(cx, sx, sy, h, text, role) {
+  function drawUnitLabel(cx, sx, sy, h, text, role, canvasW, canvasH) {
     if (!text) return;
     const narrow = (typeof window !== "undefined" && window.innerWidth < 520);
     const fs = Math.max(narrow ? 10 : 11, Math.min(narrow ? 13 : 15, h * 0.26));
     cx.font = "650 " + fs + "px ui-sans-serif, system-ui, sans-serif";
     cx.textAlign = "center";
     cx.textBaseline = "bottom";
+    const tw = Math.max(36, cx.measureText(text).width);
     const ty = labelY(sy, h, role);
+    const pad = narrow ? 8 : 10;
+    const w = canvasW || (cx.canvas && cx.canvas.clientWidth) || 0;
+    const ht = canvasH || (cx.canvas && cx.canvas.clientHeight) || 0;
+    const pos = w && ht && g.clampLabel ? g.clampLabel(sx, ty, tw, fs, w, ht, pad) : [sx, ty];
     cx.lineJoin = "round";
     cx.lineWidth = Math.max(3.2, fs * 0.28);
     cx.strokeStyle = "rgba(10,12,8,0.88)";
-    cx.strokeText(text, sx, ty);
+    cx.strokeText(text, pos[0], pos[1]);
     cx.fillStyle = "#F6F1E4";
-    cx.fillText(text, sx, ty);
+    cx.fillText(text, pos[0], pos[1]);
   }
 
   function gridLayer(cx, fit, size, step, alpha) {
@@ -313,6 +318,7 @@
     let dragging = false;
     let lastTap = 0;
     let didGesture = false;
+    let lastMapPtr = null;
 
     function camNow() {
       return cams.get(cv);
@@ -328,11 +334,21 @@
       if (cam) cam.user = true;
     }
 
+    function rememberPtr(e) {
+      const [sx, sy] = localXY(cv, e);
+      lastMapPtr = { x: sx, y: sy, at: performance.now() };
+    }
+
+    cv.addEventListener("pointermove", (e) => {
+      if (!pointers.has(e.pointerId) && e.buttons === 0) rememberPtr(e);
+    });
+
     cv.addEventListener("wheel", (e) => {
       e.preventDefault();
       const cam = camNow();
       if (!cam) return;
       const [sx, sy, w, h] = localXY(cv, e);
+      lastMapPtr = { x: sx, y: sy, at: performance.now() };
       const base = baseNow();
       const pixelPinch = e.ctrlKey || e.metaKey;
       const mouseNotch = !pixelPinch && !e.deltaX && Math.abs(e.deltaY) >= 40;
@@ -351,6 +367,7 @@
 
     cv.addEventListener("pointerdown", (e) => {
       if (e.button != null && e.button !== 0) return;
+      rememberPtr(e);
       cv.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pointers.size === 2) {
@@ -438,6 +455,30 @@
     cv.addEventListener("gesturestart", (e) => e.preventDefault());
     cv.addEventListener("gesturechange", (e) => e.preventDefault());
 
+    function unitScreenPoints() {
+      const cam = camNow();
+      const snap = getSnap() || {};
+      if (!cam) return [];
+      const r = cv.getBoundingClientRect();
+      const size = Number((snap.map || {}).size) || 320;
+      const fit = g.camFit(g.fittedIso(size, r.width, r.height), cam, r.width, r.height);
+      const pts = [];
+      const add = (x, z) => {
+        const p = g.screenXY(fit, Number(x) || 0, Number(z) || 0);
+        pts.push({ x: p[0], y: p[1], wx: Number(x) || 0, wz: Number(z) || 0 });
+      };
+      if (snap.teams) {
+        for (const t of snap.teams) {
+          for (const b of t.buildings || []) add(b.x, b.z);
+          for (const u of t.units || []) add(u.x, u.z);
+        }
+      } else {
+        for (const b of snap.buildings || []) add(b.x, b.z);
+        for (const u of snap.units || []) add(u.x, u.z);
+      }
+      return pts;
+    }
+
     const wrap = cv.closest(".mapwrap") || cv.parentElement;
     if (wrap) {
       wrap.querySelectorAll("[data-zoom]").forEach((btn) => {
@@ -452,7 +493,22 @@
             queueFly(cam, g.defaultCam(size, 1));
           } else {
             const factor = act === "in" ? 1.45 : 1 / 1.45;
-            queueZoom(cam, r.width / 2, r.height / 2, targetZoomOf(cam) * factor);
+            const units = unitScreenPoints();
+            const recent = lastMapPtr && performance.now() - lastMapPtr.at < 12000;
+            const cursor = recent ? [lastMapPtr.x, lastMapPtr.y] : null;
+            const on = units.filter((p) => p.x >= 0 && p.x <= r.width && p.y >= 0 && p.y <= r.height);
+            if (!cursor && !on.length && units.length) {
+              let best = units[0], bestD = Infinity;
+              const cx = r.width / 2, cy = r.height / 2;
+              for (const p of units) {
+                const d = (p.x - cx) * (p.x - cx) + (p.y - cy) * (p.y - cy);
+                if (d < bestD) { bestD = d; best = p; }
+              }
+              queueFly(cam, { zoom: targetZoomOf(cam) * factor, focus_x: best.wx, focus_z: best.wz });
+            } else {
+              const pt = g.buttonZoomPoint(r.width, r.height, cursor, on.map((p) => [p.x, p.y]));
+              queueZoom(cam, pt[0], pt[1], targetZoomOf(cam) * factor);
+            }
           }
           markUser();
         });
@@ -532,27 +588,27 @@
     }
     const taken = [];
     const narrow = r.width < 520;
-    const padT = narrow ? 10 : 36, padB = narrow ? 12 : 56, padL = narrow ? 8 : 44, padR = narrow ? 44 : 56;
     for (const b of actors.slice().reverse()) {
       const uh = spriteH(fit, b.role);
       if (!showPersonLabel(uh, b.role) || b.fogged) continue;
       const [sx, sy] = g.screenXY(fit, b.x, b.z);
-      if (sx < padL || sx > r.width - padR || sy < padT || sy > r.height - padB) continue;
+      if (sx < -40 || sx > r.width + 40 || sy < -40 || sy > r.height + 40) continue;
       const text = prettyLabel(b.kind, b.role);
       if (!text) continue;
       const fs = Math.max(narrow ? 10 : 11, Math.min(narrow ? 13 : 15, uh * 0.26));
       const tw = Math.max(36, text.length * fs * 0.54);
       const ty = labelY(sy, uh, b.role);
+      const pos = g.clampLabel(sx, ty, tw, fs, r.width, r.height, narrow ? 8 : 10);
       let hit = false;
       for (const t of taken) {
-        if (Math.abs(t.x - sx) * 2 < t.w + tw && Math.abs(t.y - ty) < fs + 7) {
+        if (Math.abs(t.x - pos[0]) * 2 < t.w + tw && Math.abs(t.y - pos[1]) < fs + 7) {
           hit = true;
           break;
         }
       }
       if (hit) continue;
-      taken.push({ x: sx, y: ty, w: tw });
-      drawUnitLabel(cx, sx, sy, uh, text, b.role);
+      taken.push({ x: pos[0], y: pos[1], w: tw });
+      drawUnitLabel(cx, sx, sy, uh, text, b.role, r.width, r.height);
     }
   };
 
