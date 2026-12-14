@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Iterable
 
 from arena.catalog import resolve_structure, resolve_unit
@@ -12,10 +12,10 @@ STANCES = ("aggressive", "defensive", "standground", "passive")
 DIPLOMACY = ("ally", "neutral", "enemy")
 
 
-@dataclass
+@dataclass(frozen=True)
 class Order:
     type: str
-    entities: list[int] = field(default_factory=list)
+    entities: tuple[int, ...] = ()
     x: float | None = None
     z: float | None = None
     target: int | None = None
@@ -94,11 +94,11 @@ class Order:
 
 
 def attack_move(units: Entity | Iterable[Entity | int] | int, x: float, z: float) -> Order:
-    return Order(type="attack-walk", entities=entity_ids(units), x=float(x), z=float(z))
+    return Order(type="attack-walk", entities=tuple(entity_ids(units)), x=float(x), z=float(z))
 
 
 def walk(units: Entity | Iterable[Entity | int] | int, x: float, z: float) -> Order:
-    return Order(type="walk", entities=entity_ids(units), x=float(x), z=float(z))
+    return Order(type="walk", entities=tuple(entity_ids(units)), x=float(x), z=float(z))
 
 
 def gather(
@@ -106,12 +106,12 @@ def gather(
     resource_entity: Entity | int,
 ) -> Order:
     target = resource_entity.id if isinstance(resource_entity, Entity) else int(resource_entity)
-    return Order(type="gather", entities=entity_ids(workers), target=target)
+    return Order(type="gather", entities=tuple(entity_ids(workers)), target=target)
 
 
 def train(building: Entity | int, unit_kind: str, count: int = 1) -> Order:
     bid = building.id if isinstance(building, Entity) else int(building)
-    return Order(type="train", entities=[bid], unit_kind=str(unit_kind), count=int(count))
+    return Order(type="train", entities=(bid,), unit_kind=str(unit_kind), count=int(count))
 
 
 def build(
@@ -123,7 +123,7 @@ def build(
 ) -> Order:
     return Order(
         type="construct",
-        entities=entity_ids(workers),
+        entities=tuple(entity_ids(workers)),
         structure_kind=str(structure_kind),
         x=float(x),
         z=float(z),
@@ -134,15 +134,15 @@ def build(
 def stance(units: Entity | Iterable[Entity | int] | int, name: str) -> Order:
     if name not in STANCES:
         raise ValueError(f"stance must be one of {STANCES}, got {name!r}")
-    return Order(type="stance", entities=entity_ids(units), name=name)
+    return Order(type="stance", entities=tuple(entity_ids(units)), name=name)
 
 
 def formation(units: Entity | Iterable[Entity | int] | int, name: str) -> Order:
-    return Order(type="formation", entities=entity_ids(units), name=str(name))
+    return Order(type="formation", entities=tuple(entity_ids(units)), name=str(name))
 
 
 def retreat(units: Entity | Iterable[Entity | int] | int) -> Order:
-    return Order(type="retreat", entities=entity_ids(units))
+    return Order(type="retreat", entities=tuple(entity_ids(units)))
 
 
 def diplomacy(player_id: int, status: str) -> Order:
@@ -160,14 +160,14 @@ def tribute(player_id: int, amounts: dict[str, float]) -> Order:
 
 
 def stop(units: Entity | Iterable[Entity | int] | int) -> Order:
-    return Order(type="stop", entities=entity_ids(units))
+    return Order(type="stop", entities=tuple(entity_ids(units)))
 
 
 def garrison(units: Entity | Iterable[Entity | int] | int, building: Entity | int) -> Order:
     target = building.id if isinstance(building, Entity) else int(building)
-    return Order(type="garrison", entities=entity_ids(units), target=target)
+    return Order(type="garrison", entities=tuple(entity_ids(units)), target=target)
 
 
 def ungarrison(building: Entity | int) -> Order:
     bid = building.id if isinstance(building, Entity) else int(building)
-    return Order(type="ungarrison", entities=[bid])
+    return Order(type="ungarrison", entities=(bid,))

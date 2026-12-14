@@ -72,7 +72,7 @@ class Entity:
         )
 
 
-@dataclass
+@dataclass(frozen=True)
 class Me:
     id: int
     civ: str
@@ -83,7 +83,7 @@ class Me:
     team: str | None = None
 
 
-@dataclass
+@dataclass(frozen=True)
 class View:
     """What a bot sees on a decision tick. Fog is already applied by the runner."""
 

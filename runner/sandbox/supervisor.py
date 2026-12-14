@@ -22,6 +22,15 @@ from arena.protocol import (
 )
 from arena.validate import InvalidOrders, validate_orders
 from arena.view import View
+from runner.sandbox.health import (
+    SandboxHealth,
+    SandboxSettings,
+    after_act_error,
+    after_crash,
+    after_success,
+    after_timeout,
+    is_benched,
+)
 from runner.sandbox.launcher import (
     DEFAULT_MEMORY_BYTES,
     SandboxLaunchError,
@@ -37,7 +46,7 @@ BENCH_SECONDS = 30.0
 STARTUP_TIMEOUT_S = 5.0
 
 
-@dataclass
+@dataclass(frozen=True)
 class DecideResult:
     orders: list[dict[str, Any]] = field(default_factory=list)
     logs: list[str] = field(default_factory=list)
@@ -67,27 +76,27 @@ class BotSandbox:
         python: str | None = None,
         timeout_respawn_after: int = 1,
     ) -> None:
-        self.faction_dir = Path(faction_dir).resolve()
-        self.player_id = player_id
-        self.budget_ms = budget_ms
-        self.crash_limit = crash_limit
-        self.bench_seconds = bench_seconds
-        self.memory_bytes = memory_bytes
-        self.max_message_bytes = max_message_bytes
-        self.startup_timeout_s = startup_timeout_s
-        self.python = python or default_python()
-        self.timeout_respawn_after = max(1, timeout_respawn_after)
         if use_bwrap is None:
-            self.use_bwrap = bwrap_available()
+            bwrap = bwrap_available()
         else:
-            self.use_bwrap = bool(use_bwrap)
-            if self.use_bwrap and not bwrap_available():
+            bwrap = bool(use_bwrap)
+            if bwrap and not bwrap_available():
                 raise SandboxLaunchError("bwrap requested but not installed")
-
+        self.settings = SandboxSettings(
+            faction_dir=Path(faction_dir).resolve(),
+            player_id=player_id,
+            budget_ms=budget_ms,
+            crash_limit=crash_limit,
+            bench_seconds=bench_seconds,
+            use_bwrap=bwrap,
+            memory_bytes=memory_bytes,
+            max_message_bytes=max_message_bytes,
+            startup_timeout_s=startup_timeout_s,
+            python=python or default_python(),
+            timeout_respawn_after=max(1, timeout_respawn_after),
+        )
         self.memory: dict[str, Any] = {}
-        self._consecutive_crashes = 0
-        self._consecutive_timeouts = 0
-        self._benched_until = 0.0
+        self._health = SandboxHealth()
         self._proc: subprocess.Popen[bytes] | None = None
         self._stderr_buf: deque[str] = deque(maxlen=80)
         self._stderr_thread: threading.Thread | None = None
@@ -101,8 +110,24 @@ class BotSandbox:
         self.close()
 
     @property
+    def faction_dir(self) -> Path:
+        return self.settings.faction_dir
+
+    @property
+    def player_id(self) -> int:
+        return self.settings.player_id
+
+    @property
+    def budget_ms(self) -> int:
+        return self.settings.budget_ms
+
+    @property
+    def use_bwrap(self) -> bool:
+        return self.settings.use_bwrap
+
+    @property
     def benched(self) -> bool:
-        return time.monotonic() < self._benched_until
+        return is_benched(self._health, time.monotonic())
 
     @property
     def pid(self) -> int | None:
@@ -112,9 +137,7 @@ class BotSandbox:
     def reload(self) -> None:
         """Fresh process and wiped memory (hot-reload)."""
         self.memory = {}
-        self._consecutive_crashes = 0
-        self._consecutive_timeouts = 0
-        self._benched_until = 0.0
+        self._health = SandboxHealth()
         self._kill()
         self._spawn()
 
@@ -147,19 +170,24 @@ class BotSandbox:
         }
         proc = self._proc
         assert proc is not None and proc.stdin is not None and proc.stdout is not None
-        budget_s = self.budget_ms / 1000.0
+        budget_s = self.settings.budget_ms / 1000.0
         try:
-            write_message(proc.stdin, payload, max_bytes=self.max_message_bytes)
+            write_message(proc.stdin, payload, max_bytes=self.settings.max_message_bytes)
             reply = read_message(
                 proc.stdout,
                 timeout=budget_s,
-                max_bytes=self.max_message_bytes,
+                max_bytes=self.settings.max_message_bytes,
             )
         except ProtocolTimeout:
-            self._consecutive_timeouts += 1
             self._kill()
-            if self._consecutive_timeouts >= self.timeout_respawn_after:
-                self._note_crash("timeout")
+            self._health, counted_crash = after_timeout(
+                self._health, self.settings, time.monotonic()
+            )
+            if counted_crash:
+                if is_benched(self._health, time.monotonic()):
+                    self._kill()
+                else:
+                    self._spawn_quiet()
             else:
                 self._spawn_quiet()
             return self._dropped(started, "timeout")
@@ -176,7 +204,7 @@ class BotSandbox:
         kind = reply.get("type")
         if kind == "error":
             # Exception inside act(): drop the call, keep the process.
-            self._consecutive_timeouts = 0
+            self._health = after_act_error(self._health)
             err = str(reply.get("error") or "act() raised")
             return DecideResult(
                 dropped=True,
@@ -220,8 +248,7 @@ class BotSandbox:
                 events=[self._event("bot", f"player {self.player_id} invalid orders: {exc}")],
             )
 
-        self._consecutive_crashes = 0
-        self._consecutive_timeouts = 0
+        self._health = after_success(self._health)
         return DecideResult(
             orders=orders,
             logs=logs,
@@ -246,11 +273,8 @@ class BotSandbox:
         return {"kind": kind, "text": text, "data": data or {"player": self.player_id}}
 
     def _note_crash(self, reason: str) -> None:
-        self._consecutive_crashes += 1
-        if self._consecutive_crashes >= self.crash_limit:
-            self._benched_until = time.monotonic() + self.bench_seconds
-            self._consecutive_crashes = 0
-            self._consecutive_timeouts = 0
+        self._health = after_crash(self._health, self.settings, time.monotonic())
+        if is_benched(self._health, time.monotonic()):
             self._kill()
             return
         self._spawn_quiet()
@@ -270,22 +294,22 @@ class BotSandbox:
     def _spawn(self) -> None:
         self._kill()
         extra_env = {
-            "ARENA_PLAYER_ID": str(self.player_id),
+            "ARENA_PLAYER_ID": str(self.settings.player_id),
         }
-        if self.use_bwrap:
+        if self.settings.use_bwrap:
             cmd = build_bwrap_command(
-                faction_dir=self.faction_dir,
-                python=self.python,
-                memory_bytes=self.memory_bytes,
+                faction_dir=self.settings.faction_dir,
+                python=self.settings.python,
+                memory_bytes=self.settings.memory_bytes,
                 extra_env=extra_env,
             )
             env = os.environ.copy()
             cwd = None
         else:
             cmd, env, cwd = build_fallback_command(
-                faction_dir=self.faction_dir,
-                python=self.python,
-                memory_bytes=self.memory_bytes,
+                faction_dir=self.settings.faction_dir,
+                python=self.settings.python,
+                memory_bytes=self.settings.memory_bytes,
                 extra_env=extra_env,
             )
         proc = subprocess.Popen(
@@ -310,8 +334,8 @@ class BotSandbox:
             assert proc.stdout is not None
             hello = read_message(
                 proc.stdout,
-                timeout=self.startup_timeout_s,
-                max_bytes=self.max_message_bytes,
+                timeout=self.settings.startup_timeout_s,
+                max_bytes=self.settings.max_message_bytes,
             )
         except Exception as exc:
             self._kill()

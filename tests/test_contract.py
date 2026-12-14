@@ -13,6 +13,7 @@ import random
 import struct
 import sys
 import time
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,14 @@ from arena.protocol import (  # noqa: E402
 )
 from arena.validate import InvalidOrders  # noqa: E402
 from runner.sandbox import BotSandbox, bwrap_available  # noqa: E402
+from runner.sandbox.health import (  # noqa: E402
+    SandboxHealth,
+    SandboxSettings,
+    after_crash,
+    after_success,
+    after_timeout,
+    is_benched,
+)
 
 STARTERS = ("starter_economy", "starter_rush", "starter_turtle")
 
@@ -144,6 +153,47 @@ def test_view_team_state_contract():
     assert len(view._logs[1]) <= 200
     view.memory["seen"] = 1
     assert view.memory["seen"] == 1
+
+
+def test_sdk_dataclasses_are_frozen():
+    view = View.from_state(sample_state())
+    with pytest.raises(FrozenInstanceError):
+        view.t = 0
+    with pytest.raises(FrozenInstanceError):
+        view.me.pop = 0
+    order = orders.walk(view.idle_workers(), 1, 2)
+    with pytest.raises(FrozenInstanceError):
+        order.x = 9
+
+
+def test_sandbox_health_is_pure():
+    settings = SandboxSettings(
+        faction_dir=ROOT,
+        player_id=1,
+        budget_ms=150,
+        crash_limit=3,
+        bench_seconds=30.0,
+        use_bwrap=False,
+        memory_bytes=1,
+        max_message_bytes=1024,
+        startup_timeout_s=1.0,
+        python="python3",
+        timeout_respawn_after=1,
+    )
+    start = SandboxHealth()
+    once = after_crash(start, settings, now=10.0)
+    twice = after_crash(once, settings, now=10.0)
+    benched = after_crash(twice, settings, now=10.0)
+    assert start.consecutive_crashes == 0
+    assert once.consecutive_crashes == 1
+    assert twice.consecutive_crashes == 2
+    assert is_benched(benched, 10.0)
+    assert not is_benched(benched, 41.0)
+    ok = after_success(once)
+    assert ok.consecutive_crashes == 0
+    timed, as_crash = after_timeout(start, settings, now=1.0)
+    assert as_crash
+    assert timed.consecutive_timeouts == 1
 
 
 def test_sdk_has_no_evaluate():
