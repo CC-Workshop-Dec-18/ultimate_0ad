@@ -1,104 +1,87 @@
-# WS8: repos, `check`, and rules
+# WS8: private repo per team
 
-Mason decides **Option A vs B before Thursday 17 Dec 2026** (code freeze 8 PM Alaska). This PR implements **both**, behind a flag. **Default is A.**
+Mason approved **one private GitHub repo per team**. Attendees see only their own bot. The shared-repo / fork+PR model is rejected: a collaborator on one repo can read every folder, PR, and fork.
 
-Flag: `mode` in [`config.toml`](config.toml).
+Layout (personal account `mjveilleux`, no org):
 
-| Mode | Value | What it is |
+| Repo | Who |
+|---|---|
+| `ultimate_0ad` (this repo) | Platform only. Attendees have **no** access. |
+| `arena-team-template` | Starter `strategy.py` / `strategy.md` / README. |
+| `arena-team-<slug>` × 8 | 7 attendee teams + `mason` (meta). Members get **push** on their repo only and commit to `main`. |
+
+No rulesets, no required reviews, no auto-merge, no GitHub Actions on team repos. A bad commit cannot reach a match: the runner pins a SHA at pull/lock and keeps the previous good tree on failure.
+
+## What Mason runs before the workshop
+
+1. Fill [`roster.yaml`](roster.yaml): GitHub usernames under each slug. One team per login. Leave a list empty to create the repo with no invites yet.
+2. Create a **classic PAT (`repo`)** or a **fine-grained PAT** with Administration: write and Repository creation: write on **All repositories** (select-repo tokens cannot create new repos).
+3. Dry-run, then apply (does **not** run until you pass `--apply`; this PR never creates real repos):
+
+```bash
+python3 ops/repos/setup.py create           # dry-run (default)
+python3 ops/repos/setup.py create --apply   # needs GITHUB_TOKEN / GH_TOKEN in the env
+```
+
+`--apply` creates the template, generates `arena-team-<slug>` from it, sets private / no forks / no issues / no wiki, and invites each member as **push** on their repo only. Idempotent. Tokens never go on argv or in git.
+
+4. Send the printed handout (repo URL + `github.dev` link). Members **must accept the invite** before the day.
+5. Create a **second**, read-only token for the runner (and the meta agent). See below.
+6. After the workshop, `pull` then `retro`, then **revoke** both tokens.
+
+## Tokens
+
+Never commit tokens. Store them in the desktop env / secret store.
+
+| Token | Who | Scopes |
 |---|---|---|
-| **A (default)** | `monorepo` | One repo. [`CODEOWNERS`](../../.github/CODEOWNERS) gives each team `factions/<slug>/`. Rival bots are readable. |
-| **B** | `private_team_repos` | Private `arena-team-<slug>` from [`template/`](template/). Runner pulls each with a **read-only** token stored on the desktop, never in git. |
+| Admin (create/invite) | Mason, day before | Fine-grained: **Administration: write** + **Repository creation: write** on All repositories, or classic **`repo`**. Expiry: day after the workshop. |
+| Read (runner + meta) | Runner host; also given to the meta agent | Fine-grained PAT, **Contents: read** only, scoped to `arena-team-template` and the eight `arena-team-*` repos. Expiry: day after. Revoke after retro. |
 
-Do not flip the flag in a drive-by PR. Mason changes `config.toml` and runs `setup.py --apply`.
+The read token can technically `git clone` every team repo. Treat it as a secret. The meta agent's "ended rounds only" rule is policy, not enforced by GitHub.
 
-## How `check` runs
+Classic `repo` on the runner would also work but is broader than needed.
 
-Workflow: [`.github/workflows/check.yml`](../../.github/workflows/check.yml). Job name **`check`** (this is the required status context).
+## What attendees do
 
-On GitHub-hosted `ubuntu-latest`, **without 0 A.D.**, under 60 s for the test step:
+1. Accept the GitHub invite (email or github.com/notifications).
+2. Open the team repo. Press **`.`** (or use the `github.dev` link) — no clone, no install.
+3. Edit `strategy.py` and `strategy.md`. Commit to `main`.
+4. Watch the team page for pass/fail from the runner (when WS2/WS5 land). There is no PR step.
+
+## Pull and retro
+
+Read token in the env:
+
+```bash
+python3 ops/repos/setup.py pull    # league/teams/<slug>/ + league/snapshots.json (SHA per team)
+python3 ops/repos/setup.py retro   # copy those trees into factions/<slug>/ (no .git)
+```
+
+`pull` is what the runner and the meta agent use. `league/` is gitignored. `retro` is the reveal into this repo.
+
+Entry file is `strategy.py`. The runner today looks for `general.py` (PR #3/#4); either the loader accepts `strategy.py` or the snapshot step copies it. `contract_smoke.py` already accepts either name.
+
+## How `check` runs (this repo only)
+
+Workflow: [`.github/workflows/check.yml`](../../.github/workflows/check.yml). Job name **`check`**.
+
+On GitHub-hosted `ubuntu-latest`, **without 0 A.D.**:
 
 1. Checkout, Python 3.12.
-2. If `pyproject.toml` exists (WS0), `pip install -e .` (the SDK).
-3. [`run-check.sh`](run-check.sh):
-   - Always: [`contract_smoke.py --self-test`](contract_smoke.py) — accepts `testdata/good`, rejects `testdata/bad` (`evaluate` is illegal).
-   - If `Makefile` exists: `make test` (WS0).
-   - Else if `tests/test_contract.py` exists: `pytest tests/test_contract.py` (WS3; 200 snapshots, budget, ownership — not in this PR).
-   - Else: smoke `factions/*/general.py` if present.
+2. If `pyproject.toml` exists (WS0), `pip install -e .`.
+3. [`run-check.sh`](run-check.sh): harness self-test, league unit tests (GitHub mocked), smoke the template bot. Then `make test` / `tests/test_contract.py` when those exist (WS0 / WS3 — not in this PR).
 
-Option B team repos use [`template/.github/workflows/check.yml`](template/.github/workflows/check.yml): same job name, `python3 contract_smoke.py --bot .`.
-
-No secrets in workflows. Optional 60 s desktop battle against `starter_economy` is documented in [`desktop-battle.yml.example`](desktop-battle.yml.example) and is **not** a required check.
+No secrets in workflows. Team repos have no Actions.
 
 ## Script
 
 ```bash
-python3 ops/repos/setup.py                  # dry-run (default)
+python3 ops/repos/setup.py                  # dry-run create
+python3 ops/repos/setup.py create --apply   # GitHub API; GITHUB_TOKEN in the env
+python3 ops/repos/setup.py pull
+python3 ops/repos/setup.py retro
 python3 ops/repos/setup.py --write-codeowners
-python3 ops/repos/setup.py --print-ruleset
-python3 ops/repos/setup.py --apply          # GitHub API; needs GITHUB_TOKEN in the env
 ```
 
-`--apply` reads `GITHUB_TOKEN` or `GH_TOKEN` from the environment. It never takes a token on argv and never writes one to disk.
-
-- **A:** writes CODEOWNERS, upserts the ruleset on `ultimate_0ad`.
-- **B:** also creates private `arena-team-template`, pushes `template/`, generates `arena-team-<slug>` from it, applies the ruleset on each (or once at org level).
-
-Payload: [`ruleset.json`](ruleset.json).
-
-- 1 approving review.
-- `require_last_push_approval`: someone **other than the author / last pusher**.
-- Required status: **`check`** (GitHub Actions app id 15368).
-- `bypass_actors`: **[]**.
-- No `copilot_code_review` rule (automatic Copilot review is off).
-- Blocks force-push and branch deletion.
-
-## What Mason must create in GitHub (manual)
-
-The script cannot finish org policy, Copilot approvals, or tokens. Do this in the UI:
-
-### 1. Organization (recommended)
-
-This repo is under the **user** `mjveilleux`. GitHub Teams, org rulesets, and org Copilot policy need an **organization**.
-
-1. Create an org (name up to you, e.g. `uaa-arena`).
-2. Transfer or fork `ultimate_0ad` into it, or set `github.org` in `config.toml` and keep the repo where it is if you add the org as owner later.
-3. Create one org **team** per faction: `arena-rome`, `arena-athen`, … (see [`teams.toml`](teams.toml)). Add the human members.
-4. Give each team **write** on the paths they own (A: the monorepo; B: only their private repo).
-
-A personal account can still use Option A with `@user` CODEOWNERS entries (`github_logins` in `teams.toml`) and a **repository** ruleset. It cannot have `@org/team` owners.
-
-### 2. Ruleset
-
-Either run `python3 ops/repos/setup.py --apply` with an admin token, **or** paste `ruleset.json`:
-
-- Org: **Settings → Repository → Rulesets → New branch ruleset**, target `ultimate_0ad` (A) or also `arena-team-*` (B).
-- Repo: **Settings → Rules → Rulesets** on `ultimate_0ad`.
-
-Confirm:
-
-- Enforcement: Active, default branch.
-- Require a pull request: **1** approval, dismiss stale reviews, require CODEOWNERS, **require approval of the most recent push** (someone other than the author).
-- Require status checks to pass: **`check`**.
-- Bypass list: **empty**.
-- Do **not** enable “Automatically request Copilot code review”.
-
-### 3. Copilot approvals off
-
-Rulesets cannot turn off Copilot *approvals*. Click this:
-
-- **Org (preferred):** Settings → Copilot → Code review → Approvals → **Count Copilot approvals toward merge requirements: Disabled everywhere**. Also disable “Allow Copilot to approve pull requests” if present.
-- **Repo:** Settings → Copilot → Code review / Auto-approval → turn off **Allow Copilot to approve pull requests** and **Allow Copilot approvals to count toward merge requirements**.
-
-### 4. Actions
-
-Enable GitHub Actions on the arena repo (and on team repos if B). First `check` run must complete once so the required status context exists; the API payload already names it.
-
-### 5. Option B only (if chosen Thursday)
-
-- Fine-grained (or classic) **read-only** token for the runner to clone `arena-team-*`. Put it in the desktop `.env` / systemd credential — **not** in this repo.
-- Optional Actions secret `ARENA_SDK_TOKEN` on the template if team CI must `pip install` the private SDK. Not needed for the template smoke, which is self-contained.
-- Do not create those secrets in this PR.
-
-### 6. Do not commit secrets
-
-No PATs, team keys, or webhook secrets in git. Workshop tokens live on the desktop.
+Pure plan/roster logic: [`league.py`](league.py). Tests: [`test_league.py`](test_league.py) (no network).

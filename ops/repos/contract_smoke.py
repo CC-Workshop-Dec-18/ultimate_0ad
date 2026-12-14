@@ -109,10 +109,16 @@ class FakeView:
         return None
 
 
+def _bot_file(bot_dir: Path) -> Path:
+    for name in ("strategy.py", "general.py"):
+        path = bot_dir / name
+        if path.is_file():
+            return path
+    raise SystemExit(f"no strategy.py or general.py in {bot_dir}")
+
+
 def _load_act(bot_dir: Path):
-    general = bot_dir / "general.py"
-    if not general.is_file():
-        raise SystemExit(f"no general.py in {bot_dir}")
+    general = _bot_file(bot_dir)
     spec = importlib.util.spec_from_file_location("arena_bot_general", general)
     if spec is None or spec.loader is None:
         raise SystemExit(f"cannot load {general}")
@@ -213,7 +219,9 @@ def _self_test() -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bot", type=Path, help="directory containing general.py")
+    parser.add_argument(
+        "--bot", type=Path, help="directory containing strategy.py or general.py"
+    )
     parser.add_argument(
         "--self-test",
         action="store_true",

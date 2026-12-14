@@ -2,14 +2,8 @@
 
 Real-time 0 A.D. war fought by bots. See the build spec in the project store.
 
-## Team repos: Option A vs B
+## Team bots: one private repo per team
 
-**Default is Option A (monorepo).** Mason decides A vs B **before Thursday 17 Dec 2026** (code freeze 8 PM Alaska).
+Mason approved **Option B**. Each team has a private `arena-team-<slug>` (7 attendees + `mason`). Members get push on their repo only and edit in [github.dev](https://github.dev) (open the repo, press `.`). Attendees have no access to this platform repo. At the retro, `python3 ops/repos/setup.py retro` copies each bot into `factions/<slug>/`.
 
-| | Option A (default) | Option B |
-|---|---|---|
-| Flag | `mode = "monorepo"` in `ops/repos/config.toml` | `mode = "private_team_repos"` |
-| Layout | One repo; CODEOWNERS on `factions/<slug>/` | Private `arena-team-<slug>` from a template |
-| Rival code | Readable | Not in this repo |
-
-Both are implemented. Do not pick A or B in a drive-by PR — flip the flag, then run `python3 ops/repos/setup.py --apply`. Details, how `check` runs, and what Mason must create in GitHub: **[ops/repos/README.md](ops/repos/README.md)**.
+Details, tokens, and what Mason runs the day before: **[ops/repos/README.md](ops/repos/README.md)**.

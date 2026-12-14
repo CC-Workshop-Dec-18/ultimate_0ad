@@ -1,35 +1,33 @@
 # Team-repo layout for Arena (SPEC 5.1 / WS8).
 #
-# Option A (default): monorepo. CODEOWNERS gives each team its factions/<slug>/
-# folder. Anyone in the repo can read rival bots.
-# Option B: one private repo per team (arena-team-<slug>), created from the
-# template in ops/repos/template/. The runner pulls each with a read-only
-# token. The public/monorepo holds the SDK, runner, and rules.
+# Mason approved one private repo per team. Attendees never see each
+# other's code. The shared-repo / fork+PR approach is rejected.
 #
-# Mason decides A vs B before Thursday 17 Dec 2026 (code freeze 8 PM Alaska).
-# Do not flip this in a drive-by PR. This file is the flag; default is A.
+# mode is kept as a flag; do not flip it in a drive-by PR.
 
-mode = "monorepo" # monorepo | private_team_repos
+mode = "private_team_repos" # private_team_repos | monorepo
 
 [github]
-# User namespace until Mason creates a workshop org. Teams (CODEOWNERS
-# @org/team) need an org; personal accounts cannot have GitHub Teams.
+# Personal account (no org). GitHub Teams are unavailable.
 owner = "mjveilleux"
-org = "" # e.g. "uaa-arena" once created; empty = user namespace
+org = ""
 arena_repo = "ultimate_0ad"
 template_repo = "arena-team-template"
 team_repo_prefix = "arena-team-"
 
+# Workshop: members push directly to main of their own private repo.
+# Do not apply a ruleset or auto-merge. Private personal repos also
+# need GitHub Pro for rulesets; we do not need them here.
+skip_rulesets = true
+
 [ruleset]
+# Unused for the workshop (kept so the payload is still in git).
 name = "arena-protected-default"
 required_check = "check"
-required_approvals = 1
-require_code_owner_review = true
-# Approval must come from someone other than the author / last pusher.
-require_last_push_approval = true
-require_extra_approval_for_unattributed_changes = true
-# Copilot must not auto-review via this ruleset. Approvals-off is an org/repo
-# Copilot policy Mason clicks (see README); it is not a ruleset rule.
+required_approvals = 0
+require_code_owner_review = false
+require_last_push_approval = false
+require_extra_approval_for_unattributed_changes = false
 copilot_code_review = false
 
 [optional_desktop_battle]

@@ -28,6 +28,8 @@ fi
 echo "WS8 harness: accept good bot, reject bad bot"
 "$PYTHON" "$ROOT/ops/repos/contract_smoke.py" --self-test
 "$PYTHON" "$ROOT/ops/repos/contract_smoke.py" --bot "$ROOT/ops/repos/template"
+echo "WS8 league unit tests (GitHub mocked)"
+"$PYTHON" "$ROOT/ops/repos/test_league.py" -q
 
 if [[ -f Makefile ]]; then
   echo "WS0 Makefile present; running make test"
@@ -38,7 +40,7 @@ elif [[ -f tests/test_contract.py ]]; then
 else
   echo "No make test / test_contract.py yet; smoking factions if any"
   shopt -s nullglob
-  factions=(factions/*/general.py)
+  factions=(factions/*/strategy.py factions/*/general.py)
   if ((${#factions[@]})); then
     for general in "${factions[@]}"; do
       "$PYTHON" "$ROOT/ops/repos/contract_smoke.py" --bot "$(dirname "$general")"
