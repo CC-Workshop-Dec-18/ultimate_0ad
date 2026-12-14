@@ -9,6 +9,7 @@ from pathlib import Path
 
 from arena import db as arena_db
 from arena import export as arena_export
+from arena import history_db as arena_history
 from arena import replay as arena_replay
 
 
@@ -120,6 +121,56 @@ def cmd_replay_reconstruct(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_history_record(args: argparse.Namespace) -> int:
+    conn = _db(args)
+    try:
+        rec = arena_history.record_match(conn, args.match, round_n=args.round)
+    finally:
+        conn.close()
+    print(f"recorded {rec.id}: round={rec.round} duration={rec.duration_s:g}s teams={len(rec.results)}")
+    return 0
+
+
+def cmd_history_seed_demo(args: argparse.Namespace) -> int:
+    from arena.history_demo import seed_demo_league
+
+    conn = _db(args)
+    try:
+        arena_db.migrate(conn)
+        ids = seed_demo_league(conn)
+    finally:
+        conn.close()
+    print(f"seeded demo league into {args.db}: {', '.join(ids)}")
+    return 0
+
+
+def cmd_history_briefing(args: argparse.Namespace) -> int:
+    from arena.briefing import build_briefing, latest_round
+
+    conn = _db(args)
+    try:
+        records = arena_history.load_ended_records(conn)
+    finally:
+        conn.close()
+    round_n = args.round if args.round is not None else latest_round(records)
+    brief = None if round_n is None else build_briefing(args.team, records, round_n)
+    if brief is None:
+        print(f"no ended matches for {args.team} in round {round_n}", file=sys.stderr)
+        return 1
+    print(json.dumps(arena_history.to_json(brief), indent=2))
+    return 0
+
+
+def cmd_history_reveal(args: argparse.Namespace) -> int:
+    conn = _db(args)
+    try:
+        arena_history.set_revealed(conn, not args.hide)
+    finally:
+        conn.close()
+    print("final retro " + ("hidden" if args.hide else "revealed"))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="arena",
@@ -174,6 +225,22 @@ def main(argv: list[str] | None = None) -> int:
     p_rc.add_argument("--match", required=True)
     p_rc.add_argument("--out", default="-", help="file or - for stdout")
     p_rc.set_defaults(func=cmd_replay_reconstruct)
+
+    p_hist = sub.add_parser("history", help="match history for retros")
+    h_sub = p_hist.add_subparsers(dest="history_cmd", required=True)
+    p_hr = h_sub.add_parser("record", parents=[parent], help="derive and store history for an ended match")
+    p_hr.add_argument("--match", required=True)
+    p_hr.add_argument("--round", type=int, default=None)
+    p_hr.set_defaults(func=cmd_history_record)
+    p_hd = h_sub.add_parser("seed-demo", parents=[parent], help="fixture league for screenshots")
+    p_hd.set_defaults(func=cmd_history_seed_demo)
+    p_hb = h_sub.add_parser("briefing", parents=[parent], help="round briefing JSON for a team")
+    p_hb.add_argument("--team", required=True)
+    p_hb.add_argument("--round", type=int, default=None)
+    p_hb.set_defaults(func=cmd_history_briefing)
+    p_hv = h_sub.add_parser("reveal", parents=[parent], help="open strategy views for the final retro")
+    p_hv.add_argument("--hide", action="store_true")
+    p_hv.set_defaults(func=cmd_history_reveal)
 
     args = parser.parse_args(argv)
     return args.func(args)
