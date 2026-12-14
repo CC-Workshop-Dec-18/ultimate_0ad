@@ -1,0 +1,24 @@
+[project]
+name = "arena"
+version = "0.3.0"
+description = "Arena bot SDK and sandbox (WS3)"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["arena*", "runner*"]
+
+[tool.setuptools.package-data]
+arena = ["catalog.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
