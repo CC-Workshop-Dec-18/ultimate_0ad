@@ -245,6 +245,7 @@ def team_state(full: dict[str, Any], player: int) -> TeamState:
         rejects=_errors_of(full, player, me.team),
         errors=_errors_of(full, player, me.team),
         events=_events_json(full, player, me.team),
+        kills=[KillEvent.model_validate(k) for k in full.get("kills") or []][:40],
         bot=_bot(me_t),
         scoreboard=scoreboard,
         map=_map_public(full, scenery=True),

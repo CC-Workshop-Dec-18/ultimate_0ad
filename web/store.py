@@ -96,6 +96,25 @@ class Store:
             return self.full
         snap = dict(msg)
         snap.pop("type", None)
+        prev = self.full
+        if prev and str(snap.get("match") or prev.get("match") or "") == str(prev.get("match") or ""):
+            if not snap.get("kills") and (prev.get("kills") or self._persisted_kills):
+                snap["kills"] = list(prev.get("kills") or self._persisted_kills)
+            if not snap.get("rejects") and prev.get("rejects"):
+                snap["rejects"] = list(prev["rejects"])
+            if not snap.get("errors") and prev.get("errors"):
+                snap["errors"] = list(prev["errors"])
+            prev_feed = list(prev.get("feed") or [])
+            if prev_feed:
+                feed = list(snap.get("feed") or [])
+                seen = {(e.get("t"), e.get("text")) for e in feed}
+                for e in prev_feed:
+                    key = (e.get("t"), e.get("text"))
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    feed.append(e)
+                snap["feed"] = feed[:120]
         if self.control.events:
             feed = list(snap.get("feed") or [])
             for ev in self.control.events:
@@ -108,6 +127,82 @@ class Store:
             snap.setdefault("status", self.control.status)
         self.full = self._fold_deaths(snap)
         return self.full
+
+    def apply_event(self, msg: dict[str, Any]) -> dict[str, Any]:
+        """Fold a runner `type:event` (or kill/reject frame) into kills, rejects, and feed."""
+        ev = dict(msg.get("event") or msg)
+        ev.pop("type", None)
+        kind = str(ev.get("kind") or msg.get("kind") or "runner").lower()
+        t = float(ev["t"] if ev.get("t") is not None else (self.full or {}).get("t") or 0)
+        text = str(ev.get("text") or "")
+        player = ev.get("player")
+        team = ev.get("team")
+        full = dict(
+            self.full
+            or {
+                "match": ev.get("match") or "A",
+                "t": t,
+                "step": 0,
+                "teams": [],
+                "feed": [],
+                "kills": [],
+                "rejects": [],
+                "errors": [],
+            }
+        )
+        if ev.get("t") is not None:
+            full["t"] = t
+        feed_item: dict[str, Any] = {"t": t, "kind": kind, "text": text, "player": player, "team": team}
+        if kind in ("kill", "killed") or ev.get("killer"):
+            feed_item["kind"] = "kill"
+            if not text:
+                text = f"{ev.get('killer') or team or 'Someone'} killed {ev.get('victim') or 'a soldier'}"
+                feed_item["text"] = text
+            kill = {
+                "t": t,
+                "killer": str(ev.get("killer") or team or ""),
+                "victim": str(ev.get("victim") or ""),
+                "text": text,
+                "player": player,
+                "team": team,
+            }
+            rest = [k for k in (full.get("kills") or []) if k.get("text") != kill["text"] or k.get("t") != t]
+            full["kills"] = [kill, *rest][:40]
+        if (
+            kind in ("reject", "rejected")
+            or ev.get("rejected")
+            or ev.get("source") in ("bot", "order")
+        ):
+            feed_item["kind"] = "reject"
+            feed_item["rejected"] = True
+            feed_item["source"] = ev.get("source") or "order"
+            feed_item["error"] = ev.get("error") or text
+            if not feed_item["text"]:
+                feed_item["text"] = str(feed_item["error"])
+            item = {
+                "t": t,
+                "source": feed_item["source"],
+                "error": feed_item["error"],
+                "team": team,
+                "player": player,
+                "sha": ev.get("sha"),
+                "step": ev.get("step"),
+            }
+            rest = [
+                r
+                for r in (full.get("rejects") or [])
+                if not (r.get("player") == player and r.get("error") == item["error"])
+            ]
+            full["rejects"] = [item, *rest][:80]
+            full["errors"] = list(full["rejects"])
+        rest_feed = [
+            e for e in (full.get("feed") or []) if (e.get("t"), e.get("text")) != (feed_item["t"], feed_item["text"])
+        ]
+        if feed_item.get("text"):
+            full["feed"] = [feed_item, *rest_feed][:120]
+        if full.get("kills"):
+            self._persisted_kills = list(full["kills"])[:40]
+        return self.apply_snap(full)
 
     def _load_deaths(self) -> DeathBook:
         self._persisted_kills = []
@@ -146,7 +241,8 @@ class Store:
         ranked = overlay_stats(teams, self.deaths, kills=out.get("kills"), feed=out.get("feed"))
         out["teams"] = overlay_control(ranked, map_size)
         t = float(out.get("t") or 0)
-        kills = merge_kills(out.get("kills"), self.deaths.last_events, out["teams"], t)
+        incoming = list(out.get("kills") or self._persisted_kills)
+        kills = merge_kills(incoming, self.deaths.last_events, out["teams"], t)
         if kills:
             self._persisted_kills = kills[:40]
         else:
@@ -277,7 +373,7 @@ def _normalize_runner_snap(msg: dict[str, Any]) -> dict[str, Any]:
                     "diplomacy": f.get("diplomacy") or {},
                     "units": f.get("units") or [],
                     "buildings": f.get("buildings") or [],
-                    "stats": f.get("stats") or {},
+                    "stats": f.get("stats") or me.get("stats") or {},
                     "state": f.get("state") or "active",
                     "bot": f.get("bot"),
                     "rejects": f.get("rejects") or [],

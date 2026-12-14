@@ -70,7 +70,8 @@
     snap = d;
     const me = d.me || {};
     $("who").innerHTML = `<span class="sw" style="background:${(d.scoreboard||[]).find(r=>!r.hidden)?.color||'#D9561F'}"></span> ${esc(me.team || "")}`;
-    $("clock").textContent = "game time " + fmt(d.t);
+    const map = (d.map && d.map.name) || "";
+    $("clock").textContent = (map ? map + " · " : "") + "game time " + fmt(d.t);
     const pop = (me.pop || 0) + "/" + (me.popLimit || 0);
     $("phase").textContent = (me.phase || "village") + " age · population " + pop;
     renderResources($("res"), me.res, resourceLabels(d));

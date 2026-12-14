@@ -47,3 +47,23 @@ def test_overlay_control_fills_zero_never_shrinks():
     out = overlay_control(teams, 320)
     assert out[0]["stats"]["percentMapControlled"] > 0
     assert out[1]["stats"]["percentMapControlled"] == 88
+
+
+def test_overlay_uses_explored_or_territory_when_control_omitted():
+    teams = [
+        {
+            "player": 1,
+            "units": [],
+            "buildings": [],
+            "stats": {"percentMapControlled": 0, "percentMapExplored": 17},
+        },
+        {
+            "player": 2,
+            "units": [],
+            "buildings": [],
+            "stats": {"territory": 22},
+        },
+    ]
+    out = overlay_control(teams, 320)
+    assert out[0]["stats"]["percentMapControlled"] == 17
+    assert out[1]["stats"]["percentMapControlled"] == 22

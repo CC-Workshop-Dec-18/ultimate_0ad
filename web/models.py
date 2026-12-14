@@ -108,6 +108,14 @@ class MapInfo(BaseModel):
     scenery: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class KillEvent(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    t: float
+    killer: str
+    victim: str
+    text: str
+
+
 class TeamState(BaseModel):
     """GET /api/state and WebSocket `snap` for a team key. SPEC 4.4 plus UI extras."""
 
@@ -125,6 +133,7 @@ class TeamState(BaseModel):
     rejects: list[dict[str, Any]] = Field(default_factory=list)
     errors: list[dict[str, Any]] = Field(default_factory=list)
     events: list[dict[str, Any]] = Field(default_factory=list)
+    kills: list[KillEvent] = Field(default_factory=list)
     bot: BotStatus | None = None
     scoreboard: list[ScoreboardRow] = Field(default_factory=list)
     map: MapInfo | None = None
@@ -134,14 +143,6 @@ class TeamState(BaseModel):
     fogged: int = 0
     legend: list[dict[str, str]] = Field(default_factory=list)
     resource_labels: list[dict[str, str]] = Field(default_factory=list)
-
-
-class KillEvent(BaseModel):
-    model_config = ConfigDict(extra="allow")
-    t: float
-    killer: str
-    victim: str
-    text: str
 
 
 class SpectatorTeam(BaseModel):

@@ -8,6 +8,16 @@ from typing import Any, Mapping
 
 _FILE = re.compile(r"([^/\\]+?)(?:\.xml)?$", re.I)
 
+# Live 2p map is Mainland Giant; the engine still files it as azure_coast_2p.
+ALIASES = {
+    "azure_coast_2p": "Mainland Giant",
+    "azure_coast": "Mainland Giant",
+    "azurecoast2p": "Mainland Giant",
+    "azure coast 2p": "Mainland Giant",
+    "mainland_giant": "Mainland Giant",
+    "mainland giant": "Mainland Giant",
+}
+
 
 @dataclass(frozen=True)
 class MapName:
@@ -16,20 +26,25 @@ class MapName:
 
 
 def display_map_name(raw: str) -> str:
-    """`mainland_giant` / `maps/…/mainland_giant.xml` → Mainland Giant."""
+    """Engine slug or path → human label. azure_coast_2p is Mainland Giant."""
     text = (raw or "").strip()
     if not text:
-        return ""
+        return "Mainland Giant"
     if " " in text and "/" not in text and "\\" not in text and not text.lower().endswith(".xml"):
-        return text
+        aliased = ALIASES.get(text.lower())
+        return aliased or text
     base = text.replace("\\", "/")
     m = _FILE.search(base)
     slug = m.group(1) if m else text
-    return re.sub(r"[\s_-]+", " ", slug).strip().title()
+    key = re.sub(r"[\s_-]+", "_", slug).strip().lower()
+    if key in ALIASES:
+        return ALIASES[key]
+    titled = re.sub(r"[\s_-]+", " ", slug).strip().title()
+    return ALIASES.get(titled.lower(), titled)
 
 
 def map_name_of(full: Mapping[str, Any] | None) -> str:
-    """Whatever the runner called the map, as a human label. Empty if unknown."""
+    """Whatever the runner called the map, as a human label. Never a slug or blank."""
     if not full:
         return ""
     blob = full.get("map")

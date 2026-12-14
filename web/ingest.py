@@ -30,16 +30,15 @@ async def ingest_loop(store: Store, settings: Settings, *, stop: asyncio.Event) 
                         msg = json.loads(raw)
                     except json.JSONDecodeError:
                         continue
-                    typ = msg.get("type") or "snap"
-                    if typ in ("snap", "team_snap") or "teams" in msg or "me" in msg:
+                    typ = str(msg.get("type") or "snap")
+                    if typ in ("snap", "team_snap") or "teams" in msg or "me" in msg or "factions" in msg:
                         store.apply_snap(msg)
                         await store.broadcast()
-                    elif typ == "event":
-                        ev = msg.get("event") or msg
-                        store.control.note(ev.get("kind") or "runner", ev.get("text") or "", ev.get("t") or 0, ev.get("player"), ev.get("team"))
-                        if store.full is not None:
-                            store.apply_snap(store.full)
-                            await store.broadcast()
+                    elif typ in ("event", "kill", "reject", "victory", "train", "gather", "diplomacy") or msg.get(
+                        "event"
+                    ):
+                        store.apply_event(msg)
+                        await store.broadcast()
         except asyncio.CancelledError:
             raise
         except (ConnectionClosed, OSError, TimeoutError, Exception) as exc:

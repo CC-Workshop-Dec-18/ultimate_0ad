@@ -40,16 +40,20 @@
   function tickerLines(s) {
     const kills = s.kills || [];
     if (kills.length) return kills.map((k) => k.text).filter(Boolean);
-    const feed = (s.feed || []).concat(s.events || []);
-    const wins = feed.filter((e) => e.kind === "victory").map((e) => e.text).filter(Boolean);
-    if (wins.length) return wins;
-    const blood = feed.filter((e) => e.kind === "kill").map((e) => e.text).filter(Boolean);
-    if (blood.length) return blood;
     const tallied = (s.standings || []).filter((r) => (r.enemyUnitsKilled || 0) > 0);
     if (tallied.length) return tallied.map((r) => r.name + " " + r.enemyUnitsKilled + " killed");
+    const feed = (s.feed || []).concat(s.events || []);
+    const blood = feed.filter((e) => e.kind === "kill").map((e) => e.text).filter(Boolean);
+    if (blood.length) return blood;
+    const wins = feed.filter((e) => e.kind === "victory").map((e) => e.text).filter(Boolean);
+    if (wins.length) return wins;
     const winner = (s.standings || []).find((r) => r.state === "won");
     if (winner) return [winner.name + " wins"];
     if ((s.status || "") === "ended") return ["match over"];
+    const anyDeath = (s.standings || []).some((r) => (r.enemyUnitsKilled || 0) > 0 || (r.unitsLost || 0) > 0);
+    if (!anyDeath) return ["waiting for first blood"];
+    const lost = (s.standings || []).filter((r) => (r.unitsLost || 0) > 0);
+    if (lost.length) return lost.map((r) => r.name + " " + r.unitsLost + " lost");
     return [];
   }
   function ticker(s) {

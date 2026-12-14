@@ -117,6 +117,7 @@ def test_ws2_factions_envelope_normalizes(settings):
             "t": 12.0,
             "step": 10,
             "mapSize": 256,
+            "mapName": "azure_coast_2p",
             "factions": [
                 {
                     "slug": "sparta",
@@ -145,6 +146,11 @@ def test_ws2_factions_envelope_normalizes(settings):
     assert view is not None
     assert view["me"]["team"] == "sparta"
     assert view["units"]
+    assert view["map"]["name"] == "Mainland Giant"
+    assert "azure_coast" not in (view["map"]["name"] or "").lower()
+    spec = spectator_state(st.full)
+    assert spec.map and spec.map.name == "Mainland Giant"
+    assert spec.standings[0].percentMapControlled > 0
 
 
 def test_team_force_is_own_army_only(full_snap):

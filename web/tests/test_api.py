@@ -13,6 +13,29 @@ def _key(client, slug: str | None = None, role: str = "team") -> str:
     return rec.key
 
 
+def test_pages_do_not_flash_connecting(client):
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "static/js/common.js").read_text()
+    assert "wsOpened" in js
+    assert 'if (haveSnap && wsOpened) setLive("reconnecting")' in js
+    assert "haveSnap = true" in js
+    assert 'setLive("live")' in js
+    for name in ("spectator.html", "team.html", "admin.html", "logs.html"):
+        html = (root / "templates" / name).read_text()
+        assert "CONNECTING" not in html
+        assert "connecting" not in html.lower()
+    spec = _key(client, role="spectator")
+    page = client.get(f"/spectator/{spec}").text
+    assert "CONNECTING" not in page
+    assert "connecting" not in page.lower()
+    sparta = _key(client, "sparta")
+    team = client.get(f"/t/{sparta}").text
+    assert "CONNECTING" not in team
+    assert "connecting" not in team.lower()
+
+
 def test_pages_ok(client):
     sparta = _key(client, "sparta")
     spec = _key(client, role="spectator")
@@ -78,6 +101,10 @@ def test_api_state_team_is_filtered(client):
     gaul_body = client.get("/api/state", params={"key": gaul}).json()
     assert gaul_body["me"]["team"] == "gaul"
     assert gaul_body["me"]["player"] == 2
+    assert "kills" in body
+    assert isinstance(body["kills"], list)
+    assert "events" in body
+    assert isinstance(body["events"], list)
 
 
 def test_team_cannot_fetch_rival_state(client):

@@ -56,12 +56,17 @@ def test_display_map_name_from_engine_slug():
     assert display_map_name("mainland_giant") == "Mainland Giant"
     assert display_map_name("maps/skirmishes/mainland_giant.xml") == "Mainland Giant"
     assert display_map_name("Mainland Giant") == "Mainland Giant"
-    assert display_map_name("azure_coast_2p") == "Azure Coast 2P"
+    assert display_map_name("azure_coast_2p") == "Mainland Giant"
+    assert display_map_name("maps/skirmishes/azure_coast_2p.xml") == "Mainland Giant"
+    assert display_map_name("") == "Mainland Giant"
+    assert display_map_name("azure_coast") == "Mainland Giant"
 
 
 def test_map_name_of_live_snap_is_not_hardcoded():
     assert map_name_of(_snap([], map_name="Mainland Giant")) == "Mainland Giant"
     assert map_name_of({"mapName": "mainland_giant"}) == "Mainland Giant"
+    assert map_name_of(_snap([], map_name="azure_coast_2p")) == "Mainland Giant"
+    assert map_name_of({"map": {"name": ""}}) == "Mainland Giant"
     assert "azure" not in map_name_of(_snap([])).lower()
 
 
@@ -164,11 +169,14 @@ def test_errors_alias_and_events_on_state(settings):
     assert event_to_json(store.chronicle.events[0])["kind"]
 
 
-def test_js_does_not_invent_first_blood():
+def test_ticker_first_blood_only_when_no_deaths():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
     text = (root / "static/js/spectator.js").read_text()
-    assert "waiting for first blood" not in text
+    assert "waiting for first blood" in text
+    assert "if (!anyDeath) return [\"waiting for first blood\"]" in text
+    assert text.index("s.kills") < text.index("waiting for first blood")
+    assert "tallied" in text
     html = (root / "templates/logs.html").read_text()
     assert "azure_coast" not in html.lower()

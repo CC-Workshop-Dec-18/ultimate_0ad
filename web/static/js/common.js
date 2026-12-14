@@ -24,6 +24,7 @@
   let ws = null;
   let onSnap = () => {};
   let haveSnap = false;
+  let wsOpened = false;
   let gen = 0;
   let timer = 0;
 
@@ -57,6 +58,7 @@
     try { ws = new WebSocket(url); } catch (e) { schedule(); return; }
     ws.onopen = () => {
       if (my !== gen) return;
+      wsOpened = true;
       delay = 400;
       setLive("live");
     };
@@ -73,7 +75,8 @@
     };
     ws.onclose = () => {
       if (my !== gen) return;
-      if (haveSnap) setLive("reconnecting");
+      if (haveSnap && wsOpened) setLive("reconnecting");
+      wsOpened = false;
       schedule();
     };
     ws.onerror = () => { try { ws.close(); } catch (_) {} };

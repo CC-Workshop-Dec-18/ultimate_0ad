@@ -66,10 +66,15 @@ def overlay_control(teams: list[dict[str, Any]], map_size: float) -> list[dict[s
     for t in teams:
         row = dict(t)
         stats = dict(t.get("stats") or {})
-        try:
-            given = float(stats.get("percentMapControlled") or stats.get("mapControl") or 0)
-        except (TypeError, ValueError):
-            given = 0.0
+        given = 0.0
+        for key in ("percentMapControlled", "percentMapExplored", "mapControl", "territory", "control"):
+            if stats.get(key) in (None, "", 0, 0.0):
+                continue
+            try:
+                given = float(stats[key])
+                break
+            except (TypeError, ValueError):
+                continue
         computed = percent_controlled(t, map_size)
         stats["percentMapControlled"] = max(given, computed)
         row["stats"] = stats
