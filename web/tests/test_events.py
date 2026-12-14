@@ -99,6 +99,13 @@ def test_new_unit_is_a_train_vanish_is_a_kill():
         _snap(end, t=4, kills=[{"t": 4, "killer": "gaul", "victim": "sparta", "text": "Gaul killed 1 Sparta soldier(s)"}]),
     )
     assert any(e.kind == "kill" for e in book.events)
+    book = with_snapshot(
+        book,
+        _snap(end, t=8, kills=[{"t": 8, "killer": "gaul", "victim": "sparta", "text": "Gaul killed 1 Sparta soldier"}]),
+    )
+    kill_ts = sorted(e.t for e in book.events if e.kind == "kill")
+    assert kill_ts.count(4) >= 1
+    assert kill_ts.count(8) >= 1
 
 
 def test_gather_coalesces_and_diplomacy_and_victory():

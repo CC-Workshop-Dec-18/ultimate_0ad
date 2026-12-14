@@ -5,14 +5,17 @@ import pytest
 from web.deaths import (
     DeathBook,
     DeathCounts,
+    DeathEvent,
     HOLD_SNAPS,
     book_from_json,
     book_to_json,
     counts_of,
     fix_soldier_plural,
+    kill_log_counts,
     kills_from_counts,
     kills_from_events,
     match_id_of,
+    merge_kills,
     new_sim,
     overlay_stats,
     rewrite_unknown_kill,
@@ -924,3 +927,89 @@ def test_two_team_feed_and_logs_name_the_killer(settings):
         assert any("Gaul killed 1 Sparta soldier" in (k.text or "") for k in view.kills)
         assert any("Gaul killed 1 Sparta soldier" in (e.get("text") or "") for e in view.events if e.get("kind") == "kill")
         assert any("Gaul killed 1 Sparta soldier" in (e.text or "") for e in view.feed)
+
+
+def test_merge_kills_keeps_later_named_kills_of_the_same_victim():
+    """First blood for a victim must not swallow later named kills of that team."""
+    teams = [
+        _team(1, "sparta", "Sparta", [_unit(1, 10, 10)]),
+        _team(2, "gaul", "Gaul", [_unit(10, 80, 80)]),
+    ]
+    first = [{"t": 1.0, "killer": "gaul", "victim": "sparta", "text": "Gaul killed 1 Sparta soldier"}]
+    later = (DeathEvent(victim=1, killer=2), DeathEvent(victim=1, killer=2), DeathEvent(victim=1, killer=2))
+    out = merge_kills(first, later, teams, 5.0)
+    logged = kill_log_counts(teams, out, None)
+    assert logged[2].killed == 4
+    assert logged[1].lost == 4
+    texts = [k["text"] for k in out]
+    assert any("Gaul killed 1 Sparta soldier" in t for t in texts)
+    assert any("Gaul killed 3 Sparta soldiers" in t for t in texts)
+
+
+def test_multi_snapshot_fight_feed_units_equal_engine(settings):
+    """Each engine kill delta becomes a feed/event row; summed N matches standings."""
+    store = Store(settings)
+    gaul_u = [_unit(200 + i, 90, 40 + i) for i in range(20)]
+    sparta_u = [_unit(10 + i, 20, 20 + i) for i in range(16)]
+    store.apply_snap(
+        _snap(
+            [
+                _team(1, "sparta", "Sparta", sparta_u, pop=16, stats=_st()),
+                _team(2, "gaul", "Gaul", gaul_u, pop=20, stats=_st()),
+            ],
+            t=10,
+        )
+    )
+    rounds = 8
+    for i in range(rounds):
+        sparta_u = sparta_u[2:]
+        gaul_u = gaul_u[1:]
+        gk, sk = 2 * (i + 1), 1 * (i + 1)
+        store.apply_snap(
+            _snap(
+                [
+                    _team(1, "sparta", "Sparta", sparta_u, pop=len(sparta_u), stats=_st(killed=sk, lost=gk)),
+                    _team(2, "gaul", "Gaul", gaul_u, pop=len(gaul_u), stats=_st(killed=gk, lost=sk)),
+                ],
+                t=12.0 + 2 * i,
+            )
+        )
+    spec = spectator_state(store.full)
+    teams = store.full["teams"]
+    logged = kill_log_counts(teams, [k.model_dump() if hasattr(k, "model_dump") else dict(k) for k in spec.kills], None)
+    assert logged[2].killed == 16
+    assert logged[1].killed == 8
+    assert next(s for s in spec.standings if s.team == "gaul").enemyUnitsKilled == 16
+    assert next(s for s in spec.standings if s.team == "sparta").enemyUnitsKilled == 8
+    kill_events = [e for e in spec.events if (e.kind if hasattr(e, "kind") else e.get("kind")) == "kill"]
+    ev_logged = kill_log_counts(
+        teams,
+        [
+            {
+                "text": e.text if hasattr(e, "text") else e.get("text"),
+                "killer": (e.team if hasattr(e, "team") else e.get("team") or e.get("killer")),
+                "victim": (getattr(e, "victim", None) or (e.get("data") or {}).get("victim") if isinstance(e, dict) else (dict(getattr(e, "data", ())) or {}).get("victim")),
+            }
+            for e in kill_events
+        ],
+        None,
+    )
+    assert ev_logged[2].killed == 16
+    assert ev_logged[1].killed == 8
+    feed_logged = kill_log_counts(
+        teams,
+        None,
+        [e.model_dump() if hasattr(e, "model_dump") else dict(e) for e in spec.feed],
+    )
+    assert feed_logged[2].killed == 16
+    assert feed_logged[1].killed == 8
+    assert len([k for k in spec.kills if "killed" in (k.text or "").lower()]) >= rounds
+    sparta = team_state(store.full, 1)
+    gaul = team_state(store.full, 2)
+    sparta_log = kill_log_counts(teams, [k.model_dump() for k in sparta.kills], None)
+    assert sparta_log[1].killed == 8
+    assert sparta_log[2].killed == 16
+    assert not any(e.kind == "victory" for e in sparta.feed)
+    gaul_log = kill_log_counts(teams, [k.model_dump() for k in gaul.kills], None)
+    assert gaul_log[2].killed == 16
+    assert gaul_log[1].killed == 8
