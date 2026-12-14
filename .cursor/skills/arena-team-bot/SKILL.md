@@ -1,0 +1,46 @@
+---
+name: arena-team-bot
+description: Write or fix a legal Arena 0 A.D. team bot (general.py or HTTP agent). Use when the user works in factions/, asks about /api/state, /api/orders, sandbox limits, or workshop gotchas.
+---
+
+# Arena team bot
+
+## First read
+
+1. [AGENTS.md](../../AGENTS.md) — contract, HTTP API, gotchas.
+2. [docs/SPEC.md](../../docs/SPEC.md) — §4 contracts.
+3. [docs/python-style.md](../../docs/python-style.md) — frozen dataclasses.
+
+## Match bot checklist
+
+- Implement `act(view: arena.View) -> list[arena.Order]` in `factions/<slug>/general.py`.
+- Only order **own** unit/building ids from `view.units()` / `view.buildings()`.
+- Strategy state: pure functions + `view.memory` (or frozen dataclass serialized to memory).
+- ≤ 50 orders per tick; allowed command types per SPEC §4.3.
+
+## HTTP agent checklist
+
+```text
+GET  {BASE}/api/state?key={TEAM_KEY}
+POST {BASE}/api/orders?key={TEAM_KEY}  body: {"orders":[...], "note":"..."}
+GET  {BASE}/api/errors?key={TEAM_KEY}&since={last_id}
+```
+
+On HTTP 400 or silent failures, **poll errors** — do not guess.
+
+## Gotchas (do not reintroduce)
+
+| Issue | Fix |
+|-------|-----|
+| R28 Gaul wrong templates (`support_civilian`, etc.) | Use `arena/catalog.json` |
+| `GetPlayerByID` for missing player | Only ids in match / `view.diplomacy` |
+| Assuming full enemy positions | Fog — `view.enemies()` only |
+| Leaked team key | Env var only, never git |
+
+## CI
+
+Merged bot PRs must pass **`check`** — see [PR #6](https://github.com/mjveilleux/ultimate_0ad/pull/6). Do not modify `ops/repos/` in bot PRs.
+
+## Template
+
+Copy [factions/_template/](../../factions/_template/) into the team slug folder.

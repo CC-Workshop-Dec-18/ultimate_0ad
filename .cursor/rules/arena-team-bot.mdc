@@ -1,0 +1,41 @@
+---
+description: Arena workshop — legal team bot edits
+globs: factions/**
+alwaysApply: false
+---
+
+# Arena team bot rules
+
+You are editing a **0 A.D. Arena** bot for a live workshop. Read repo [AGENTS.md](../../AGENTS.md) and [docs/SPEC.md](../../docs/SPEC.md) §4.
+
+## Scope
+
+- Change **only** `factions/<this-team-slug>/` unless the user explicitly asks for shared docs.
+- Never touch `runner/`, `ops/repos/`, `.github/workflows/` (CI is [PR #6](https://github.com/mjveilleux/ultimate_0ad/pull/6)).
+
+## Bot contract
+
+- Entry point: `def act(view: arena.View) -> list[arena.Order]`.
+- **150 ms** per call; no network, no subprocess, no imports from other factions.
+- Orders only on **entities owned by `view.me`**.
+- Use `arena.orders.attack_move` for advancing armies, not blind `attack` on unseen targets.
+- Unit kinds from **`arena/catalog.json`** (R28). Do not hard-code Alpha template paths like `units/gaul/support_civilian`.
+
+## Style
+
+- [docs/python-style.md](../../docs/python-style.md): frozen dataclasses + pure functions; persist via `view.memory`.
+- After changing order logic, verify rejections via **`GET /api/errors?key=…`** — never guess why POST returned 400.
+
+## Fog and secrets
+
+- Team state is **fog-filtered**; you cannot plan from the other team’s full positions.
+- **Team keys** are secrets — use env vars (`ARENA_TEAM_KEY`), never commit keys.
+
+## HTTP sidecars
+
+- `GET /api/state?key=…`, `POST /api/orders?key=…` with JSON `{"orders":[...],"note":"..."}`.
+- Diplomacy / player ids must exist in the current match (`view.diplomacy` keys only).
+
+## Before PR
+
+- Run `make test` when the repo provides it; merged PRs must pass the **`check`** workflow (PR #6).
