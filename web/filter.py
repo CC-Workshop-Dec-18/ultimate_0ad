@@ -226,7 +226,7 @@ def _kills_for(full: dict[str, Any], player: int | None = None, slug: str = "", 
         if player is not None:
             probe = dict(row)
             probe.setdefault("kind", "kill")
-            if not team_may_see_feed(probe, player, slug, name):
+            if not team_may_see_feed(probe, player, slug, name, match_ended=match_status(full) == "ended"):
                 continue
         out.append(_kill_item(row))
     return out[:40]
@@ -239,6 +239,7 @@ def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedI
     me_t = _team(full, player)
     name = str((me_t or {}).get("name") or "")
     roster = _teams(full)
+    ended = match_status(full) == "ended"
 
     def add(raw: dict[str, Any]) -> None:
         key = _feed_key(raw)
@@ -258,13 +259,13 @@ def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedI
             continue
         if str(raw.get("kind") or "") not in FEED_KINDS and not is_rare_feed(raw):
             continue
-        if not team_may_see_feed(raw, player, slug, name):
+        if not team_may_see_feed(raw, player, slug, name, match_ended=ended):
             continue
         add(dict(raw))
     for raw in full.get("feed") or []:
         if not is_rare_feed(raw):
             continue
-        if not team_may_see_feed(raw, player, slug, name):
+        if not team_may_see_feed(raw, player, slug, name, match_ended=ended):
             continue
         add(dict(raw))
     for k in full.get("kills") or []:
@@ -279,7 +280,7 @@ def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedI
             "killer": k.get("killer"),
             "victim": k.get("victim"),
         }
-        if not team_may_see_feed(row, player, slug, name):
+        if not team_may_see_feed(row, player, slug, name, match_ended=ended):
             continue
         add(row)
     collapsed = drop_superseded_losses(
@@ -348,7 +349,10 @@ def _events_json(full: dict[str, Any], player: int | None = None, slug: str = ""
         )
     me_t = _team(full, player) if player is not None else None
     name = str((me_t or {}).get("name") or "")
-    return [event_to_json(e) for e in events_for_player(parsed, player, slug, name)][:240]
+    return [
+        event_to_json(e)
+        for e in events_for_player(parsed, player, slug, name, match_ended=match_status(full) == "ended")
+    ][:240]
 
 
 def _bot(team: dict[str, Any]) -> BotStatus | None:

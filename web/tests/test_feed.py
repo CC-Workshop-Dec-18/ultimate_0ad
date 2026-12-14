@@ -24,6 +24,26 @@ def test_marching_is_not_a_feed_event():
     assert is_rare_feed({"kind": "runner", "rejected": True, "source": "order", "text": "order rejected"})
 
 
+def test_han_does_not_match_khan_kill_text():
+    """V2: substring 'Han' must not reveal a Khan fight."""
+    row = {"kind": "kill", "text": "Khan killed 3 Mongol soldiers"}
+    assert not team_may_see_feed(row, 1, "han", "Han")
+    named = {"kind": "kill", "text": "Khan killed 3 Mongol soldiers", "killer": "khan", "victim": "mongol"}
+    assert not team_may_see_feed(named, 1, "han", "Han")
+    own = {"kind": "kill", "text": "Han killed 3 Mongol soldiers"}
+    assert team_may_see_feed(own, 1, "han", "Han")
+    structured = {"kind": "kill", "text": "Khan killed 3 Han soldiers", "killer": "khan", "victim": "han"}
+    assert team_may_see_feed(structured, 1, "han", "Han")
+
+
+def test_victory_hidden_from_uninvolved_team_until_match_end():
+    """V1: rival-vs-rival victory is mid-match fog; public at match end."""
+    raid = {"kind": "victory", "text": "Beta is victorious over a Gamma raid", "team": "beta", "player": 2}
+    assert not team_may_see_feed(raid, 1, "alpha", "Alpha")
+    assert team_may_see_feed(raid, 2, "beta", "Beta")
+    assert team_may_see_feed(raid, 1, "alpha", "Alpha", match_ended=True)
+
+
 def test_rival_pr_stays_off_team_feed():
     pr = {"kind": "github", "text": "PR gaul", "player": 2, "team": "gaul"}
     kill = {"kind": "kill", "text": "Sparta killed 1 Gaul soldier", "player": 1, "team": "sparta", "killer": "sparta", "victim": "gaul"}

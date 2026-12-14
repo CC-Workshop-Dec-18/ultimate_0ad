@@ -449,7 +449,7 @@ def test_team_kills_are_own_side_not_fogged_rivals(full_snap):
     assert feed_texts.count("Sparta killed 1 Gaul soldier") == 1
     assert "Rome killed 3 Carthage soldiers" not in kill_texts
     assert "Rome killed 3 Carthage soldiers" not in feed_texts
-    assert any(e.kind == "victory" for e in sparta.feed)
+    assert not any(e.kind == "victory" for e in sparta.feed)
     spec = spectator_state(full_snap)
     spec_kills = [k.text for k in spec.kills]
     spec_feed = [e.text for e in spec.feed]
@@ -506,7 +506,7 @@ def test_team_events_hide_rival_on_rival_fights(full_snap):
     assert any("sparta killed" in t.lower() for t in texts)
     assert "persia wiped" not in blob
     assert "rome razed" not in blob
-    assert any("victorious" in t.lower() for t in texts)
+    assert not any("victorious" in t.lower() for t in texts)
     spec = spectator_state(full_snap)
     spec_texts = [e["text"] if isinstance(e, dict) else e.text for e in spec.events]
     assert any("persia wiped" in t.lower() for t in spec_texts)
@@ -582,3 +582,51 @@ def test_victory_raid_line_does_not_end_match():
     }
     assert match_status(full) == "running"
     assert match_winner_name(full)  # feed still names Rome; match is not over
+
+
+def test_rival_raid_victory_hidden_from_third_team_until_end():
+    """Store: Alpha must not see Beta-vs-Gamma victory while the match is running."""
+    def side(player, slug, name, state="active"):
+        return {
+            "player": player,
+            "team": slug,
+            "name": name,
+            "civ": slug,
+            "color": "#888",
+            "state": state,
+            "pop": 4,
+            "popLimit": 20,
+            "phase": "village",
+            "units": [{"id": player, "kind": "swordsman", "cls": ["infantry"], "x": 10, "z": 10, "hp": 1}],
+            "buildings": [{"id": 900 + player, "kind": "civic_centre", "x": 10, "z": 10, "hp": 1}],
+            "res": {"food": 0, "wood": 0, "stone": 0, "metal": 0},
+            "stats": {"enemyUnitsKilled": 0, "unitsLost": 0, "percentMapControlled": 0},
+        }
+
+    raid = {"t": 20, "kind": "victory", "text": "Beta is victorious over a Gamma raid", "team": "beta", "player": 2}
+    running = {
+        "match": "A",
+        "t": 20,
+        "status": "running",
+        "teams": [side(1, "alpha", "Alpha"), side(2, "beta", "Beta"), side(3, "gamma", "Gamma")],
+        "feed": [raid],
+        "events": [dict(raid)],
+        "kills": [],
+        "map": {"size": 320, "name": "valley", "scenery": []},
+    }
+    alpha = team_state(running, 1)
+    assert [e.text for e in alpha.feed] == []
+    assert not any("victorious" in str(e.get("text") or "").lower() for e in alpha.events)
+    beta = team_state(running, 2)
+    assert any("Beta is victorious over a Gamma raid" in (e.text or "") for e in beta.feed)
+    spec = spectator_state(running)
+    assert any("Beta is victorious over a Gamma raid" in (e.text or "") for e in spec.feed)
+
+    ended = dict(running)
+    ended["status"] = "ended"
+    ended["teams"] = [side(1, "alpha", "Alpha", "defeated"), side(2, "beta", "Beta", "won"), side(3, "gamma", "Gamma", "defeated")]
+    ended["feed"] = [{"t": 40, "kind": "victory", "text": "Beta wins", "team": "beta", "player": 2}]
+    ended["events"] = list(ended["feed"])
+    alpha_end = team_state(ended, 1)
+    assert any(e.kind == "victory" for e in alpha_end.feed)
+    assert any("Beta wins" in (e.text or "") for e in alpha_end.feed)

@@ -102,6 +102,8 @@ def test_killfeed_is_stacked_rare_events_not_a_marquee():
     assert "wins.concat(rest)" in js or "(win ? [win] : []).concat(rest)" in js
     assert "matchEnded(s)" in fn
     assert 'e.kind === "victory"' in fn or 'e.kind === "victory"' in js
+    assert "kfWord" in js
+    assert "matchEnded(s)" in js.split("function kfMine", 1)[1].split("function killfeedItems", 1)[0]
     assert "histStick" in js
     assert "paintHistory" in js
     assert "revealHistoryTop" in js
