@@ -1,0 +1,45 @@
+body.tourn main { padding: 14px; max-width: 78rem; margin: 0 auto; display: grid; gap: 14px; }
+.tourn .grid2 { display: grid; gap: 14px; }
+@media (min-width: 64rem) { .tourn .grid2 { grid-template-columns: 3fr 2fr; align-items: start; } }
+.tourn section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.tourn h2 { margin: 0 0 8px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+.tourn .k, .tourn .dim { color: var(--dim); }
+.tourn .rows { display: grid; gap: 6px; }
+.tourn .row { display: grid; grid-template-columns: 2.2rem 1fr auto; gap: 6px 10px; align-items: center; padding: 8px 10px; border-radius: 10px; background: #18181b; border: 1px solid transparent; }
+.tourn .row.me { border-color: var(--acc); }
+.tourn .rank { font-size: 1.4em; font-weight: 700; text-align: center; }
+.tourn .who { font-weight: 650; }
+.tourn .meta { color: var(--dim); font-size: .85em; grid-column: 2 / 4; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.tourn .score { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 1.15em; text-align: right; }
+.tourn .bar { height: 6px; border-radius: 3px; background: #2a2a30; grid-column: 2 / 4; overflow: hidden; }
+.tourn .bar i { display: block; height: 100%; background: var(--acc); }
+.tourn .chip { padding: 2px 8px; border-radius: 999px; font-size: .78em; font-weight: 600; background: #2a2a30; color: var(--dim); }
+.tourn .chip.prov { background: #3a3114; color: var(--warn); }
+.tourn .up { color: var(--ok); } .tourn .down { color: var(--bad); }
+.tourn .scroll { overflow-x: auto; }
+.tourn table { border-collapse: collapse; width: 100%; font-size: .9em; }
+.tourn th, .tourn td { padding: 6px 8px; text-align: center; white-space: nowrap; }
+.tourn th:first-child, .tourn td:first-child { text-align: left; position: sticky; left: 0; background: var(--panel); }
+.tourn td.cell { border-radius: 6px; font-variant-numeric: tabular-nums; }
+.tourn td.cell.prov { outline: 1px dashed var(--warn); outline-offset: -3px; }
+.tourn .feed { display: grid; gap: 4px; max-height: 32rem; overflow-y: auto; }
+.tourn .feed .g { padding: 6px 8px; border-left: 3px solid var(--acc); background: #18181b; border-radius: 4px; font-size: .92em; }
+.tourn .feed .g b { font-weight: 650; }
+.tourn .live-card { border: 1px dashed var(--line); border-radius: 10px; padding: 8px 10px; color: var(--dim); }
+.tourn svg.chart { width: 100%; height: auto; display: block; }
+.tourn .tlegend { display: flex; gap: 10px; flex-wrap: wrap; font-size: .82em; margin-top: 6px; }
+.tourn .tlegend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; background: var(--c); }
+.tourn .admin { display: grid; gap: 8px; }
+.tourn .admin .line { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.tourn input, .tourn select { background: #0f1012; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-height: 40px; font: inherit; }
+.tourn button { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--acc); color: #fff; font-weight: 650; cursor: pointer; }
+.tourn button.ghost { background: transparent; color: var(--ink); }
+.tourn .err { color: var(--bad); }
+.tourn .empty { padding: 28px 10px; text-align: center; color: var(--dim); }
+body.projector.tourn { font-size: 20px; }
+body.projector.tourn main { max-width: none; padding: 20px 28px; }
+body.projector.tourn .rank { font-size: 2em; }
+body.projector.tourn .score { font-size: 1.6em; }
+body.projector.tourn .meta, body.projector.tourn .chip { font-size: .8em; }
+@media (min-width: 64rem) { body.projector.tourn .grid2 { grid-template-columns: 1fr 1fr; } }
+.tourn .rows .rank { min-width: 3.4em; }

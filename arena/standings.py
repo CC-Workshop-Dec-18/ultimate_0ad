@@ -57,6 +57,7 @@ class Game:
     ended_by: str | None
     sides: tuple[GameSide, GameSide]
     winner: str | None
+    round: int | None = None
 
     def side_of(self, slug: str) -> GameSide:
         return self.sides[0] if self.sides[0].slug == slug else self.sides[1]
@@ -115,6 +116,19 @@ class VersionRow:
 
 
 @dataclass(frozen=True)
+class HistoryRow:
+    tournament_id: str
+    seq: int
+    match_id: str
+    round: int | None
+    ended_at: str
+    slug: str
+    rank: int
+    score: float
+    provisional: bool
+
+
+@dataclass(frozen=True)
 class Standings:
     rows: tuple[StandingRow, ...]
     head_to_head: tuple[HeadToHead, ...]
@@ -155,6 +169,7 @@ def games_from_records(
                 ended_by=m.ended_by,
                 sides=(sides[0], sides[1]),
                 winner=winner,
+                round=rec.round,
             )
         )
     return tuple(out)
@@ -300,3 +315,23 @@ def compute_standings(
         h2h.extend(h)
         versions.extend(version_rows(tid, by_t[tid]))
     return Standings(tuple(rows), tuple(h2h), tuple(versions))
+
+
+def standings_history(
+    games: Iterable[Game], settings: StandingsSettings = StandingsSettings()
+) -> tuple[HistoryRow, ...]:
+    """Standings after each ended game, oldest first, per tournament (for trend charts)."""
+    by_t: dict[str, list[Game]] = defaultdict(list)
+    for g in games:
+        by_t[g.tournament_id].append(g)
+    out: list[HistoryRow] = []
+    for tid in sorted(by_t):
+        ordered = sorted(by_t[tid], key=lambda g: (g.ended_at, g.match_id))
+        for seq, game in enumerate(ordered, 1):
+            rows, _ = _standings_for_tournament(tid, ordered[:seq], settings)
+            out.extend(
+                HistoryRow(tid, seq, game.match_id, game.round, game.ended_at,
+                           r.slug, r.rank, r.score, r.provisional)
+                for r in rows
+            )
+    return tuple(out)
