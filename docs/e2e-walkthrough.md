@@ -9,14 +9,14 @@ Two teams (`sparta`, `gaul`), countdown 8 s, auto-next 6 s. Screenshots are in `
 
 ```bash
 # 1. runner (replaces the old server_three.py; same port 8000, admin on 127.0.0.1:8200)
-ARENA_DB=/path/arena.db python3 live/server_three.py
+python3 live/server_three.py          # writes <repo>/data/arena.db by default
 
 # 2. web
-ARENA_DB=/path/arena.db ARENA_LEAGUE_DIR=/path/league ARENA_KEYS_FILE=/path/keys.json \
+ARENA_LEAGUE_DIR=/path/league ARENA_KEYS_FILE=/path/keys.json \
 ARENA_RUNNER_WS="ws://127.0.0.1:8000/ws?key=<spectator key>" ARENA_RUNNER_ADMIN=http://127.0.0.1:8200 \
 ARENA_ROUND_COUNTDOWN=60 ARENA_AUTO_NEXT=10 python3 -m web --no-fake --port 8003
 ```
-Same `ARENA_DB` on both sides is what makes the history pages fill in. If `ARENA_RUNNER_ADMIN` is empty the admin page shows a red STUB MODE notice.
+Runner and web both default to `<repo>/data/arena.db` (git-ignored, not /tmp), which is what makes the history pages fill in; set `ARENA_DB` identically on both if you move it. If `ARENA_RUNNER_ADMIN` is empty the admin page shows a red STUB MODE notice.
 
 ## Steps
 

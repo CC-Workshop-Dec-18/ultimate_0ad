@@ -42,9 +42,9 @@ def default_db_path() -> Path:
     if env:
         return Path(env)
     try:
-        return repo_root() / "arena.db"
+        return repo_root() / "data" / "arena.db"
     except FileNotFoundError:
-        return Path("arena.db")
+        return Path("data") / "arena.db"
 
 
 def migrations_dir() -> Path:

@@ -12,7 +12,7 @@ python3 -m arena db migrate
 make migrate
 ```
 
-Default file is `./arena.db`. Override with `--db PATH` or `ARENA_DB`.
+Default file is `<repo>/data/arena.db` (created on first use, git-ignored, never under /tmp). Override with `--db PATH` or `ARENA_DB`.
 
 ```
 python3 -m arena db status

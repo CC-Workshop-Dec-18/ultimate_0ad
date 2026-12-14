@@ -68,7 +68,7 @@ arena_load_env() {
   : "${PYROGENESIS:=pyrogenesis}"
   : "${ARENA_GAME_ARGS:=}"
   : "${ARENA_BACKUP_KEEP:=36}"
-  : "${ARENA_DB:=${ARENA_ROOT}/arena.db}"
+  : "${ARENA_DB:=${ARENA_ROOT}/data/arena.db}"
   : "${ARENA_BACKUP_DIR:=${HOME}/.local/share/arena/backups}"
   export ARENA_MATCHES ARENA_WEB_HOST ARENA_WEB_PORT ARENA_TUNNEL_MODE
   export PYROGENESIS ARENA_GAME_ARGS ARENA_BACKUP_KEEP ARENA_DB ARENA_BACKUP_DIR
