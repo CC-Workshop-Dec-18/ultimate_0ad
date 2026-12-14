@@ -639,7 +639,20 @@ def act(view):
     assert again.dropped  # still the cheating bot, but sandbox is alive
 
 
-@pytest.mark.skipif(not bwrap_available(), reason="bwrap not installed")
+def _bwrap_usable() -> bool:
+    if not bwrap_available():
+        return False
+    import subprocess
+
+    try:
+        return subprocess.run(
+            ["bwrap", "--ro-bind", "/", "/", "true"], capture_output=True, timeout=10
+        ).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+@pytest.mark.skipif(not _bwrap_usable(), reason="bwrap missing or user namespaces unavailable")
 def test_bwrap_sandbox_runs_starter_and_blocks_socket(tmp_path):
     eco = ROOT / "factions" / "starter_economy"
     with BotSandbox(eco, use_bwrap=True, budget_ms=200, startup_timeout_s=8) as bot:
