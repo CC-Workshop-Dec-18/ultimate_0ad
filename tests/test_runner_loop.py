@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from runner.config import load_match, match_from_dict
@@ -38,8 +39,7 @@ class RecordingGame(FakeGame):
 
 class FakeMatchTests(unittest.TestCase):
     def test_two_bot_fake_match(self) -> None:
-        cfg = load_match(ROOT / "match" / "two.json")
-        cfg.speed = 50
+        cfg = replace(load_match(ROOT / "match" / "two.json"), speed=50)
         game = RecordingGame(cfg)
         store = MemoryStore()
         runner = MatchRunner(
@@ -104,8 +104,7 @@ class FakeMatchTests(unittest.TestCase):
         self.assertEqual(status["status"], "ended")
 
     def test_bench_and_starter(self) -> None:
-        cfg = load_match(ROOT / "match" / "two.json")
-        cfg.decision_interval_steps = 1
+        cfg = replace(load_match(ROOT / "match" / "two.json"), decision_interval_steps=1)
         store = MemoryStore()
         runner = MatchRunner(
             cfg, game=RecordingGame(cfg), store=store, clock=FakeClock()
@@ -120,8 +119,7 @@ class FakeMatchTests(unittest.TestCase):
         from runner.manager import MatchManager
 
         a = load_match(ROOT / "match" / "two.json")
-        b = load_match(ROOT / "match" / "two.json")
-        b.id = "two-b"
+        b = replace(load_match(ROOT / "match" / "two.json"), id="two-b")
         manager = MatchManager(
             [a, b],
             force_fake=True,

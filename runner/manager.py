@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -38,8 +39,11 @@ class MatchManager:
         configs = list(configs)
         for i, cfg in enumerate(configs):
             if assign_ports:
-                cfg.game_port = base_game_port + i
-                cfg.publish_port = base_publish_port + i
+                cfg = replace(
+                    cfg,
+                    game_port=base_game_port + i,
+                    publish_port=base_publish_port + i,
+                )
             hub = SnapshotHub()
             runner = MatchRunner(
                 cfg, store=self.store, hub=hub, force_fake=force_fake

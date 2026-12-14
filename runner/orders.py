@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
 ALLOWED_TYPES = frozenset(
@@ -70,10 +71,10 @@ _BLOCKED_TYPES = frozenset(
 )
 
 
+@dataclass(frozen=True)
 class DroppedOrder:
-    def __init__(self, reason: str, order: Any | None = None):
-        self.reason = reason
-        self.order = order
+    reason: str
+    order: Any | None = None
 
 
 def orders_to_dicts(raw: Any) -> list[dict[str, Any]]:

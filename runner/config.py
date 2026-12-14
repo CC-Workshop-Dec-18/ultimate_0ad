@@ -39,7 +39,7 @@ _VICTORY_SCRIPTS = {
 }
 
 
-@dataclass
+@dataclass(frozen=True)
 class TeamConfig:
     slug: str
     name: str
@@ -52,7 +52,7 @@ class TeamConfig:
     repo_url: str | None = None
 
 
-@dataclass
+@dataclass(frozen=True)
 class MatchConfig:
     id: str
     map: str

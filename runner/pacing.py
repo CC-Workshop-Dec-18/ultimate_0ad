@@ -26,7 +26,7 @@ class Clock:
             time.sleep(seconds)
 
 
-@dataclass
+@dataclass(frozen=True)
 class PaceResult:
     slept: float
     lag_steps: float

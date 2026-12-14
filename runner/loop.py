@@ -5,7 +5,7 @@ from __future__ import annotations
 import queue
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable
 
 from runner.config import MatchConfig, TeamConfig
@@ -228,7 +228,7 @@ class MatchRunner:
                     self.config.id, self._t(), "admin", "paused" if self._pause else "resumed"
                 )
             elif kind == "speed":
-                self.config.speed = float(arg)
+                self.config = replace(self.config, speed=float(arg))
                 pacer.set_speed(float(arg))
                 self.store.write_event(self.config.id, self._t(), "admin", f"speed {arg}")
             elif kind == "restart":

@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, BinaryIO, Callable
 
@@ -52,22 +53,14 @@ def _read_exact(fp: BinaryIO, n: int) -> bytes:
     return buf
 
 
+@dataclass(frozen=True)
 class ActResult:
-    def __init__(
-        self,
-        orders: Any,
-        error: str | None = None,
-        elapsed_ms: float = 0.0,
-        timed_out: bool = False,
-        crashed: bool = False,
-        log: list[str] | None = None,
-    ):
-        self.orders = orders
-        self.error = error
-        self.elapsed_ms = elapsed_ms
-        self.timed_out = timed_out
-        self.crashed = crashed
-        self.log = log or []
+    orders: Any
+    error: str | None = None
+    elapsed_ms: float = 0.0
+    timed_out: bool = False
+    crashed: bool = False
+    log: list[str] = field(default_factory=list)
 
     @property
     def failed(self) -> bool:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from runner.manager import MatchManager, configs_from_dir, configs_from_paths
@@ -44,8 +45,7 @@ def main(argv: list[str] | None = None) -> int:
         configs = configs_from_paths([default])
 
     if args.speed is not None:
-        for cfg in configs:
-            cfg.speed = args.speed
+        configs = [replace(cfg, speed=args.speed) for cfg in configs]
 
     http = not args.no_http
     manager = MatchManager(

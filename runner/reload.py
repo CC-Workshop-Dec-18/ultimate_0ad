@@ -21,7 +21,7 @@ ShaFn = Callable[[TeamConfig], str | None]
 OpenFn = Callable[..., Sandbox]
 
 
-@dataclass
+@dataclass(frozen=True)
 class ReloadOutcome:
     swapped: bool
     sha: str
