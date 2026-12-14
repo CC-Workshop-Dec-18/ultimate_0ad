@@ -1,0 +1,38 @@
+{
+  "id": "two",
+  "map": "maps/scenarios/arcadia",
+  "map_type": "scenario",
+  "size": 256,
+  "seed": 0,
+  "speed": 1.0,
+  "decision_interval_steps": 5,
+  "teams_locked": true,
+  "victory": ["conquest_units"],
+  "starting_resources": "medium",
+  "ceasefire": 0,
+  "save_replay": false,
+  "game_host": "127.0.0.1",
+  "game_port": 6000,
+  "publish_port": 8100,
+  "engine_player_cap": 8,
+  "teams": [
+    {
+      "slug": "sparta",
+      "name": "Sparta",
+      "civ": "spart",
+      "player_id": 1,
+      "color": "#D9561F",
+      "team": 1,
+      "bot": "wander"
+    },
+    {
+      "slug": "gaul",
+      "name": "Gaul",
+      "civ": "gaul",
+      "player_id": 2,
+      "color": "#2F6FDE",
+      "team": 2,
+      "bot": "idle"
+    }
+  ]
+}
