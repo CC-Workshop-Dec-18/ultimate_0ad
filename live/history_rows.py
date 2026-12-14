@@ -44,6 +44,7 @@ class Track:
     gathered: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
     last_res: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
     seeded: bool = False
+    kills_logged: Mapping[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -145,8 +146,17 @@ def advance_track(prev: Track, views: Sequence[TeamView]) -> tuple[Track, tuple[
                 gained = last_res[slug][k] - float(before.get(k, last_res[slug][k]))
                 if gained > 0:
                     gathered[slug][k] = gathered[slug].get(k, 0.0) + gained
+    kills_logged = dict(prev.kills_logged)
+    for v in views:
+        total = (v.engine_stats or {}).get("enemyUnitsKilled")
+        if total is None:
+            continue
+        new = int(total) - kills_logged.get(v.slug, 0)
+        if new > 0:
+            kills_logged[v.slug] = int(total)
+            events.append(LossEvent(v.slug, "game", f"{v.name} killed {new}", {"kills": new, "units": new, "by": v.slug}))
     return (
-        Track(unit_ids, cc_ids, kills, losses, gathered, last_res, True),
+        Track(unit_ids, cc_ids, kills, losses, gathered, last_res, True, kills_logged),
         tuple(events),
     )
 

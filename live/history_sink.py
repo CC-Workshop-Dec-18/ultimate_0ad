@@ -26,6 +26,8 @@ def _utc() -> str:
 
 
 class HistorySink:
+    """One connection shared by the game, API and admin threads; every use holds `_lock`."""
+
     def __init__(self, path: str | Path | None, on_error: Callable[[str], None] | None = None, every_s: float = 5.0) -> None:
         self.path = Path(path) if path else None
         self.every_s = every_s
@@ -49,7 +51,7 @@ class HistorySink:
 
     def _fail(self, what: str, exc: BaseException) -> None:
         msg = f"history {what} failed: {exc}"
-        log.error(msg)
+        log.error(msg, exc_info=exc)
         if self._reporting:
             return
         self._reporting = True
@@ -64,7 +66,11 @@ class HistorySink:
         if self._conn is None:
             from arena import db as arena_db
 
-            conn = arena_db.connect(self.path)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            conn = sqlite3.connect(str(self.path), timeout=30, check_same_thread=False)
+            conn.row_factory = sqlite3.Row
+            for pragma in ("journal_mode=WAL", "foreign_keys=ON", "busy_timeout=5000", "synchronous=NORMAL"):
+                conn.execute(f"PRAGMA {pragma}")
             arena_db.migrate(conn)
             self._conn = conn
         return self._conn

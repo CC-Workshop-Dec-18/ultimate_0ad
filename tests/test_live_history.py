@@ -175,6 +175,49 @@ class SinkTests(unittest.TestCase):
         self.assertEqual(res["sparta"]["kills"], 1)
         self.assertGreater(len(self.rows("SELECT 1 FROM history_series")), 0)
 
+    def test_kill_lines_sum_to_engine_kills_in_history_events(self) -> None:
+        self.sink.start_match("R1-M1", 1, map_name="m", map_size=1, seed=1, speed=1.0, teams=TEAMS, pins={})
+        totals = [(0, 0), (1, 0), (14, 5), (14, 5), (28, 7)]
+        for i, (g, sp) in enumerate(totals):
+            v = [
+                view("sparta", "Sparta", [unit(1)], [cc(100)], eng={"enemyUnitsKilled": sp}),
+                view("gaul", "Gaul", [unit(2)], [cc(200)], eng={"enemyUnitsKilled": g}),
+            ]
+            self.sink.sample(i * 5.0, v, force=(i == len(totals) - 1))
+        self.assertTrue(self.sink.end_match("gaul"))
+        self.assertEqual(self.errors, [])
+        rows = self.rows("SELECT team, text FROM history_events WHERE text LIKE '% killed %'")
+        by = {}
+        for r in rows:
+            by[r["team"]] = by.get(r["team"], 0) + int(r["text"].rsplit(" ", 1)[1])
+        self.assertEqual(by, {"gaul": 28, "sparta": 7})
+        self.assertEqual(len(rows), 5)
+
+    def test_writes_from_two_threads(self) -> None:
+        import threading
+
+        self.sink.start_match("R1-M1", 1, map_name="m", map_size=1, seed=1, speed=1.0, teams=TEAMS, pins={})
+        self.sink.event(None, "admin", "from game thread", 0.0)
+
+        def other() -> None:
+            for i in range(20):
+                self.sink.event("sparta", "rejected_order", f"api {i}", float(i))
+
+        threads = [threading.Thread(target=other) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for i in range(20):
+            self.sink.event("gaul", "admin", f"game {i}", float(i))
+        for t in threads:
+            t.join()
+        self.assertEqual(self.errors, [])
+        self.assertEqual(len(self.rows("SELECT 1 FROM events")), 1 + 40 + 20)
+
+    def test_failure_logs_traceback(self) -> None:
+        with self.assertLogs("arena.live.history", level="ERROR") as cm:
+            self.sink._fail("event", ValueError("boom"))
+        self.assertIsNotNone(cm.records[0].exc_info)
+
     def test_record_is_idempotent_and_rerun_replaces(self) -> None:
         self.play()
         from arena import db as arena_db, history_db
