@@ -13,6 +13,9 @@ from typing import Any, Iterable, Literal, Mapping
 Role = Literal[
     "tree",
     "rock",
+    "food",
+    "stone",
+    "metal",
     "civic",
     "building",
     "infantry",
@@ -64,14 +67,16 @@ RESOURCE_LABELS: tuple[ResourceLabel, ...] = (
 )
 
 MAP_LEGEND: tuple[LegendItem, ...] = (
-    LegendItem("tree", "Trees", "terrain", "green specks"),
-    LegendItem("rock", "Rocks", "terrain", "grey specks"),
-    LegendItem("civic", "Civic centre", "building", "large square"),
-    LegendItem("building", "Houses & barracks", "building", "square"),
-    LegendItem("infantry", "Infantry", "unit", "filled circle"),
-    LegendItem("cavalry", "Cavalry", "unit", "ringed circle"),
-    LegendItem("civilian", "Civilians", "unit", "small circle"),
-    LegendItem("fogged", "Last seen in fog", "unit", "faded"),
+    LegendItem("tree", "Trees", "terrain", "wood; 2.5D canopy"),
+    LegendItem("food", "Food", "terrain", "berry bushes"),
+    LegendItem("stone", "Stone", "terrain", "outcrops"),
+    LegendItem("metal", "Metal", "terrain", "ore"),
+    LegendItem("civic", "Civic centre", "building", "tall hall"),
+    LegendItem("building", "Houses & barracks", "building", "iso house"),
+    LegendItem("infantry", "Infantry", "unit", "spearman sprite"),
+    LegendItem("cavalry", "Cavalry", "unit", "rider sprite"),
+    LegendItem("civilian", "Civilians", "unit", "worker sprite"),
+    LegendItem("fogged", "Last seen in fog", "unit", "faded sprite"),
 )
 
 ROLE_LABELS = {item.role: item.label for item in MAP_LEGEND}
@@ -112,7 +117,7 @@ def labeled_role(kind: str, cls: Iterable[str] = ()) -> Role:
         return "ship"
     if "infantry" in c or k in {"swordsman", "spearman", "skirmisher", "archer", "javelinist", "slinger"}:
         return "infantry"
-    if k in {"tree", "rock"}:
+    if k in {"tree", "rock", "food", "stone", "metal"}:
         return k  # type: ignore[return-value]
     if k:
         return "infantry"

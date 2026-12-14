@@ -1,13 +1,15 @@
 /* Shared labels for terrain, unit types, civilians, resources. */
 (function (g) {
   const FALLBACK_LEGEND = [
-    { role: "tree", label: "Trees", group: "terrain", hint: "green specks" },
-    { role: "rock", label: "Rocks", group: "terrain", hint: "grey specks" },
-    { role: "civic", label: "Civic centre", group: "building", hint: "large square" },
-    { role: "building", label: "Houses & barracks", group: "building", hint: "square" },
-    { role: "infantry", label: "Infantry", group: "unit", hint: "filled circle" },
-    { role: "cavalry", label: "Cavalry", group: "unit", hint: "ringed circle" },
-    { role: "civilian", label: "Civilians", group: "unit", hint: "small circle" },
+    { role: "tree", label: "Trees", group: "terrain", hint: "wood" },
+    { role: "food", label: "Food", group: "terrain", hint: "berry bushes" },
+    { role: "stone", label: "Stone", group: "terrain", hint: "outcrops" },
+    { role: "metal", label: "Metal", group: "terrain", hint: "ore" },
+    { role: "civic", label: "Civic centre", group: "building", hint: "tall hall" },
+    { role: "building", label: "Houses & barracks", group: "building", hint: "iso house" },
+    { role: "infantry", label: "Infantry", group: "unit", hint: "spearman" },
+    { role: "cavalry", label: "Cavalry", group: "unit", hint: "rider" },
+    { role: "civilian", label: "Civilians", group: "unit", hint: "worker" },
     { role: "fogged", label: "Last seen in fog", group: "unit", hint: "faded" },
   ];
   const FALLBACK_RES = [

@@ -66,15 +66,30 @@ class FakeMatch:
         return self.eid
 
     def _scenery(self) -> list[dict[str, Any]]:
-        out = []
-        for _ in range(420):
-            out.append(
-                {
-                    "x": round(self.rng.random() * self.size, 1),
-                    "z": round(self.rng.random() * self.size, 1),
-                    "k": "tree" if self.rng.random() < 0.82 else "rock",
-                }
-            )
+        """Groves, berry patches, and ore — clustered like a 0 A.D. map, not a grid."""
+        out: list[dict[str, Any]] = []
+        size = self.size
+
+        def scatter(kind: str, cx: float, cz: float, n: int, spread: float) -> None:
+            for _ in range(n):
+                out.append(
+                    {
+                        "x": round(min(size - 4, max(4, cx + self.rng.uniform(-spread, spread))), 1),
+                        "z": round(min(size - 4, max(4, cz + self.rng.uniform(-spread, spread))), 1),
+                        "k": kind,
+                    }
+                )
+
+        for _ in range(10):
+            scatter("tree", self.rng.uniform(20, size - 20), self.rng.uniform(20, size - 20), 18, 22)
+        for _ in range(14):
+            scatter("rock", self.rng.uniform(8, size - 8), self.rng.uniform(8, size - 8), 2, 6)
+        for _ in range(6):
+            scatter("food", self.rng.uniform(30, size - 30), self.rng.uniform(30, size - 30), 7, 10)
+        for _ in range(5):
+            scatter("stone", self.rng.uniform(24, size - 24), self.rng.uniform(24, size - 24), 5, 8)
+        for _ in range(4):
+            scatter("metal", self.rng.uniform(40, size - 40), self.rng.uniform(40, size - 40), 4, 7)
         return out
 
     def _boot_teams(self) -> None:

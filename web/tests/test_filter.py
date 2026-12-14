@@ -155,3 +155,7 @@ def test_spectator_sees_all_numbers(full_snap):
     assert all(t.force for t in spec.teams)
     assert any(t.force.get("civilians", 0) >= 1 for t in spec.teams)
     assert any(i["label"] == "Trees" for i in spec.legend)
+    assert any(i["role"] == "food" for i in spec.legend)
+    kinds = {s.get("k") for s in spec.map.scenery}
+    if kinds:
+        assert kinds & {"tree", "food", "stone", "metal", "rock"}

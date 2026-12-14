@@ -11,7 +11,7 @@
   --ally: #3DDC84;
   --neutral: #E6B325;
   --enemy: #E24B4B;
-  --map: #2E3B2A;
+  --map: #1A1C18;
   --safe: env(safe-area-inset-bottom, 0px);
 }
 * { box-sizing: border-box; }
@@ -93,18 +93,32 @@ i.lg, .lg i {
   width: 12px; height: 12px; flex: none; display: inline-block; position: relative;
 }
 .lg.tree i, i.lg.tree {
-  background: #4C6A3C;
+  background: #3D8A3E;
   clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.lg.food i, i.lg.food {
+  background: #C45C26;
+  border-radius: 50% 50% 40% 40%;
+}
+.lg.stone i, i.lg.stone {
+  background: #A8A49A;
+  clip-path: polygon(20% 80%, 10% 40%, 50% 10%, 90% 45%, 80% 80%);
+}
+.lg.metal i, i.lg.metal {
+  background: #C9A227;
+  clip-path: polygon(50% 0, 90% 100%, 10% 100%);
 }
 .lg.rock i, i.lg.rock {
   background: #9A9688;
   clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
 }
 .lg.civic i, i.lg.civic {
-  width: 11px; height: 11px; background: var(--acc); box-shadow: inset 0 0 0 1px #fff3;
+  width: 12px; height: 8px; background: var(--acc);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
 }
 .lg.building i, i.lg.building {
-  width: 9px; height: 9px; background: var(--acc);
+  width: 10px; height: 8px; background: var(--acc);
+  clip-path: polygon(50% 0, 100% 38%, 100% 100%, 0 100%, 0 38%);
 }
 .lg.infantry i, i.lg.infantry {
   width: 9px; height: 9px; border-radius: 50%; background: var(--acc);
@@ -266,8 +280,16 @@ input {
     display: flex; flex-direction: column;
     height: auto; min-height: calc(100dvh - 52px);
   }
-  .mapwrap { height: min(52vh, 420px); flex: none; }
-  canvas.map { height: 100%; min-height: 0; }
+  .mapwrap {
+    height: min(56vh, 480px); flex: none;
+    display: flex; flex-direction: column;
+  }
+  canvas.map { flex: 1 1 auto; height: auto; min-height: 0; }
+  .legend {
+    position: relative; left: 0; right: 0; bottom: 0;
+    border-radius: 0 0 12px 12px;
+    flex: none;
+  }
   body.spectator .clock { font-size: 28px; margin-left: 0; }
   body.spectator { font-size: 15px; }
   body.spectator header h1 { font-size: 16px; }
@@ -281,9 +303,10 @@ input {
   .card.flex { min-height: 180px; }
 }
 @media (max-width: 520px) {
-  .mapwrap { height: 42vh; }
+  .mapwrap { height: 52vh; }
   .map-caption { font-size: 11px; }
   .reschip b { font-size: 16px; }
+  .legend { gap: 4px 8px; padding: 6px 8px; }
 }
 @media print {
   header, .btnrow, .toast, .legend, .map-caption { display: none !important; }

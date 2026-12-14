@@ -131,10 +131,14 @@ def test_team_html_has_legend_and_hides_keys(client):
     assert "Your army" in html
     assert 'id="legend"' in html
     assert 'id="force"' in html
+    assert "/static/js/iso.js" in html
+    assert "/static/js/sprites.js" in html
     assert _key(client, "gaul") not in html
     spec_html = client.get(f"/spectator/{_key(client, role='spectator')}").text
     assert "Standings" in spec_html
     assert "Resources, infantry" in spec_html
+    assert "/static/js/iso.js" in spec_html
+    assert "/static/js/sprites.js" in spec_html
     assert _key(client, "sparta") not in spec_html
 
 

@@ -61,6 +61,18 @@ def test_force_lines_keep_zero_civilians_and_singular():
     assert "Civic centres" not in " ".join(lines)
 
 
+def test_legend_describes_sprites_not_squares():
+    from web.labels import MAP_LEGEND
+
+    roles = {item.role: item.hint for item in MAP_LEGEND}
+    assert "food" in roles
+    assert "stone" in roles
+    assert "metal" in roles
+    joined = " ".join(item.hint for item in MAP_LEGEND).lower()
+    assert "square" not in joined
+    assert "sprite" in joined or "2.5d" in joined or "canopy" in joined
+
+
 def test_counted_seen_skips_fogged():
     vis, fogged = counted_seen(
         [
