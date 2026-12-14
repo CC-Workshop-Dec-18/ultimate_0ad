@@ -33,6 +33,7 @@ echo "WS8 league unit tests (GitHub mocked)"
 
 if [[ -f Makefile ]]; then
   echo "WS0 Makefile present; running make test"
+  "$PYTHON" -m pip install -q pytest
   make test
 elif [[ -f tests/test_contract.py ]]; then
   echo "WS3 tests/test_contract.py present; running pytest"
