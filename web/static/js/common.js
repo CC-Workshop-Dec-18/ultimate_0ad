@@ -60,6 +60,7 @@
     const k = String(e.kind || "").toLowerCase();
     if (k === "victory") return "victory";
     if (k === "kill" || k === "killed" || e.killer) return "kill";
+    if (/\blost$/i.test(e.text || "")) return "kill";
     return "";
   }
   function kfKey(e) {
@@ -108,6 +109,7 @@
       add({ t: g.gameTime(s), kind: "victory", text: (winner.name || winner.team) + " wins", player: winner.player, team: winner.team });
     }
     out.sort((a, b) => b.t - a.t);
+    if (!g.matchEnded(s)) return out.slice(0, 8);
     const win = out.filter((e) => e.kind === "victory")[0];
     const rest = out.filter((e) => e.kind !== "victory");
     return (win ? [win] : []).concat(rest).slice(0, 8);
@@ -259,17 +261,32 @@
   let timer = 0;
   let staleTimer = 0;
   let lastSnap = null;
-  const STALE_MS = 4000;
+  let lastSnapAt = 0;
+  let snapGaps = [];
+  const STALE_FLOOR_MS = 2500;
 
   g.onArenaSnap = (fn) => { onSnap = fn; };
 
+  function staleWait() {
+    if (snapGaps.length < 2) return Math.max(STALE_FLOOR_MS, 4000);
+    const sorted = snapGaps.slice().sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)] || STALE_FLOOR_MS;
+    return Math.max(STALE_FLOOR_MS, median * 3);
+  }
+
   function armStale() {
+    const now = performance.now();
+    if (lastSnapAt > 0) {
+      snapGaps.push(now - lastSnapAt);
+      if (snapGaps.length > 16) snapGaps.shift();
+    }
+    lastSnapAt = now;
     if (staleTimer) clearTimeout(staleTimer);
     staleTimer = setTimeout(() => {
       staleTimer = 0;
       if (!haveSnap || g.matchEnded(lastSnap)) return;
       setLive("stale");
-    }, STALE_MS);
+    }, staleWait());
   }
 
   function paintConn(fallback) {

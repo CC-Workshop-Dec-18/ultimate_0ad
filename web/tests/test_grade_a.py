@@ -99,6 +99,7 @@ def test_killfeed_is_stacked_rare_events_not_a_marquee():
     assert "feedwrap chat" in team_html
     assert 'id="feedtitle"' not in team_html
     assert "wins.concat(rest)" in js or "(win ? [win] : []).concat(rest)" in js
+    assert "matchEnded(s)" in fn
     assert 'e.kind === "victory"' in fn or 'e.kind === "victory"' in js
     assert "histStick" in js
     assert "paintHistory" in js
@@ -176,10 +177,10 @@ def test_spectator_ticker_state_has_kills_from_deaths_not_empty_kills(settings):
     sparta = next(s for s in spec.standings if s.team == "sparta")
     assert sparta.unitsLost == 4
     texts = [k.text for k in spec.kills]
-    assert any("killed" in t.lower() for t in texts)
+    assert any("lost" in t.lower() for t in texts)
+    assert not any("unknown" in t.lower() for t in texts)
     feed_texts = [e.text for e in spec.feed]
     assert any(t in feed_texts for t in texts)
-    assert any("killed" in t.lower() for t in feed_texts)
 
 
 def test_map_name_is_mainland_giant_never_slug_or_blank():
@@ -263,8 +264,10 @@ def test_live_badge_waits_for_snapshot_and_goes_stale():
     apply = js.split("function applySnap(d)", 1)[1].split("async function pullState", 1)[0]
     assert "armStale" in apply
     assert "function armStale" in js
-    assert "STALE_MS" in js.split("function armStale", 1)[1].split("function paintConn", 1)[0]
-    assert "const STALE_MS = 4000" in js
+    assert "staleWait" in js.split("function armStale", 1)[1].split("function paintConn", 1)[0]
+    assert "function staleWait" in js
+    assert "STALE_FLOOR_MS" in js
+    assert "median * 3" in js
     assert ".live.stale" in css
     assert 'state === "stale" ? "stale"' in js
 
@@ -285,10 +288,15 @@ def test_map_inertia_killfeed_and_label_declutter():
     mobile_kf = mobile.split(".killfeed {", 1)[1].split(".killfeed .kf", 1)[0]
     assert "mask-image: none" in mobile_kf or "mask-image:" not in mobile_kf
     assert "mode === \"fling\"" in js
-    assert "vx" in js.split("mode === \"fling\"", 1)[1].split("function targetZoomOf", 1)[0] or "a.vx" in js
-    show = js.split("function showPersonLabel", 1)[1].split("function labelY", 1)[0]
+    fling = js.split('a.mode === "fling"', 1)[1].split("const u = easeOut", 1)[0]
+    assert "/ 1000" in fling
+    assert "Math.exp(" in fling
+    assert "held < 80" in js
+    assert "function clusterUnitGroups" in js
+    show = js.split("function showPersonLabel", 1)[1].split("function groupNoun", 1)[0]
     assert "4.2" in show
-    assert "2.6" in show
+    assert "1.8" in show
+    assert "clusterUnitGroups(actors" in js
 
 
 def test_team_state_includes_kills_and_events(settings):
@@ -371,10 +379,10 @@ def test_deathbook_appends_kill_lines_matching_standings(settings):
     assert sparta.unitsLost == 3
     assert spec.kills
     kill_texts = [k.text.lower() for k in spec.kills]
-    assert any("killed" in t and "sparta" in t for t in kill_texts)
-    assert any("unknown" in t for t in kill_texts)
+    assert any("lost" in t and "sparta" in t for t in kill_texts)
+    assert not any("unknown" in t for t in kill_texts)
     feed_texts = [e.text.lower() for e in spec.feed]
     assert any(t in feed_texts for t in kill_texts)
     assert len(spec.feed) == len({e.text for e in spec.feed})
     team = team_state(store.full, 1)
-    assert any("killed" in k.text.lower() for k in team.kills)
+    assert any("lost" in k.text.lower() for k in team.kills)

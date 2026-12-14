@@ -203,6 +203,13 @@ def test_visible_feed_is_kills_rejects_victory_not_gather_train(settings):
             feed=[{"t": 3, "kind": "victory", "text": "Gaul wins", "player": 2, "team": "gaul"}],
         )
     )
+    store.apply_snap(
+        _snap(
+            [_team(1, "sparta", "Sparta", []), b],
+            t=3.4,
+            feed=[{"t": 3, "kind": "victory", "text": "Gaul wins", "player": 2, "team": "gaul"}],
+        )
+    )
     spec = spectator_state(store.full)
     kinds = {e.kind for e in spec.feed}
     texts = " ".join(e.text for e in spec.feed).lower()
@@ -210,10 +217,11 @@ def test_visible_feed_is_kills_rejects_victory_not_gather_train(settings):
     assert "train" not in kinds
     assert "gathered" not in texts
     assert "trained" not in texts
-    assert any("killed" in (e.text or "").lower() for e in spec.feed)
+    assert any("lost" in (e.text or "").lower() or "killed" in (e.text or "").lower() for e in spec.feed)
+    assert not any("unknown" in (e.text or "").lower() for e in spec.feed)
     assert any(e.kind == "victory" or "wins" in (e.text or "").lower() for e in spec.feed)
     team = team_state(store.full, 1)
     team_kinds = {e.kind for e in team.feed}
     assert "gather" not in team_kinds
     assert "train" not in team_kinds
-    assert any("killed" in (e.text or "").lower() for e in team.feed)
+    assert any("lost" in (e.text or "").lower() or "killed" in (e.text or "").lower() for e in team.feed)

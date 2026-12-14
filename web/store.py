@@ -117,19 +117,26 @@ class Store:
         prev = self.full
         clock = snap_t(snap)
         incoming_match = match_id_of(snap) or str(snap.get("match") or (prev or {}).get("match") or "")
+        step_n = parse_t(snap["step"]) if snap.get("step") is not None else None
         rewind = prev is not None and new_sim(
             str(self.deaths.match or prev.get("match") or ""),
             parse_t((prev or {}).get("t")),
             incoming_match,
             clock,
+            book_step=parse_t((prev or {}).get("step")) or self.deaths.step,
+            step=step_n,
         )
-        if clock > 0:
-            snap["t"] = clock
-        else:
-            snap["t"] = max(sim_t(snap), sim_t(prev))
         if rewind:
             self._persisted_kills = []
             self.chronicle = EventBook()
+            if clock > 0:
+                snap["t"] = clock
+            else:
+                snap["t"] = sim_t(snap)
+        elif clock > 0:
+            snap["t"] = clock
+        else:
+            snap["t"] = max(sim_t(snap), sim_t(prev))
         same_run = prev is not None and (
             is_placeholder_match(incoming_match)
             or is_placeholder_match(str(prev.get("match") or ""))
@@ -284,8 +291,25 @@ class Store:
         t = sim_t(snap)
         match = match_id_of(snap) or str(snap.get("match") or "")
         from_disk = self._deaths_from_disk
-        reset = new_sim(prev.match, prev.t, match, t, from_disk=from_disk)
-        self.deaths = with_snapshot(self.deaths, teams, match, t=t, from_disk=from_disk)
+        step_n = parse_t(snap["step"]) if snap.get("step") is not None else None
+        reset = new_sim(
+            prev.match,
+            prev.t,
+            match,
+            t,
+            from_disk=from_disk,
+            book_step=prev.step,
+            step=step_n,
+        )
+        self.deaths = with_snapshot(
+            self.deaths,
+            teams,
+            match,
+            t=t,
+            from_disk=from_disk,
+            step=step_n,
+            kills=list(snap.get("kills") or []),
+        )
         self._deaths_from_disk = False
         if reset:
             self._persisted_kills = []

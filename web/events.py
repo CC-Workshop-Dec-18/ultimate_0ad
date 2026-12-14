@@ -211,11 +211,18 @@ def with_snapshot(
         for (killer, victim), n in grouped.items():
             kt = idx.get(killer) if killer is not None else None
             vt = idx.get(victim) if victim is not None else None
-            kn = _name(kt) if kt else "unknown"
+            kn = _name(kt) if kt else ""
             vn = _name(vt) if vt else "a soldier"
             ks = _slug(kt) if kt else None
             vs = _slug(vt) if vt else None
-            text = f"{kn} killed {soldiers_phrase(n, vn)}"
+            if killer is None:
+                text = f"{soldiers_phrase(n, vn)} lost"
+                team_slug = vs
+                killer_slug = ""
+            else:
+                text = f"{kn} killed {soldiers_phrase(n, vn)}"
+                team_slug = ks
+                killer_slug = ks or ""
             _push(
                 acc,
                 book,
@@ -223,9 +230,9 @@ def with_snapshot(
                 kind="kill",
                 text=text,
                 t=t,
-                team=ks,
-                player=killer,
-                data={"victim": vs or "", "killer": ks or "unknown", "n": n},
+                team=team_slug,
+                player=killer if killer is not None else victim,
+                data={"victim": vs or "", "killer": killer_slug, "n": n, "loss": killer is None},
                 step=step,
             )
             have_kill.add(text)

@@ -2,8 +2,9 @@
 
 Runner stats are often left at 0. Spectator standings count units that vanish
 (or drop to hp 0) between snapshots, and take a lower bound from the kill log.
-Killers come from the engine or runner; vanished units without a reported killer
-are "unknown", never the nearest living enemy. Frozen dataclasses; pure `with_snapshot`.
+Killers come from the engine or runner. Vanished units are held briefly and
+merged with a runner kill line when it arrives; otherwise the feed says
+"N soldiers lost", never "unknown killed". Frozen dataclasses; pure `with_snapshot`.
 """
 
 from __future__ import annotations
@@ -18,6 +19,8 @@ _COUNT_RE = re.compile(r"(\d+)")
 _SOLDIER_TEAM = re.compile(r"(\d+)\s+(\S+)\s+soldier\(s\)", re.I)
 _SOLDIER_BARE = re.compile(r"(\d+)\s+soldier\(s\)", re.I)
 STEP_SECONDS = 0.2
+HOLD_SNAPS = 1
+HOLD_SECONDS = 1.5
 PLACEHOLDER_MATCH = frozenset({"", "a", "match", "default", "none"})
 
 
@@ -126,18 +129,30 @@ class DeathBook:
 
     match: str = ""
     t: float = 0.0
+    step: float = 0.0
     counts: tuple[tuple[int, DeathCounts], ...] = ()
     living: tuple[tuple[int, int, float, float], ...] = ()
     dead_ids: frozenset[int] = field(default_factory=frozenset)
     last_events: tuple[DeathEvent, ...] = ()
+    pending: tuple[tuple[int, int, float, int], ...] = ()
 
 
-def new_sim(book_match: str, book_t: float, match: str, t: float, *, from_disk: bool = False) -> bool:
-    """True on a new match id, a clock rewind, or a persisted log that is not this run.
+def new_sim(
+    book_match: str,
+    book_t: float,
+    match: str,
+    t: float,
+    *,
+    from_disk: bool = False,
+    book_step: float = 0.0,
+    step: float | None = None,
+) -> bool:
+    """True on a new match id, a clock/step rewind, or a persisted log that is not this run.
 
-    Bare 'A' is a placeholder and does not identify a match. Missing or zero t is
-    unknown, not a restart. A file loaded from disk whose clock jumped forward
-    (old match t=174, new match t=500, same placeholder id) is a new match.
+    Bare 'A' is a placeholder and does not identify a match. A frame that omits t
+    but keeps a rising step is the same run. step 0, a missing clock, or a reset
+    clock after we already had time is a new match. A file loaded from disk whose
+    clock jumped forward (old match t=174, new match t=500) is a new match.
     """
     incoming_id = str(match or "")
     stored = str(book_match or "")
@@ -147,7 +162,16 @@ def new_sim(book_match: str, book_t: float, match: str, t: float, *, from_disk: 
         return True
     previous = parse_t(book_t)
     incoming = parse_t(t)
+    prev_step = parse_t(book_step)
     if incoming > 0 and previous > 0 and incoming + 0.05 < previous:
+        return True
+    if step is not None:
+        incoming_step = parse_t(step)
+        if prev_step > 0 and incoming_step > 0 and incoming_step + 0.05 < prev_step:
+            return True
+        if (previous > 0 or prev_step > 0) and incoming_step <= 0 and incoming <= 0:
+            return True
+    elif (previous > 0 or prev_step > 0) and incoming <= 0:
         return True
     if from_disk and previous > 0:
         if incoming <= 1:
@@ -242,6 +266,40 @@ def kill_log_counts(
     return acc
 
 
+def _kill_victim_pids(
+    kills: list[Mapping[str, Any]] | None,
+    teams: list[Mapping[str, Any]],
+    *,
+    since_t: float = 0.0,
+) -> set[int]:
+    """Player ids named as victims on recent runner kill lines."""
+    names: dict[str, int] = {}
+    for team in teams:
+        try:
+            pid = int(team["player"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        for key in (team.get("team"), team.get("name"), team.get("slug")):
+            if key:
+                names[str(key).lower()] = pid
+    out: set[int] = set()
+    for k in kills or []:
+        if not isinstance(k, Mapping):
+            continue
+        if parse_t(k.get("t")) + 0.05 < since_t:
+            continue
+        vic = str(k.get("victim") or "").strip().lower()
+        if vic in names:
+            out.add(names[vic])
+        text = str(k.get("text") or "").lower()
+        cut = text.find("killed")
+        blob = text[cut:] if cut >= 0 else text
+        for name, pid in names.items():
+            if name and name in blob:
+                out.add(pid)
+    return out
+
+
 def with_snapshot(
     book: DeathBook,
     teams: list[Mapping[str, Any]],
@@ -249,16 +307,28 @@ def with_snapshot(
     t: float = 0.0,
     *,
     from_disk: bool = False,
+    step: float | None = None,
+    kills: list[Mapping[str, Any]] | None = None,
 ) -> DeathBook:
     """Fold this snapshot's living units into the book. First sighting is not a death."""
     incoming = str(match or "")
-    t = parse_t(t)
-    if t <= 0:
-        t = parse_t(book.t)
-    if new_sim(book.match, book.t, incoming, t, from_disk=from_disk):
-        book = DeathBook(match=fresh_match_id(incoming), t=t)
+    incoming_t = parse_t(t)
+    incoming_step = parse_t(step) if step is not None else 0.0
+    reset = new_sim(
+        book.match,
+        book.t,
+        incoming,
+        incoming_t,
+        from_disk=from_disk,
+        book_step=book.step,
+        step=step,
+    )
+    if reset:
+        book = DeathBook(match=fresh_match_id(incoming), t=incoming_t, step=incoming_step)
     elif not book.match:
-        book = DeathBook(match=fresh_match_id(incoming), t=t)
+        book = DeathBook(match=fresh_match_id(incoming), t=incoming_t, step=incoming_step)
+    t = incoming_t if incoming_t > 0 else parse_t(book.t)
+    step_n = incoming_step if incoming_step > 0 else parse_t(book.step)
     match = book.match
     if not teams:
         return book
@@ -267,12 +337,45 @@ def with_snapshot(
     acc = {pid: c for pid, c in book.counts}
     dead = set(book.dead_ids)
     events: list[DeathEvent] = []
-    for uid, owner, x, z in book.living:
-        if uid in curr_ids or uid in dead:
-            continue
+    skip_t = parse_t(book.t)
+    victims = _kill_victim_pids(kills, teams, since_t=max(0.0, skip_t - 0.05))
+    jumped = skip_t > 0 and t > 0 and (t - skip_t) >= HOLD_SECONDS
+    pending_ids = {row[0] for row in book.pending}
+    still: list[tuple[int, int, float, int]] = []
+
+    def confirm(owner: int, *, emit: bool) -> None:
         _bump(acc, owner, lost=1)
-        dead.add(uid)
-        events.append(DeathEvent(victim=owner, killer=None))
+        if emit:
+            events.append(DeathEvent(victim=owner, killer=None))
+
+    for uid, owner, vt, snaps in book.pending:
+        if uid in curr_ids:
+            continue
+        if uid in dead:
+            continue
+        if owner in victims:
+            dead.add(uid)
+            confirm(owner, emit=False)
+            continue
+        age = (t - vt) if t > 0 and vt > 0 else 0.0
+        if snaps + 1 >= HOLD_SNAPS or age >= HOLD_SECONDS or jumped:
+            dead.add(uid)
+            confirm(owner, emit=True)
+            continue
+        still.append((uid, owner, vt, snaps + 1))
+
+    def consider(uid: int, owner: int) -> None:
+        if uid in curr_ids or uid in dead or uid in pending_ids or any(p[0] == uid for p in still):
+            return
+        if owner in victims or jumped:
+            dead.add(uid)
+            confirm(owner, emit=not (owner in victims))
+            return
+        still.append((uid, owner, t, 0))
+        pending_ids.add(uid)
+
+    for uid, owner, _x, _z in book.living:
+        consider(uid, owner)
     for team in teams:
         try:
             pid = int(team["player"])
@@ -286,19 +389,17 @@ def with_snapshot(
                 uid = int(u["id"])
             except (KeyError, TypeError, ValueError):
                 continue
-            if uid in dead:
-                continue
-            _bump(acc, pid, lost=1)
-            dead.add(uid)
-            events.append(DeathEvent(victim=pid, killer=None))
+            consider(uid, pid)
     ranked = tuple(sorted(acc.items()))
     return DeathBook(
         match=match,
         t=t,
+        step=step_n,
         counts=ranked,
         living=curr,
         dead_ids=frozenset(dead),
         last_events=tuple(events),
+        pending=tuple(still),
     )
 
 
@@ -363,11 +464,18 @@ def kills_from_events(
     grouped = Counter((e.killer, e.victim) for e in events)
     out: list[dict[str, Any]] = []
     for (killer, victim), n in grouped.items():
-        if killer is None:
-            ks, kn = "", "unknown"
-        else:
-            ks, kn = names.get(killer, ("", "unknown"))
         vs, vn = names.get(victim, ("", "a soldier"))
+        if killer is None:
+            out.append(
+                {
+                    "t": t,
+                    "killer": "",
+                    "victim": vs,
+                    "text": f"{soldiers_phrase(n, vn)} lost",
+                }
+            )
+            continue
+        ks, kn = names.get(killer, ("", "unknown"))
         out.append(
             {
                 "t": t,
@@ -445,9 +553,11 @@ def book_to_json(book: DeathBook) -> dict[str, Any]:
     return {
         "match": book.match,
         "t": book.t,
+        "step": book.step,
         "counts": [[pid, {"killed": c.killed, "lost": c.lost}] for pid, c in book.counts],
         "living": [list(row) for row in book.living],
         "dead_ids": sorted(book.dead_ids),
+        "pending": [list(row) for row in book.pending],
     }
 
 
@@ -466,10 +576,18 @@ def book_from_json(raw: Mapping[str, Any] | None) -> DeathBook:
             continue
         living.append((int(row[0]), int(row[1]), float(row[2]), float(row[3])))
     dead = frozenset(int(x) for x in (raw.get("dead_ids") or []))
+    pending: list[tuple[int, int, float, int]] = []
+    for row in raw.get("pending") or []:
+        if not isinstance(row, (list, tuple)) or len(row) < 3:
+            continue
+        snaps = int(row[3]) if len(row) > 3 else 0
+        pending.append((int(row[0]), int(row[1]), float(row[2]), snaps))
     return DeathBook(
         match=str(raw.get("match") or ""),
         t=float(raw.get("t") or 0),
+        step=float(raw.get("step") or 0),
         counts=tuple(counts),
         living=tuple(living),
         dead_ids=dead,
+        pending=tuple(pending),
     )

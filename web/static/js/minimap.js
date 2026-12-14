@@ -79,9 +79,54 @@
 
   function showPersonLabel(h, role, zoom) {
     const z = zoom == null ? 0 : zoom;
-    if (role === "civic") return z >= 2.6 && h >= 44;
+    if (role === "civic") return z >= 1.8 && h >= 28;
     if (role === "infantry" || role === "cavalry" || role === "civilian") return z >= 4.2 && h >= 52;
     return false;
+  }
+
+  function groupNoun(role, kind, n) {
+    if (role === "civilian") return n === 1 ? "Civilian" : "Civilians";
+    if (role === "cavalry") return n === 1 ? (prettyLabel(kind, role) || "Cavalry") : "Cavalry";
+    if (n === 1) return prettyLabel(kind, role) || "Infantry";
+    return "Infantry";
+  }
+
+  function clusterUnitGroups(actors, fit, zoom) {
+    const units = actors.filter((b) => (b.role === "infantry" || b.role === "cavalry" || b.role === "civilian") && !b.fogged);
+    const used = new Set();
+    const out = [];
+    const thresh = zoom < 2.6 ? 36 : 24;
+    for (let i = 0; i < units.length; i++) {
+      if (used.has(i)) continue;
+      const seed = units[i];
+      const members = [seed];
+      used.add(i);
+      const s0 = g.screenXY(fit, seed.x, seed.z);
+      for (let j = i + 1; j < units.length; j++) {
+        if (used.has(j)) continue;
+        const u = units[j];
+        if (u.role !== seed.role || u.color !== seed.color) continue;
+        const s1 = g.screenXY(fit, u.x, u.z);
+        if (Math.hypot(s1[0] - s0[0], s1[1] - s0[1]) > thresh) continue;
+        members.push(u);
+        used.add(j);
+      }
+      let sx = 0, sy = 0;
+      for (const m of members) {
+        const p = g.screenXY(fit, m.x, m.z);
+        sx += p[0];
+        sy += p[1];
+      }
+      const n = members.length;
+      out.push({
+        sx: sx / n,
+        sy: sy / n,
+        h: spriteH(fit, seed.role),
+        text: n === 1 ? groupNoun(seed.role, seed.kind, 1) : n + " " + groupNoun(seed.role, seed.kind, n),
+        role: seed.role,
+      });
+    }
+    return out;
   }
 
   function labelY(sy, h, role) {
@@ -252,10 +297,14 @@
     const a = cam.anim;
     if (!a) return;
     if (a.mode === "fling") {
-      snapCam(cam, g.panCam(base, cam, w, h, a.vx, a.vy));
-      a.vx *= 0.92;
-      a.vy *= 0.92;
-      if (Math.hypot(a.vx, a.vy) < 0.4) cam.anim = null;
+      const now = performance.now();
+      const dt = Math.min(0.05, Math.max(0.001, (now - (a.last || a.t0)) / 1000));
+      a.last = now;
+      snapCam(cam, g.panCam(base, cam, w, h, a.vx * dt, a.vy * dt));
+      const decay = Math.exp(-4.2 * dt);
+      a.vx *= decay;
+      a.vy *= decay;
+      if (Math.hypot(a.vx, a.vy) < 40) cam.anim = null;
       return;
     }
     const u = easeOut((performance.now() - a.t0) / a.dur);
@@ -420,7 +469,9 @@
         if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) didGesture = true;
         cam.anim = null;
         snapCam(cam, g.panCam(base, cam, r.width, r.height, e.movementX, e.movementY));
-        panVel = { vx: e.movementX, vy: e.movementY, t: performance.now() };
+        const now = performance.now();
+        const dt = Math.max(1, now - (panVel.t || now));
+        panVel = { vx: e.movementX / dt * 1000, vy: e.movementY / dt * 1000, t: now };
         markUser();
       }
     });
@@ -433,10 +484,11 @@
         lastMid = null;
       }
       if (pointers.size === 0) {
+        const held = performance.now() - panVel.t;
         const speed = Math.hypot(panVel.vx, panVel.vy);
-        if (dragging && didGesture && speed > 2) {
+        if (dragging && didGesture && held < 80 && speed > 80) {
           const cam = camNow();
-          if (cam) cam.anim = { mode: "fling", vx: panVel.vx, vy: panVel.vy, t0: performance.now() };
+          if (cam) cam.anim = { mode: "fling", vx: panVel.vx, vy: panVel.vy, t0: performance.now(), last: performance.now() };
         }
         dragging = false;
         cv.classList.remove("dragging");
@@ -606,27 +658,37 @@
     }
     const taken = [];
     const narrow = r.width < 520;
-    for (const b of actors.slice().reverse()) {
-      const uh = spriteH(fit, b.role);
-      if (!showPersonLabel(uh, b.role, cam.zoom) || b.fogged) continue;
-      const [sx, sy] = g.screenXY(fit, b.x, b.z);
-      if (sx < -40 || sx > r.width + 40 || sy < -40 || sy > r.height + 40) continue;
-      const text = prettyLabel(b.kind, b.role);
-      if (!text) continue;
+    function tryLabel(sx, sy, uh, text, role) {
+      if (!text) return;
+      if (sx < -40 || sx > r.width + 40 || sy < -40 || sy > r.height + 40) return;
       const fs = Math.max(narrow ? 10 : 11, Math.min(narrow ? 13 : 15, uh * 0.26));
       const tw = Math.max(36, text.length * fs * 0.54);
-      const ty = labelY(sy, uh, b.role);
+      const ty = labelY(sy, uh, role);
       const pos = g.clampLabel(sx, ty, tw, fs, r.width, r.height, narrow ? 8 : 10);
-      let hit = false;
       for (const t of taken) {
-        if (Math.abs(t.x - pos[0]) * 2 < t.w + tw && Math.abs(t.y - pos[1]) < fs + 7) {
-          hit = true;
-          break;
-        }
+        if (Math.abs(t.x - pos[0]) * 2 < t.w + tw && Math.abs(t.y - pos[1]) < fs + 7) return;
       }
-      if (hit) continue;
       taken.push({ x: pos[0], y: pos[1], w: tw });
-      drawUnitLabel(cx, sx, sy, uh, text, b.role, r.width, r.height);
+      drawUnitLabel(cx, sx, sy, uh, text, role, r.width, r.height);
+    }
+    if (cam.zoom < 4.2) {
+      for (const grp of clusterUnitGroups(actors, fit, cam.zoom)) {
+        tryLabel(grp.sx, grp.sy, grp.h, grp.text, grp.role);
+      }
+    }
+    for (const b of actors.slice().reverse()) {
+      if (b.fogged) continue;
+      const uh = spriteH(fit, b.role);
+      if (b.role === "civic") {
+        if (!showPersonLabel(uh, b.role, cam.zoom)) continue;
+        const [sx, sy] = g.screenXY(fit, b.x, b.z);
+        tryLabel(sx, sy, uh, prettyLabel(b.kind, b.role), b.role);
+        continue;
+      }
+      if (cam.zoom < 4.2) continue;
+      if (!showPersonLabel(uh, b.role, cam.zoom)) continue;
+      const [sx, sy] = g.screenXY(fit, b.x, b.z);
+      tryLabel(sx, sy, uh, prettyLabel(b.kind, b.role), b.role);
     }
   };
 

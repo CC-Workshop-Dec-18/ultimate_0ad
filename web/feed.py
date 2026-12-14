@@ -61,7 +61,8 @@ def team_may_see_feed(raw: Mapping[str, Any], player: int, slug: str, name: str 
         return own
     if kind == "victory":
         return True
-    if kind in ("kill", "killed") or raw.get("killer") or "killed" in str(raw.get("text") or "").lower():
+    text = str(raw.get("text") or "").lower()
+    if kind in ("kill", "killed") or raw.get("killer") or "killed" in text or text.endswith(" lost"):
         return _kill_mentions_team(raw, player, slug, name)
     if kind == "diplomacy":
         data = raw.get("data") if isinstance(raw.get("data"), Mapping) else {}
