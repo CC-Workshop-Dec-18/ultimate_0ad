@@ -67,3 +67,16 @@ python3 -m pytest tests/test_reconstruct.py -q
 ## Vacuum
 
 See [RETENTION.md](RETENTION.md). Hook: `db/vacuum.sh`.
+
+## Match history (002_history.sql)
+
+`arena history record --match A --round 1` derives, from an ended match's `stats`,
+per-team `snapshots` and `events`, a per-team result row (`history_results`), a time
+series (`history_series`: resources gathered per type, pop, army, buildings, kills,
+losses, civic centres destroyed/lost) and key events (`history_events`: only in-game
+`game`/`diplomacy`/`admin` rows, never bot/github/linear text). It is idempotent.
+
+- `arena history seed-demo` writes a deterministic 8-team, 3-round fixture league.
+- `arena history briefing --team sparta [--round N]` prints the stats-only round briefing JSON.
+- `arena history reveal` sets the final-retro flag that unhides bot version hashes.
+- Visibility lives in `arena/visibility.py`; briefings in `arena/briefing.py`.
