@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
-from web.deaths import drop_superseded_losses, fix_soldier_plural, near_kill_row, recase_team_names, sim_t, soldiers_phrase
+from web.deaths import absorb_blank_fills, drop_superseded_losses, fix_soldier_plural, near_kill_row, recase_team_names, sim_t, soldiers_phrase
 from web.feed import team_may_see_feed
 from web.labels import labeled_role
 from web.rejects import collected_rejects, feed_item_for_reject
@@ -439,7 +439,9 @@ def with_snapshot(
 
     pending_t = tuple((pid, res, amt) for (pid, res), amt in pending.items())
     seq = book.seq + len(acc)
-    events = tuple(drop_superseded_losses(list(acc) + list(book.events)))
+    events = tuple(
+        drop_superseded_losses(absorb_blank_fills(list(acc) + list(book.events), teams))
+    )
     return EventBook(
         match=match,
         t=t,

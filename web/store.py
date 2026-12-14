@@ -13,6 +13,7 @@ from web.config import KeyRecord, Settings, default_deaths_file
 from web.control import overlay_control
 from web.deaths import (
     DeathBook,
+    absorb_blank_fills,
     book_from_json,
     book_to_json,
     fix_soldier_plural,
@@ -426,8 +427,10 @@ class Store:
             feed.append(e)
         if reset:
             feed = [e for e in feed if float(e.get("t") or 0) + 0.05 >= t]
-        out["feed"] = drop_superseded_losses(feed)[:120]
-        out["kills"] = drop_superseded_losses(list(out.get("kills") or []))[:40]
+        out["feed"] = drop_superseded_losses(absorb_blank_fills(feed, out["teams"]))[:120]
+        out["kills"] = drop_superseded_losses(
+            absorb_blank_fills(list(out.get("kills") or []), out["teams"])
+        )[:40]
         if out.get("kills"):
             self._persisted_kills = list(out["kills"])[:40]
         from web.rejects import all_rejects, reject_to_json

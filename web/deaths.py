@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 import uuid
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, is_dataclass, replace
 from typing import Any, Mapping
 
 _COUNT_RE = re.compile(r"(\d+)")
@@ -169,6 +169,126 @@ def _row_victim(row: Any) -> str:
     data = getattr(row, "data", ()) or ()
     blob = dict(data) if not isinstance(data, Mapping) else dict(data)
     return str(blob.get("victim") or "")
+
+
+def _row_t(row: Any) -> float:
+    if isinstance(row, Mapping):
+        return parse_t(row.get("t"))
+    return parse_t(getattr(row, "t", 0))
+
+
+def _row_killer(row: Any) -> str:
+    if isinstance(row, Mapping):
+        return str(row.get("killer") or row.get("team") or "").lower()
+    data = getattr(row, "data", ()) or ()
+    blob = dict(data) if not isinstance(data, Mapping) else dict(data)
+    return str(blob.get("killer") or getattr(row, "team", None) or "").lower()
+
+
+def _named_victim(row: Any) -> str:
+    return str(_row_victim(row) or victim_key_from_text(_row_text(row)) or "").strip().lower()
+
+
+def _with_text(row: Any, text: str) -> Any:
+    if isinstance(row, Mapping):
+        out = dict(row)
+        out["text"] = text
+        return out
+    if is_dataclass(row) and not isinstance(row, type):
+        return replace(row, text=text)
+    return row
+
+
+def _blank_fill_text(row: Any, n: int) -> str:
+    text = _row_text(row)
+    m = re.match(r"^(.+?)\s+killed\s+\d+\s+soldiers?\s*$", text, re.I)
+    if m:
+        return f"{m.group(1)} killed {soldiers_phrase(n)}"
+    return re.sub(r"(killed\s+)\d+", rf"\g<1>{n}", text, count=1, flags=re.I)
+
+
+def _row_player(row: Any) -> int | None:
+    if isinstance(row, Mapping):
+        raw = row.get("player")
+    else:
+        raw = getattr(row, "player", None)
+    if raw is None or raw == "":
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _killer_pid(row: Any, idx: Mapping[str, int]) -> int | None:
+    killer = _row_killer(row)
+    if killer and killer in idx:
+        return idx[killer]
+    return _row_player(row)
+
+
+def absorb_blank_fills(
+    rows: list[Any] | tuple[Any, ...] | None,
+    teams: list[Mapping[str, Any]] | None = None,
+    *,
+    engine: Mapping[int, int] | None = None,
+    window: float = HOLD_SECONDS,
+) -> list[Any]:
+    """Drop or shrink blank fills so named + fill for a killer never exceeds engine.
+
+    A named row arriving within the hold window of a blank fill consumes that
+    fill first. Remainder fills (engine still ahead of the named count) stay.
+    """
+    items = list(rows or [])
+    if not teams and not engine:
+        return items
+    idx = _player_index(teams or [])
+    eng = {int(pid): int(n) for pid, n in (engine or engine_kill_stats(teams or [])).items()}
+    named_at: dict[int, list[float]] = {}
+    logged: dict[int, int] = {}
+    for row in items:
+        text = _row_text(row)
+        if is_loss_line(text) or "killed" not in text.lower():
+            continue
+        pid = _killer_pid(row, idx)
+        if pid is None:
+            continue
+        n = _count_in_text(text)
+        logged[pid] = logged.get(pid, 0) + n
+        if _named_victim(row):
+            named_at.setdefault(pid, []).append(_row_t(row))
+    excess = {pid: int(logged.get(pid, 0)) - int(eng.get(pid, 0)) for pid in set(logged) | set(eng)}
+    out: list[Any] = []
+    for row in items:
+        text = _row_text(row)
+        pid = _killer_pid(row, idx)
+        blank = (
+            "killed" in text.lower()
+            and not is_loss_line(text)
+            and pid is not None
+            and not _named_victim(row)
+        )
+        if not blank:
+            out.append(row)
+            continue
+        extra = excess.get(pid, 0)
+        if extra <= 0:
+            out.append(row)
+            continue
+        times = named_at.get(pid) or []
+        t = _row_t(row)
+        near = any(abs(nt - t) <= window + 1e-6 for nt in times) if times else True
+        if times and not near:
+            out.append(row)
+            continue
+        n = _count_in_text(text)
+        take = min(n, extra)
+        n -= take
+        excess[pid] = extra - take
+        if n <= 0:
+            continue
+        out.append(_with_text(row, _blank_fill_text(row, n)))
+    return out
 
 
 def drop_superseded_losses(rows: list[Any] | tuple[Any, ...] | None) -> list[Any]:
@@ -831,7 +951,7 @@ def merge_kills(
             continue
         seen.add(key)
         out.insert(0, row)
-    return drop_superseded_losses(out)
+    return drop_superseded_losses(absorb_blank_fills(out, teams))
 
 
 def fill_kill_gaps(
@@ -843,8 +963,8 @@ def fill_kill_gaps(
     derived: Mapping[int, int] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[int, int]]:
     """Emit only the engine-stat delta not yet on the feed. Never invent a victim."""
-    out = [dict(k) for k in (kills or [])]
     engine = engine_kill_stats(teams)
+    out = absorb_blank_fills([dict(k) for k in (kills or [])], teams, engine=engine)
     logged = kill_log_counts(teams, out, None)
     prev = {int(pid): int(n) for pid, n in (covered or {}).items()}
     extra_n = {int(pid): int(n) for pid, n in (derived or {}).items()}
@@ -875,7 +995,7 @@ def fill_kill_gaps(
             )
             have += gap
         nxt[pid] = max(have, int(n))
-    return drop_superseded_losses(out), nxt
+    return out, nxt
 
 
 def book_to_json(book: DeathBook) -> dict[str, Any]:
