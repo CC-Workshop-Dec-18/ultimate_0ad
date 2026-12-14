@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable
 
 from arena.catalog import resolve_structure, resolve_unit
+from arena.nodes import ResourceNode
 from arena.view import Entity, View, entity_ids
 
 STANCES = ("aggressive", "defensive", "standground", "passive")
@@ -103,9 +104,10 @@ def walk(units: Entity | Iterable[Entity | int] | int, x: float, z: float) -> Or
 
 def gather(
     workers: Entity | Iterable[Entity | int] | int,
-    resource_entity: Entity | int,
+    resource_entity: Entity | ResourceNode | int,
 ) -> Order:
-    target = resource_entity.id if isinstance(resource_entity, Entity) else int(resource_entity)
+    """Gather from one node by id. Pass a ``ResourceNode`` from ``view.nearest`` etc."""
+    target = resource_entity if isinstance(resource_entity, int) else resource_entity.id
     return Order(type="gather", entities=tuple(entity_ids(workers)), target=target)
 
 
