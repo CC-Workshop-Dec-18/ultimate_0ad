@@ -1,0 +1,28 @@
+[Unit]
+Description=Arena 0 A.D. game process (match %i)
+Documentation=file:ops/README.md
+PartOf=arena.target
+After=graphical-session.target
+# Engine exits if started as root (SPEC section 1).
+ConditionUser=!root
+
+[Service]
+Type=simple
+Environment=DISPLAY=:0
+EnvironmentFile=-%h/.config/arena/arena-root.env
+EnvironmentFile=-%h/.config/arena/env
+ExecStart=%h/.config/arena/bin/run-game.sh %i
+Restart=on-failure
+RestartSec=3
+StartLimitBurst=5
+StartLimitIntervalSec=60
+TimeoutStopSec=15
+KillSignal=SIGTERM
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=arena-game-%i
+# Windowed GPU process; do not sandbox the display or the 0 A.D. config dir.
+PassEnvironment=DISPLAY XAUTHORITY WAYLAND_DISPLAY
+
+[Install]
+WantedBy=arena.target

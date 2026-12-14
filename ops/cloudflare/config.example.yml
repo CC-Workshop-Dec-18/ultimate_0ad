@@ -1,0 +1,17 @@
+# Example only. Copy to ~/.config/arena/cloudflared.yml AFTER Mason approves
+# a public workshop hostname. Do not fill real account IDs, tunnel UUIDs, or
+# credentials in git. Credentials JSON lives in ~/.config/arena/ (gitignored).
+#
+# Named tunnel (preferred once approved):
+#   cloudflared tunnel --config ~/.config/arena/cloudflared.yml run
+#
+# Quick tunnel (fallback, still public, still Mason-gated):
+#   cloudflared tunnel --url http://localhost:8000
+
+tunnel: REPLACE_WITH_TUNNEL_UUID
+credentials-file: /home/REPLACE/.config/arena/cloudflared-credentials.json
+
+ingress:
+  - hostname: REPLACE.example.com
+    service: http://127.0.0.1:8000
+  - service: http_status:404

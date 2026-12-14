@@ -1,0 +1,16 @@
+# Local env and secrets — never commit
+env
+*.pem
+*.key
+*.p12
+credentials.json
+*-credentials.json
+cloudflare-approved
+cloudflared-credentials.json
+
+# Runtime
+var/
+backups/
+*.db
+*.db-wal
+*.db-shm
