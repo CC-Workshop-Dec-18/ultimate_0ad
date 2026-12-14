@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Sequence
 
+from arena.nodes import ResourceNode, in_radius as _in_radius, nearest as _nearest, of_kind as _of_kind, richest as _richest
+
 LOG_MAX_PER_TICK = 8
 LOG_MAX_LEN = 200
 
@@ -98,6 +100,7 @@ class View:
     _buildings: tuple[Entity, ...] = ()
     _enemies: tuple[Entity, ...] = ()
     _resources: tuple[Entity, ...] = ()
+    _nodes: tuple[ResourceNode, ...] = ()
     _logs: list[str] = field(default_factory=list)
 
     @classmethod
@@ -127,6 +130,7 @@ class View:
             Entity.from_dict(r)
             for r in state.get("map_resources") or state.get("resources") or []
         )
+        nodes = tuple(ResourceNode.from_dict(n) for n in state.get("nodes") or [])
         t = state.get("t")
         if t is None:
             t = (state.get("timeElapsed") or 0) / 1000.0
@@ -142,6 +146,7 @@ class View:
             _buildings=buildings,
             _enemies=enemies,
             _resources=resources_map,
+            _nodes=nodes,
         )
 
     def units(self, cls: str | None = None) -> list[Entity]:
@@ -186,6 +191,22 @@ class View:
             if dx * dx + dz * dz <= r2:
                 out.append(res)
         return out
+
+    def nodes(self, kind: str | None = None) -> list[ResourceNode]:
+        """Explored, not-known-depleted resource nodes. Kinds: wood/tree, food, berry,
+        fish, game, stone, metal."""
+        return _of_kind(self._nodes, kind)
+
+    def nearest(self, kind: str | None, point: Any) -> ResourceNode | None:
+        return _nearest(self._nodes, kind, point)
+
+    def in_radius(self, kind: str | None, point: Any, radius: float) -> list[ResourceNode]:
+        return _in_radius(self._nodes, kind, point, radius)
+
+    def richest(
+        self, kind: str | None, point: Any | None = None, radius: float | None = None
+    ) -> ResourceNode | None:
+        return _richest(self._nodes, kind, point, radius)
 
     def log(self, msg: str) -> None:
         if len(self._logs) >= LOG_MAX_PER_TICK:
