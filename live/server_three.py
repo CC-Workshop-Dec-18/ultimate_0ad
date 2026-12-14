@@ -41,7 +41,9 @@ from resources import (  # noqa: E402
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+import history_rows as hr  # noqa: E402
 import match_ctl as mc  # noqa: E402
+from history_sink import HistorySink  # noqa: E402
 from live_admin import LiveController, start_admin  # noqa: E402
 
 WEB = HERE / "web" / "index.html"
@@ -112,6 +114,7 @@ def say(player: int, kind: str, text: str, t: float) -> None:
     ev = {"player": player, "kind": kind, "text": text, "t": round(t, 1)}
     feed.appendleft(ev)
     push({"type": "event", "event": ev})
+    HISTORY.event(FACTIONS[player]["slug"] if player in FACTIONS else None, kind, text, t)
 
 
 def record_error(player: int, kind: str, text: str, data: dict | None = None, t: float | None = None) -> dict:
@@ -351,6 +354,34 @@ def control_event(kind: str, text: str) -> None:
 
 
 CONTROL = LiveController(on_event=control_event)
+HISTORY = HistorySink(
+    os.environ.get("ARENA_DB"),
+    on_error=lambda msg: record_error(0, "engine", msg, {"src": "history"}, (latest.get("snap") or {}).get("t") or 0),
+    every_s=float(os.environ.get("ARENA_HISTORY_EVERY", "5")),
+)
+
+
+def engine_stats(g) -> dict[str, dict]:
+    """StatisticsTracker numbers per team slug. Empty when the engine will not say; rows then use our own counts."""
+    js = (
+        "(function(){let o={};for (let p of " + json.dumps(list(FACTIONS)) + "){"
+        "let st=QueryPlayerIDInterface(p, IID_StatisticsTracker); if(!st) continue;"
+        "o[p]={enemyUnitsKilled:st.enemyUnitsKilled&&st.enemyUnitsKilled.total,"
+        "unitsLost:st.unitsLost&&st.unitsLost.total,"
+        "percentMapControlled:st.GetPercentMapControlled?st.GetPercentMapControlled():null,"
+        "resourcesGathered:st.resourcesGathered};}return o;})()"
+    )
+    try:
+        raw = g.evaluate(js) or {}
+        return {FACTIONS[int(p)]["slug"]: v for p, v in raw.items() if int(p) in FACTIONS and isinstance(v, dict)}
+    except Exception as e:  # noqa: BLE001
+        log.warning("engine statistics unavailable: %s", e)
+        return {}
+
+
+def finish_history(winner_slug: str | None) -> None:
+    if HISTORY.active:
+        HISTORY.end_match(winner_slug)
 
 
 def publish_control(ctl: mc.Control) -> None:
@@ -397,6 +428,7 @@ def game_thread() -> None:
             log.exception("match crashed")
             record_error(0, "engine", f"match crashed: {e}", {"exc": str(e)}, 0)
             CONTROL.failed(ctl.generation, f"match crashed: {e}")
+            finish_history(None)
 
 
 def play_match(g, ctl: mc.Control) -> None:
@@ -410,6 +442,15 @@ def play_match(g, ctl: mc.Control) -> None:
         CONTROL.failed(ctl.generation, f"reset failed: {e}")
         return
     CONTROL.started(ctl.generation)
+    try:
+        seed = (json.loads(cfg).get("settings") or {}).get("Seed")
+    except (ValueError, AttributeError):
+        seed = None
+    HISTORY.start_match(
+        ctl.match_id, ctl.round_no, map_name="Mainland Giant", map_size=s.mapSize, seed=seed if isinstance(seed, int) else None,
+        speed=ctl.speed, teams=[{**f, "player": p} for p, f in FACTIONS.items()],
+        pins={p.team: p.sha for p in ctl.pins},
+    )
     say(0, "admin", f"{ctl.match_id} started (round {ctl.round_no})", 0)
     size = s.mapSize
     node_statics = ()
@@ -446,8 +487,11 @@ def play_match(g, ctl: mc.Control) -> None:
         CONTROL.beat()
         CONTROL.tick()
         if CONTROL.has_pending_reset():
+            finish_history(None)
             return
         cur = CONTROL.snapshot()
+        if cur.phase == "ended":
+            finish_history(None)
         if (cur.phase, cur.paused, cur.speed) != shown:
             if cur.paused is False or cur.speed != shown[2]:
                 pace = mc.rebase_pace(time.monotonic(), s.data["timeElapsed"] / 1000, cur.speed)
@@ -526,7 +570,7 @@ def play_match(g, ctl: mc.Control) -> None:
                     else:
                         kind = unit_kind(c)
                         ws_units.append({
-                            "id": uid, "kind": kind, "cls": unit_cls_tokens(kind),
+                            "id": uid, "kind": kind, "cls": list(dict.fromkeys([*unit_cls_tokens(kind), *hr.template_class_tokens(u.type())])),
                             "x": ux, "z": uz, "hp": 1.0, "vx": vx, "vz": vz,
                         })
                 mil = sum(1 for u in units if u["c"] in ("infantry", "cavalry"))
@@ -588,6 +632,11 @@ def play_match(g, ctl: mc.Control) -> None:
             positions_log = dict(prev_centroid)
             push(snap)
             w = victor_from_state(s)
+            sampling = hr.needs_engine_stats(HISTORY.last_t, t, HISTORY.every_s, w is not None)
+            stats_now = engine_stats(g) if sampling and HISTORY.active else None
+            if sampling and HISTORY.active and not stats_now:
+                log.warning("engine statistics empty at t=%.1f; history stats use fallback counts", t)
+            HISTORY.sample(t, hr.views_from_snap(snap, stats_now), force=w is not None)
             if w is not None:
                 t = s.data["timeElapsed"] / 1000
                 CONTROL.won(FACTIONS[w]["name"])
@@ -599,6 +648,7 @@ def play_match(g, ctl: mc.Control) -> None:
                     {"winner_player": w, "winner": FACTIONS[w]["name"]}, t,
                 )
                 say(0, "victory", f"{FACTIONS[w]['name']} wins", t)
+                finish_history(FACTIONS[w]["slug"])
                 shown = (CONTROL.snapshot().phase, cur.paused, cur.speed)
                 publish_control(CONTROL.snapshot())
         time.sleep(mc.pace_sleep(pace, time.monotonic(), s.data["timeElapsed"] / 1000))
