@@ -18,6 +18,9 @@ _MATCH_WHERE = {
     "members": "team_id IN (SELECT id FROM {q}teams WHERE match_id = ?)",
     "bot_versions": "team_id IN (SELECT id FROM {q}teams WHERE match_id = ?)",
     "prs": "team_id IN (SELECT id FROM {q}teams WHERE match_id = ?)",
+    "history_results": "match_id = ?",
+    "history_series": "match_id = ?",
+    "history_events": "match_id = ?",
     "issues": "team_id IN (SELECT id FROM {q}teams WHERE match_id = ?)",
 }
 

@@ -6,6 +6,7 @@ No I/O here. `arena.history_db` loads rows into `RawMatch` and stores the
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -297,12 +298,19 @@ def build_results(
     return tuple(out)
 
 
+def display_names(text: str, names: Mapping[str, str]) -> str:
+    """Swap team slugs in event text for display names (longest slug first)."""
+    for slug in sorted(names, key=len, reverse=True):
+        text = re.sub(rf"\b{re.escape(slug)}\b", names[slug], text, flags=re.IGNORECASE)
+    return text
+
+
 def build_key_events(
     raw: RawMatch, series: Mapping[str, Sequence[SeriesPoint]]
 ) -> tuple[KeyEvent, ...]:
     names = {t.slug: t.name for t in raw.teams}
     events = [
-        KeyEvent(e.t_game, e.team, e.kind, e.text)
+        KeyEvent(e.t_game, e.team, e.kind, display_names(e.text, names))
         for e in raw.events
         if e.kind in KEY_EVENT_KINDS
     ]
