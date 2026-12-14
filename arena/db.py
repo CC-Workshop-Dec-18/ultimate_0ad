@@ -51,11 +51,13 @@ def migrations_dir() -> Path:
     return repo_root() / "db" / "migrations"
 
 
-def connect(path: str | Path) -> sqlite3.Connection:
-    """Open arena.db with WAL, foreign keys, and a busy timeout."""
+def connect(path: str | Path, *, check_same_thread: bool = True) -> sqlite3.Connection:
+    """Open arena.db with WAL, foreign keys, and a busy timeout.
+
+    Pass check_same_thread=False only when the caller serializes every use with its own lock."""
     db_path = Path(path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path), timeout=30)
+    conn = sqlite3.connect(str(db_path), timeout=30, check_same_thread=check_same_thread)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
