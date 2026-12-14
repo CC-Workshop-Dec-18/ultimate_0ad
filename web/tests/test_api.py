@@ -185,6 +185,9 @@ def test_js_clock_uses_game_time():
     bits = spec.split("function matchBits(d)", 1)[1].split("startArena", 1)[0]
     assert "running" not in bits
     assert "status" not in bits
+    assert "run_id" in bits
+    assert 'd.match || "A"' not in spec
+    assert '"match "' not in bits
     team = (root / "static/js/team.js").read_text()
     assert "fmt(gameTime(d))" in team
     admin = (root / "static/js/admin.js").read_text()

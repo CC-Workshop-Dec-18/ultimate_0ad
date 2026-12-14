@@ -215,7 +215,7 @@ def with_snapshot(
             vn = _name(vt) if vt else "a soldier"
             ks = _slug(kt) if kt else None
             vs = _slug(vt) if vt else None
-            if killer is None:
+            if killer is None or kt is None:
                 text = f"{soldiers_phrase(n, vn)} lost"
                 team_slug = vs
                 killer_slug = ""

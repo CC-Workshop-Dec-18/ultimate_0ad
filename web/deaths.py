@@ -18,6 +18,7 @@ from typing import Any, Mapping
 _COUNT_RE = re.compile(r"(\d+)")
 _SOLDIER_TEAM = re.compile(r"(\d+)\s+(\S+)\s+soldier\(s\)", re.I)
 _SOLDIER_BARE = re.compile(r"(\d+)\s+soldier\(s\)", re.I)
+_UNKNOWN_KILL = re.compile(r"^\s*unknown\s+killed\s+(.+?)\s*$", re.I)
 STEP_SECONDS = 0.2
 HOLD_SNAPS = 1
 HOLD_SECONDS = 1.5
@@ -57,6 +58,18 @@ def soldiers_phrase(n: int, who: str = "") -> str:
     return f"{n} {who} {unit}"
 
 
+def rewrite_unknown_kill(text: str) -> str:
+    """Turn leftover 'unknown killed 1 Gaul soldier' into '1 Gaul soldier lost'."""
+    s = str(text or "")
+    m = _UNKNOWN_KILL.match(s)
+    if not m:
+        return s
+    rest = m.group(1).strip()
+    if rest.lower().endswith(" lost"):
+        return rest
+    return f"{rest} lost"
+
+
 def fix_soldier_plural(text: str) -> str:
     """Turn leftover '1 Mauryas soldier(s)' into '1 Mauryas soldier'."""
 
@@ -68,7 +81,8 @@ def fix_soldier_plural(text: str) -> str:
         n = int(m.group(1))
         return f"{m.group(1)} {'soldier' if n == 1 else 'soldiers'}"
 
-    s = _SOLDIER_TEAM.sub(team, str(text or ""))
+    s = rewrite_unknown_kill(str(text or ""))
+    s = _SOLDIER_TEAM.sub(team, s)
     return _SOLDIER_BARE.sub(bare, s)
 
 
@@ -150,9 +164,9 @@ def new_sim(
     """True on a new match id, a clock/step rewind, or a persisted log that is not this run.
 
     Bare 'A' is a placeholder and does not identify a match. A frame that omits t
-    but keeps a rising step is the same run. step 0, a missing clock, or a reset
-    clock after we already had time is a new match. A file loaded from disk whose
-    clock jumped forward (old match t=174, new match t=500) is a new match.
+    and omits step is unknown time, not a restart. Explicit step 0 or a clock
+    going backwards is a new match. A file loaded from disk whose clock jumped
+    forward (old match t=174, new match t=500) is a new match.
     """
     incoming_id = str(match or "")
     stored = str(book_match or "")
@@ -171,8 +185,6 @@ def new_sim(
             return True
         if (previous > 0 or prev_step > 0) and incoming_step <= 0 and incoming <= 0:
             return True
-    elif (previous > 0 or prev_step > 0) and incoming <= 0:
-        return True
     if from_disk and previous > 0:
         if incoming <= 1:
             return True
@@ -266,6 +278,18 @@ def kill_log_counts(
     return acc
 
 
+def _sole_enemy(teams: list[Mapping[str, Any]], victim: int) -> int | None:
+    """The other player in a 2-team match, else None (do not guess among many)."""
+    pids: list[int] = []
+    for team in teams:
+        try:
+            pids.append(int(team["player"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+    others = [p for p in pids if p != victim]
+    return others[0] if len(others) == 1 else None
+
+
 def _kill_victim_pids(
     kills: list[Mapping[str, Any]] | None,
     teams: list[Mapping[str, Any]],
@@ -345,6 +369,9 @@ def with_snapshot(
 
     def confirm(owner: int, *, emit: bool) -> None:
         _bump(acc, owner, lost=1)
+        enemy = _sole_enemy(teams, owner)
+        if enemy is not None:
+            _bump(acc, enemy, killed=1)
         if emit:
             events.append(DeathEvent(victim=owner, killer=None))
 
@@ -465,7 +492,8 @@ def kills_from_events(
     out: list[dict[str, Any]] = []
     for (killer, victim), n in grouped.items():
         vs, vn = names.get(victim, ("", "a soldier"))
-        if killer is None:
+        named = killer is not None and killer in names
+        if not named:
             out.append(
                 {
                     "t": t,
@@ -475,7 +503,7 @@ def kills_from_events(
                 }
             )
             continue
-        ks, kn = names.get(killer, ("", "unknown"))
+        ks, kn = names[killer]
         out.append(
             {
                 "t": t,
@@ -526,7 +554,9 @@ def merge_kills(
     def _row(k: Mapping[str, Any]) -> dict[str, Any]:
         row = dict(k)
         if row.get("text"):
-            row["text"] = fix_soldier_plural(str(row["text"]))
+            row["text"] = fix_soldier_plural(rewrite_unknown_kill(str(row["text"])))
+        if str(row.get("killer") or "").lower() in ("unknown", "someone"):
+            row["killer"] = ""
         return row
 
     kept = [_row(k) for k in (existing or [])]

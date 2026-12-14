@@ -84,49 +84,55 @@
     return false;
   }
 
-  function groupNoun(role, kind, n) {
+  function groupNoun(role, n) {
     if (role === "civilian") return n === 1 ? "Civilian" : "Civilians";
-    if (role === "cavalry") return n === 1 ? (prettyLabel(kind, role) || "Cavalry") : "Cavalry";
-    if (n === 1) return prettyLabel(kind, role) || "Infantry";
-    return "Infantry";
+    if (role === "cavalry") return n === 1 ? "Cavalry" : "Cavalry";
+    return n === 1 ? "Infantry" : "Infantry";
   }
 
   function clusterUnitGroups(actors, fit, zoom) {
     const units = actors.filter((b) => (b.role === "infantry" || b.role === "cavalry" || b.role === "civilian") && !b.fogged);
-    const used = new Set();
-    const out = [];
-    const thresh = zoom < 2.6 ? 36 : 24;
+    const thresh = zoom < 2.6 ? 72 : 44;
+    const parent = units.map((_, i) => i);
+    function find(i) {
+      return parent[i] === i ? i : (parent[i] = find(parent[i]));
+    }
+    function uni(a, b) {
+      a = find(a); b = find(b);
+      if (a !== b) parent[a] = b;
+    }
+    const pts = units.map((u) => g.screenXY(fit, u.x, u.z));
     for (let i = 0; i < units.length; i++) {
-      if (used.has(i)) continue;
-      const seed = units[i];
-      const members = [seed];
-      used.add(i);
-      const s0 = g.screenXY(fit, seed.x, seed.z);
       for (let j = i + 1; j < units.length; j++) {
-        if (used.has(j)) continue;
-        const u = units[j];
-        if (u.role !== seed.role || u.color !== seed.color) continue;
-        const s1 = g.screenXY(fit, u.x, u.z);
-        if (Math.hypot(s1[0] - s0[0], s1[1] - s0[1]) > thresh) continue;
-        members.push(u);
-        used.add(j);
+        if (units[i].role !== units[j].role || units[i].color !== units[j].color) continue;
+        if (Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]) > thresh) continue;
+        uni(i, j);
       }
+    }
+    const buckets = new Map();
+    for (let i = 0; i < units.length; i++) {
+      const p = find(i);
+      if (!buckets.has(p)) buckets.set(p, []);
+      buckets.get(p).push(i);
+    }
+    const out = [];
+    for (const idxs of buckets.values()) {
       let sx = 0, sy = 0;
-      for (const m of members) {
-        const p = g.screenXY(fit, m.x, m.z);
-        sx += p[0];
-        sy += p[1];
-      }
-      const n = members.length;
+      for (const i of idxs) { sx += pts[i][0]; sy += pts[i][1]; }
+      const n = idxs.length;
+      const seed = units[idxs[0]];
+      const noun = groupNoun(seed.role, n);
       out.push({
         sx: sx / n,
         sy: sy / n,
         h: spriteH(fit, seed.role),
-        text: n === 1 ? groupNoun(seed.role, seed.kind, 1) : n + " " + groupNoun(seed.role, seed.kind, n),
+        n,
+        text: n === 1 ? noun : n + " " + noun,
         role: seed.role,
       });
     }
-    return out;
+    out.sort((a, b) => b.n - a.n);
+    return out.slice(0, 8);
   }
 
   function labelY(sy, h, role) {
@@ -659,21 +665,23 @@
     const taken = [];
     const narrow = r.width < 520;
     function tryLabel(sx, sy, uh, text, role) {
-      if (!text) return;
-      if (sx < -40 || sx > r.width + 40 || sy < -40 || sy > r.height + 40) return;
+      if (!text) return false;
+      if (sx < -40 || sx > r.width + 40 || sy < -40 || sy > r.height + 40) return false;
       const fs = Math.max(narrow ? 10 : 11, Math.min(narrow ? 13 : 15, uh * 0.26));
-      const tw = Math.max(36, text.length * fs * 0.54);
+      const tw = Math.max(36, text.length * fs * 0.62);
       const ty = labelY(sy, uh, role);
       const pos = g.clampLabel(sx, ty, tw, fs, r.width, r.height, narrow ? 8 : 10);
       for (const t of taken) {
-        if (Math.abs(t.x - pos[0]) * 2 < t.w + tw && Math.abs(t.y - pos[1]) < fs + 7) return;
+        if (Math.abs(t.x - pos[0]) * 2 < t.w + tw && Math.abs(t.y - pos[1]) < fs + 14) return false;
       }
-      taken.push({ x: pos[0], y: pos[1], w: tw });
+      taken.push({ x: pos[0], y: pos[1], w: tw, h: fs + 14 });
       drawUnitLabel(cx, sx, sy, uh, text, role, r.width, r.height);
+      return true;
     }
+    const candidates = [];
     if (cam.zoom < 4.2) {
       for (const grp of clusterUnitGroups(actors, fit, cam.zoom)) {
-        tryLabel(grp.sx, grp.sy, grp.h, grp.text, grp.role);
+        candidates.push({ pri: grp.n, sx: grp.sx, sy: grp.sy, h: grp.h, text: grp.text, role: grp.role });
       }
     }
     for (const b of actors.slice().reverse()) {
@@ -682,13 +690,17 @@
       if (b.role === "civic") {
         if (!showPersonLabel(uh, b.role, cam.zoom)) continue;
         const [sx, sy] = g.screenXY(fit, b.x, b.z);
-        tryLabel(sx, sy, uh, prettyLabel(b.kind, b.role), b.role);
+        candidates.push({ pri: 1000, sx, sy, h: uh, text: prettyLabel(b.kind, b.role), role: b.role });
         continue;
       }
       if (cam.zoom < 4.2) continue;
       if (!showPersonLabel(uh, b.role, cam.zoom)) continue;
       const [sx, sy] = g.screenXY(fit, b.x, b.z);
-      tryLabel(sx, sy, uh, prettyLabel(b.kind, b.role), b.role);
+      candidates.push({ pri: 1, sx, sy, h: uh, text: prettyLabel(b.kind, b.role), role: b.role });
+    }
+    candidates.sort((a, b) => b.pri - a.pri);
+    for (const c of candidates) {
+      tryLabel(c.sx, c.sy, c.h, c.text, c.role);
     }
   };
 

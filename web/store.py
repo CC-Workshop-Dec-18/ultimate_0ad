@@ -21,6 +21,8 @@ from web.deaths import (
     match_id_of,
     merge_kills,
     new_sim,
+    rewrite_unknown_kill,
+    soldiers_phrase,
     overlay_stats,
     parse_t,
     sim_t,
@@ -207,12 +209,19 @@ class Store:
         feed_item: dict[str, Any] = {"t": t, "kind": kind, "text": text, "player": player, "team": team}
         if kind in ("kill", "killed") or ev.get("killer"):
             feed_item["kind"] = "kill"
+            text = rewrite_unknown_kill(text)
+            killer_name = str(ev.get("killer") or team or "").strip()
+            if killer_name.lower() in ("unknown", "someone"):
+                killer_name = ""
             if not text:
-                text = f"{ev.get('killer') or team or 'Someone'} killed {ev.get('victim') or 'a soldier'}"
-                feed_item["text"] = text
+                if killer_name:
+                    text = f"{killer_name} killed {ev.get('victim') or 'a soldier'}"
+                else:
+                    text = f"{soldiers_phrase(1, str(ev.get('victim') or ''))} lost"
+            feed_item["text"] = text
             kill = {
                 "t": t,
-                "killer": str(ev.get("killer") or team or ""),
+                "killer": killer_name,
                 "victim": str(ev.get("victim") or ""),
                 "text": text,
                 "player": player,
@@ -263,7 +272,15 @@ class Store:
             return DeathBook()
         try:
             raw = json.loads(path.read_text())
-            self._persisted_kills = [dict(k) for k in (raw.get("kills") or [])]
+            loaded: list[dict[str, Any]] = []
+            for k in raw.get("kills") or []:
+                row = dict(k)
+                if row.get("text"):
+                    row["text"] = fix_soldier_plural(str(row["text"]))
+                if str(row.get("killer") or "").lower() in ("unknown", "someone"):
+                    row["killer"] = ""
+                loaded.append(row)
+            self._persisted_kills = loaded
             book = book_from_json(raw)
             self._deaths_from_disk = bool(book.t or book.counts or book.dead_ids or self._persisted_kills)
             return book
@@ -315,6 +332,8 @@ class Store:
             self._persisted_kills = []
             self.chronicle = EventBook()
         out = dict(snap)
+        if self.deaths.match and not is_placeholder_match(self.deaths.match):
+            out["run_id"] = self.deaths.match
         map_size = float((out.get("map") or {}).get("size") or out.get("mapSize") or 320)
         ranked = overlay_stats(teams, self.deaths, kills=out.get("kills"), feed=out.get("feed"))
         out["teams"] = overlay_control(ranked, map_size)

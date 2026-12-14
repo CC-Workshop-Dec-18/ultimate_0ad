@@ -50,7 +50,10 @@
 
   function matchBits(d) {
     const map = (d.map && d.map.name) || "";
-    const bits = ["match " + (d.match || "A"), map];
+    const raw = String(d.run_id || d.match_id || d.match || "");
+    const placeholder = !raw || /^(a|match|default|none)$/i.test(raw);
+    const run = placeholder ? "" : (raw.length > 10 ? raw.slice(0, 8) : raw);
+    const bits = [map, run];
     const winner = (d.standings || []).find((r) => r.state === "won")
       || (d.teams || []).find((t) => t.state === "won");
     if (winner) bits.push((winner.name || winner.team || "winner") + " won");

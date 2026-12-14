@@ -184,6 +184,7 @@ class Standing(BaseModel):
 class SpectatorState(BaseModel):
     model_config = ConfigDict(extra="allow")
     match: str
+    run_id: str = ""
     t: float
     step: int
     status: str = "running"

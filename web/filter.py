@@ -458,6 +458,22 @@ def _standings(full: dict[str, Any]) -> list[Standing]:
                 state=t.get("state") or "active",
             )
         )
+    killed_sum = sum(r.enemyUnitsKilled for r in rows)
+    lost_sum = sum(r.unitsLost for r in rows)
+    gap = lost_sum - killed_sum
+    if gap > 0:
+        rows.append(
+            Standing(
+                rank=len(rows) + 1,
+                player=-1,
+                team="unattributed",
+                name="Unattributed",
+                color="#888",
+                enemyUnitsKilled=gap,
+                unitsLost=0,
+                state="active",
+            )
+        )
     return rows
 
 
@@ -506,6 +522,7 @@ def spectator_state(full: dict[str, Any]) -> SpectatorState:
     errs = _errors_of(full)
     return SpectatorState(
         match=str(full.get("match") or "A"),
+        run_id=str(full.get("run_id") or ""),
         t=sim_t(full),
         step=int(full.get("step") or 0),
         status=match_status(full),

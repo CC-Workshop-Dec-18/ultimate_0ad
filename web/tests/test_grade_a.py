@@ -173,7 +173,7 @@ def test_spectator_ticker_state_has_kills_from_deaths_not_empty_kills(settings):
     spec = spectator_state(store.full)
     assert spec.kills
     gaul = next(s for s in spec.standings if s.team == "gaul")
-    assert gaul.enemyUnitsKilled == 0
+    assert gaul.enemyUnitsKilled == 4
     sparta = next(s for s in spec.standings if s.team == "sparta")
     assert sparta.unitsLost == 4
     texts = [k.text for k in spec.kills]
@@ -297,6 +297,14 @@ def test_map_inertia_killfeed_and_label_declutter():
     assert "4.2" in show
     assert "1.8" in show
     assert "clusterUnitGroups(actors" in js
+    gn = js.split("function groupNoun", 1)[1].split("function clusterUnitGroups", 1)[0]
+    assert "prettyLabel" not in gn
+    cluster = js.split("function clusterUnitGroups", 1)[1].split("g.loopMinimap", 1)[0]
+    assert "72" in cluster
+    assert "slice(0, 8)" in cluster
+    assert "candidates.sort" in js
+    assert "fs + 14" in js
+    assert "return false" in js.split("function tryLabel", 1)[1].split("const candidates", 1)[0]
 
 
 def test_team_state_includes_kills_and_events(settings):
@@ -375,7 +383,7 @@ def test_deathbook_appends_kill_lines_matching_standings(settings):
     spec = spectator_state(store.full)
     gaul = next(s for s in spec.standings if s.team == "gaul")
     sparta = next(s for s in spec.standings if s.team == "sparta")
-    assert gaul.enemyUnitsKilled == 0
+    assert gaul.enemyUnitsKilled == 3
     assert sparta.unitsLost == 3
     assert spec.kills
     kill_texts = [k.text.lower() for k in spec.kills]
