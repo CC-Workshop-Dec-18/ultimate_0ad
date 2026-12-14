@@ -64,6 +64,7 @@
     return "";
   }
   function kfKey(e) {
+    if (e && e.id) return String(e.id);
     return (e.t || 0) + ":" + e.kind + ":" + e.text;
   }
   function kfWord(alias, blob) {
@@ -99,6 +100,7 @@
       const kind = kfKind(raw) || fallbackKind || "";
       if (kind !== "kill" && kind !== "reject" && kind !== "victory") return;
       const row = {
+        id: raw.id || "",
         t: Number(raw.t) || 0,
         kind,
         text: g.pluralSoldiers(String(raw.text)),
@@ -109,8 +111,10 @@
       };
       if (!kfMine(row, mine, s)) return;
       const key = kfKey(row);
-      if (seen.has(key)) return;
+      const stamp = (row.t || 0) + ":" + row.kind + ":" + row.text;
+      if (seen.has(key) || seen.has(stamp)) return;
       seen.add(key);
+      seen.add(stamp);
       out.push(row);
     }
     (s.feed || []).forEach((e) => add(e));

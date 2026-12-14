@@ -13,6 +13,8 @@ from web.config import KeyRecord, Settings, default_deaths_file
 from web.control import overlay_control
 from web.deaths import (
     DeathBook,
+    project_kill_ledger,
+    build_kill_ledger,
     book_from_json,
     book_to_json,
     fix_soldier_plural,
@@ -20,7 +22,7 @@ from web.deaths import (
     kills_from_counts,
     match_id_of,
     merge_kills,
-    fill_kill_gaps,
+    union_kills,
     new_sim,
     recase_team_names,
     rewrite_unknown_kill,
@@ -78,6 +80,7 @@ class Store:
         self.chronicle = EventBook()
         self.nodes = NodeBook()
         self.fog = FogBook()
+        self._kill_covered: dict[int, int] = {}
 
     def player_keys(self) -> dict[int, str]:
         return {r.player: r.key for r in self.settings.keys.values() if r.role == "team" and r.player is not None}
@@ -144,6 +147,7 @@ class Store:
             self.chronicle = EventBook()
             self.nodes = NodeBook()
             self.fog = FogBook()
+            self._kill_covered = {}
             if clock > 0:
                 snap["t"] = clock
             else:
@@ -352,6 +356,7 @@ class Store:
             self._persisted_kills = []
             self.chronicle = EventBook()
             self.fog = FogBook()
+            self._kill_covered = {}
         out = dict(snap)
         self.fog = with_fog(self.fog, out)
         out[FOG_KEY] = fog_to_json(self.fog)
@@ -363,14 +368,32 @@ class Store:
         map_size = float((out.get("map") or {}).get("size") or out.get("mapSize") or 320)
         ranked = overlay_stats(teams, self.deaths, kills=out.get("kills"), feed=out.get("feed"))
         out["teams"] = overlay_control(ranked, map_size)
-        incoming = list(out.get("kills") or ([] if reset else self._persisted_kills))
+        incoming = list(out.get("kills") or [])
         if reset:
             incoming = [k for k in incoming if float(k.get("t") or 0) + 0.05 >= t]
+            self._kill_covered = {}
+        elif self._persisted_kills:
+            incoming = union_kills(self._persisted_kills, incoming)
+        elif not incoming:
+            incoming = list(self._persisted_kills)
         kills = merge_kills(incoming, self.deaths.last_events, out["teams"], t)
         if not any(str(k.get("text") or "").strip() for k in kills):
             kills = kills_from_counts(self.deaths, out["teams"], t)
-        if not self.deaths.pending:
-            kills = fill_kill_gaps(kills, out["teams"], t)
+        loss_rows = [k for k in kills if is_loss_line(str(k.get("text") or ""))]
+        ledger = build_kill_ledger(
+            kills,
+            out["teams"],
+            t,
+            fill_gaps=not self.deaths.pending,
+        )
+        kills = ledger.kills() + loss_rows
+        covered: dict[int, int] = {}
+        for ln in ledger.lines:
+            if ln.player is None:
+                continue
+            pid = int(ln.player)
+            covered[pid] = covered.get(pid, 0) + int(ln.n)
+        self._kill_covered = covered
         if kills:
             self._persisted_kills = kills[:40]
         else:
@@ -404,10 +427,40 @@ class Store:
                 continue
             seen.add(key)
             feed.append(e)
+        for k in out.get("kills") or []:
+            if not isinstance(k, dict) or not str(k.get("text") or "").strip():
+                continue
+            row = {
+                "id": k.get("id") or "",
+                "t": k.get("t") or 0,
+                "kind": str(k.get("kind") or "kill"),
+                "text": k.get("text"),
+                "team": k.get("killer") or k.get("team"),
+                "player": k.get("player"),
+                "killer": k.get("killer"),
+                "victim": k.get("victim"),
+            }
+            if not is_rare_feed(row):
+                continue
+            key = _fk(row)
+            if key in seen:
+                continue
+            seen.add(key)
+            feed.append(row)
         if reset:
             feed = [e for e in feed if float(e.get("t") or 0) + 0.05 >= t]
-        out["feed"] = drop_superseded_losses(feed)[:120]
-        out["kills"] = drop_superseded_losses(list(out.get("kills") or []))[:40]
+        feed, kills, ev_json = project_kill_ledger(
+            feed,
+            out.get("kills"),
+            ev_json,
+            out["teams"],
+            t,
+            match=str(out.get("match") or ""),
+            fill_gaps=not self.deaths.pending,
+        )
+        out["feed"] = feed[:120]
+        out["kills"] = kills[:40]
+        out["events"] = ev_json
         if out.get("kills"):
             self._persisted_kills = list(out["kills"])[:40]
         from web.rejects import all_rejects, reject_to_json

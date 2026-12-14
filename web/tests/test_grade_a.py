@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
 from pathlib import Path
 
 from web.filter import spectator_state, team_state
@@ -67,6 +69,11 @@ def test_killfeed_is_stacked_rare_events_not_a_marquee():
     assert 'id="ticker"' not in html
     assert "function killfeedItems" in js
     assert "function killfeed(s)" in js
+    kf_key = js.split("function kfKey", 1)[1].split("function", 1)[0]
+    assert "e.id" in kf_key
+    add_fn = js.split("function killfeedItems", 1)[1].split("function paintNames", 1)[0]
+    assert "id: raw.id" in add_fn
+    assert "stamp" in add_fn
     assert "tickerLines" not in js
     assert "translateX(-50%)" not in css
     assert "#ticker-track" not in css
@@ -120,6 +127,63 @@ def test_killfeed_is_stacked_rare_events_not_a_marquee():
     chat_small = css.split(".feedwrap.chat .ev small", 1)[1].split("}", 1)[0]
     assert "display: inline" in chat_small
     assert "display: block" not in chat_small
+
+
+def _killfeed_texts(state: dict) -> list[str]:
+    """Run killfeedItems() from common.js and return the rendered kill texts."""
+    harness = f"""
+const fs = require("fs");
+const vm = require("vm");
+const src = fs.readFileSync({str(ROOT / "static/js/common.js")!r}, "utf8");
+const location = {{ pathname: "/spectator/x", search: "" }};
+const window = {{ location }};
+const ctx = {{ location, window, console }};
+vm.createContext(ctx);
+vm.runInContext(src, ctx);
+const items = ctx.window.killfeedItems({json.dumps(state)});
+process.stdout.write(JSON.stringify(items.filter((e) => e.kind === "kill").map((e) => e.text)));
+"""
+    r = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=True)
+    return json.loads(r.stdout)
+
+
+def test_killfeed_items_renders_each_kill_once():
+    """E5: feed + kills of the same line, with or without matching ids, paint once."""
+    text = "Carthage killed 3 Mauryas soldiers"
+    kills = [
+        {
+            "id": "kill:carthage:mauryas:214.000:3",
+            "t": 214,
+            "kind": "kill",
+            "text": text,
+            "killer": "carthage",
+            "victim": "mauryas",
+            "player": 4,
+        }
+    ]
+    feed_no_id = [{"t": 214, "kind": "kill", "text": text, "id": None, "player": 4, "team": "carthage"}]
+    feed_with_id = [{**feed_no_id[0], "id": kills[0]["id"]}]
+    for feed in (feed_no_id, feed_with_id):
+        texts = _killfeed_texts({"feed": feed, "kills": kills, "t": 214})
+        assert texts.count(text) == 1, texts
+        assert len(texts) == 1
+    two = _killfeed_texts(
+        {
+            "feed": [
+                {"id": "kill:a:b:10.000:1", "t": 10, "kind": "kill", "text": "Sparta killed 1 Gaul soldier"},
+                {"id": "kill:c:d:11.000:1", "t": 11, "kind": "kill", "text": "Rome killed 1 Briton soldier"},
+            ],
+            "kills": [
+                {"id": "kill:a:b:10.000:1", "t": 10, "kind": "kill", "text": "Sparta killed 1 Gaul soldier"},
+                {"id": "kill:c:d:11.000:1", "t": 11, "kind": "kill", "text": "Rome killed 1 Briton soldier"},
+            ],
+            "t": 12,
+        }
+    )
+    assert two == ["Rome killed 1 Briton soldier", "Sparta killed 1 Gaul soldier"] or set(two) == {
+        "Rome killed 1 Briton soldier",
+        "Sparta killed 1 Gaul soldier",
+    }
 
 
 def test_ended_replaces_live_badge():

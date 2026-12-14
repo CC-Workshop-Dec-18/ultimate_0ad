@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from web.deaths import drop_superseded_losses, fix_soldier_plural, recase_team_names, sim_t
+from web.deaths import drop_superseded_losses, fix_soldier_plural, is_kill_credit_line, is_loss_line, recase_team_names, sim_t
 from web.fog import FOG_KEY, fold_fog, last_seen_for
 from web.feed import is_rare_feed, rare_feed_items, team_may_see_feed
 from web.events import FEED_KINDS, ArenaEvent, event_to_json, events_for_player
@@ -206,8 +206,30 @@ def _collapse_feed(items: list[Any]) -> list[dict[str, Any]]:
             order.append(key)
             continue
         if float(e.get("t") or 0) >= float(prev.get("t") or 0):
-            best[key] = e
+            merged = dict(e)
+            if prev.get("id") and not merged.get("id"):
+                merged["id"] = prev["id"]
+            best[key] = merged
+        elif e.get("id") and not prev.get("id"):
+            kept = dict(prev)
+            kept["id"] = e["id"]
+            best[key] = kept
     return [best[k] for k in order]
+
+
+def _kill_as_feed(k: dict[str, Any]) -> dict[str, Any]:
+    """Same kill credit on the feed, including the ledger id so the killfeed can dedupe."""
+    return {
+        "id": k.get("id") or "",
+        "t": k.get("t") or 0,
+        "kind": "kill",
+        "text": k.get("text"),
+        "team": k.get("killer") or k.get("team"),
+        "player": k.get("player"),
+        "killer": k.get("killer"),
+        "victim": k.get("victim"),
+        "step": k.get("step"),
+    }
 
 
 def _kill_item(raw: dict[str, Any]) -> KillEvent:
@@ -257,6 +279,9 @@ def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedI
     for raw in full.get("events") or []:
         if not isinstance(raw, dict):
             continue
+        text = str(raw.get("text") or "")
+        if (is_kill_credit_line(text) or str(raw.get("kind") or "") == "kill") and not is_loss_line(text):
+            continue
         if str(raw.get("kind") or "") not in FEED_KINDS and not is_rare_feed(raw):
             continue
         if not team_may_see_feed(raw, player, slug, name, match_ended=ended):
@@ -265,21 +290,16 @@ def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedI
     for raw in full.get("feed") or []:
         if not is_rare_feed(raw):
             continue
+        text = str(raw.get("text") or "")
+        if (is_kill_credit_line(text) or str(raw.get("kind") or "") == "kill") and not is_loss_line(text):
+            continue
         if not team_may_see_feed(raw, player, slug, name, match_ended=ended):
             continue
         add(dict(raw))
     for k in full.get("kills") or []:
         if not isinstance(k, dict) or not k.get("text"):
             continue
-        row = {
-            "t": k.get("t") or 0,
-            "kind": "kill",
-            "text": k.get("text"),
-            "team": k.get("killer") or k.get("team"),
-            "player": k.get("player"),
-            "killer": k.get("killer"),
-            "victim": k.get("victim"),
-        }
+        row = _kill_as_feed(k)
         if not team_may_see_feed(row, player, slug, name, match_ended=ended):
             continue
         add(row)
@@ -555,10 +575,21 @@ def spectator_state(full: dict[str, Any]) -> SpectatorState:
             )
         )
     kills = _kills_for(full)
-    feed_raw = list(rare_feed_items(full.get("feed")))
+    feed_raw = [
+        e
+        for e in rare_feed_items(full.get("feed"))
+        if is_loss_line(str(e.get("text") or ""))
+        or (
+            not is_kill_credit_line(str(e.get("text") or ""))
+            and str(e.get("kind") or "") != "kill"
+        )
+    ]
     seen = {_feed_key(e) for e in feed_raw if isinstance(e, dict)}
     for e in full.get("events") or []:
         if not isinstance(e, dict):
+            continue
+        text = str(e.get("text") or "")
+        if (is_kill_credit_line(text) or str(e.get("kind") or "") == "kill") and not is_loss_line(text):
             continue
         if str(e.get("kind") or "") not in FEED_KINDS and not is_rare_feed(e):
             continue
@@ -574,15 +605,7 @@ def spectator_state(full: dict[str, Any]) -> SpectatorState:
         if key in seen:
             continue
         seen.add(key)
-        feed_raw.append(
-            {
-                "t": k.get("t") or 0,
-                "kind": "kill",
-                "text": k.get("text"),
-                "team": k.get("killer") or k.get("team"),
-                "player": k.get("player"),
-            }
-        )
+        feed_raw.append(_kill_as_feed(k))
     feed_raw = drop_superseded_losses(_collapse_feed(feed_raw))
     feed_raw.sort(key=lambda e: (float(e.get("t") or 0), int(e.get("step") or 0)), reverse=True)
     errs = _errors_of(full)

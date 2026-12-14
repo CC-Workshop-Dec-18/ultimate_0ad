@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
-from web.deaths import drop_superseded_losses, fix_soldier_plural, recase_team_names, sim_t, soldiers_phrase
+from web.deaths import drop_superseded_losses, fix_soldier_plural, is_kill_credit_line, near_kill_row, project_kill_ledger, recase_team_names, sim_t, soldiers_phrase
 from web.feed import team_may_see_feed
 from web.labels import labeled_role
 from web.rejects import collected_rejects, feed_item_for_reject
@@ -202,6 +202,49 @@ def with_snapshot(
     first = not book.unit_ids and not book.res
 
     have_kill = {(e.text, float(e.t)) for e in book.events if e.kind == "kill"}
+    known_rows: list[dict[str, Any]] = []
+    for e in book.events:
+        if e.kind != "kill":
+            continue
+        data = dict(e.data)
+        known_rows.append(
+            {
+                "t": e.t,
+                "text": e.text,
+                "killer": data.get("killer") or e.team or "",
+                "victim": data.get("victim") or "",
+            }
+        )
+
+    def _note(text: str, kt: float, killer: str, victim: str) -> bool:
+        row = {"t": kt, "text": text, "killer": killer, "victim": victim}
+        if (text, kt) in have_kill or near_kill_row(known_rows, row):
+            return False
+        have_kill.add((text, kt))
+        known_rows.append(row)
+        return True
+
+    for raw in snap.get("kills") or []:
+        if not isinstance(raw, Mapping):
+            continue
+        text = recase_team_names(str(raw.get("text") or ""), teams)
+        kt = float(raw.get("t") or t)
+        killer = str(raw.get("killer") or raw.get("team") or "")
+        victim = str(raw.get("victim") or "")
+        if not text or not _note(text, kt, killer, victim):
+            continue
+        _push(
+            acc,
+            book,
+            match,
+            kind="kill",
+            text=text,
+            t=kt,
+            team=killer or None,
+            player=raw.get("player") if raw.get("player") is not None else None,
+            data={"victim": victim, "killer": killer},
+            step=step,
+        )
     if death_events:
         grouped: dict[tuple[int | None, int], int] = {}
         for ev in death_events:
@@ -223,8 +266,7 @@ def with_snapshot(
                 team_slug = ks
                 killer_slug = ks or ""
             text = recase_team_names(text, teams)
-            mark = (text, float(t))
-            if mark in have_kill:
+            if not _note(text, float(t), killer_slug or "", vs or ""):
                 continue
             _push(
                 acc,
@@ -238,28 +280,6 @@ def with_snapshot(
                 data={"victim": vs or "", "killer": killer_slug, "n": n, "loss": killer is None},
                 step=step,
             )
-            have_kill.add(mark)
-    for raw in snap.get("kills") or []:
-        if not isinstance(raw, Mapping):
-            continue
-        text = recase_team_names(str(raw.get("text") or ""), teams)
-        kt = float(raw.get("t") or t)
-        mark = (text, kt)
-        if not text or mark in have_kill:
-            continue
-        _push(
-            acc,
-            book,
-            match,
-            kind="kill",
-            text=text,
-            t=kt,
-            team=str(raw.get("killer") or raw.get("team") or "") or None,
-            player=raw.get("player") if raw.get("player") is not None else None,
-            data={"victim": str(raw.get("victim") or ""), "killer": str(raw.get("killer") or raw.get("team") or "")},
-            step=step,
-        )
-        have_kill.add(mark)
 
     curr_ids = _unit_ids(teams)
     if not first:
@@ -419,7 +439,47 @@ def with_snapshot(
 
     pending_t = tuple((pid, res, amt) for (pid, res), amt in pending.items())
     seq = book.seq + len(acc)
-    events = tuple(drop_superseded_losses(list(acc) + list(book.events)))
+    merged = list(acc) + list(book.events)
+    kill_like = [e for e in merged if e.kind == "kill" or is_kill_credit_line(e.text)]
+    other = [e for e in merged if e.kind != "kill" and not is_kill_credit_line(e.text)]
+    _, _, kill_events = project_kill_ledger(
+        [],
+        [],
+        [event_to_json(e) for e in kill_like],
+        teams,
+        t,
+        match=match,
+        fill_gaps=False,
+    )
+    rebuilt: list[ArenaEvent] = []
+    for raw in kill_events:
+        pid = raw.get("player")
+        try:
+            pid_i = int(pid) if pid not in (None, "") else None
+        except (TypeError, ValueError):
+            pid_i = None
+        step_n = raw.get("step")
+        try:
+            step_i = int(step_n) if step_n not in (None, "") else step
+        except (TypeError, ValueError):
+            step_i = step
+        data = raw.get("data") or {}
+        if not isinstance(data, dict):
+            data = {}
+        rebuilt.append(
+            ArenaEvent(
+                id=str(raw.get("id") or f"{match}-{len(rebuilt)+1}-kill"),
+                match=match,
+                t=float(raw.get("t") or t),
+                kind="kill",
+                text=str(raw.get("text") or ""),
+                team=raw.get("team"),
+                player=pid_i,
+                data=tuple(sorted((str(k), str(v)) for k, v in data.items())),
+                step=step_i,
+            )
+        )
+    events = tuple(drop_superseded_losses(rebuilt + other))
     return EventBook(
         match=match,
         t=t,

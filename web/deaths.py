@@ -12,10 +12,15 @@ from __future__ import annotations
 import re
 import uuid
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, is_dataclass, replace
 from typing import Any, Mapping
 
 _COUNT_RE = re.compile(r"(\d+)")
+_BLANK_FILL_TEXT = re.compile(r"^.+?\s+killed\s+\d+\s+soldiers?\s*$", re.I)
+_KILL_CREDIT = re.compile(r"\b(killed|wiped|razed)\b", re.I)
+_CREDIT_HEAD = re.compile(r"^(?P<who>.+?)\s+(?P<verb>killed|wiped|razed)\s+(?P<rest>.*)$", re.I)
+_BLANK_REST = re.compile(r"^\d+\s+soldiers?\s*$", re.I)
+_OUR_EVENT_ID = re.compile(r".+-\d+-kill$")
 _SOLDIER_TEAM = re.compile(r"(\d+)\s+(\S+)\s+soldier\(s\)", re.I)
 _SOLDIER_BARE = re.compile(r"(\d+)\s+soldier\(s\)", re.I)
 _UNKNOWN_KILL = re.compile(r"^\s*unknown\s+killed\s+(.+?)\s*$", re.I)
@@ -146,6 +151,14 @@ def is_loss_line(text: str) -> bool:
     return s.endswith(" lost") and "killed" not in s
 
 
+def is_kill_credit_line(text: str) -> bool:
+    """True for killed / wiped / razed credit lines, never for 'N soldiers lost'."""
+    s = str(text or "")
+    if not s or is_loss_line(s):
+        return False
+    return bool(_KILL_CREDIT.search(s))
+
+
 def victim_key_from_text(text: str) -> str:
     s = str(text or "").strip()
     m = _LOST_LINE.match(s)
@@ -163,12 +176,595 @@ def _row_text(row: Any) -> str:
     return str(getattr(row, "text", "") or "")
 
 
+def _row_data(row: Any) -> dict[str, Any]:
+    if isinstance(row, Mapping):
+        data = row.get("data")
+        if isinstance(data, Mapping):
+            return dict(data)
+        return {}
+    data = getattr(row, "data", ()) or ()
+    return dict(data) if not isinstance(data, Mapping) else dict(data)
+
+
 def _row_victim(row: Any) -> str:
     if isinstance(row, Mapping):
-        return str(row.get("victim") or "")
-    data = getattr(row, "data", ()) or ()
-    blob = dict(data) if not isinstance(data, Mapping) else dict(data)
-    return str(blob.get("victim") or "")
+        vic = str(row.get("victim") or "")
+        if vic:
+            return vic
+        return str(_row_data(row).get("victim") or "")
+    return str(_row_data(row).get("victim") or "")
+
+
+def _row_t(row: Any) -> float:
+    if isinstance(row, Mapping):
+        return parse_t(row.get("t"))
+    return parse_t(getattr(row, "t", 0))
+
+
+def _row_killer(row: Any) -> str:
+    if isinstance(row, Mapping):
+        killer = str(row.get("killer") or row.get("team") or "").lower()
+        if killer:
+            return killer
+        return str(_row_data(row).get("killer") or "").lower()
+    return str(_row_data(row).get("killer") or getattr(row, "team", None) or "").lower()
+
+
+def _row_eid(row: Any) -> str:
+    if isinstance(row, Mapping):
+        raw = row.get("id") or row.get("event_id") or row.get("kill_id")
+        if raw in (None, ""):
+            raw = _row_data(row).get("id") or _row_data(row).get("seq")
+    else:
+        raw = getattr(row, "id", None)
+    s = str(raw or "").strip()
+    if not s or _OUR_EVENT_ID.match(s) or s.startswith("fill:") or s.startswith("kill:"):
+        return ""
+    return s
+
+
+def _team_aliases(teams: list[Mapping[str, Any]] | None) -> list[tuple[str, str]]:
+    rows: list[tuple[str, str]] = []
+    for team in teams or []:
+        slug = str(team.get("team") or "").strip()
+        name = str(team.get("name") or slug).strip()
+        civ = str(team.get("civ") or "").strip()
+        canon = (slug or name).lower()
+        if not canon:
+            continue
+        aliases: list[str] = []
+        for raw in (name, slug, civ):
+            if raw:
+                aliases.append(raw.lower())
+        stem = name.lower()[:-1] if name.lower().endswith("s") and len(name) > 3 else name.lower()
+        aliases.append(stem)
+        aliases.append(stem + "ian")
+        aliases.append(name.lower() + "ian")
+        aliases.append(name.lower() + "ish")
+        for alias in dict.fromkeys(a for a in aliases if a):
+            rows.append((alias, canon))
+    rows.sort(key=lambda x: len(x[0]), reverse=True)
+    return rows
+
+
+def _actors_from_text(text: str, teams: list[Mapping[str, Any]] | None) -> tuple[str, str]:
+    """Killer and victim slugs from a credit line when the runner omitted fields."""
+    m = _CREDIT_HEAD.match(str(text or "").strip())
+    if not m:
+        return "", ""
+    who = m.group("who").strip()
+    rest = m.group("rest").strip()
+    aliases = _team_aliases(teams)
+    killer = ""
+    who_l = who.lower()
+    for alias, canon in aliases:
+        if who_l == alias or re.search(rf"\b{re.escape(alias)}\b", who_l):
+            killer = canon
+            break
+    if not killer:
+        killer = who_l
+    if _BLANK_REST.match(rest):
+        return killer, ""
+    victim = ""
+    rest_l = rest.lower()
+    for alias, canon in aliases:
+        if canon == killer:
+            continue
+        if re.search(rf"\b{re.escape(alias)}\b", rest_l):
+            victim = canon
+            break
+    if not victim:
+        who_m = re.match(r"^\d+\s+(\S+)", rest)
+        token = (who_m.group(1) if who_m else "").lower()
+        if token and token not in ("soldiers", "soldier", "an", "a"):
+            victim = token
+    return killer, victim
+
+
+def _named_victim(row: Any) -> str:
+    return str(_row_victim(row) or victim_key_from_text(_row_text(row)) or "").strip().lower()
+
+
+def _is_blank_fill_row(row: Any) -> bool:
+    """True for gap fills ('X killed N soldiers') with no verifiable victim."""
+    text = _row_text(row).strip()
+    if not text or is_loss_line(text) or not _BLANK_FILL_TEXT.match(text):
+        return False
+    return not _named_victim(row)
+
+
+def _with_text(row: Any, text: str) -> Any:
+    if isinstance(row, Mapping):
+        out = dict(row)
+        out["text"] = text
+        return out
+    if is_dataclass(row) and not isinstance(row, type):
+        return replace(row, text=text)
+    return row
+
+
+def _blank_fill_text(row: Any, n: int) -> str:
+    text = _row_text(row)
+    m = re.match(r"^(.+?)\s+killed\s+\d+\s+soldiers?\s*$", text, re.I)
+    if m:
+        return f"{m.group(1)} killed {soldiers_phrase(n)}"
+    return re.sub(r"(killed\s+)\d+", rf"\g<1>{n}", text, count=1, flags=re.I)
+
+
+def _row_player(row: Any) -> int | None:
+    if isinstance(row, Mapping):
+        raw = row.get("player")
+    else:
+        raw = getattr(row, "player", None)
+    if raw is None or raw == "":
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _killer_pid(row: Any, idx: Mapping[str, int]) -> int | None:
+    killer = _row_killer(row)
+    if killer and killer in idx:
+        return idx[killer]
+    return _row_player(row)
+
+
+def _kill_verb(text: str) -> str:
+    m = _KILL_CREDIT.search(text or "")
+    return (m.group(1).lower() if m else "killed")
+
+
+def _team_names(teams: list[Mapping[str, Any]]) -> dict[int, tuple[str, str]]:
+    names: dict[int, tuple[str, str]] = {}
+    for team in teams:
+        try:
+            pid = int(team["player"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        names[pid] = (str(team.get("team") or ""), str(team.get("name") or team.get("team") or "Unknown"))
+    return names
+
+
+@dataclass(frozen=True)
+class KillLine:
+    """One append-only kill-credit row: a named line or a blank remainder fill."""
+
+    t: float
+    killer: str
+    victim: str
+    player: int | None
+    n: int
+    text: str
+    verb: str
+    blank: bool
+    step: int | None = None
+    id: str = ""
+
+    def as_kill(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "t": self.t,
+            "killer": self.killer,
+            "victim": self.victim,
+            "player": self.player,
+            "kind": "kill",
+            "text": self.text,
+            "team": self.killer,
+            "step": self.step,
+        }
+
+    def as_feed(self) -> dict[str, Any]:
+        row = self.as_kill()
+        row["kind"] = "kill"
+        return row
+
+    def as_event(self, *, match: str = "", seq: int = 0) -> dict[str, Any]:
+        return {
+            "id": self.id or f"{match}-{seq}-kill",
+            "match": match,
+            "t": self.t,
+            "kind": "kill",
+            "text": self.text,
+            "team": self.killer or None,
+            "player": self.player,
+            "data": {"killer": self.killer, "victim": self.victim, "verb": self.verb, "n": str(self.n)},
+            "step": self.step,
+            "rejected": False,
+        }
+
+
+@dataclass(frozen=True)
+class KillLedger:
+    """Append-only per-killer credit log. Named lines; unmatched blanks keep their first t."""
+
+    lines: tuple[KillLine, ...] = ()
+
+    def kills(self) -> list[dict[str, Any]]:
+        return [ln.as_kill() for ln in self.lines]
+
+    def feed_kills(self) -> list[dict[str, Any]]:
+        return [ln.as_feed() for ln in self.lines]
+
+    def event_kills(self, *, match: str = "") -> list[dict[str, Any]]:
+        return [ln.as_event(match=match, seq=i + 1) for i, ln in enumerate(self.lines)]
+
+
+def _line_pid(line: KillLine, idx: Mapping[str, int]) -> int | None:
+    if line.player is not None:
+        return line.player
+    if line.killer and line.killer in idx:
+        return idx[line.killer]
+    return None
+
+
+def _event_key(line: KillLine) -> tuple[Any, ...]:
+    if line.id and not line.id.startswith("fill:") and not line.id.startswith("kill:"):
+        return ("id", line.id)
+    if line.blank:
+        return ("fill", line.killer, round(float(line.t), 3))
+    return ("kill", line.killer, round(float(line.t), 3), int(line.n), line.text)
+
+
+def _better_line(prev: KillLine, line: KillLine) -> KillLine:
+    if prev.blank and not line.blank:
+        return line
+    if line.blank and not prev.blank:
+        return prev
+    if prev.blank and line.blank:
+        return line if line.n < prev.n else prev
+    if not prev.victim and line.victim:
+        return line
+    if not prev.id and line.id:
+        return replace(prev, id=line.id)
+    return prev
+
+
+def _line_from_row(row: Any, teams: list[Mapping[str, Any]]) -> KillLine | None:
+    text = recase_team_names(
+        fix_soldier_plural(rewrite_unknown_kill(_row_text(row))),
+        teams,
+    )
+    if not is_kill_credit_line(text):
+        return None
+    idx = _player_index(teams)
+    killer = _row_killer(row)
+    victim = _named_victim(row)
+    parsed_k, parsed_v = _actors_from_text(text, teams)
+    if not killer:
+        killer = parsed_k
+    if not victim:
+        victim = parsed_v
+    player = idx.get(killer) if killer and killer in idx else _row_player(row)
+    step_raw = None
+    if isinstance(row, Mapping):
+        step_raw = row.get("step")
+    else:
+        step_raw = getattr(row, "step", None)
+    try:
+        step = int(step_raw) if step_raw is not None and step_raw != "" else None
+    except (TypeError, ValueError):
+        step = None
+    blank = _is_blank_fill_row(row) or (not victim and bool(_BLANK_FILL_TEXT.match(text.strip())))
+    if blank:
+        victim = ""
+    t = _row_t(row)
+    n = _count_in_text(text)
+    eid = _row_eid(row)
+    if not eid:
+        eid = (
+            f"fill:{player if player is not None else killer}:{t:.3f}"
+            if blank
+            else f"kill:{killer}:{victim}:{t:.3f}:{n}"
+        )
+    return KillLine(
+        t=t,
+        killer=killer,
+        victim=victim,
+        player=player,
+        n=n,
+        text=text,
+        verb=_kill_verb(text),
+        blank=blank,
+        step=step,
+        id=eid,
+    )
+
+
+def _shrink_blank(line: KillLine, n: int, names: Mapping[int, tuple[str, str]]) -> KillLine:
+    n = int(n)
+    if line.player is not None and line.player in names:
+        kn = names[line.player][1]
+    else:
+        kn = title_team(line.killer) or "Someone"
+    return replace(line, n=n, text=f"{kn} killed {soldiers_phrase(n)}", blank=True, victim="")
+
+
+def _trim_blank_units(
+    stack: list[KillLine],
+    take: int,
+    names: Mapping[int, tuple[str, str]],
+) -> list[KillLine]:
+    take = int(take)
+    while take > 0 and stack:
+        b = stack[-1]
+        if b.n <= take:
+            take -= b.n
+            stack.pop()
+        else:
+            stack[-1] = _shrink_blank(b, b.n - take, names)
+            take = 0
+    return stack
+
+
+def _cap_named_to_engine(
+    named: list[KillLine],
+    eng: Mapping[int, int],
+    idx: Mapping[str, int],
+) -> list[KillLine]:
+    """Drop later copies of the same killer/victim/n when they would exceed engine."""
+    ordered = sorted(named, key=lambda ln: (ln.t, ln.step or 0))
+    kept: list[KillLine] = []
+    totals: dict[int, int] = {}
+    seen_pair: set[tuple[str, str, int]] = set()
+    for ln in ordered:
+        pid = _line_pid(ln, idx)
+        pair = (ln.killer, ln.victim, int(ln.n))
+        if pid is not None:
+            cap = int(eng.get(pid, 0))
+            have = totals.get(pid, 0)
+            if cap > 0 and have + ln.n > cap and pair in seen_pair:
+                continue
+            if cap > 0 and have >= cap:
+                continue
+            totals[pid] = have + ln.n
+        seen_pair.add(pair)
+        kept.append(ln)
+    return kept
+
+
+def build_kill_ledger(
+    rows: list[Any] | tuple[Any, ...] | None,
+    teams: list[Mapping[str, Any]] | None,
+    t: float,
+    *,
+    engine: Mapping[int, int] | None = None,
+    fill_gaps: bool = True,
+) -> KillLedger:
+    """Append-only log: named lines, then unmatched blanks at the t they first appeared.
+
+    Engine growth emits a new blank for just that delta. Named lines absorb from
+    the killer's most recent unmatched blanks. Deduped by event id, or by
+    killer/victim/t/units — never by text within a hold window.
+    """
+    roster = list(teams or [])
+    idx = _player_index(roster)
+    eng = {int(pid): int(n) for pid, n in (engine or engine_kill_stats(roster)).items()}
+    names = _team_names(roster)
+    by_key: dict[tuple[Any, ...], KillLine] = {}
+    order: list[tuple[Any, ...]] = []
+    for row in rows or []:
+        line = _line_from_row(row, roster)
+        if line is None:
+            continue
+        key = _event_key(line)
+        prev = by_key.get(key)
+        if prev is None:
+            by_key[key] = line
+            order.append(key)
+        else:
+            by_key[key] = _better_line(prev, line)
+    unique = [by_key[k] for k in order]
+    named = _cap_named_to_engine([ln for ln in unique if not ln.blank], eng, idx)
+    blanks_by_pid: dict[int, list[KillLine]] = {}
+    for ln in unique:
+        if not ln.blank:
+            continue
+        pid = _line_pid(ln, idx)
+        if pid is None:
+            continue
+        blanks_by_pid.setdefault(pid, []).append(ln)
+    for pid, stack in blanks_by_pid.items():
+        stack.sort(key=lambda ln: (ln.t, ln.step or 0))
+    named_n: dict[int, int] = {}
+    for ln in named:
+        pid = _line_pid(ln, idx)
+        if pid is None:
+            continue
+        named_n[pid] = named_n.get(pid, 0) + ln.n
+    leftover: list[KillLine] = []
+    for pid, stack in blanks_by_pid.items():
+        target = max(0, int(eng.get(pid, 0)) - int(named_n.get(pid, 0)))
+        have = sum(b.n for b in stack)
+        if have > target:
+            _trim_blank_units(stack, have - target, names)
+        leftover.extend(stack)
+    leftover_n: dict[int, int] = {}
+    for b in leftover:
+        pid = _line_pid(b, idx)
+        if pid is None:
+            continue
+        leftover_n[pid] = leftover_n.get(pid, 0) + b.n
+    extra: list[KillLine] = []
+    if fill_gaps:
+        for pid, n in sorted(eng.items()):
+            have = int(named_n.get(pid, 0)) + int(leftover_n.get(pid, 0))
+            gap = int(n) - have
+            if gap <= 0:
+                continue
+            ks, kn = names.get(pid, ("", "Someone"))
+            extra.append(
+                KillLine(
+                    t=float(t),
+                    killer=ks,
+                    victim="",
+                    player=pid,
+                    n=gap,
+                    text=f"{kn} killed {soldiers_phrase(gap)}",
+                    verb="killed",
+                    blank=True,
+                    id=f"fill:{pid}:{float(t):.3f}",
+                )
+            )
+    lines = named + leftover + extra
+    lines.sort(key=lambda ln: (ln.t, ln.step or 0, 0 if ln.blank else 1), reverse=True)
+    return KillLedger(lines=tuple(lines))
+
+
+def project_kill_ledger(
+    feed: list[Any] | None,
+    kills: list[Any] | None,
+    events: list[Any] | None,
+    teams: list[Mapping[str, Any]] | None,
+    t: float | None = None,
+    *,
+    match: str = "",
+    engine: Mapping[int, int] | None = None,
+    fill_gaps: bool = True,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Replace kill-credit rows on feed, kills, and events with one ledger."""
+    feed_l = [dict(r) if isinstance(r, Mapping) else r for r in (feed or [])]
+    kills_l = [dict(r) if isinstance(r, Mapping) else r for r in (kills or [])]
+    events_l = [dict(r) if isinstance(r, Mapping) else r for r in (events or [])]
+    collected: list[Any] = []
+    for src in (kills_l, feed_l, events_l):
+        collected.extend(src)
+    clock = float(t) if t is not None else 0.0
+    if clock <= 0:
+        clock = max((_row_t(r) for r in collected), default=0.0)
+    ledger = build_kill_ledger(collected, teams, clock, engine=engine, fill_gaps=fill_gaps)
+    kill_rows = ledger.kills()
+    feed_kills = ledger.feed_kills()
+    event_kills = ledger.event_kills(match=match)
+
+    def _keep_non_credit(row: Any) -> bool:
+        text = _row_text(row)
+        if is_loss_line(text):
+            return True
+        if is_kill_credit_line(text) or _is_blank_fill_row(row):
+            return False
+        kind = ""
+        if isinstance(row, Mapping):
+            kind = str(row.get("kind") or "")
+        else:
+            kind = str(getattr(row, "kind", "") or "")
+        return kind != "kill"
+
+    feed_out = feed_kills + [r for r in feed_l if isinstance(r, Mapping) and _keep_non_credit(r)]
+    kills_out = kill_rows + [r for r in kills_l if isinstance(r, Mapping) and _keep_non_credit(r)]
+    events_out = event_kills + [r for r in events_l if isinstance(r, Mapping) and _keep_non_credit(r)]
+    return (
+        drop_superseded_losses(feed_out),
+        drop_superseded_losses(kills_out),
+        drop_superseded_losses(events_out),
+    )
+
+
+def absorb_blank_fills(
+    rows: list[Any] | tuple[Any, ...] | None,
+    teams: list[Mapping[str, Any]] | None = None,
+    *,
+    engine: Mapping[int, int] | None = None,
+    window: float = HOLD_SECONDS,
+    peers: list[Any] | tuple[Any, ...] | None = None,
+) -> list[Any]:
+    """Drop or shrink blank fills so named + fill for a killer never exceeds engine.
+
+    A named row arriving within the hold window of a blank fill consumes that
+    fill first. Remainder fills (engine still ahead of the named count) stay.
+    `peers` (kills/events/feed from the other surfaces) count toward logged and
+    named times but are not themselves filtered — so a blank that only lives on
+    the feed still yields to a named row that only lives on kills.
+    """
+    items = list(rows or [])
+    if not teams and not engine:
+        return items
+    idx = _player_index(teams or [])
+    eng = {int(pid): int(n) for pid, n in (engine or engine_kill_stats(teams or [])).items()}
+    named_at: dict[int, list[float]] = {}
+    logged: dict[int, int] = {}
+    universe = items + [r for r in (peers or []) if r is not None]
+    seen_keys: set[tuple[float, str]] = set()
+    for row in universe:
+        text = _row_text(row)
+        if is_loss_line(text) or "killed" not in text.lower():
+            continue
+        key = (_row_t(row), fix_soldier_plural(text))
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        pid = _killer_pid(row, idx)
+        if pid is None:
+            continue
+        n = _count_in_text(text)
+        logged[pid] = logged.get(pid, 0) + n
+        if not _is_blank_fill_row(row):
+            named_at.setdefault(pid, []).append(_row_t(row))
+    excess = {pid: int(logged.get(pid, 0)) - int(eng.get(pid, 0)) for pid in set(logged) | set(eng)}
+    out: list[Any] = []
+    for row in items:
+        text = _row_text(row)
+        pid = _killer_pid(row, idx)
+        blank = pid is not None and _is_blank_fill_row(row)
+        if not blank:
+            out.append(row)
+            continue
+        extra = excess.get(pid, 0)
+        if extra <= 0:
+            out.append(row)
+            continue
+        times = named_at.get(pid) or []
+        t = _row_t(row)
+        near = any(abs(nt - t) <= window + 1e-6 for nt in times) if times else True
+        if times and not near:
+            out.append(row)
+            continue
+        n = _count_in_text(text)
+        take = min(n, extra)
+        n -= take
+        excess[pid] = extra - take
+        if n <= 0:
+            continue
+        out.append(_with_text(row, _blank_fill_text(row, n)))
+    return out
+
+
+def absorb_kill_surfaces(
+    feed: list[Any] | None,
+    kills: list[Any] | None,
+    events: list[Any] | None,
+    teams: list[Mapping[str, Any]] | None,
+    t: float | None = None,
+    *,
+    match: str = "",
+    engine: Mapping[int, int] | None = None,
+    fill_gaps: bool = True,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Derive feed, kills, and events kill lines from one ledger."""
+    return project_kill_ledger(
+        feed, kills, events, teams, t, match=match, engine=engine, fill_gaps=fill_gaps
+    )
 
 
 def drop_superseded_losses(rows: list[Any] | tuple[Any, ...] | None) -> list[Any]:
@@ -753,6 +1349,54 @@ def kills_from_counts(
     return out
 
 
+def _kill_pair(row: Mapping[str, Any]) -> tuple[str, str]:
+    return (str(row.get("killer") or "").lower(), str(row.get("victim") or "").lower())
+
+
+def near_kill_row(
+    existing: list[Mapping[str, Any]] | None,
+    row: Mapping[str, Any],
+    *,
+    window: float = HOLD_SECONDS,
+) -> Mapping[str, Any] | None:
+    """A named kill of the same killer/victim in an adjacent tick, if any."""
+    if is_loss_line(str(row.get("text") or "")):
+        return None
+    pair = _kill_pair(row)
+    if not pair[0] and not pair[1]:
+        return None
+    t = parse_t(row.get("t"))
+    n = _count_in_text(str(row.get("text") or ""))
+    for k in existing or []:
+        if is_loss_line(str(k.get("text") or "")):
+            continue
+        if _kill_pair(k) != pair:
+            continue
+        if abs(parse_t(k.get("t")) - t) > window + 1e-6:
+            continue
+        if n > _count_in_text(str(k.get("text") or "")):
+            continue
+        return k
+    return None
+
+
+def union_kills(
+    base: list[Mapping[str, Any]] | None,
+    extra: list[Mapping[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    """Keep persisted fill/derived rows when the runner sends its own kills list."""
+    out = [dict(k) for k in (base or [])]
+    seen = {(k.get("text"), parse_t(k.get("t"))) for k in out}
+    for k in extra or []:
+        row = dict(k)
+        key = (row.get("text"), parse_t(row.get("t")))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(row)
+    return out
+
+
 def merge_kills(
     existing: list[Mapping[str, Any]] | None,
     events: tuple[DeathEvent, ...] | list[DeathEvent],
@@ -773,19 +1417,13 @@ def merge_kills(
 
     kept = [_row(k) for k in (existing or [])]
     seen = {(k.get("text"), parse_t(k.get("t"))) for k in kept}
-    same_tick = {
-        (str(k.get("killer") or "").lower(), str(k.get("victim") or "").lower())
-        for k in kept
-        if abs(parse_t(k.get("t")) - t) < 0.05 and not is_loss_line(str(k.get("text") or ""))
-    }
     out = list(kept)
     for k in extra:
         row = _row(k)
         key = (row.get("text"), parse_t(row.get("t")))
         if key in seen:
             continue
-        pair = (str(row.get("killer") or "").lower(), str(row.get("victim") or "").lower())
-        if (pair[0] or pair[1]) and pair in same_tick and not is_loss_line(str(row.get("text") or "")):
+        if near_kill_row(out, row):
             continue
         seen.add(key)
         out.insert(0, row)
@@ -796,42 +1434,20 @@ def fill_kill_gaps(
     kills: list[Mapping[str, Any]] | None,
     teams: list[Mapping[str, Any]],
     t: float,
-) -> list[dict[str, Any]]:
-    """Add a row for engine kill-stat N that is not yet in the named feed."""
-    out = [dict(k) for k in (kills or [])]
+    *,
+    covered: Mapping[int, int] | None = None,
+    derived: Mapping[int, int] | None = None,
+) -> tuple[list[dict[str, Any]], dict[int, int]]:
+    """Remainder fills come from the kill ledger: engine minus named credit."""
+    _ = (covered, derived)
     engine = engine_kill_stats(teams)
-    if not any(n > 0 for n in engine.values()):
-        return out
+    ledger = build_kill_ledger(kills, teams, t, engine=engine)
+    out = ledger.kills()
     logged = kill_log_counts(teams, out, None)
-    names: dict[int, tuple[str, str]] = {}
-    for team in teams:
-        try:
-            pid = int(team["player"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        names[pid] = (str(team.get("team") or ""), str(team.get("name") or team.get("team") or "Unknown"))
-    living = living_player_ids(teams, living_units(list(teams)))
-    for pid, n in sorted(engine.items()):
-        have = logged.get(pid, DeathCounts()).killed
-        gap = int(n) - have
-        if gap <= 0:
-            continue
-        ks, kn = names.get(pid, ("", "Someone"))
-        others = [p for p in living if p != pid]
-        vs, vn = ("", "")
-        if len(others) == 1:
-            vs, vn = names.get(others[0], ("", ""))
-        out.insert(
-            0,
-            {
-                "t": t,
-                "killer": ks,
-                "victim": vs,
-                "player": pid,
-                "text": f"{kn} killed {soldiers_phrase(gap, vn)}" if vn else f"{kn} killed {soldiers_phrase(gap)}",
-            },
-        )
-    return drop_superseded_losses(out)
+    nxt = {int(pid): int(n) for pid, n in engine.items()}
+    for pid, c in logged.items():
+        nxt[pid] = max(int(nxt.get(pid, 0)), int(c.killed))
+    return out, nxt
 
 
 def book_to_json(book: DeathBook) -> dict[str, Any]:
