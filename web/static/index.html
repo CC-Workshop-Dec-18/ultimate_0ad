@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Arena</title>
+  <style>
+    :root { --bg:#1C1C1E; --panel:#26262A; --ink:#F5F5F5; --dim:#9A9A9F; --acc:#D9561F; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 14px Inter, system-ui, sans-serif; }
+    header { display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid #333; }
+    header h1 { font-size: 16px; margin: 0 12px 0 0; }
+    .tab { padding: 6px 12px; border-radius: 6px; background: var(--panel); color: var(--ink); }
+    .tab.on { outline: 2px solid var(--acc); }
+    #clock { margin-left: auto; color: var(--dim); }
+    main { display: grid; grid-template-columns: minmax(0,1fr) 340px; gap: 12px; padding: 12px; height: calc(100vh - 52px); }
+    canvas { width: 100%; height: 100%; background: #2E3B2A; border-radius: 8px; }
+    aside { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+    .card { background: var(--panel); border-radius: 8px; padding: 12px; }
+    .score { display: grid; grid-template-columns: auto 1fr auto auto; gap: 4px 10px; align-items: center; }
+    .sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+    #feed { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+    .ev { padding: 6px 8px; border-radius: 6px; background: #1f1f22; border-left: 3px solid var(--c, #555); }
+    .ev small { color: var(--dim); }
+    .k { font-size: 11px; text-transform: uppercase; color: var(--dim); letter-spacing: .04em; }
+    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 0 0 8px; }
+    #res { color: var(--dim); font-size: 12px; margin-top: 8px; }
+    @media (max-width: 800px) { main { grid-template-columns: 1fr; height: auto; } canvas { height: 60vh; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Arena</h1>
+    <div id="tabs"></div>
+    <span id="clock">connecting…</span>
+  </header>
+  <main>
+    <canvas id="map"></canvas>
+    <aside>
+      <div class="card">
+        <h2>Scoreboard</h2>
+        <div class="score" id="score"></div>
+        <div id="res"></div>
+      </div>
+      <div class="card" style="flex:1;display:flex;flex-direction:column;min-height:0">
+        <h2 id="feedtitle">Feed</h2>
+        <div id="feed"></div>
+      </div>
+    </aside>
+  </main>
+  <script>
+    const path = location.pathname.replace(/\/$/, '');
+    const parts = path.split('/').filter(Boolean);
+    const spectatorPath = parts[0] === 'spectator';
+    const key = spectatorPath || parts[0] === 't' ? (parts[1] || '') : (new URLSearchParams(location.search).get('key') || '');
+    let size = 320, scenery = [], snap = null, hello = null;
+    const events = [];
+    const cv = document.getElementById('map');
+    const cx = cv.getContext('2d');
+    const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?key=' + encodeURIComponent(key));
+    ws.onclose = () => { document.getElementById('clock').textContent = 'no access: use your team link'; };
+    ws.onmessage = m => {
+      const d = JSON.parse(m.data);
+      if (d.type === 'hello') { hello = d; tabs(); }
+      else if (d.type === 'scenery') { size = d.size; scenery = d.scenery || []; }
+      else if (d.type === 'snap') {
+        snap = d;
+        tabs(); score();
+        document.getElementById('clock').textContent = 'game time ' + fmt(d.t) + '  step ' + d.step;
+        if (d.feed) {
+          /* spectator ships a combined feed */
+        }
+      } else if (d.type === 'event') {
+        events.unshift(d.event);
+        if (events.length > 200) events.pop();
+        renderFeed();
+      }
+    };
+    const fmt = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+    function teams() { return (hello && hello.teams) || []; }
+    function color(slug) {
+      const t = teams().find(x => x.slug === slug);
+      return t ? t.color : '#888';
+    }
+    function name(slug) {
+      const t = teams().find(x => x.slug === slug);
+      return t ? t.name : slug;
+    }
+    function you() { return hello ? hello.you : (spectatorPath ? 'spectator' : ''); }
+    function tabs() {
+      const el = document.getElementById('tabs');
+      const me = you();
+      if (!hello) return;
+      if (hello.spectator || me === 'spectator') {
+        el.innerHTML = '<span class="tab on">Spectator</span>' + teams().map(t =>
+          `<span class="tab"><span class="sw" style="background:${t.color}"></span> ${t.name}</span>`
+        ).join(' ');
+        document.getElementById('feedtitle').textContent = 'Feed, all teams';
+      } else {
+        el.innerHTML = `<span class="tab on"><span class="sw" style="background:${color(me)}"></span> ${name(me)}</span>`;
+        document.getElementById('feedtitle').textContent = name(me) + ' feed';
+      }
+    }
+    function score() {
+      if (!snap) return;
+      const rows = [];
+      if (snap.spectator && snap.factions) {
+        for (const slug of Object.keys(snap.factions)) {
+          const f = snap.factions[slug];
+          const army = (f.units || []).filter(u => (u.cls || []).includes('infantry') || (u.cls || []).includes('cavalry')).length;
+          rows.push({ slug, name: f.name || name(slug), color: f.color || color(slug), army, pop: f.me ? f.me.pop : '?', hidden: false });
+        }
+      } else if (snap.me) {
+        const me = snap.me;
+        const army = (snap.units || []).filter(u => (u.cls || []).includes('infantry') || (u.cls || []).includes('cavalry')).length;
+        rows.push({ slug: me.team, name: name(me.team), color: color(me.team), army, pop: me.pop, hidden: false });
+        for (const t of teams()) {
+          if (t.slug === me.team) continue;
+          rows.push({ slug: t.slug, name: t.name, color: t.color, army: '?', pop: '?', hidden: true });
+        }
+        const r = me.res || {};
+        document.getElementById('res').textContent =
+          `food ${Math.round(r.food || 0)} · wood ${Math.round(r.wood || 0)} · stone ${Math.round(r.stone || 0)} · metal ${Math.round(r.metal || 0)} · ${me.phase}`;
+      }
+      document.getElementById('score').innerHTML =
+        '<span class="k"></span><span class="k">Team</span><span class="k">Army</span><span class="k">Pop</span>' +
+        rows.map(r => `<span class="sw" style="background:${r.color}"></span><span>${r.name}</span><span>${r.hidden ? '?' : r.army}</span><span>${r.hidden ? '?' : r.pop}</span>`).join('');
+    }
+    function renderFeed() {
+      document.getElementById('feed').innerHTML = events.slice(0, 60).map(e => {
+        const slug = e.team || '';
+        const c = color(slug) || '#777';
+        const n = slug ? name(slug) : 'Runner';
+        return `<div class="ev" style="--c:${c}"><small>${fmt(e.t_game || e.t || 0)} · ${n} · ${e.kind}</small><br>${e.text}</div>`;
+      }).join('');
+    }
+    function eachDrawable(fn) {
+      if (!snap) return;
+      if (snap.spectator && snap.factions) {
+        for (const slug of Object.keys(snap.factions)) {
+          const f = snap.factions[slug];
+          fn(f.color || color(slug), f.units || [], f.buildings || [], false);
+        }
+      } else {
+        fn(color(you()), snap.units || [], snap.buildings || [], false);
+        for (const e of snap.visible_enemies || []) {
+          fn('#c44', [e], [], e.fogged);
+        }
+      }
+    }
+    function draw() {
+      const r = cv.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+      cv.width = r.width * dpr; cv.height = r.height * dpr;
+      cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      cx.clearRect(0, 0, r.width, r.height);
+      let cxw = size / 2, czw = size / 2, span = size;
+      if (!snap || !snap.spectator) {
+        const own = snap && snap.units ? snap.units : [];
+        if (own.length) {
+          cxw = own.reduce((a, b) => a + b.x, 0) / own.length;
+          czw = own.reduce((a, b) => a + b.z, 0) / own.length;
+          span = size * 0.7;
+        }
+      }
+      const sc = Math.min(r.width, r.height) / span, ox = r.width / 2 - cxw * sc, oy = r.height / 2 + czw * sc;
+      const P = (x, z) => [ox + x * sc, oy - z * sc];
+      for (const s of scenery) {
+        const [x, y] = P(s.x, s.z);
+        cx.fillStyle = s.k === 'tree' ? '#3F5A36' : '#8A8A80';
+        cx.fillRect(x, y, 2, 2);
+      }
+      if (snap && !snap.spectator) {
+        cx.fillStyle = 'rgba(0,0,0,0.55)';
+        cx.fillRect(0, 0, r.width, r.height);
+        cx.globalCompositeOperation = 'destination-out';
+        for (const u of (snap.units || []).concat(snap.buildings || [])) {
+          const [x, y] = P(u.x, u.z);
+          const rr = (u.kind === 'civic_centre' ? 90 : 80) * sc;
+          const g = cx.createRadialGradient(x, y, rr * 0.6, x, y, rr);
+          g.addColorStop(0, 'rgba(0,0,0,1)');
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          cx.fillStyle = g;
+          cx.beginPath(); cx.arc(x, y, rr, 0, 7); cx.fill();
+        }
+        cx.globalCompositeOperation = 'source-over';
+      }
+      eachDrawable((col, units, buildings, fogged) => {
+        for (const b of buildings) {
+          const [x, y] = P(b.x, b.z);
+          cx.globalAlpha = fogged ? 0.35 : 1;
+          cx.fillStyle = col;
+          cx.fillRect(x - 6, y - 6, 12, 12);
+          cx.strokeStyle = '#000';
+          cx.strokeRect(x - 6, y - 6, 12, 12);
+        }
+        for (const u of units) {
+          const [x, y] = P(u.x, u.z);
+          const cls = u.cls || [];
+          cx.globalAlpha = (fogged || u.fogged) ? 0.35 : 1;
+          cx.fillStyle = col;
+          if (u.kind === 'civic_centre' || (u.kind || '').includes('house')) {
+            cx.fillRect(x - 6, y - 6, 12, 12);
+          } else {
+            const cav = cls.includes('cavalry');
+            cx.beginPath();
+            cx.arc(x, y, cav ? 5 : cls.includes('worker') ? 2.5 : 4, 0, 7);
+            cx.fill();
+            if (cav) { cx.strokeStyle = '#fff'; cx.stroke(); }
+          }
+        }
+        cx.globalAlpha = 1;
+      });
+      requestAnimationFrame(draw);
+    }
+    draw();
+  </script>
+</body>
+</html>

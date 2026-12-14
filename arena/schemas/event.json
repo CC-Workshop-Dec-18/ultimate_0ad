@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Event",
+  "$ref": "#/$defs/Event",
+  "$defs": {
+    "Event": {
+      "title": "Event",
+      "type": "object",
+      "properties": {
+        "match": {
+          "type": "string"
+        },
+        "t_game": {
+          "type": "number"
+        },
+        "t_wall": {
+          "type": "number"
+        },
+        "kind": {
+          "enum": [
+            "runner",
+            "bot",
+            "game",
+            "diplomacy",
+            "github",
+            "linear",
+            "admin"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "team": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "data_json": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "match",
+        "t_game",
+        "t_wall",
+        "kind",
+        "text"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

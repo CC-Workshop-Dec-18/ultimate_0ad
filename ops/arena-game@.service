@@ -1,0 +1,13 @@
+[Unit]
+Description=0 A.D. pyrogenesis for match %i (WS1)
+# Not started by WS0. Example only.
+
+[Service]
+Type=simple
+User=%u
+# Never run as root — the engine exits.
+ExecStart=pyrogenesis -rl-interface=127.0.0.1:6000 -mod=public
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

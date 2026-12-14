@@ -1,0 +1,13 @@
+[Unit]
+Description=Arena web (pages, WebSocket, state API)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/ultimate_0ad
+ExecStart=uv run python -m web --host 127.0.0.1 --port 8000 --pubsub-host 127.0.0.1 --pubsub-port 8100
+Restart=on-failure
+# Secrets: EnvironmentFile=%h/ultimate_0ad/.env (gitignored)
+
+[Install]
+WantedBy=default.target

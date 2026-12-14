@@ -1,0 +1,284 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TeamState",
+  "$ref": "#/$defs/TeamState",
+  "$defs": {
+    "TeamState": {
+      "title": "TeamState",
+      "type": "object",
+      "properties": {
+        "match": {
+          "type": "string"
+        },
+        "t": {
+          "type": "number"
+        },
+        "step": {
+          "type": "integer"
+        },
+        "me": {
+          "$ref": "#/$defs/Me"
+        },
+        "diplomacy": {
+          "type": "object",
+          "additionalProperties": {
+            "enum": [
+              "ally",
+              "neutral",
+              "enemy"
+            ]
+          }
+        },
+        "units": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Unit"
+          }
+        },
+        "buildings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Building"
+          }
+        },
+        "visible_enemies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VisibleEnemy"
+          }
+        },
+        "stats": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          }
+        },
+        "feed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FeedItem"
+          }
+        }
+      },
+      "required": [
+        "match",
+        "t",
+        "step",
+        "me",
+        "diplomacy"
+      ],
+      "additionalProperties": false
+    },
+    "Me": {
+      "title": "Me",
+      "type": "object",
+      "properties": {
+        "player": {
+          "type": "integer"
+        },
+        "team": {
+          "type": "string"
+        },
+        "civ": {
+          "type": "string"
+        },
+        "res": {
+          "$ref": "#/$defs/Resources"
+        },
+        "pop": {
+          "type": "integer"
+        },
+        "popLimit": {
+          "type": "integer"
+        },
+        "phase": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "player",
+        "team",
+        "civ",
+        "res",
+        "pop",
+        "popLimit",
+        "phase"
+      ],
+      "additionalProperties": false
+    },
+    "Resources": {
+      "title": "Resources",
+      "type": "object",
+      "properties": {
+        "food": {
+          "type": "number"
+        },
+        "wood": {
+          "type": "number"
+        },
+        "stone": {
+          "type": "number"
+        },
+        "metal": {
+          "type": "number"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "Unit": {
+      "title": "Unit",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "x": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        },
+        "cls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hp": {
+          "type": "number"
+        },
+        "idle": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "x",
+        "z"
+      ],
+      "additionalProperties": false
+    },
+    "Building": {
+      "title": "Building",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "x": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        },
+        "hp": {
+          "type": "number"
+        },
+        "cls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "x",
+        "z"
+      ],
+      "additionalProperties": false
+    },
+    "VisibleEnemy": {
+      "title": "VisibleEnemy",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "owner": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "x": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        },
+        "fogged": {
+          "type": "boolean"
+        },
+        "cls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hp": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "owner",
+        "kind",
+        "x",
+        "z"
+      ],
+      "additionalProperties": false
+    },
+    "FeedItem": {
+      "title": "FeedItem",
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "number"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "kind",
+        "text"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

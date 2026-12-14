@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "VisibleEnemy",
+  "$ref": "#/$defs/VisibleEnemy",
+  "$defs": {
+    "VisibleEnemy": {
+      "title": "VisibleEnemy",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "owner": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "x": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        },
+        "fogged": {
+          "type": "boolean"
+        },
+        "cls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hp": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "owner",
+        "kind",
+        "x",
+        "z"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MatchConfig",
+  "$ref": "#/$defs/MatchConfig",
+  "$defs": {
+    "MatchConfig": {
+      "title": "MatchConfig",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "map": {
+          "type": "string"
+        },
+        "teams": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MatchTeam"
+          }
+        },
+        "size": {
+          "type": "integer"
+        },
+        "seed": {
+          "type": "integer"
+        },
+        "speed": {
+          "type": "number"
+        },
+        "decision_interval_steps": {
+          "type": "integer"
+        },
+        "spectator_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "teams_locked": {
+          "type": "boolean"
+        },
+        "ceasefire_seconds": {
+          "type": "integer"
+        },
+        "starting_resources": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Resources"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "map",
+        "teams"
+      ],
+      "additionalProperties": false
+    },
+    "MatchTeam": {
+      "title": "MatchTeam",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "civ": {
+          "type": "string"
+        },
+        "player_id": {
+          "type": "integer"
+        },
+        "color": {
+          "type": "string"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repo_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "linear_team_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "slug",
+        "name",
+        "civ",
+        "player_id",
+        "color"
+      ],
+      "additionalProperties": false
+    },
+    "Resources": {
+      "title": "Resources",
+      "type": "object",
+      "properties": {
+        "food": {
+          "type": "number"
+        },
+        "wood": {
+          "type": "number"
+        },
+        "stone": {
+          "type": "number"
+        },
+        "metal": {
+          "type": "number"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  }
+}

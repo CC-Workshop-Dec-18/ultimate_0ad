@@ -1,0 +1,12 @@
+[Unit]
+Description=Arena GitHub + Linear poller (WS7)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/ultimate_0ad
+ExecStart=/bin/true
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

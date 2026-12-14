@@ -1,0 +1,447 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Order",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/WalkOrder"
+    },
+    {
+      "$ref": "#/$defs/AttackWalkOrder"
+    },
+    {
+      "$ref": "#/$defs/AttackOrder"
+    },
+    {
+      "$ref": "#/$defs/GatherOrder"
+    },
+    {
+      "$ref": "#/$defs/TrainOrder"
+    },
+    {
+      "$ref": "#/$defs/ConstructOrder"
+    },
+    {
+      "$ref": "#/$defs/StanceOrder"
+    },
+    {
+      "$ref": "#/$defs/FormationOrder"
+    },
+    {
+      "$ref": "#/$defs/DiplomacyOrder"
+    },
+    {
+      "$ref": "#/$defs/TributeOrder"
+    },
+    {
+      "$ref": "#/$defs/StopOrder"
+    },
+    {
+      "$ref": "#/$defs/GarrisonOrder"
+    },
+    {
+      "$ref": "#/$defs/UngarrisonOrder"
+    }
+  ],
+  "$defs": {
+    "WalkOrder": {
+      "title": "WalkOrder",
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        },
+        "type": {
+          "enum": [
+            "walk"
+          ]
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "queued": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "x",
+        "z"
+      ],
+      "additionalProperties": false
+    },
+    "AttackWalkOrder": {
+      "title": "AttackWalkOrder",
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        },
+        "type": {
+          "enum": [
+            "attack-walk"
+          ]
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "targetClasses": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "queued": {
+          "type": "boolean"
+        },
+        "allowCapture": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "x",
+        "z"
+      ],
+      "additionalProperties": false
+    },
+    "AttackOrder": {
+      "title": "AttackOrder",
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "attack"
+          ]
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "queued": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "additionalProperties": false
+    },
+    "GatherOrder": {
+      "title": "GatherOrder",
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "gather"
+          ]
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "queued": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "additionalProperties": false
+    },
+    "TrainOrder": {
+      "title": "TrainOrder",
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "train"
+          ]
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "unit_kind": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "count": {
+          "type": "integer"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "ConstructOrder": {
+      "title": "ConstructOrder",
+      "type": "object",
+      "properties": {
+        "structure_kind": {
+          "type": "string"
+        },
+        "x": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        },
+        "type": {
+          "enum": [
+            "construct"
+          ]
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "angle": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "structure_kind",
+        "x",
+        "z"
+      ],
+      "additionalProperties": false
+    },
+    "StanceOrder": {
+      "title": "StanceOrder",
+      "type": "object",
+      "properties": {
+        "stance": {
+          "enum": [
+            "aggressive",
+            "defensive",
+            "standground",
+            "passive"
+          ]
+        },
+        "type": {
+          "enum": [
+            "stance"
+          ]
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "stance"
+      ],
+      "additionalProperties": false
+    },
+    "FormationOrder": {
+      "title": "FormationOrder",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "formation"
+          ]
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "DiplomacyOrder": {
+      "title": "DiplomacyOrder",
+      "type": "object",
+      "properties": {
+        "player_id": {
+          "type": "integer"
+        },
+        "stance": {
+          "enum": [
+            "ally",
+            "neutral",
+            "enemy"
+          ]
+        },
+        "type": {
+          "enum": [
+            "diplomacy"
+          ]
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "player_id",
+        "stance"
+      ],
+      "additionalProperties": false
+    },
+    "TributeOrder": {
+      "title": "TributeOrder",
+      "type": "object",
+      "properties": {
+        "player_id": {
+          "type": "integer"
+        },
+        "amounts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "type": {
+          "enum": [
+            "tribute"
+          ]
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "player_id",
+        "amounts"
+      ],
+      "additionalProperties": false
+    },
+    "StopOrder": {
+      "title": "StopOrder",
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "stop"
+          ]
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "GarrisonOrder": {
+      "title": "GarrisonOrder",
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "garrison"
+          ]
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "additionalProperties": false
+    },
+    "UngarrisonOrder": {
+      "title": "UngarrisonOrder",
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "ungarrison"
+          ]
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  }
+}

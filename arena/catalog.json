@@ -1,0 +1,20 @@
+{
+  "rome": {
+    "spearman": "units/romans/infantry_spearman_b",
+    "swordsman": "units/romans/infantry_swordsman_b",
+    "cavalry_spearman": "units/romans/cavalry_spearman_b",
+    "worker": "units/romans/support_civilian",
+    "civic_centre": "structures/romans/civil_centre",
+    "house": "structures/romans/house",
+    "barracks": "structures/romans/barracks"
+  },
+  "gaul": {
+    "spearman": "units/gauls/infantry_spearman_b",
+    "swordsman": "units/gauls/infantry_swordsman_b",
+    "cavalry_spearman": "units/gauls/cavalry_spearman_b",
+    "worker": "units/gauls/support_civilian",
+    "civic_centre": "structures/gauls/civil_centre",
+    "house": "structures/gauls/house",
+    "barracks": "structures/gauls/barracks"
+  }
+}

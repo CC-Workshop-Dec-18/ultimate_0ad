@@ -1,0 +1,13 @@
+[Unit]
+Description=Arena runner for match %i
+After=network.target arena-web.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/ultimate_0ad
+# WS0: fake game. WS2 replaces this with the real lockstep runner.
+ExecStart=uv run python -m runner.fakegame --pubsub ws://127.0.0.1:8100
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

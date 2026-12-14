@@ -1,0 +1,10 @@
+[Unit]
+Description=Arena tunnel (Tailscale serve in dev, cloudflared in prod) — WS10
+# Do not enable a public tunnel until WS10 is approved.
+
+[Service]
+Type=simple
+ExecStart=/bin/true
+
+[Install]
+WantedBy=default.target

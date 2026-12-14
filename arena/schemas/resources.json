@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Resources",
+  "$ref": "#/$defs/Resources",
+  "$defs": {
+    "Resources": {
+      "title": "Resources",
+      "type": "object",
+      "properties": {
+        "food": {
+          "type": "number"
+        },
+        "wood": {
+          "type": "number"
+        },
+        "stone": {
+          "type": "number"
+        },
+        "metal": {
+          "type": "number"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  }
+}

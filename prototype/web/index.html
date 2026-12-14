@@ -1,0 +1,63 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arena</title>
+<style>
+:root{--bg:#1C1C1E;--panel:#26262A;--ink:#F5F5F5;--dim:#9A9A9F;--acc:#D9561F}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px Inter,system-ui,sans-serif}
+header{display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid #333}
+header h1{font-size:16px;margin:0 12px 0 0}.tab{padding:6px 12px;border-radius:6px;background:var(--panel);color:var(--ink);text-decoration:none}
+.tab.on{outline:2px solid var(--acc)} #clock{margin-left:auto;color:var(--dim)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;padding:12px;height:calc(100vh - 52px)}
+canvas{width:100%;height:100%;background:#2E3B2A;border-radius:8px}
+aside{display:flex;flex-direction:column;gap:12px;min-height:0}
+.card{background:var(--panel);border-radius:8px;padding:12px}
+.score{display:grid;grid-template-columns:auto 1fr auto auto;gap:4px 10px;align-items:center}
+.sw{width:10px;height:10px;border-radius:2px;display:inline-block}
+#feed{flex:1;overflow:auto;display:flex;flex-direction:column;gap:6px}
+.ev{padding:6px 8px;border-radius:6px;background:#1f1f22;border-left:3px solid var(--c,#555)}
+.ev small{color:var(--dim)} .k{font-size:11px;text-transform:uppercase;color:var(--dim);letter-spacing:.04em}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin:0 0 8px}
+@media(max-width:800px){main{grid-template-columns:1fr;height:auto}canvas{height:60vh}}
+</style></head><body>
+<header><h1>Arena</h1><div id="tabs"></div><span id="clock">connecting…</span></header>
+<main><canvas id="map"></canvas>
+<aside><div class="card"><h2>Scoreboard</h2><div class="score" id="score"></div></div>
+<div class="card" style="flex:1;display:flex;flex-direction:column;min-height:0"><h2 id="feedtitle">Feed</h2><div id="feed"></div></div></aside></main>
+<script>
+const team=+(location.pathname.match(/team\/(\d+)/)||[0,0])[1];
+let size=1024,scenery=[],snap=null;const events=[];
+const cv=document.getElementById('map'),cx=cv.getContext('2d');
+const key=new URLSearchParams(location.search).get('key')||'';
+const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws?key='+encodeURIComponent(key));
+ws.onclose=()=>{document.getElementById('clock').textContent='no access: use your team link'};
+ws.onmessage=m=>{const d=JSON.parse(m.data);
+ if(d.type==='scenery'){size=d.size;scenery=d.scenery}
+ else if(d.type==='snap'){snap=d;tabs();score();document.getElementById('clock').textContent='game time '+fmt(d.t)}
+ else if(d.type==='event'){events.unshift(d.event);if(events.length>200)events.pop();renderFeed()}};
+const fmt=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+function tabs(){const el=document.getElementById('tabs');const f=snap.factions;
+ if(team){el.innerHTML=`<span class="tab on"><span class="sw" style="background:${f[team].color}"></span> ${f[team].name}</span>`;}else el.innerHTML='<span class="tab on">Spectator</span>'+Object.keys(f).map(p=>`<span class="tab"><span class="sw" style="background:${f[p].color}"></span> ${f[p].name}</span>`).join(' ');
+ document.getElementById('feedtitle').textContent=team?f[team].name+' feed':'Feed, all teams'}
+function score(){const f=snap.factions;document.getElementById('score').innerHTML='<span class="k"></span><span class="k">Team</span><span class="k">Army</span><span class="k">Pop</span>'+
+ Object.keys(f).map(p=>`<span class="sw" style="background:${f[p].color}"></span><span>${f[p].name}${f[p].state&&f[p].state!=='active'?' ('+f[p].state+')':''}</span><span>${f[p].hidden?'?':f[p].military}</span><span>${f[p].hidden?'?':f[p].pop}</span>`).join('')}
+function renderFeed(){const f=snap?snap.factions:{};document.getElementById('feed').innerHTML=events.filter(e=>!team||e.player==team||e.player==0).slice(0,60).map(e=>{
+ const c=f[e.player]?f[e.player].color:'#777';const n=f[e.player]?f[e.player].name:'Runner';
+ return `<div class="ev" style="--c:${c}"><small>${fmt(e.t)} · ${n} · ${e.kind}</small><br>${e.text}</div>`}).join('')}
+function draw(){const r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1;cv.width=r.width*dpr;cv.height=r.height*dpr;cx.setTransform(dpr,0,0,dpr,0,0);
+ cx.clearRect(0,0,r.width,r.height);
+ let cxw=size/2,czw=size/2,span=size;
+ if(team&&snap&&snap.factions[team]){const u=snap.factions[team].units.filter(u=>u.c==='infantry'||u.c==='cavalry');const src=u.length?u:snap.factions[team].units;
+  if(src.length){cxw=src.reduce((a,b)=>a+b.x,0)/src.length;czw=src.reduce((a,b)=>a+b.z,0)/src.length;span=size*0.55}}
+ const sc=Math.min(r.width,r.height)/span,ox=r.width/2-cxw*sc,oy=r.height/2+czw*sc;
+ const P=(x,z)=>[ox+x*sc,oy-z*sc];
+ for(const s of scenery){const [x,y]=P(s.x,s.z);cx.fillStyle=s.k==='tree'?'#3F5A36':'#8A8A80';cx.fillRect(x,y,2,2)}
+ if(team){cx.fillStyle='rgba(0,0,0,0.55)';cx.fillRect(0,0,r.width,r.height);cx.globalCompositeOperation='destination-out';
+  for(const u of (snap&&snap.factions[team]?snap.factions[team].units:[])){const [x,y]=P(u.x,u.z);const rr=(u.c==='civil_centre'?90:u.c==='female'?32:80)*sc;const g=cx.createRadialGradient(x,y,rr*0.6,x,y,rr);g.addColorStop(0,'rgba(0,0,0,1)');g.addColorStop(1,'rgba(0,0,0,0)');cx.fillStyle=g;cx.beginPath();cx.arc(x,y,rr,0,7);cx.fill()}
+  cx.globalCompositeOperation='source-over'}
+ if(snap)for(const p in snap.factions){const f=snap.factions[p];const dim=false;
+  for(const u of f.units){const [x,y]=P(u.x,u.z);cx.globalAlpha=u.fog?0.35:1;cx.fillStyle=f.color;
+   if(u.c==='civil_centre'||u.c==='building'){cx.fillRect(x-6,y-6,12,12);cx.strokeStyle='#000';cx.strokeRect(x-6,y-6,12,12)}
+   else{cx.beginPath();cx.arc(x,y,u.c==='cavalry'?5:u.c==='female'?2.5:4,0,7);cx.fill();if(u.c==='cavalry'){cx.strokeStyle='#fff';cx.stroke()}}}
+  cx.globalAlpha=1}
+ requestAnimationFrame(draw)}
+draw();
+</script></body></html>

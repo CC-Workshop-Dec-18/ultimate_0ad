@@ -1,0 +1,30 @@
+{
+  "id": "A",
+  "map": "arcadia",
+  "size": 2,
+  "seed": 1,
+  "speed": 1.0,
+  "decision_interval_steps": 5,
+  "teams_locked": false,
+  "ceasefire_seconds": 0,
+  "starting_resources": { "food": 300, "wood": 300, "stone": 300, "metal": 300 },
+  "spectator_key": "dev-spectator",
+  "teams": [
+    {
+      "slug": "rome",
+      "name": "Rome",
+      "civ": "rome",
+      "player_id": 1,
+      "color": "#D9561F",
+      "key": "dev-rome"
+    },
+    {
+      "slug": "gaul",
+      "name": "Gaul",
+      "civ": "gaul",
+      "player_id": 2,
+      "color": "#2F6FDE",
+      "key": "dev-gaul"
+    }
+  ]
+}
