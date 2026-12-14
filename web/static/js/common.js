@@ -32,7 +32,10 @@
       const r = await fetch("/api/state?key=" + encodeURIComponent(g.ARENA_KEY));
       if (!r.ok) return;
       const d = await r.json();
-      if (d && d.match) onSnap(d);
+      if (d && d.match) {
+        d._at = performance.now();
+        onSnap(d);
+      }
     } catch (_) { /* first paint is best-effort */ }
   }
 
@@ -45,7 +48,10 @@
       let d;
       try { d = JSON.parse(m.data); } catch (_) { return; }
       if (d.type === "error") { setLive("offline"); $("clock") && ($("clock").textContent = "no access"); return; }
-      if (d.type === "snap" || d.me || d.teams) onSnap(d);
+      if (d.type === "snap" || d.me || d.teams) {
+        d._at = performance.now();
+        onSnap(d);
+      }
     };
     ws.onclose = () => { setLive("reconnecting"); schedule(); };
     ws.onerror = () => { try { ws.close(); } catch (_) {} };

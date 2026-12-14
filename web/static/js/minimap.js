@@ -35,6 +35,15 @@
     return row && row.color ? row.color : "#888";
   }
 
+  function liveDt(snap) {
+    if (!snap || snap._at == null) return 0;
+    return Math.min(0.7, Math.max(0, (performance.now() - snap._at) / 1000));
+  }
+
+  function liveXZ(ent, dt) {
+    return [Number(ent.x) + (Number(ent.vx) || 0) * dt, Number(ent.z) + (Number(ent.vz) || 0) * dt];
+  }
+
   function spriteH(fit, role) {
     const s = Math.max(0.4, fit.scale);
     if (role === "civic") return Math.max(40, Math.min(80, s * 36));
@@ -112,8 +121,10 @@
     fx.fill();
     fx.globalCompositeOperation = "destination-out";
     const sources = (snap.units || []).concat(snap.buildings || []);
+    const dt = liveDt(snap);
     for (const u of sources) {
-      const [x, y] = g.screenXY(fit, u.x, u.z);
+      const [wx, wz] = liveXZ(u, dt);
+      const [x, y] = g.screenXY(fit, wx, wz);
       const [rx, ry] = g.visionEllipse(fit, visionR(u.kind, u.cls));
       const grad = fx.createRadialGradient(x, y, Math.max(2, rx * 0.45), x, y, rx);
       grad.addColorStop(0, "rgba(0,0,0,1)");
@@ -147,6 +158,7 @@
     cx.fillRect(0, 0, r.width, r.height);
     drawGround(cx, fit, size);
 
+    const dt = liveDt(snap);
     const bits = [];
     for (const s of scenery) {
       bits.push({ x: s.x, z: s.z, role: g.roleOf(s.k, []), color: "#888", fogged: false, kind: s.k });
@@ -154,14 +166,21 @@
     if (snap.teams) {
       for (const t of snap.teams) {
         for (const b of t.buildings || []) bits.push({ x: b.x, z: b.z, role: g.roleOf(b.kind, b.cls), color: t.color, fogged: false, kind: b.kind });
-        for (const u of t.units || []) bits.push({ x: u.x, z: u.z, role: g.roleOf(u.kind, u.cls), color: t.color, fogged: false, kind: u.kind });
+        for (const u of t.units || []) {
+          const [x, z] = liveXZ(u, dt);
+          bits.push({ x, z, role: g.roleOf(u.kind, u.cls), color: t.color, fogged: false, kind: u.kind });
+        }
       }
     } else {
       const meColor = (snap.scoreboard || []).find((s) => !s.hidden)?.color || "#D9561F";
       for (const b of snap.buildings || []) bits.push({ x: b.x, z: b.z, role: g.roleOf(b.kind, b.cls), color: meColor, fogged: false, kind: b.kind });
-      for (const u of snap.units || []) bits.push({ x: u.x, z: u.z, role: g.roleOf(u.kind, u.cls), color: meColor, fogged: false, kind: u.kind });
+      for (const u of snap.units || []) {
+        const [x, z] = liveXZ(u, dt);
+        bits.push({ x, z, role: g.roleOf(u.kind, u.cls), color: meColor, fogged: false, kind: u.kind });
+      }
       for (const e of snap.visible_enemies || []) {
-        bits.push({ x: e.x, z: e.z, role: g.roleOf(e.kind, e.cls), color: scoreColor(snap, e.owner), fogged: !!e.fogged, kind: e.kind });
+        const [x, z] = liveXZ(e, e.fogged ? 0 : dt);
+        bits.push({ x, z, role: g.roleOf(e.kind, e.cls), color: scoreColor(snap, e.owner), fogged: !!e.fogged, kind: e.kind });
       }
     }
 

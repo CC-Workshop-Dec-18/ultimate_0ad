@@ -36,18 +36,27 @@
     }).join("");
   }
 
+  let tickerKey = "";
   function ticker(s) {
     const kills = s.kills || [];
+    const key = kills.map((k) => (k.t || "") + ":" + (k.text || "")).join("|") || "empty";
+    if (key === tickerKey) return;
+    tickerKey = key;
     const bits = (kills.length ? kills : [{ text: "waiting for first blood" }]).map((k) =>
       `<span>${esc(k.text)}</span>`
     );
     $("ticker-track").innerHTML = bits.concat(bits).join(" · ");
   }
 
+  let feedKey = "";
   function feed(s) {
     const teams = {};
     (s.teams || []).forEach((t) => { teams[t.player] = t; });
-    $("feed").innerHTML = (s.feed || []).slice(0, 40).map((e) => {
+    const items = (s.feed || []).slice(0, 40);
+    const key = items.map((e) => e.t + ":" + e.text).join("|");
+    if (key === feedKey) return;
+    feedKey = key;
+    $("feed").innerHTML = items.map((e) => {
       const t = teams[e.player];
       const reject = e.rejected || e.source === "bot" || e.source === "order"
         || /^(bot code rejected|bot rejected|orders? rejected|dropped orders|orders dropped)/i.test(e.text || "");

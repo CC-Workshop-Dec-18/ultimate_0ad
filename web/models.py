@@ -34,6 +34,8 @@ class Unit(BaseModel):
     x: float
     z: float
     hp: float = 1.0
+    vx: float = 0.0
+    vz: float = 0.0
 
 
 class Building(BaseModel):
@@ -55,6 +57,8 @@ class VisibleEnemy(BaseModel):
     fogged: bool = False
     cls: list[str] = Field(default_factory=list)
     hp: float | None = None
+    vx: float = 0.0
+    vz: float = 0.0
 
 
 class FeedItem(BaseModel):

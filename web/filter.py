@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from web.feed import is_rare_feed, rare_feed_items, team_may_see_feed
 from web.labels import counted_force, counted_seen, force_to_json, legend_to_json, resource_labels_to_json
 from web.rejects import all_rejects, reject_to_json, team_rejects
 from web.models import (
@@ -25,9 +26,6 @@ from web.models import (
     Unit,
     VisibleEnemy,
 )
-
-PUBLIC_FEED_KINDS = frozenset({"runner", "game", "admin", "diplomacy"})
-TEAM_FEED_KINDS = frozenset({"bot", "github", "linear"})
 
 
 def _as_dict(snap: Any) -> dict[str, Any]:
@@ -70,17 +68,12 @@ def _military(team: dict[str, Any]) -> int:
 
 
 def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedItem]:
+    """Kills, rejects, PRs, victory. Marching and other tick chatter stay off the feed."""
     out: list[FeedItem] = []
     for raw in full.get("feed") or []:
-        kind = raw.get("kind") or "game"
-        owner = raw.get("player")
-        team = raw.get("team")
-        own = owner == player or team == slug
-        match_wide = owner in (0, None) and kind in ("runner", "admin")
-        game_own = kind in ("game", "diplomacy") and (own or owner == 0)
-        if kind in TEAM_FEED_KINDS and not own:
+        if not is_rare_feed(raw):
             continue
-        if not (own or match_wide or game_own):
+        if not team_may_see_feed(raw, player, slug):
             continue
         out.append(FeedItem.model_validate(raw))
     return out[:80]
@@ -142,6 +135,8 @@ def team_state(full: dict[str, Any], player: int) -> TeamState:
                     fogged=mark == "fogged",
                     cls=list(u.get("cls") or []),
                     hp=u.get("hp"),
+                    vx=float(u.get("vx") or 0) if mark == "visible" else 0.0,
+                    vz=float(u.get("vz") or 0) if mark == "visible" else 0.0,
                 )
             )
     me = Me(
@@ -223,7 +218,7 @@ def spectator_state(full: dict[str, Any]) -> SpectatorState:
             )
         )
     kills = [KillEvent.model_validate(k) for k in full.get("kills") or []]
-    feed = [FeedItem.model_validate(e) for e in full.get("feed") or []]
+    feed = [FeedItem.model_validate(e) for e in rare_feed_items(full.get("feed"))]
     return SpectatorState(
         match=str(full.get("match") or "A"),
         t=float(full.get("t") or 0),
@@ -271,7 +266,7 @@ def admin_state(full: dict[str, Any], *, keys: dict[int, str], spectator_key: st
         teams=teams,
         spectator_key=spec,
         spectator_path=f"/spectator/{spec}",
-        feed=[FeedItem.model_validate(e) for e in (full.get("feed") or [])][:40],
+        feed=[FeedItem.model_validate(e) for e in rare_feed_items(full.get("feed"))][:40],
         rejects=[reject_to_json(r) for r in all_rejects(full).rejects],
         map=_map_public(full, scenery=True),
     )

@@ -77,13 +77,17 @@ def test_team_feed_hides_other_bot_github_linear(full_snap):
         {"t": 1, "kind": "bot", "text": "sparta secret plan", "player": 1, "team": "sparta"},
         {"t": 2, "kind": "bot", "text": "gaul secret plan", "player": 2, "team": "gaul"},
         {"t": 3, "kind": "github", "text": "PR gaul", "player": 2, "team": "gaul"},
-        {"t": 4, "kind": "game", "text": "lost 1", "player": 1, "team": "sparta"},
+        {"t": 4, "kind": "kill", "text": "Sparta killed 1 Gaul soldier(s)", "player": 1, "team": "sparta"},
         {"t": 5, "kind": "runner", "text": "match live", "player": 0, "team": None},
+        {"t": 6, "kind": "github", "text": "PR #4 merged", "player": 1, "team": "sparta"},
+        {"t": 7, "kind": "victory", "text": "Sparta is victorious", "player": 1, "team": "sparta"},
     ]
     texts = [e.text for e in team_state(full_snap, player=1).feed]
-    assert "sparta secret plan" in texts
-    assert "lost 1" in texts
-    assert "match live" in texts
+    assert "Sparta killed 1 Gaul soldier(s)" in texts
+    assert "PR #4 merged" in texts
+    assert "Sparta is victorious" in texts
+    assert "sparta secret plan" not in texts
+    assert "match live" not in texts
     assert "gaul secret plan" not in texts
     assert "PR gaul" not in texts
 

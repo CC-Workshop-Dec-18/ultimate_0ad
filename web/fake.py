@@ -52,8 +52,12 @@ class FakeMatch:
         self.feed: list[dict[str, Any]] = []
         self.rejects: list[dict[str, Any]] = []
         self.kills: list[dict[str, Any]] = []
+        self._victories: set[str] = set()
         self.scenery = self._scenery()
         self._boot_teams()
+        for t in self.teams:
+            for u in t["units"]:
+                self._walk(t, u, 0.0)
         self._backfill_feed()
         if not control.members:
             from web.models import Member
@@ -190,6 +194,51 @@ class FakeMatch:
         self.feed.insert(0, ev)
         self.feed = self.feed[:120]
 
+    def _unit_speed(self, u: dict[str, Any]) -> float:
+        cls = u.get("cls") or []
+        if "worker" in cls:
+            return 4.8
+        if "cavalry" in cls:
+            return 11.5
+        return 7.2
+
+    def _pick_dest(self, team: dict[str, Any], u: dict[str, Any]) -> None:
+        size = self.size
+        cx, cz = team["_cx"], team["_cz"]
+        cls = u.get("cls") or []
+        if "worker" in cls:
+            grove = self.rng.choice(self.scenery) if self.scenery else {"x": cx, "z": cz}
+            u["_tx"] = max(8, min(size - 8, grove["x"] + self.rng.uniform(-6, 6)))
+            u["_tz"] = max(8, min(size - 8, grove["z"] + self.rng.uniform(-6, 6)))
+            return
+        if "cavalry" in cls:
+            other = self.rng.choice(self.teams)
+            u["_tx"] = max(8, min(size - 8, other["_cx"] + self.rng.uniform(-28, 28)))
+            u["_tz"] = max(8, min(size - 8, other["_cz"] + self.rng.uniform(-28, 28)))
+            return
+        if u.get("_raid"):
+            u["_tx"], u["_tz"] = cx + self.rng.uniform(-16, 16), cz + self.rng.uniform(-16, 16)
+            u["_raid"] = False
+        else:
+            u["_tx"] = cx + (size * 0.5 - cx) * 0.55 + self.rng.uniform(-18, 18)
+            u["_tz"] = cz + (size * 0.5 - cz) * 0.55 + self.rng.uniform(-18, 18)
+            u["_raid"] = True
+        u["_tx"] = max(8, min(size - 8, u["_tx"]))
+        u["_tz"] = max(8, min(size - 8, u["_tz"]))
+
+    def _walk(self, team: dict[str, Any], u: dict[str, Any], dt: float) -> None:
+        tx, tz = u.get("_tx"), u.get("_tz")
+        if tx is None or math.hypot(u["x"] - tx, u["z"] - tz) < 5:
+            self._pick_dest(team, u)
+            tx, tz = u["_tx"], u["_tz"]
+        dx, dz = tx - u["x"], tz - u["z"]
+        dist = math.hypot(dx, dz) or 1.0
+        spd = self._unit_speed(u)
+        u["vx"] = dx / dist * spd
+        u["vz"] = dz / dist * spd
+        u["x"] = max(6, min(self.size - 6, u["x"] + u["vx"] * dt))
+        u["z"] = max(6, min(self.size - 6, u["z"] + u["vz"] * dt))
+
     def _reject(self, source: str, error: str, player: int, team: str, sha: str | None = None) -> None:
         item = Reject(
             t=round(self.t, 1),
@@ -205,24 +254,16 @@ class FakeMatch:
         self.feed.insert(0, feed_item_for_reject(item))
         self.feed = self.feed[:120]
 
-    def _kill(self, killer: str, victim: str, text: str) -> None:
+    def _kill(self, killer: str, victim: str, text: str, player: int | None = None) -> None:
         self.kills.insert(0, {"t": round(self.t, 1), "killer": killer, "victim": victim, "text": text})
         self.kills = self.kills[:40]
+        self._say("kill", text, player, killer)
 
     def _backfill_feed(self) -> None:
         samples = [
-            (1, "sparta", "bot", "army of 14 marching on the Gaul capital"),
-            (1, "sparta", "game", "lost 3 swordsmen near (180, 90)"),
-            (2, "gaul", "bot", "training 2 spearmen at the capital"),
             (2, "gaul", "github", "PR #4 merged: hold the river ford"),
-            (3, "rome", "linear", "ROM-12 in review: cavalry screen"),
-            (3, "rome", "bot", "tribute 100 food offered to Carthage"),
-            (4, "carthage", "diplomacy", "Carthage is now allied with Rome"),
-            (5, "persia", "bot", "workers gathering wood east of the civic centre"),
+            (3, "rome", "victory", "Rome is victorious over a Briton raid"),
             (6, "athens", "github", "checks green on #7 (starter_rush)"),
-            (7, "britons", "bot", "formation box; standing ground"),
-            (8, "mauryas", "game", "lost 1 cavalry near (240, 250)"),
-            (0, None, "runner", "match A live · fake snapshots on :8100"),
         ]
         t0 = self.t
         for i, (player, team, kind, text) in enumerate(reversed(samples)):
@@ -237,9 +278,9 @@ class FakeMatch:
         self._reject("bot", "import socket is not allowed", 2, "gaul", gaul["bot"]["sha"])
         self._reject("order", "command 'evaluate' is not allow-listed", 1, "sparta")
         self._reject("order", "entity 5120 is not owned by this player", 3, "rome")
-        self._kill("sparta", "gaul", "Sparta killed 6 Gaul swordsmen")
-        self._kill("rome", "britons", "Rome razed a Briton house")
-        self._kill("persia", "athens", "Persia wiped an Athenian pack")
+        self._kill("sparta", "gaul", "Sparta killed 6 Gaul swordsmen", 1)
+        self._kill("rome", "britons", "Rome razed a Briton house", 3)
+        self._kill("persia", "athens", "Persia wiped an Athenian pack", 5)
 
     def _visibility(self) -> dict[str, dict[str, str]]:
         vis: dict[str, dict[str, str]] = {}
@@ -283,22 +324,8 @@ class FakeMatch:
                 t["bot"]["error"] = None
                 t["bot"]["loaded_at"] = self.t
                 t["bot"]["sha"] = f"{t['team'][:3]}{self.rng.randrange(16**6):06x}"[:7]
-                self._say("runner", f"{t['name']} bot restored ({t['bot']['sha']})", t["player"], t["team"])
-            cx, cz = t["_cx"], t["_cz"]
-            # March a few infantry toward map centre so the minimap moves.
             for u in t["units"]:
-                if "worker" in u["cls"]:
-                    u["x"] = max(8, min(self.size - 8, u["x"] + self.rng.uniform(-1.2, 1.2)))
-                    u["z"] = max(8, min(self.size - 8, u["z"] + self.rng.uniform(-1.2, 1.2)))
-                    continue
-                pull = 0.35
-                u["vx"] = u.get("vx", 0) * 0.92 + (self.size / 2 - u["x"]) * 0.002 + self.rng.uniform(-0.8, 0.8)
-                u["vz"] = u.get("vz", 0) * 0.92 + (self.size / 2 - u["z"]) * 0.002 + self.rng.uniform(-0.8, 0.8)
-                # keep a home bias so they don't all pile in the middle
-                u["vx"] += (cx - u["x"]) * 0.0015
-                u["vz"] += (cz - u["z"]) * 0.0015
-                u["x"] = max(6, min(self.size - 6, u["x"] + u["vx"] * pull))
-                u["z"] = max(6, min(self.size - 6, u["z"] + u["vz"] * pull))
+                self._walk(t, u, dt)
             t["res"]["food"] = round(t["res"]["food"] + self.rng.uniform(0.4, 1.6) * self.control.speed, 1)
             t["res"]["wood"] = round(t["res"]["wood"] + self.rng.uniform(0.3, 1.2) * self.control.speed, 1)
             t["pop"] = len(t["units"])
@@ -306,8 +333,8 @@ class FakeMatch:
             t["stats"]["percentMapControlled"] = round(
                 min(42, max(4, t["stats"]["percentMapControlled"] + self.rng.uniform(-0.05, 0.12))), 1
             )
-        # Occasional combat + feed.
-        if self.step % 14 == 0:
+        # Rare events only — walking is on the map, not a new feed line.
+        if self.step % 96 == 0:
             a, b = self.rng.sample(self.teams, 2)
             lost = self.rng.randint(1, 3)
             a["stats"]["enemyUnitsKilled"] = int(a["stats"]["enemyUnitsKilled"]) + lost
@@ -317,19 +344,14 @@ class FakeMatch:
                     if b["units"]:
                         b["units"].pop()
             text = f"{a['name']} killed {lost} {b['name']} soldier(s)"
-            self._kill(a["team"], b["team"], text)
-            self._say("game", f"lost {lost} soldier(s)", b["player"], b["team"])
-        if self.step % 31 == 0:
-            t = self.rng.choice(self.teams)
-            self._say("bot", f"army of {sum(1 for u in t['units'] if 'infantry' in u['cls'])} marching", t["player"], t["team"])
-        if self.step % 47 == 0:
+            self._kill(a["team"], b["team"], text, a["player"])
+            if not b["units"] and a["team"] not in self._victories:
+                self._victories.add(a["team"])
+                self._say("victory", f"{a['name']} is victorious over {b['name']}", a["player"], a["team"])
+        if self.step % 180 == 0:
             t = self.rng.choice(self.teams)
             self._say("github", f"PR #{self.rng.randint(2, 18)} opened on {t['team']}", t["player"], t["team"])
-        if self.step % 63 == 0:
-            t = self.rng.choice(self.teams)
-            ident = t["team"][:3].upper()
-            self._say("linear", f"{ident}-{self.rng.randint(4, 40)} moved to In Progress", t["player"], t["team"])
-        if self.step % 41 == 0:
+        if self.step % 150 == 0:
             t = self.rng.choice(self.teams)
             self._reject(
                 "order",
@@ -345,7 +367,7 @@ class FakeMatch:
             row = {k: v for k, v in t.items() if not k.startswith("_")}
             units = []
             for u in row["units"]:
-                units.append({k: v for k, v in u.items() if k not in ("vx", "vz")})
+                units.append({k: v for k, v in u.items() if not str(k).startswith("_")})
             row["units"] = units
             teams.append(row)
         status = self.control.status
