@@ -161,3 +161,4 @@ class Settings:
     match_id: str = os.environ.get("ARENA_MATCH", "A")
     league_dir: Path = field(default_factory=default_league_dir)
     submit_policy: SubmitPolicy = DEFAULT_POLICY
+    history_db: str = os.environ.get("ARENA_DB", "")

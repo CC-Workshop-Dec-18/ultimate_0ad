@@ -95,3 +95,18 @@ only subscribes.
 `web/screenshots/team.png` and `team-mobile.png` (legend, Food/Wood/Stone/Metal, army counts),
 `spectator.png` and `spectator-mobile.png` (every team’s resources and force),
 `team-rejected.png`, `admin.png`.
+
+## History and retros
+
+`ARENA_DB=/path/arena.db python3 -m web` serves `/history/<key>` (all ended games),
+`/history/<key>/match/<id>` (retro: resources by type, army, kills, population, key events,
+final standings) and `/history/<key>/team/<slug>` (a team across rounds). JSON:
+`/api/history/{matches,match/<id>,team/<slug>,briefing}?key=`.
+
+- Team keys see every team's results and stats once a match has ended (comparison view),
+  never a live match, and never another team's bot hash/code/prompts/strategy until
+  `arena history reveal`. Spectator and admin keys see everything.
+- `/api/history/briefing?key=<team key>[&round=N]` is the stats-only round briefing for the
+  team's agent (own team only). It also shows on `/t/<key>`. Spectator/admin pass `&team=`.
+- Seed fixture data with `python3 -m arena history seed-demo --db /tmp/arena.db`.
+- Screenshots: `docs`-free; see the Arena project store `media/history/`.

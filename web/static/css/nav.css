@@ -1,0 +1,36 @@
+/* Persistent tab bar: top strip on desktop, thumb-reach bottom bar on mobile. */
+:root { --tabh: 0px; }
+body.hasnav { --tabh: 44px; }
+.tabbar {
+  display: flex; gap: 4px; align-items: stretch;
+  padding: 4px 12px; background: #121214; border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; z-index: 20; height: 44px;
+}
+.tabbar .tab {
+  display: inline-flex; align-items: center; gap: 8px; padding: 0 14px;
+  border-radius: 8px; color: var(--dim); text-decoration: none; font-weight: 650; font-size: 14px;
+  border-bottom: 2px solid transparent;
+}
+.tabbar .tab svg { width: 18px; height: 18px; flex: none; }
+.tabbar .tab:hover { color: var(--ink); background: var(--panel); }
+.tabbar .tab.on { color: var(--ink); background: var(--panel); border-bottom-color: var(--acc); }
+body.hasnav main.team, body.hasnav main.admin { height: calc(100dvh - 52px - var(--tabh)); }
+body.hasnav main.spectator { height: calc(100dvh - 64px - var(--tabh)); }
+
+@media (max-width: 900px) {
+  body.hasnav { --tabh: 0px; padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
+  .tabbar {
+    position: fixed; top: auto; bottom: 0; left: 0; right: 0; height: auto;
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px)); gap: 2px;
+    border-top: 1px solid var(--line); border-bottom: 0; background: rgba(18,18,20,.97);
+    backdrop-filter: blur(10px);
+  }
+  .tabbar .tab {
+    flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 3px;
+    min-height: 52px; padding: 4px 2px; font-size: 11px; text-align: center; line-height: 1.1;
+    border-bottom: 0; border-top: 2px solid transparent;
+  }
+  .tabbar .tab.on { border-top-color: var(--acc); }
+  .tabbar .tab svg { width: 22px; height: 22px; }
+  body.hasnav main.team, body.hasnav main.admin, body.hasnav main.spectator { height: auto; }
+}
