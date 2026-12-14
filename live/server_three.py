@@ -570,7 +570,7 @@ def play_match(g, ctl: mc.Control) -> None:
                     else:
                         kind = unit_kind(c)
                         ws_units.append({
-                            "id": uid, "kind": kind, "cls": unit_cls_tokens(kind),
+                            "id": uid, "kind": kind, "cls": list(dict.fromkeys([*unit_cls_tokens(kind), *hr.template_class_tokens(u.type())])),
                             "x": ux, "z": uz, "hp": 1.0, "vx": vx, "vz": vz,
                         })
                 mil = sum(1 for u in units if u["c"] in ("infantry", "cavalry"))

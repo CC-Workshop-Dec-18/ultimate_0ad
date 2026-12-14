@@ -13,8 +13,10 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
 CIVIC_CENTRE = "civic_centre"
-# arena.history.MILITARY_CLASSES plus "infantry": server_three only emits the coarse tokens infantry/cavalry.
-MILITARY = frozenset({"melee", "ranged", "siege", "champion", "cavalry", "hero", "infantry"})
+try:
+    from arena.history import MILITARY_CLASSES as MILITARY
+except ImportError:  # arena package (PR #18) not on the path: same set, kept in sync by a test
+    MILITARY = frozenset({"melee", "ranged", "siege", "champion", "cavalry", "hero"})
 EVENT_KINDS = frozenset({"runner", "bot", "game", "diplomacy", "github", "linear", "admin"})
 KIND_MAP = {"victory": "game", "engine": "runner", "rejected_order": "runner", "sandbox": "bot", "invalid_bot": "bot"}
 RESOURCES = ("food", "wood", "stone", "metal")
@@ -66,6 +68,27 @@ class SnapRow:
 
 def is_military(cls: Sequence[str] | None) -> bool:
     return bool(cls) and any(c in MILITARY for c in cls or ())
+
+
+RANGED_WORDS = ("archer", "slinger", "javelin", "skirmisher", "ranged", "crossbow", "bow")
+
+
+def template_class_tokens(template: str) -> tuple[str, ...]:
+    """Class tokens arena.history counts as army, from a unit template path. Workers get none."""
+    t = template.lower()
+    if "support_" in t or "female" in t or "civilian" in t:
+        return ()
+    out: list[str] = []
+    for word in ("hero", "champion", "siege"):
+        if word in t:
+            out.append(word)
+    if any(w in t for w in RANGED_WORDS):
+        out.append("ranged")
+    elif "infantry" in t or "cavalry" in t:
+        out.append("melee")
+    if "cavalry" in t:
+        out.append("cavalry")
+    return tuple(dict.fromkeys(out))
 
 
 def should_sample(last_t: float | None, t: float, every_s: float) -> bool:

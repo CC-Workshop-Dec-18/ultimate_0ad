@@ -23,7 +23,7 @@ TEAMS = [
 ]
 
 
-def unit(i, cls=("infantry",)):
+def unit(i, cls=("infantry", "melee")):
     return {"id": i, "kind": cls[0], "cls": list(cls), "x": 1.0, "z": 2.0, "hp": 1.0}
 
 
@@ -84,21 +84,32 @@ class RowsTests(unittest.TestCase):
             self.assertEqual(hr.needs_engine_stats(last, t, 5, won), won or hr.should_sample(last, t, 5))
         self.assertFalse(hr.needs_engine_stats(10, 12, 5, False))
 
-    def test_army_classes_cover_siege_and_hero(self) -> None:
-        for cls in ("siege", "hero", "champion", "ranged", "melee", "cavalry", "infantry"):
+    def test_army_classes_are_arena_history_classes(self) -> None:
+        for cls in ("siege", "hero", "champion", "ranged", "melee", "cavalry"):
             self.assertTrue(hr.is_military([cls]), cls)
+        self.assertFalse(hr.is_military(["infantry"]))
         self.assertFalse(hr.is_military(["worker"]))
+        self.assertEqual(set(hr.MILITARY), {"melee", "ranged", "siege", "champion", "cavalry", "hero"})
         if HAVE_ARENA:
             from arena.history import MILITARY_CLASSES
 
-            self.assertTrue(set(MILITARY_CLASSES) <= hr.MILITARY)
+            self.assertIs(hr.MILITARY, MILITARY_CLASSES)
+
+    def test_template_tokens(self) -> None:
+        tok = hr.template_class_tokens
+        self.assertEqual(tok("units/spart_infantry_spearman_b"), ("melee",))
+        self.assertEqual(tok("units/gaul_infantry_javelinist_b"), ("ranged",))
+        self.assertEqual(tok("units/gaul_cavalry_swordsman_b"), ("melee", "cavalry"))
+        self.assertEqual(tok("units/spart_champion_infantry_spear"), ("champion", "melee"))
+        self.assertEqual(tok("units/mace_siege_oxybeles_packed"), ("siege",))
+        self.assertEqual(tok("units/spart_support_female_citizen"), ())
 
     def test_snapshot_is_team_scoped(self) -> None:
         v = [view("sparta", "Sparta", [unit(1)], [cc(1)])]
         snap = hr.snap_rows(v)[0].json
         self.assertEqual(set(snap), {"me", "units", "buildings"})
         self.assertEqual(snap["me"], {"pop": 1})
-        self.assertEqual(snap["units"][0]["cls"], ["infantry"])
+        self.assertEqual(snap["units"][0]["cls"], ["infantry", "melee"])
 
     def test_sampling_cadence_and_event_kinds(self) -> None:
         self.assertTrue(hr.should_sample(None, 0, 5))
