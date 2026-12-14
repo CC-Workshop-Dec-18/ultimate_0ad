@@ -22,3 +22,8 @@ jobs:
       - name: Contract tests (no 0 A.D.)
         timeout-minutes: 1
         run: bash ops/repos/run-check.sh
+      - name: Web tests (fastapi, no 0 A.D.)
+        timeout-minutes: 3
+        run: |
+          python -m pip install -r web/requirements.txt
+          python -m pytest web/tests -q -p no:cacheprovider
