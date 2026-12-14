@@ -13,7 +13,7 @@ from typing import Any, Callable
 
 from runner.config import MatchConfig, TeamConfig
 from runner.orders import validate_orders
-from runner.sandbox import Sandbox, maybe_ws3_open
+from runner.bot_io import Sandbox, maybe_ws3_open
 from runner.store import MemoryStore
 from runner.views import owned_entity_ids, visible_target_ids
 

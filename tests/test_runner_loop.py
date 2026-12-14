@@ -4,7 +4,7 @@ from pathlib import Path
 from runner.config import load_match, match_from_dict
 from runner.fakegame import FakeGame
 from runner.loop import MatchRunner
-from runner.sandbox import InProcessSandbox
+from runner.bot_io import InProcessSandbox
 from runner.store import MemoryStore
 
 ROOT = Path(__file__).resolve().parent.parent

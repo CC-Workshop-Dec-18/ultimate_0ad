@@ -2,7 +2,7 @@ import unittest
 
 from runner.config import match_from_dict
 from runner.reload import contract_test, try_reload
-from runner.sandbox import InProcessSandbox
+from runner.bot_io import InProcessSandbox
 from runner.store import MemoryStore
 
 

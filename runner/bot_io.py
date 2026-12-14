@@ -1,17 +1,8 @@
-"""Bot sandbox adapter (length-prefixed JSON over stdin/stdout).
+"""Stub bot I/O until WS3's ``runner.sandbox`` package is on the tree.
 
-WS3 owns the bubblewrap launcher, 150 ms hard-kill, and SDK. This module is
-the stub the runner talks to until that lands. The on-the-wire protocol:
-
-  request:  4-byte big-endian length + JSON
-            {"op": "act", "view": {..team state 4.4..}}
-            {"op": "reset_memory"}
-            {"op": "shutdown"}
-  response: 4-byte big-endian length + JSON
-            {"orders": [...], "log": [], "error": null}
-
-If `runner.sandbox` is later replaced by WS3, keep these names:
-`Sandbox`, `open_sandbox`, `write_msg`, `read_msg`.
+WS3 owns ``runner/sandbox/`` (BotSandbox, bwrap). This file must not be named
+``sandbox.py`` or it shadows that package. Protocol here is length-prefixed
+JSON for the fallback worker; WS3's framing lives in ``arena.protocol``.
 """
 
 from __future__ import annotations
@@ -309,17 +300,58 @@ def _load_act(general: Path) -> BotFn:
     return act  # type: ignore[return-value]
 
 
-# Optional WS3 replacement: if a future `runner.bwrap` module appears, prefer it.
+class WS3Sandbox(Sandbox):
+    """Adapt WS3 ``BotSandbox.decide`` to the runner's ``act`` interface."""
+
+    kind = "ws3"
+
+    def __init__(self, inner: Any, sha: str):
+        self.inner = inner
+        self.sha = sha
+
+    def act(self, view: dict[str, Any], budget_ms: int = 150) -> ActResult:
+        del budget_ms
+        result = self.inner.decide(view)
+        dropped = bool(getattr(result, "dropped", False))
+        reason = getattr(result, "reason", None)
+        return ActResult(
+            getattr(result, "orders", None) or [],
+            error=str(reason) if dropped else None,
+            elapsed_ms=float(getattr(result, "elapsed_ms", 0.0) or 0.0),
+            timed_out=reason == "timeout",
+            crashed=dropped and reason not in {None, "timeout", "benched"},
+            log=list(getattr(result, "logs", None) or []),
+        )
+
+    def reset_memory(self) -> None:
+        if hasattr(self.inner, "memory"):
+            self.inner.memory = {}
+
+    def shutdown(self) -> None:
+        close = getattr(self.inner, "close", None)
+        if callable(close):
+            close()
+
+
 def maybe_ws3_open(
     team: TeamConfig,
     config: MatchConfig | None = None,
     **kwargs: Any,
 ) -> Sandbox:
+    """Prefer WS3 ``runner.sandbox.BotSandbox`` when that package is present."""
     try:
-        from runner import bwrap  # type: ignore
+        from runner.sandbox import BotSandbox  # type: ignore
     except ImportError:
         return open_sandbox(team, config, **kwargs)
-    opener = getattr(bwrap, "open_sandbox", None)
-    if callable(opener):
-        return opener(team, config, **kwargs)
-    return open_sandbox(team, config, **kwargs)
+
+    general = _faction_general(team)
+    if general is None:
+        return open_sandbox(team, config, **kwargs)
+    inner = BotSandbox(
+        general.parent,
+        player_id=team.player_id,
+        budget_ms=int(getattr(config, "bot_budget_ms", 150) if config else 150),
+        crash_limit=int(getattr(config, "crash_limit", 3) if config else 3),
+        bench_seconds=float(getattr(config, "bench_seconds", 30.0) if config else 30.0),
+    )
+    return WS3Sandbox(inner, sha=str(kwargs.get("sha") or "ws3"))

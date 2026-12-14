@@ -1,7 +1,7 @@
 """Sandbox child: length-prefixed JSON in, `act(view)` out.
 
-Used by the stub adapter. WS3 can keep this worker or replace it; the framing
-in `runner.sandbox` is the contract with the match loop.
+Used by the stub adapter. WS3's worker is ``arena.worker``; this remains the
+fallback when that package is not on the tree.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ def _load_act(path: Path):
 
 
 def main(argv: list[str] | None = None) -> int:
-    from runner.sandbox import read_msg, write_msg
+    from runner.bot_io import read_msg, write_msg
 
     args = argv if argv is not None else sys.argv[1:]
     if not args:

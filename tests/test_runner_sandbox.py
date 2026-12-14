@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from runner.sandbox import InProcessSandbox, read_msg, write_msg
+from runner.bot_io import InProcessSandbox, read_msg, write_msg
 from runner.worker import main as worker_main
 
 
@@ -39,7 +39,7 @@ class ProtocolTests(unittest.TestCase):
 
     def test_subprocess_sandbox(self) -> None:
         from runner.config import TeamConfig
-        from runner.sandbox import open_sandbox
+        from runner.bot_io import open_sandbox
 
         with tempfile.TemporaryDirectory() as tmp:
             general = Path(tmp) / "general.py"

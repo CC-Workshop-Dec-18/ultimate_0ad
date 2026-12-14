@@ -14,7 +14,7 @@ from runner.orders import validate_orders
 from runner.pacing import Clock, Pacer
 from runner.publish import SnapshotHub
 from runner.reload import current_sha, try_reload
-from runner.sandbox import Sandbox, maybe_ws3_open
+from runner.bot_io import Sandbox, maybe_ws3_open
 from runner.starters import idle
 from runner.store import MemoryStore, open_store
 from runner.views import (
@@ -257,7 +257,7 @@ class MatchRunner:
 
     def _swap_starter(self, slug: str) -> None:
         slot = self.slots[slug]
-        from runner.sandbox import InProcessSandbox
+        from runner.bot_io import InProcessSandbox
 
         old = slot.sandbox
         slot.sandbox = InProcessSandbox(idle, sha="starter:idle")

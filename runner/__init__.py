@@ -1,8 +1,8 @@
 """Arena match runner (WS2).
 
 Owns the lockstep loop, match JSON, order validation, pacing, hot reload,
-admin controls, and multi-match ports. Sandbox, fog, web, and DB are
-imported when present; otherwise the runner uses the stubs in this package.
+admin controls, and multi-match ports. WS3 owns ``runner.sandbox`` (the
+package). Fog, web, and DB are imported when present; otherwise stubs here.
 """
 
 from runner.config import MatchConfig, TeamConfig, load_match
