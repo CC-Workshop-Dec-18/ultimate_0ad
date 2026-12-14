@@ -3,7 +3,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from runner.config import load_match, match_from_dict
-from runner.fakegame import FakeGame
+from runner.fake_engine import FakeGame
 from runner.loop import MatchRunner
 from runner.bot_io import InProcessSandbox
 from runner.store import MemoryStore

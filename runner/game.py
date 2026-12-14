@@ -137,9 +137,9 @@ def open_engine(
     force_fake: bool = False,
     spawn: bool = True,
 ) -> GameEngine:
-    """Attach to a running game, spawn one, or fall back to fakegame."""
+    """Attach to a running game, spawn one, or fall back to FakeGame."""
     if force_fake:
-        from runner.fakegame import FakeGame
+        from runner.fake_engine import FakeGame
 
         return FakeGame(config)
 
@@ -154,6 +154,6 @@ def open_engine(
     if probe(host, port):
         return HttpGame(host, port, proc=proc)
 
-    from runner.fakegame import FakeGame
+    from runner.fake_engine import FakeGame
 
     return FakeGame(config)

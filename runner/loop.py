@@ -128,7 +128,7 @@ class MatchRunner:
         self.game = self.game or open_engine(self.config, force_fake=self.force_fake)
         if type(self.game).__name__ == "FakeGame":
             self.store.write_event(
-                self.config.id, 0, "runner", "using fakegame (0 A.D. not attached)"
+                self.config.id, 0, "runner", "using FakeGame (0 A.D. not attached)"
             )
         self._boot_bots()
         raw = self._reset_game()

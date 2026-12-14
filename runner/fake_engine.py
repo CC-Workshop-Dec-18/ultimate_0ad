@@ -1,7 +1,8 @@
-"""Thin fake 0 A.D. for CI and laptops without the engine (SPEC WS0/WS2).
+"""In-memory RL HTTP stand-in (`reset`/`step`/`evaluate`/`templates`/`close`).
 
-WS0 may replace this with snapshot replay. The public methods stay:
-`reset`, `step`, `evaluate`, `templates`, `close`.
+WS0 owns ``runner.fakegame`` (recording replay to the web pub/sub). This
+module is the lockstep engine stub the match loop uses when pyrogenesis
+is not attached. Do not put snapshot-replay code here.
 """
 
 from __future__ import annotations
@@ -129,7 +130,7 @@ class FakeGame:
         return self.state
 
     def evaluate(self, code: str) -> Any:
-        # Present so WS4 can call the same method; fakegame has no JS sim.
+        # Present so WS4 can call the same method; FakeGame has no JS sim.
         del code
         return {}
 

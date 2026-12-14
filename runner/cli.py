@@ -15,7 +15,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="runner", description="Arena match runner (WS2)")
     p.add_argument("--config", action="append", default=[], help="match JSON (repeatable)")
     p.add_argument("--match-dir", default="", help="load every *.json in this directory")
-    p.add_argument("--fake", action="store_true", help="use fakegame even if 0 A.D. is present")
+    p.add_argument("--fake", action="store_true", help="use FakeGame even if 0 A.D. is present")
     p.add_argument("--steps", type=int, default=None, help="stop after N engine steps")
     p.add_argument("--speed", type=float, default=None, help="override match speed")
     p.add_argument("--port", type=int, default=6000, help="first game HTTP port")

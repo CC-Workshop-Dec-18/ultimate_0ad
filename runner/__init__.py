@@ -1,8 +1,11 @@
 """Arena match runner (WS2).
 
 Owns the lockstep loop, match JSON, order validation, pacing, hot reload,
-admin controls, and multi-match ports. WS3 owns ``runner.sandbox`` (the
-package). Fog, web, and DB are imported when present; otherwise stubs here.
+admin controls, and multi-match ports. ``python -m runner`` is this CLI.
+
+WS0 owns ``runner.fakegame`` (recording replay). The in-memory RL HTTP stub
+is ``runner.fake_engine.FakeGame``. WS3 owns ``runner.sandbox`` (the package).
+Fog, web, and DB are imported when present; otherwise stubs here.
 """
 
 from runner.config import MatchConfig, TeamConfig, load_match

@@ -2,7 +2,7 @@ import unittest
 
 from runner.admin import AdminAPI
 from runner.config import load_match
-from runner.fakegame import FakeGame
+from runner.fake_engine import FakeGame
 from runner.loop import MatchRunner
 from runner.manager import MatchManager
 from runner.store import MemoryStore
