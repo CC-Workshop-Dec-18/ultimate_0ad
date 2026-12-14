@@ -175,9 +175,11 @@ def test_killfeed_uses_feed_kills_not_events_fallback():
 
     root = Path(__file__).resolve().parents[1]
     text = (root / "static/js/spectator.js").read_text()
+    common = (root / "static/js/common.js").read_text()
     html = (root / "templates/spectator.html").read_text()
     assert 'id="killfeed"' in html
-    assert "killfeedItems" in text
+    assert "killfeedItems" in common
+    assert "paintKillfeed" in text
     assert "waiting for first blood" not in text
     logs = (root / "templates/logs.html").read_text()
     assert "azure_coast" not in logs.lower()

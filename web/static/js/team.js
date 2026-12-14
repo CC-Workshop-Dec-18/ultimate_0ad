@@ -15,8 +15,12 @@
   }
 
   function isReject(e) {
-    if (e.rejected || e.source === "bot" || e.source === "order") return true;
-    return /^(bot code rejected|bot rejected|orders? rejected|dropped orders|orders dropped)/i.test(e.text || "");
+    return isRejectFeed(e);
+  }
+
+  function killfeed(s) {
+    const me = s.me || {};
+    paintKillfeed($("killfeed"), s, { mine: { player: me.player, team: me.team, name: me.team, civ: me.civ } });
   }
 
   function bot(b) {
@@ -47,7 +51,7 @@
     $("feed").innerHTML = items.map((e) => {
       const color = isReject(e) ? "var(--bad)" : ((s.scoreboard || []).find((r) => r.player === e.player)?.color || "#555");
       const kind = isReject(e) ? (e.source || "reject") : e.kind;
-      return `<div class="ev${isReject(e) ? " reject" : ""}" style="--c:${color}"><small>${fmt(e.t)} · ${esc(kind)}</small><br>${esc(e.text)}</div>`;
+      return `<div class="ev${isReject(e) ? " reject" : ""}" style="--c:${color}"><small>${fmt(e.t)} · ${esc(kind)}</small><br>${esc(pluralSoldiers(e.text))}</div>`;
     }).join("");
   }
 
@@ -81,6 +85,7 @@
     scoreboard(d);
     bot(d.bot);
     diplomacy(d);
+    killfeed(d);
     feed(d);
     $("feedtitle").textContent = (me.team || "team") + " feed";
     ready();

@@ -50,20 +50,29 @@ def _snap(teams: list, **extra) -> dict:
     }
 
 
+def _arena_js() -> str:
+    return "\n".join(
+        (ROOT / "static/js" / name).read_text()
+        for name in ("common.js", "spectator.js", "team.js")
+    )
+
+
 def test_killfeed_is_stacked_rare_events_not_a_marquee():
-    js = (ROOT / "static/js/spectator.js").read_text()
+    js = _arena_js()
     html = (ROOT / "templates/spectator.html").read_text()
+    team_html = (ROOT / "templates/team.html").read_text()
     css = (ROOT / "static/css/arena.css").read_text()
     assert 'id="killfeed"' in html
+    assert 'id="killfeed"' in team_html
     assert 'id="ticker"' not in html
-    assert "function killfeedItems(s)" in js
+    assert "function killfeedItems" in js
     assert "function killfeed(s)" in js
     assert "tickerLines" not in js
     assert "translateX(-50%)" not in css
     assert "#ticker-track" not in css
     assert "@keyframes kf-in" in css
     assert "slice(0, 8)" in js
-    fn = js.split("function killfeedItems(s)", 1)[1].split("function paintNames", 1)[0]
+    fn = js.split("function killfeedItems", 1)[1].split("function paintNames", 1)[0]
     assert "kind !== \"kill\"" in fn
     assert "reject" in fn
     assert "victory" in fn
@@ -74,10 +83,43 @@ def test_killfeed_is_stacked_rare_events_not_a_marquee():
     assert "kf-ico warn" in js
     assert "paintNames" in js
     assert "fmt(e.t)" in js
+    assert "paintKillfeed" in js
+    assert "mine" in fn
     assert ".killfeed" in css
     assert "position: absolute" in css
     assert "@media (max-width: 900px)" in css
+    assert "clip-path: inset(0)" in css
+    assert "mask-image: linear-gradient(to bottom" in css
     assert css.index(".killfeed {") < css.index("position: relative; top: auto; left: auto")
+    assert "Feed, all teams" not in html
+    assert "<h2>History</h2>" in html
+    assert "feedwrap chat" in html
+
+
+def test_ended_replaces_live_badge():
+    js = _arena_js()
+    css = (ROOT / "static/css/arena.css").read_text()
+    assert "function matchEnded" in js or "g.matchEnded" in js
+    assert 'setLive("ended")' in js
+    assert 'bits.push("ended")' not in js
+    assert ".live.ended" in css
+    apply = js.split("function applySnap(d)", 1)[1].split("async function pullState", 1)[0]
+    assert "paintConn" in apply
+    assert "ended" in js.split("function paintConn", 1)[1].split("function applySnap", 1)[0]
+
+
+def test_kill_lines_pluralize_soldiers():
+    from web.deaths import fix_soldier_plural, soldiers_phrase
+
+    assert soldiers_phrase(1, "Mauryas") == "1 Mauryas soldier"
+    assert soldiers_phrase(3, "Mauryas") == "3 Mauryas soldiers"
+    assert soldiers_phrase(1) == "1 soldier"
+    assert soldiers_phrase(2) == "2 soldiers"
+    assert fix_soldier_plural("Gaul killed 1 Mauryas soldier(s)") == "Gaul killed 1 Mauryas soldier"
+    assert fix_soldier_plural("Gaul killed 3 Mauryas soldier(s)") == "Gaul killed 3 Mauryas soldiers"
+    js = _arena_js()
+    assert "pluralSoldiers" in js
+    assert 'Number(n) === 1 ? "soldier" : "soldiers"' in js
 
 
 def test_spectator_ticker_state_has_kills_from_deaths_not_empty_kills(settings):
@@ -172,7 +214,8 @@ def test_live_badge_stays_live_after_state_paint():
     assert "setLive(\"live\")" in js
     assert "if (haveSnap && wsOpened) setLive(\"reconnecting\")" in js
     apply = js.split("function applySnap(d)", 1)[1].split("async function pullState", 1)[0]
-    assert "setLive(\"live\")" in apply
+    assert "paintConn" in apply
+    assert '"live"' in apply
     close = js.split("ws.onclose = ()", 1)[1].split("ws.onerror", 1)[0]
     assert "wsOpened" in close
     assert "haveSnap && wsOpened" in close
@@ -267,5 +310,6 @@ def test_deathbook_appends_kill_lines_matching_standings(settings):
     assert any("killed" in t and "sparta" in t for t in kill_texts)
     feed_texts = [e.text.lower() for e in spec.feed]
     assert any(t in feed_texts for t in kill_texts)
+    assert len(spec.feed) == len({e.text for e in spec.feed})
     team = team_state(store.full, 2)
     assert any("killed" in k.text.lower() for k in team.kills)

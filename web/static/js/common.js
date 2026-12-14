@@ -29,9 +29,119 @@
     const el = $("live");
     if (!el) return;
     el.className = "live " + state;
-    el.textContent = state === "live" ? "live" : state === "reconnecting" ? "reconnecting" : "offline";
+    el.textContent = state === "live" ? "live" : state === "ended" ? "ended" : state === "reconnecting" ? "reconnecting" : "offline";
   };
   g.ready = () => { document.body.dataset.ready = "1"; };
+
+  g.matchEnded = (d) => {
+    if (!d) return false;
+    const st = String(d.status || "").toLowerCase();
+    if (st === "ended" || st === "over" || st === "finished" || st === "complete") return true;
+    const rows = (d.standings || []).concat(d.teams || []).concat(d.scoreboard || []);
+    if (rows.some((r) => String(r.state || "").toLowerCase() === "won")) return true;
+    return String((d.me || {}).state || "").toLowerCase() === "won";
+  };
+
+  g.pluralSoldiers = (text) => String(text || "")
+    .replace(/(\d+)\s+(\S+)\s+soldier\(s\)/gi, (_, n, who) => n + " " + who + " " + (Number(n) === 1 ? "soldier" : "soldiers"))
+    .replace(/(\d+)\s+soldier\(s\)/gi, (_, n) => n + " " + (Number(n) === 1 ? "soldier" : "soldiers"));
+
+  g.isRejectFeed = (e) => !!(e && (e.rejected || e.source === "bot" || e.source === "order"
+    || /^(bot code rejected|bot rejected|orders? rejected|dropped orders|orders dropped)/i.test(e.text || "")));
+
+  function kfKind(e) {
+    if (!e) return "";
+    if (g.isRejectFeed(e)) return "reject";
+    const k = String(e.kind || "").toLowerCase();
+    if (k === "victory") return "victory";
+    if (k === "kill" || k === "killed" || e.killer) return "kill";
+    return "";
+  }
+  function kfKey(e) {
+    return (e.t || 0) + ":" + e.kind + ":" + e.text;
+  }
+  function kfMine(e, mine) {
+    if (!mine) return true;
+    const aliases = [mine.team, mine.name, mine.civ].filter(Boolean).map((x) => String(x).toLowerCase());
+    if (e.player != null && mine.player != null && Number(e.player) === Number(mine.player)) return true;
+    if (e.kind === "victory") return true;
+    const blob = [e.team, e.killer, e.victim, e.text].join(" ").toLowerCase();
+    return aliases.some((a) => a && blob.indexOf(a) !== -1);
+  }
+  function killfeedItems(s, opts) {
+    const mine = opts && opts.mine;
+    const out = [];
+    const seen = new Set();
+    function add(raw, fallbackKind) {
+      if (!raw || !raw.text) return;
+      const kind = kfKind(raw) || fallbackKind || "";
+      if (kind !== "kill" && kind !== "reject" && kind !== "victory") return;
+      const row = {
+        t: Number(raw.t) || 0,
+        kind,
+        text: g.pluralSoldiers(String(raw.text)),
+        player: raw.player,
+        team: raw.team || raw.killer,
+        killer: raw.killer,
+        victim: raw.victim,
+      };
+      if (!kfMine(row, mine)) return;
+      const key = kfKey(row);
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(row);
+    }
+    (s.feed || []).forEach((e) => add(e));
+    (s.kills || []).forEach((k) => add(k, "kill"));
+    const winner = (s.standings || []).find((r) => r.state === "won")
+      || (s.teams || []).find((t) => t.state === "won")
+      || (s.scoreboard || []).find((t) => t.state === "won");
+    if (winner && !out.some((e) => e.kind === "victory")) {
+      add({ t: g.gameTime(s), kind: "victory", text: (winner.name || winner.team) + " wins", player: winner.player, team: winner.team });
+    }
+    out.sort((a, b) => b.t - a.t);
+    return out.slice(0, 8);
+  }
+  g.killfeedItems = killfeedItems;
+  function paintNames(text, teams) {
+    const esc = g.esc || ((x) => String(x == null ? "" : x));
+    let html = esc(text);
+    const rows = (teams || []).slice().sort((a, b) => String(b.name || b.team || "").length - String(a.name || a.team || "").length);
+    for (const t of rows) {
+      const name = t.name || t.team;
+      if (!name) continue;
+      const re = new RegExp(String(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+      html = html.replace(re, (m) => `<b class="kf-name" style="color:${t.color || "#ddd"}">${m}</b>`);
+    }
+    return html;
+  }
+  function kfIcon(kind) {
+    if (kind === "victory") {
+      return '<svg class="kf-ico crown" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 12.5h12v1.5H2zm1-1.2 2.4-5.2 2.1 3.2L8 5.2l.5 4.1 2.1-3.2 2.4 5.2z"/></svg>';
+    }
+    if (kind === "reject") {
+      return '<svg class="kf-ico warn" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.6 15 14.4H1zm0 3.6-.7 5.2h1.4zm0 6.2a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8z"/></svg>';
+    }
+    return '<svg class="kf-ico sword" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M13.8 1.2 9.2 5.8l1 1 4.6-4.6-1-1zM8.4 6.6 3.2 11.8H1.4L1 15l3.2-.4v-1.8l5.2-5.2-1-1zM3.6 12.2h1.6v1.2H3.2L2.2 14l.4-1.2v-.6h1z"/></svg>';
+  }
+  g.paintKillfeed = (el, s, opts) => {
+    if (!el) return;
+    const items = killfeedItems(s, opts);
+    const sig = items.map(kfKey).join("|");
+    if (sig === (el.dataset.kfSig || "")) return;
+    el.dataset.kfSig = sig;
+    const prev = new Set((el.dataset.kfSeen || "").split("\n").filter(Boolean));
+    const teams = (s.teams || []).concat(s.scoreboard || []);
+    const byP = {};
+    teams.forEach((t) => { byP[t.player] = t; });
+    el.innerHTML = items.map((e) => {
+      const owner = byP[e.player] || teams.find((t) => t.team === e.team || t.name === e.team) || {};
+      const c = e.kind === "reject" ? "var(--bad)" : (owner.color || "#888");
+      const fresh = prev.size && !prev.has(kfKey(e)) ? " fresh" : "";
+      return `<li class="kf${fresh}" style="--c:${c}">${kfIcon(e.kind)}<span class="kf-time">${fmt(e.t)}</span><span>${paintNames(e.text, teams)}</span></li>`;
+    }).join("");
+    el.dataset.kfSeen = items.map(kfKey).join("\n");
+  };
 
   let delay = 400;
   let ws = null;
@@ -40,14 +150,22 @@
   let wsOpened = false;
   let gen = 0;
   let timer = 0;
+  let lastSnap = null;
 
   g.onArenaSnap = (fn) => { onSnap = fn; };
+
+  function paintConn(fallback) {
+    if (g.matchEnded(lastSnap)) setLive("ended");
+    else if (fallback === "reconnecting") setLive("reconnecting");
+    else setLive("live");
+  }
 
   function applySnap(d) {
     if (!d || (!d.match && !d.me && !d.teams)) return;
     haveSnap = true;
     d._at = performance.now();
-    setLive("live");
+    lastSnap = d;
+    paintConn("live");
     onSnap(d);
   }
 
@@ -73,7 +191,7 @@
       if (my !== gen) return;
       wsOpened = true;
       delay = 400;
-      setLive("live");
+      paintConn("live");
     };
     ws.onmessage = (m) => {
       if (my !== gen) return;
@@ -88,7 +206,8 @@
     };
     ws.onclose = () => {
       if (my !== gen) return;
-      if (haveSnap && wsOpened) setLive("reconnecting");
+      if (g.matchEnded(lastSnap)) setLive("ended");
+      else if (haveSnap && wsOpened) setLive("reconnecting");
       wsOpened = false;
       schedule();
     };

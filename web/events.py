@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
-from web.deaths import sim_t
+from web.deaths import fix_soldier_plural, sim_t, soldiers_phrase
 from web.labels import labeled_role
 from web.rejects import collected_rejects, feed_item_for_reject
 
@@ -53,7 +53,7 @@ def event_to_json(item: ArenaEvent) -> dict[str, Any]:
         "match": item.match,
         "t": item.t,
         "kind": item.kind,
-        "text": item.text,
+        "text": fix_soldier_plural(item.text),
         "team": item.team,
         "player": item.player,
         "data": dict(item.data),
@@ -213,7 +213,7 @@ def with_snapshot(
             vn = _name(vt) if vt else "a soldier"
             ks = _slug(kt) if kt else None
             vs = _slug(vt) if vt else None
-            text = f"{kn} killed {n} {vn} soldier(s)"
+            text = f"{kn} killed {soldiers_phrase(n, vn)}"
             _push(
                 acc,
                 book,

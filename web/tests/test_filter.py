@@ -97,7 +97,9 @@ def test_team_feed_hides_other_bot_github_linear(full_snap):
         {"t": 7, "kind": "victory", "text": "Sparta is victorious", "player": 1, "team": "sparta"},
     ]
     texts = [e.text for e in team_state(full_snap, player=1).feed]
-    assert "Sparta killed 1 Gaul soldier(s)" in texts
+    assert "Sparta killed 1 Gaul soldier" in texts
+    assert texts.count("Sparta killed 1 Gaul soldier") == 1
+    assert "soldier(s)" not in " ".join(texts)
     assert "PR #4 merged" in texts
     assert "Sparta is victorious" in texts
     assert "sparta secret plan" not in texts
@@ -183,6 +185,35 @@ def test_spectator_sees_all_numbers(full_snap):
     kinds = {s.get("k") for s in spec.map.scenery}
     if kinds:
         assert kinds & {"tree", "food", "stone", "metal", "rock"}
+
+
+def test_team_kills_are_own_side_not_fogged_rivals(full_snap):
+    full_snap["kills"] = [
+        {"t": 10, "killer": "sparta", "victim": "gaul", "text": "Sparta killed 1 Gaul soldier(s)", "player": 1, "team": "sparta"},
+        {"t": 11, "killer": "rome", "victim": "carthage", "text": "Rome killed 3 Carthage soldier(s)", "player": 3, "team": "rome"},
+    ]
+    full_snap["feed"] = [
+        {"t": 10, "kind": "kill", "text": "Sparta killed 1 Gaul soldier(s)", "player": 1, "team": "sparta"},
+        {"t": 11, "kind": "kill", "text": "Rome killed 3 Carthage soldier(s)", "player": 3, "team": "rome"},
+        {"t": 12, "kind": "victory", "text": "Gaul wins", "player": 2, "team": "gaul"},
+    ]
+    sparta = team_state(full_snap, player=1)
+    kill_texts = [k.text for k in sparta.kills]
+    feed_texts = [e.text for e in sparta.feed]
+    assert "Sparta killed 1 Gaul soldier" in kill_texts
+    assert "Sparta killed 1 Gaul soldier" in feed_texts
+    assert feed_texts.count("Sparta killed 1 Gaul soldier") == 1
+    assert "Rome killed 3 Carthage soldiers" not in kill_texts
+    assert "Rome killed 3 Carthage soldiers" not in feed_texts
+    assert any(e.kind == "victory" for e in sparta.feed)
+    spec = spectator_state(full_snap)
+    spec_kills = [k.text for k in spec.kills]
+    spec_feed = [e.text for e in spec.feed]
+    assert len(spec_feed) == len(set(spec_feed))
+    assert spec_kills.count("Sparta killed 1 Gaul soldier") == 1
+    assert spec_feed.count("Sparta killed 1 Gaul soldier") == 1
+    assert spec_feed.count("Rome killed 3 Carthage soldiers") == 1
+    assert "Rome killed 3 Carthage soldiers" in spec_kills
 
 
 def test_match_status_ended_when_gaul_won():

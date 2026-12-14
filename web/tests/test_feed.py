@@ -26,10 +26,14 @@ def test_marching_is_not_a_feed_event():
 
 def test_rival_pr_stays_off_team_feed():
     pr = {"kind": "github", "text": "PR gaul", "player": 2, "team": "gaul"}
-    kill = {"kind": "kill", "text": "Sparta killed 1", "player": 1, "team": "sparta"}
+    kill = {"kind": "kill", "text": "Sparta killed 1 Gaul soldier", "player": 1, "team": "sparta", "killer": "sparta", "victim": "gaul"}
+    other = {"kind": "kill", "text": "Rome killed 2 Carthage soldiers", "player": 3, "team": "rome", "killer": "rome", "victim": "carthage"}
     assert not team_may_see_feed(pr, 1, "sparta")
     assert team_may_see_feed(kill, 1, "sparta")
     assert team_may_see_feed(kill, 2, "gaul")
+    assert not team_may_see_feed(kill, 3, "rome")
+    assert not team_may_see_feed(other, 1, "sparta")
+    assert not team_may_see_feed(other, 2, "gaul")
 
 
 def test_fake_feed_is_kills_rejects_pr_victory(settings):

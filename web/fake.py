@@ -17,6 +17,7 @@ import websockets
 from websockets.asyncio.server import ServerConnection, serve
 
 from web.config import TEAM_DEFS, Settings
+from web.deaths import soldiers_phrase
 from web.rejects import Reject, feed_item_for_reject, reject_to_json
 from web.store import ControlBus
 
@@ -343,7 +344,7 @@ class FakeMatch:
                 for _ in range(min(lost, 2)):
                     if b["units"]:
                         b["units"].pop()
-            text = f"{a['name']} killed {lost} {b['name']} soldier(s)"
+            text = f"{a['name']} killed {soldiers_phrase(lost, b['name'])}"
             self._kill(a["team"], b["team"], text, a["player"])
             if not b["units"] and a["team"] not in self._victories:
                 self._victories.add(a["team"])

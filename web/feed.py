@@ -25,8 +25,32 @@ def is_rare_feed(raw: Mapping[str, Any]) -> bool:
     return str(raw.get("kind") or "") in POLICY.kinds
 
 
-def team_may_see_feed(raw: Mapping[str, Any], player: int, slug: str) -> bool:
-    """Kills and victory are public. PR and rejects stay with the owning team."""
+def _aliases(slug: str, name: str = "") -> set[str]:
+    out = {str(slug or "").strip().lower(), str(name or "").strip().lower()}
+    out.discard("")
+    return out
+
+
+def _kill_mentions_team(raw: Mapping[str, Any], player: int, slug: str, name: str = "") -> bool:
+    """Own kills and own losses. Rival-on-rival fights stay in fog."""
+    aliases = _aliases(slug, name)
+    owner = raw.get("player")
+    team = str(raw.get("team") or "")
+    if owner == player or team.lower() in aliases:
+        return True
+    killer = str(raw.get("killer") or "").strip().lower()
+    victim = str(raw.get("victim") or "").strip().lower()
+    data = raw.get("data") if isinstance(raw.get("data"), Mapping) else {}
+    if not victim:
+        victim = str((data or {}).get("victim") or "").strip().lower()
+    if killer in aliases or victim in aliases:
+        return True
+    text = str(raw.get("text") or "").lower()
+    return any(a in text for a in aliases)
+
+
+def team_may_see_feed(raw: Mapping[str, Any], player: int, slug: str, name: str = "") -> bool:
+    """Own kills/losses, own rejects/PRs, and public victory. Other fights stay fogged."""
     kind = str(raw.get("kind") or "")
     owner = raw.get("player")
     team = raw.get("team")
@@ -35,8 +59,10 @@ def team_may_see_feed(raw: Mapping[str, Any], player: int, slug: str) -> bool:
         return own
     if kind == "github":
         return own
-    if kind in ("kill", "victory"):
+    if kind == "victory":
         return True
+    if kind in ("kill", "killed") or raw.get("killer") or "killed" in str(raw.get("text") or "").lower():
+        return _kill_mentions_team(raw, player, slug, name)
     if kind == "diplomacy":
         data = raw.get("data") if isinstance(raw.get("data"), Mapping) else {}
         return own or str((data or {}).get("other") or "") == str(player)

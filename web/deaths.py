@@ -15,7 +15,33 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 _COUNT_RE = re.compile(r"(\d+)")
+_SOLDIER_TEAM = re.compile(r"(\d+)\s+(\S+)\s+soldier\(s\)", re.I)
+_SOLDIER_BARE = re.compile(r"(\d+)\s+soldier\(s\)", re.I)
 STEP_SECONDS = 0.2
+
+
+def soldiers_phrase(n: int, who: str = "") -> str:
+    n = int(n)
+    unit = "soldier" if n == 1 else "soldiers"
+    who = str(who or "").strip()
+    if not who or who.lower() in ("a soldier", "soldier", "soldiers", "someone"):
+        return f"{n} {unit}"
+    return f"{n} {who} {unit}"
+
+
+def fix_soldier_plural(text: str) -> str:
+    """Turn leftover '1 Mauryas soldier(s)' into '1 Mauryas soldier'."""
+
+    def team(m: re.Match[str]) -> str:
+        n = int(m.group(1))
+        return f"{m.group(1)} {m.group(2)} {'soldier' if n == 1 else 'soldiers'}"
+
+    def bare(m: re.Match[str]) -> str:
+        n = int(m.group(1))
+        return f"{m.group(1)} {'soldier' if n == 1 else 'soldiers'}"
+
+    s = _SOLDIER_TEAM.sub(team, str(text or ""))
+    return _SOLDIER_BARE.sub(bare, s)
 
 
 def parse_t(raw: Any) -> float:
@@ -325,7 +351,7 @@ def kills_from_events(
                 "t": t,
                 "killer": ks,
                 "victim": vs,
-                "text": f"{kn} killed {n} {vn} soldier(s)",
+                "text": f"{kn} killed {soldiers_phrase(n, vn)}",
             }
         )
     return out
@@ -354,7 +380,7 @@ def kills_from_counts(
                 "t": t,
                 "killer": ks,
                 "victim": "",
-                "text": f"{kn} killed {c.killed}",
+                "text": f"{kn} killed {soldiers_phrase(c.killed)}",
             }
         )
     return out
@@ -367,11 +393,17 @@ def merge_kills(
     t: float,
 ) -> list[dict[str, Any]]:
     extra = kills_from_events(events, teams, t)
+    def _row(k: Mapping[str, Any]) -> dict[str, Any]:
+        row = dict(k)
+        if row.get("text"):
+            row["text"] = fix_soldier_plural(str(row["text"]))
+        return row
+
     if not extra:
-        return [dict(k) for k in (existing or [])][:40]
+        return [_row(k) for k in (existing or [])][:40]
     seen = {(k.get("text"), k.get("t")) for k in extra}
-    kept = [dict(k) for k in (existing or []) if (k.get("text"), k.get("t")) not in seen]
-    return (extra + kept)[:40]
+    kept = [_row(k) for k in (existing or []) if (k.get("text"), k.get("t")) not in seen]
+    return ([_row(k) for k in extra] + kept)[:40]
 
 
 def book_to_json(book: DeathBook) -> dict[str, Any]:

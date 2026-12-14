@@ -15,6 +15,7 @@ from web.deaths import (
     DeathBook,
     book_from_json,
     book_to_json,
+    fix_soldier_plural,
     kills_from_counts,
     merge_kills,
     new_sim,
@@ -294,12 +295,26 @@ class Store:
         ev_json = [event_to_json(e) for e in self.chronicle.events]
         out["events"] = ev_json
         extra_feed = feed_from_events(self.chronicle.events)
-        seen = {(e.get("t"), e.get("text")) for e in (out.get("feed") or [])}
+
+        def _fk(e: dict[str, Any]) -> tuple[float, str]:
+            return (float(e.get("t") or 0), fix_soldier_plural(str(e.get("text") or "")))
+
+        seen = {_fk(e) for e in (out.get("feed") or []) if isinstance(e, dict)}
         feed = [e for e in (out.get("feed") or []) if isinstance(e, dict) and is_rare_feed(e)]
+        collapsed: list[dict[str, Any]] = []
+        keep: set[tuple[float, str]] = set()
+        for e in feed:
+            key = _fk(e)
+            if key in keep:
+                continue
+            keep.add(key)
+            collapsed.append(e)
+        feed = collapsed
+        seen = set(keep)
         for e in extra_feed:
             if not is_rare_feed(e):
                 continue
-            key = (e.get("t"), e.get("text"))
+            key = _fk(e)
             if key in seen:
                 continue
             seen.add(key)
