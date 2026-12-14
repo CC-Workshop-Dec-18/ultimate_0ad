@@ -21,6 +21,9 @@ SCHEMA_TABLES = (
     "history_results",
     "history_series",
     "history_events",
+    "strategy_versions",
+    "tournaments",
+    "tournament_rounds",
 )
 
 ORDERS_LOG_DAYS = 7

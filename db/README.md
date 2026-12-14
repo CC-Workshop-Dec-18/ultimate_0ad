@@ -80,3 +80,17 @@ losses, civic centres destroyed/lost) and key events (`history_events`: only in-
 - `arena history briefing --team sparta [--round N]` prints the stats-only round briefing JSON.
 - `arena history reveal` sets the final-retro flag that unhides bot version hashes.
 - Visibility lives in `arena/visibility.py`; briefings in `arena/briefing.py`.
+
+## Tournament data loop (migration 003)
+
+Each game (headless league game or live demo) writes only to its own scratch `arena.db`. After it ends, one writer copies it into the main database and rebuilds the team-readable file:
+
+```
+python3 -m arena ingest --scratch path/to/game.db --job JOB --tournament ws --public data/arena_public.db
+python3 -m arena public build --out data/arena_public.db      # rebuild only
+```
+
+- `matches.kind` is `headless` (the league) or `live` (the visual demo, never in standings); `tournament_id`, `job_id`, `pairing_id`, `ended_by` and `ingested_at` tag every game. Ingest is idempotent per match id and `job_id`, and refuses games that have not ended.
+- `strategy_versions` maps an accepted bot's upload hash to a public `version_no` ("rome v4"; 0 is the starter).
+- `arena_public.db` (tables `matches_public`, `team_results`, `team_series`, `version_summary`, `head_to_head`, `leaderboard`, `tournaments_public`, `meta`) holds ended-match stats only: no hashes, code, prompts, strategy text, events, orders, rejects or live matches. It is rebuilt and swapped in atomically.
+- Standings (`arena/standings.py`, pure): headless games only; each team ranked on its current version; only games between both teams' current versions count, the first `standings_quota` (default 4) per pair; pair win rate shrunk toward 0.5 by `standings_shrink` (default 2) pseudo-games; score is the mean over rivals; teams below quota vs any rival are provisional and rank below complete teams. Queue volume and extra versions cannot raise a score. Tune with `league_state` keys.

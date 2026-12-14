@@ -10,6 +10,8 @@ from pathlib import Path
 from arena import db as arena_db
 from arena import export as arena_export
 from arena import history_db as arena_history
+from arena import ingest as arena_ingest
+from arena import public_db as arena_public
 from arena import replay as arena_replay
 
 
@@ -93,6 +95,34 @@ def cmd_export(args: argparse.Namespace) -> int:
     print(f"parquet: {len(files)} files in {out}")
     for table, path in files.items():
         print(f"  {table}: {path}")
+    return 0
+
+
+def cmd_ingest(args: argparse.Namespace) -> int:
+    conn = _db(args)
+    try:
+        arena_db.migrate(conn)
+        result = arena_ingest.ingest_game(
+            conn, args.scratch, kind=args.kind, tournament_id=args.tournament,
+            job_id=args.job, pairing_id=args.pairing, ended_by=args.ended_by, round_n=args.round,
+        )
+        build = arena_public.build_public_db(conn, args.public) if args.public else None
+    finally:
+        conn.close()
+    state = "ingested" if result.ingested else "already ingested"
+    print(f"{state} {result.match_id} (public revision {result.public_revision})")
+    if build:
+        print(f"public db {build.path}: {build.counts}")
+    return 0
+
+
+def cmd_public_build(args: argparse.Namespace) -> int:
+    conn = _db(args)
+    try:
+        build = arena_public.build_public_db(conn, args.out)
+    finally:
+        conn.close()
+    print(f"public db {build.path} revision {build.revision}: {build.counts}")
     return 0
 
 
@@ -225,6 +255,23 @@ def main(argv: list[str] | None = None) -> int:
     p_rc.add_argument("--match", required=True)
     p_rc.add_argument("--out", default="-", help="file or - for stdout")
     p_rc.set_defaults(func=cmd_replay_reconstruct)
+
+    p_in = sub.add_parser("ingest", parents=[parent], help="copy one ended scratch game into the main DB")
+    p_in.add_argument("--scratch", required=True, help="the game's own arena.db")
+    p_in.add_argument("--kind", choices=("live", "headless"), default="headless")
+    p_in.add_argument("--tournament", default="default")
+    p_in.add_argument("--job", default=None)
+    p_in.add_argument("--pairing", default=None)
+    p_in.add_argument("--ended-by", choices=("win", "cap"), default=None)
+    p_in.add_argument("--round", type=int, default=None)
+    p_in.add_argument("--public", default=None, help="rebuild this arena_public.db afterwards")
+    p_in.set_defaults(func=cmd_ingest)
+
+    p_pub = sub.add_parser("public", help="arena_public.db for team queries")
+    pub_sub = p_pub.add_subparsers(dest="public_cmd", required=True)
+    p_pb = pub_sub.add_parser("build", parents=[parent], help="rebuild arena_public.db")
+    p_pb.add_argument("--out", default="data/arena_public.db")
+    p_pb.set_defaults(func=cmd_public_build)
 
     p_hist = sub.add_parser("history", help="match history for retros")
     h_sub = p_hist.add_subparsers(dest="history_cmd", required=True)

@@ -21,6 +21,9 @@ _MATCH_WHERE = {
     "history_results": "match_id = ?",
     "history_series": "match_id = ?",
     "history_events": "match_id = ?",
+    "strategy_versions": "team_slug IN (SELECT slug FROM {q}teams WHERE match_id = ?)",
+    "tournaments": "id IN (SELECT tournament_id FROM {q}matches WHERE id = ?)",
+    "tournament_rounds": "tournament_id IN (SELECT tournament_id FROM {q}matches WHERE id = ?)",
     "issues": "team_id IN (SELECT id FROM {q}teams WHERE match_id = ?)",
 }
 
