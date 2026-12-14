@@ -64,6 +64,7 @@ class VisibleEnemy(BaseModel):
 
 class FeedItem(BaseModel):
     model_config = ConfigDict(extra="allow")
+    id: str | None = None
     t: float
     kind: str
     text: str
@@ -111,6 +112,7 @@ class MapInfo(BaseModel):
 
 class KillEvent(BaseModel):
     model_config = ConfigDict(extra="allow")
+    id: str | None = None
     t: float
     killer: str
     victim: str

@@ -426,6 +426,7 @@ class Store:
             if not isinstance(k, dict) or not str(k.get("text") or "").strip():
                 continue
             row = {
+                "id": k.get("id") or "",
                 "t": k.get("t") or 0,
                 "kind": str(k.get("kind") or "kill"),
                 "text": k.get("text"),

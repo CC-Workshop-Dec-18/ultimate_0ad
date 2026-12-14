@@ -471,6 +471,86 @@ def test_team_kills_are_own_side_not_fogged_rivals(full_snap):
     assert "Rome killed 3 Carthage soldiers" in spec_kills
 
 
+def test_feed_kill_rows_share_canonical_id_with_kills(settings):
+    """E5: spectator and team feed kill rows carry the same id as kills, so the DOM paints once."""
+    from web.store import Store
+
+    def unit(i, x, z):
+        return {"id": i, "kind": "swordsman", "cls": ["infantry"], "x": x, "z": z, "hp": 1.0}
+
+    def team(player, slug, name, units, killed=0, lost=0):
+        return {
+            "player": player,
+            "team": slug,
+            "name": name,
+            "civ": slug,
+            "color": "#888",
+            "res": {"food": 10, "wood": 10, "stone": 0, "metal": 0},
+            "pop": len(units),
+            "popLimit": 50,
+            "phase": "village",
+            "units": units,
+            "buildings": [{"id": 900 + player, "kind": "civic_centre", "x": 10, "z": 10, "hp": 1}],
+            "stats": {"enemyUnitsKilled": killed, "unitsLost": lost, "percentMapControlled": 12},
+            "state": "active",
+        }
+
+    def snap(teams, t, kills=None):
+        return {
+            "match": "A",
+            "t": t,
+            "step": int(t),
+            "status": "running",
+            "teams": teams,
+            "feed": [],
+            "kills": kills or [],
+            "map": {"size": 320, "name": "valley", "scenery": []},
+        }
+
+    store = Store(settings)
+    alpha = [unit(1, 10, 10)]
+    beta = [unit(20, 40, 40)]
+    gamma = [unit(30 + i, 90, 90) for i in range(3)]
+    store.apply_snap(snap([team(1, "alpha", "Alpha", alpha), team(2, "beta", "Beta", beta), team(3, "gamma", "Gamma", gamma)], 18))
+    store.apply_snap(
+        snap(
+            [
+                team(1, "alpha", "Alpha", alpha),
+                team(2, "beta", "Beta", beta, killed=3),
+                team(3, "gamma", "Gamma", gamma, lost=3),
+            ],
+            20,
+            kills=[
+                {
+                    "t": 20,
+                    "killer": "beta",
+                    "victim": "gamma",
+                    "text": "Beta killed 3 Gamma soldiers",
+                    "player": 2,
+                }
+            ],
+        )
+    )
+    spec = spectator_state(store.full)
+    kill = next(k for k in spec.kills if "Beta killed 3 Gamma" in (k.text or ""))
+    feed = next(e for e in spec.feed if "Beta killed 3 Gamma" in (e.text or ""))
+    assert kill.id
+    assert feed.id == kill.id
+    dumped = spec.model_dump()
+    feed_ids = [e.get("id") for e in dumped["feed"] if "Beta killed 3 Gamma" in str(e.get("text") or "")]
+    kill_ids = [k.get("id") for k in dumped["kills"] if "Beta killed 3 Gamma" in str(k.get("text") or "")]
+    assert feed_ids == kill_ids
+    assert None not in feed_ids
+    beta_view = team_state(store.full, 2)
+    gamma_view = team_state(store.full, 3)
+    for view in (beta_view, gamma_view):
+        v_kill = next(k for k in view.kills if "Beta killed 3 Gamma" in (k.text or ""))
+        v_feed = next(e for e in view.feed if "Beta killed 3 Gamma" in (e.text or ""))
+        assert v_feed.id == v_kill.id == kill.id
+    alpha_view = team_state(store.full, 1)
+    assert not any("Beta killed" in (e.text or "") for e in alpha_view.feed)
+
+
 def test_team_events_hide_rival_on_rival_fights(full_snap):
     """Team /api/state events: own fights + public victory. Not Persia-on-Athens."""
     full_snap["events"] = [

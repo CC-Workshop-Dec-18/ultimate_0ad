@@ -111,8 +111,10 @@
       };
       if (!kfMine(row, mine, s)) return;
       const key = kfKey(row);
-      if (seen.has(key)) return;
+      const stamp = (row.t || 0) + ":" + row.kind + ":" + row.text;
+      if (seen.has(key) || seen.has(stamp)) return;
       seen.add(key);
+      seen.add(stamp);
       out.push(row);
     }
     (s.feed || []).forEach((e) => add(e));

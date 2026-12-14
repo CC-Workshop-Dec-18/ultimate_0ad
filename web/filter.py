@@ -206,8 +206,30 @@ def _collapse_feed(items: list[Any]) -> list[dict[str, Any]]:
             order.append(key)
             continue
         if float(e.get("t") or 0) >= float(prev.get("t") or 0):
-            best[key] = e
+            merged = dict(e)
+            if prev.get("id") and not merged.get("id"):
+                merged["id"] = prev["id"]
+            best[key] = merged
+        elif e.get("id") and not prev.get("id"):
+            kept = dict(prev)
+            kept["id"] = e["id"]
+            best[key] = kept
     return [best[k] for k in order]
+
+
+def _kill_as_feed(k: dict[str, Any]) -> dict[str, Any]:
+    """Same kill credit on the feed, including the ledger id so the killfeed can dedupe."""
+    return {
+        "id": k.get("id") or "",
+        "t": k.get("t") or 0,
+        "kind": "kill",
+        "text": k.get("text"),
+        "team": k.get("killer") or k.get("team"),
+        "player": k.get("player"),
+        "killer": k.get("killer"),
+        "victim": k.get("victim"),
+        "step": k.get("step"),
+    }
 
 
 def _kill_item(raw: dict[str, Any]) -> KillEvent:
@@ -277,15 +299,7 @@ def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedI
     for k in full.get("kills") or []:
         if not isinstance(k, dict) or not k.get("text"):
             continue
-        row = {
-            "t": k.get("t") or 0,
-            "kind": "kill",
-            "text": k.get("text"),
-            "team": k.get("killer") or k.get("team"),
-            "player": k.get("player"),
-            "killer": k.get("killer"),
-            "victim": k.get("victim"),
-        }
+        row = _kill_as_feed(k)
         if not team_may_see_feed(row, player, slug, name, match_ended=ended):
             continue
         add(row)
@@ -568,17 +582,7 @@ def spectator_state(full: dict[str, Any]) -> SpectatorState:
         if key in seen:
             continue
         seen.add(key)
-        feed_raw.append(
-            {
-                "t": k.get("t") or 0,
-                "kind": "kill",
-                "text": k.get("text"),
-                "team": k.get("killer") or k.get("team"),
-                "player": k.get("player"),
-                "killer": k.get("killer"),
-                "victim": k.get("victim"),
-            }
-        )
+        feed_raw.append(_kill_as_feed(k))
     feed_raw = drop_superseded_losses(_collapse_feed(feed_raw))
     feed_raw.sort(key=lambda e: (float(e.get("t") or 0), int(e.get("step") or 0)), reverse=True)
     errs = _errors_of(full)
