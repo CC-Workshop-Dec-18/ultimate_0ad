@@ -21,6 +21,11 @@ You are editing a **0 A.D. Arena** bot for a live workshop. Read repo [AGENTS.md
 - Use `arena.orders.attack_move` for advancing armies, not blind `attack` on unseen targets.
 - Unit kinds from **`arena/catalog.json`** (R28). Do not hard-code Alpha template paths like `units/gaul/support_civilian`.
 
+## Resource nodes
+
+- Pick gather targets with `view.nearest/in_radius/richest(kind, ...)` and `arena.orders.gather(workers, node)`.
+- Nodes are fogged (explored only); `amount` is last seen, updated only while `visible`. Rejected ids show in `state.rejects`.
+
 ## Style
 
 - [docs/python-style.md](../../docs/python-style.md): frozen dataclasses + pure functions; persist via `view.memory`.

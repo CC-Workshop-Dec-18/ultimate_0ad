@@ -23,6 +23,13 @@ Matches run **`conquest_units`**: eliminate every enemy’s **military units** a
 - ≤ 50 orders per tick; allowed command types per SPEC §4.3.
 - Strategy should pursue **conquest_units** (destroy enemy army + civic centres).
 
+## Choosing resource nodes
+
+- `view.nodes(kind)`, `view.nearest(kind, point)`, `view.in_radius(kind, point, r)`, `view.richest(kind, point, radius)` return fogged `arena.ResourceNode` rows (`id`, `kind`, `x`, `z`, `amount`, `seen_t`, `visible`).
+- `amount` is last seen and only updates while `visible`; check `seen_t`. Explored-but-never-seen nodes have `amount=None`.
+- `arena.orders.gather(workers, node_or_id)`; unexplored, unknown, or depleted ids are rejected (that order only) onto your rejects feed. Re-pick when your target leaves `view.nodes()`.
+- Full example: [AGENTS.md](../../AGENTS.md) § Choosing which tree, berry bush, or mine to gather.
+
 ## HTTP agent checklist
 
 ```text

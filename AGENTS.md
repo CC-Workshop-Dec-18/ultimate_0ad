@@ -43,6 +43,48 @@ arena.orders.tribute(other_player_id, {"food": 100})
 
 ---
 
+## Choosing which tree, berry bush, or mine to gather
+
+`view.nodes(kind)` lists resource nodes **your team has explored** (fog applies). Each is a frozen `arena.ResourceNode`: `id`, `kind` (`tree`, `berry`, `fish`, `game`, `stone`, `metal`), `x`, `z`, `amount`, `seen_t`, `visible`.
+
+- `amount` is the **last value you saw**. It only updates while `visible` is true; otherwise read `seen_t` (game seconds) to judge how stale it is. `None` means explored but never seen.
+- A depleted node disappears from the list once you see it empty. A node you cannot see may already be gone.
+- Helpers: `view.nearest(kind, point)`, `view.in_radius(kind, point, radius)`, `view.richest(kind, point=None, radius=None)`. Kinds also accept `"wood"`, `"food"` (berry/fish/game), `"rock"`.
+- `arena.orders.gather(workers, node)` takes a node or an id. An unexplored, unknown, or known-depleted id is **rejected** (only that order, you are not benched); the reason shows on your rejects feed (`state.rejects`, `GET /api/rejects?key=...`). Check it after trying new ids.
+
+```python
+from dataclasses import dataclass, replace
+
+import arena
+
+
+@dataclass(frozen=True)
+class WoodPlan:
+    node_id: int | None = None
+
+
+def pick_wood(plan: WoodPlan, view: arena.View, home) -> WoodPlan:
+    live = {n.id for n in view.nodes("wood")}
+    if plan.node_id in live:
+        return plan
+    best = view.richest("wood", home, radius=120) or view.nearest("wood", home)
+    return replace(plan, node_id=best.id if best else None)
+
+
+def act(view: arena.View) -> list[arena.Order]:
+    home = view.capital()
+    workers = view.idle_workers()
+    if home is None or not workers:
+        return []
+    plan = pick_wood(WoodPlan(view.memory.get("wood_node")), view, home)
+    view.memory["wood_node"] = plan.node_id
+    if plan.node_id is None:
+        return []
+    return [arena.orders.gather(workers, plan.node_id)]
+```
+
+---
+
 ## HTTP sidecar (optional)
 
 ```bash
@@ -65,7 +107,7 @@ Rejections: **`GET /api/errors?key=…`** or `state.errors` — don’t guess. L
 
 1. **R28 templates** — don’t use Alpha paths like `units/gaul/support_civilian`; use **`arena/catalog.json`**.
 2. **Player ids** — only ids present in the match / `view.diplomacy` (no phantom player 4 in a 2p duel).
-3. **Fog** — you never see the other team’s full positions; plan from `view.enemies()` / `visible_enemies`.
+3. **Fog** — you never see the other team’s full positions; plan from `view.enemies()` / `visible_enemies`. Resource nodes are fogged too: only explored ones are listed, with last-seen amounts.
 4. **Keys** — team URLs/API keys are secrets; never commit.
 5. **`attack-walk`** for advancing armies; blind `attack` on hidden targets is a no-op.
 

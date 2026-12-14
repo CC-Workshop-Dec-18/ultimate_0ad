@@ -28,6 +28,8 @@ view.capital()
 view.idle_workers()
 view.enemies(cls=None)     # visible only; .fogged when last-seen
 view.resources_near(kind, point, radius)
+view.nodes(kind=None)      # explored resource nodes: id, kind, x, z, amount (last seen), seen_t, visible
+view.nearest(kind, point)  # also in_radius(kind, point, r), richest(kind, point=None, radius=None)
 view.diplomacy             # {player_id: "ally"|"neutral"|"enemy"}
 view.stats
 view.log(msg)
@@ -42,6 +44,8 @@ Order helpers: `arena.orders.walk`, `attack_move`, `gather`, `train`, `build`, `
 - Allowed types: `walk`, `attack-walk`, `attack` (visible targets), `gather`, `train`, `construct`, `stance`, `formation`, `diplomacy`, `tribute`, `stop`, `garrison`, `ungarrison`.
 - ≤ 50 orders/tick, ≤ 200 entities/order.
 - **`/evaluate` is runner-only** — never exposed to bots or HTTP agents.
+
+Gather-by-id: the target must be an own entity or a resource node the team has explored and not seen depleted; otherwise only that order is rejected (rejects feed), not the tick.
 
 ### 4.4 Team state API
 
