@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from web.deaths import drop_superseded_losses, fix_soldier_plural, recase_team_names, sim_t
+from web.fog import FOG_KEY, fold_fog, last_seen_for
 from web.feed import is_rare_feed, rare_feed_items, team_may_see_feed
 from web.events import FEED_KINDS, ArenaEvent, event_to_json, events_for_player
 from web.labels import (
@@ -225,7 +226,7 @@ def _kills_for(full: dict[str, Any], player: int | None = None, slug: str = "", 
         if player is not None:
             probe = dict(row)
             probe.setdefault("kind", "kill")
-            if not team_may_see_feed(probe, player, slug, name):
+            if not team_may_see_feed(probe, player, slug, name, match_ended=match_status(full) == "ended"):
                 continue
         out.append(_kill_item(row))
     return out[:40]
@@ -238,6 +239,7 @@ def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedI
     me_t = _team(full, player)
     name = str((me_t or {}).get("name") or "")
     roster = _teams(full)
+    ended = match_status(full) == "ended"
 
     def add(raw: dict[str, Any]) -> None:
         key = _feed_key(raw)
@@ -257,13 +259,13 @@ def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedI
             continue
         if str(raw.get("kind") or "") not in FEED_KINDS and not is_rare_feed(raw):
             continue
-        if not team_may_see_feed(raw, player, slug, name):
+        if not team_may_see_feed(raw, player, slug, name, match_ended=ended):
             continue
         add(dict(raw))
     for raw in full.get("feed") or []:
         if not is_rare_feed(raw):
             continue
-        if not team_may_see_feed(raw, player, slug, name):
+        if not team_may_see_feed(raw, player, slug, name, match_ended=ended):
             continue
         add(dict(raw))
     for k in full.get("kills") or []:
@@ -278,7 +280,7 @@ def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedI
             "killer": k.get("killer"),
             "victim": k.get("victim"),
         }
-        if not team_may_see_feed(row, player, slug, name):
+        if not team_may_see_feed(row, player, slug, name, match_ended=ended):
             continue
         add(row)
     collapsed = drop_superseded_losses(
@@ -370,7 +372,10 @@ def _events_json(full: dict[str, Any], player: int | None = None, slug: str = ""
         )
     me_t = _team(full, player) if player is not None else None
     name = str((me_t or {}).get("name") or "")
-    return [event_to_json(e) for e in events_for_player(parsed, player, slug, name)][:240]
+    return [
+        event_to_json(e)
+        for e in events_for_player(parsed, player, slug, name, match_ended=match_status(full) == "ended")
+    ][:240]
 
 
 def _bot(team: dict[str, Any]) -> BotStatus | None:
@@ -380,14 +385,34 @@ def _bot(team: dict[str, Any]) -> BotStatus | None:
     return BotStatus.model_validate(raw)
 
 
+def _visible_enemy_from_mem(mem: Any, *, fogged: bool) -> VisibleEnemy:
+    return VisibleEnemy(
+        id=int(mem.id),
+        owner=int(mem.owner),
+        kind=mem.kind or "unknown",
+        x=float(mem.x),
+        z=float(mem.z),
+        fogged=fogged,
+        cls=list(mem.cls or []),
+        hp=mem.hp,
+        vx=0.0,
+        vz=0.0,
+        last_seen_t=float(mem.t or 0),
+    )
+
+
 def team_state(full: dict[str, Any], player: int) -> TeamState:
     """SPEC 4.4 view for one player. Rival pop/military/resources are stripped."""
     me_t = _team(full, player)
     if me_t is None:
         raise KeyError(f"no team for player {player}")
     vis = _vis_for(full, player)
+    fog = fold_fog(full)
+    memory = last_seen_for(fog, player)
+    now_t = sim_t(full)
     enemies: list[VisibleEnemy] = []
     scoreboard: list[ScoreboardRow] = []
+    served: set[int] = set()
     for other in _teams(full):
         pid = int(other["player"])
         hidden = pid != player
@@ -405,24 +430,48 @@ def team_state(full: dict[str, Any], player: int) -> TeamState:
         scoreboard.append(row)
         if pid == player:
             continue
-        for u in list(other.get("units") or []) + list(other.get("buildings") or []):
-            mark = vis.get(str(u.get("id")))
-            if mark not in ("visible", "fogged"):
+        entities = list(other.get("units") or []) + list(other.get("buildings") or [])
+        present: set[int] = set()
+        for u in entities:
+            try:
+                present.add(int(u["id"]))
+            except (KeyError, TypeError, ValueError):
                 continue
-            enemies.append(
-                VisibleEnemy(
-                    id=int(u["id"]),
-                    owner=pid,
-                    kind=u.get("kind") or "unknown",
-                    x=float(u.get("x") or 0),
-                    z=float(u.get("z") or 0),
-                    fogged=mark == "fogged",
-                    cls=list(u.get("cls") or []),
-                    hp=u.get("hp"),
-                    vx=float(u.get("vx") or 0) if mark == "visible" else 0.0,
-                    vz=float(u.get("vz") or 0) if mark == "visible" else 0.0,
+            mark = vis.get(str(u.get("id")))
+            if mark == "visible":
+                uid = int(u["id"])
+                enemies.append(
+                    VisibleEnemy(
+                        id=uid,
+                        owner=pid,
+                        kind=u.get("kind") or "unknown",
+                        x=float(u.get("x") or 0),
+                        z=float(u.get("z") or 0),
+                        fogged=False,
+                        cls=list(u.get("cls") or []),
+                        hp=u.get("hp"),
+                        vx=float(u.get("vx") or 0),
+                        vz=float(u.get("vz") or 0),
+                        last_seen_t=now_t,
+                    )
                 )
-            )
+                served.add(uid)
+            elif mark == "fogged":
+                uid = int(u["id"])
+                mem = memory.get(uid)
+                if mem is None:
+                    continue
+                enemies.append(_visible_enemy_from_mem(mem, fogged=True))
+                served.add(uid)
+        for uid, mem in memory.items():
+            if mem.owner != pid or uid in served:
+                continue
+            mark = vis.get(str(uid))
+            if mark == "visible":
+                continue
+            if mark == "fogged" or uid not in present:
+                enemies.append(_visible_enemy_from_mem(mem, fogged=True))
+                served.add(uid)
     me = Me(
         player=player,
         team=me_t.get("team") or me_t.get("slug") or f"p{player}",
@@ -603,13 +652,19 @@ def admin_state(full: dict[str, Any], *, keys: dict[int, str], spectator_key: st
     )
 
 
+def _dump(state: Any) -> dict[str, Any]:
+    blob = state.model_dump(mode="json")
+    blob.pop(FOG_KEY, None)
+    return blob
+
+
 def dump_team(state: TeamState) -> dict[str, Any]:
-    return state.model_dump(mode="json")
+    return _dump(state)
 
 
 def dump_spectator(state: SpectatorState) -> dict[str, Any]:
-    return state.model_dump(mode="json")
+    return _dump(state)
 
 
 def dump_admin(state: AdminState) -> dict[str, Any]:
-    return state.model_dump(mode="json")
+    return _dump(state)

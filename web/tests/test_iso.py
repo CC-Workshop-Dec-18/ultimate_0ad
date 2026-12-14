@@ -197,6 +197,19 @@ def test_min_zoom_centres_map():
     assert held.focus_x == pytest.approx(40.0)
     assert held.focus_z == pytest.approx(280.0)
     assert mid.focus_x == pytest.approx(160.0)
+    assert ZOOM_MIN == pytest.approx(1.0)
+
+
+def test_min_zoom_fills_mobile_canvas():
+    from web.iso import ZOOM_MIN, cam_fit, clamp_cam, default_cam, fitted_iso, screen_xy
+
+    view = IsoView(800, 390, 280, pad=14, headroom=18)
+    base = fitted_iso(view)
+    cam = clamp_cam(default_cam(800, ZOOM_MIN), 800)
+    fit = cam_fit(base, cam, 390, 280)
+    west = screen_xy(fit, 0, 800)
+    east = screen_xy(fit, 800, 0)
+    assert east[0] - west[0] > 390 * 0.7
 
 
 def test_vision_ellipse_scales_with_fit():

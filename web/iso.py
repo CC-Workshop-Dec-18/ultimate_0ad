@@ -74,7 +74,7 @@ def vision_ellipse(fit: IsoFit, radius: float) -> tuple[float, float]:
     return (rx, ry)
 
 
-ZOOM_MIN = 0.5
+ZOOM_MIN = 1.0
 ZOOM_MAX = 14.0
 
 

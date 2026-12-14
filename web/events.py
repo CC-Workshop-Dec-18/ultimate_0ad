@@ -431,9 +431,14 @@ def with_snapshot(
 
 
 def events_for_player(
-    events: tuple[ArenaEvent, ...] | list[ArenaEvent], player: int, slug: str, name: str = ""
+    events: tuple[ArenaEvent, ...] | list[ArenaEvent],
+    player: int,
+    slug: str,
+    name: str = "",
+    *,
+    match_ended: bool = False,
 ) -> list[ArenaEvent]:
-    """Own events plus public victory. Rival-on-rival fights stay off the team's log."""
+    """Own events plus match-end victory. Rival-on-rival fights stay off the team's log."""
     out: list[ArenaEvent] = []
     for e in events:
         data = dict(e.data)
@@ -448,7 +453,7 @@ def events_for_player(
             "rejected": e.kind == "reject",
             "source": data.get("source"),
         }
-        if team_may_see_feed(raw, player, slug, name):
+        if team_may_see_feed(raw, player, slug, name, match_ended=match_ended):
             out.append(e)
     return out
 

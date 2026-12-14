@@ -66,16 +66,29 @@
   function kfKey(e) {
     return (e.t || 0) + ":" + e.kind + ":" + e.text;
   }
-  function kfMine(e, mine) {
+  function kfWord(alias, blob) {
+    if (!alias || blob == null || blob === "") return false;
+    const esc = String(alias).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp("(?:^|[^A-Za-z0-9_])" + esc + "(?:[^A-Za-z0-9_]|$)", "i").test(String(blob));
+  }
+  function kfMine(e, mine, s) {
     if (!mine) return true;
     const aliases = [mine.team, mine.name, mine.civ].filter(Boolean).map((x) => String(x).toLowerCase());
     if (e.player != null && mine.player != null && Number(e.player) === Number(mine.player)) return true;
-    if (e.kind === "victory") return true;
+    if (e.kind === "victory") {
+      if (g.matchEnded(s)) return true;
+      if (aliases.some((a) => a && String(e.team || "").toLowerCase() === a)) return true;
+      return aliases.some((a) => kfWord(a, e.text) || kfWord(a, e.killer) || kfWord(a, e.victim));
+    }
     if (e.kind === "reject") {
       return aliases.some((a) => a && String(e.team || "").toLowerCase() === a);
     }
-    const blob = [e.team, e.killer, e.victim, e.text].join(" ").toLowerCase();
-    return aliases.some((a) => a && blob.indexOf(a) !== -1);
+    const killer = String(e.killer || "").toLowerCase();
+    const victim = String(e.victim || "").toLowerCase();
+    if (killer || victim) {
+      return aliases.some((a) => a && (killer === a || victim === a || String(e.team || "").toLowerCase() === a));
+    }
+    return aliases.some((a) => a && (String(e.team || "").toLowerCase() === a || kfWord(a, e.text)));
   }
   function killfeedItems(s, opts) {
     const mine = opts && opts.mine;
@@ -94,7 +107,7 @@
         killer: raw.killer,
         victim: raw.victim,
       };
-      if (!kfMine(row, mine)) return;
+      if (!kfMine(row, mine, s)) return;
       const key = kfKey(row);
       if (seen.has(key)) return;
       seen.add(key);

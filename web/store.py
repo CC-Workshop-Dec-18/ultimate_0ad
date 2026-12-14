@@ -36,6 +36,7 @@ from web.deaths import (
     with_snapshot,
 )
 from web.events import EventBook, event_to_json, feed_from_events, with_snapshot as with_events
+from web.fog import FOG_KEY, FogBook, fog_to_json, with_fog
 from web.feed import is_rare_feed
 from web.filter import admin_state, dump_admin, dump_spectator, dump_team, match_status, spectator_state, team_state
 from web.maps import map_name_of
@@ -75,6 +76,7 @@ class Store:
         self.deaths = self._load_deaths()
         self.chronicle = EventBook()
         self.nodes = NodeBook()
+        self.fog = FogBook()
 
     def player_keys(self) -> dict[int, str]:
         return {r.player: r.key for r in self.settings.keys.values() if r.role == "team" and r.player is not None}
@@ -140,6 +142,7 @@ class Store:
             self._persisted_kills = []
             self.chronicle = EventBook()
             self.nodes = NodeBook()
+            self.fog = FogBook()
             if clock > 0:
                 snap["t"] = clock
             else:
@@ -347,7 +350,10 @@ class Store:
         if reset:
             self._persisted_kills = []
             self.chronicle = EventBook()
+            self.fog = FogBook()
         out = dict(snap)
+        self.fog = with_fog(self.fog, out)
+        out[FOG_KEY] = fog_to_json(self.fog)
         rid = runner_run_id(snap)
         if rid:
             out["run_id"] = rid
