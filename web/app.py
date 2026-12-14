@@ -17,6 +17,7 @@ from web.fake import FakePublisher, port_open
 from web.ingest import ingest_loop
 from web.keys import RedactKeysFilter, lookup
 from web.qr import svg_response
+from web.rejects import all_rejects, team_rejects, team_rejects_to_json
 from web.store import Store
 
 log = logging.getLogger("arena.web")
@@ -119,6 +120,22 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
         if view is None:
             return JSONResponse({"error": "no snapshot yet", "match": None}, status_code=503)
         return view
+
+    @app.get("/api/rejects")
+    async def api_rejects(key: str = Query("")):
+        """Per-team reject errors for humans (feed) and agents. Linear later."""
+        rec = lookup(settings, key)
+        if rec is None:
+            return JSONResponse({"error": "unknown key"}, status_code=403)
+        full = store.full
+        if full is None:
+            return JSONResponse({"error": "no snapshot yet", "match": None}, status_code=503)
+        if rec.role == "team" and rec.player is not None:
+            slug = rec.slug
+            return team_rejects_to_json(team_rejects(full, rec.player, slug))
+        if rec.role in ("spectator", "admin"):
+            return team_rejects_to_json(all_rejects(full))
+        return JSONResponse({"error": "unknown key"}, status_code=403)
 
     @app.get("/api/qr")
     async def api_qr(data: str = Query("")):

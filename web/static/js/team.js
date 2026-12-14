@@ -41,11 +41,17 @@
     }).join("") || "<div class='k'>no other teams</div>";
   }
 
+  function isReject(e) {
+    if (e.rejected || e.source === "bot" || e.source === "order") return true;
+    return /^(bot code rejected|bot rejected|orders? rejected|dropped orders|orders dropped)/i.test(e.text || "");
+  }
+
   function feed(s) {
     const items = s.feed || [];
     $("feed").innerHTML = items.slice(0, 60).map((e) => {
-      const color = (s.scoreboard || []).find((r) => r.player === e.player)?.color || "#555";
-      return `<div class="ev" style="--c:${color}"><small>${fmt(e.t)} · ${e.kind}</small><br>${e.text}</div>`;
+      const color = isReject(e) ? "var(--bad)" : ((s.scoreboard || []).find((r) => r.player === e.player)?.color || "#555");
+      const kind = isReject(e) ? (e.source || "reject") : e.kind;
+      return `<div class="ev${isReject(e) ? " reject" : ""}" style="--c:${color}"><small>${fmt(e.t)} · ${kind}</small><br>${e.text}</div>`;
     }).join("");
   }
 

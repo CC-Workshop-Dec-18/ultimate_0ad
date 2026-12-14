@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from web.rejects import all_rejects, reject_to_json, team_rejects
 from web.models import (
     AdminState,
     AdminTeam,
@@ -164,6 +165,7 @@ def team_state(full: dict[str, Any], player: int) -> TeamState:
         visible_enemies=enemies,
         stats=stats,
         feed=_feed_for_player(full, player, me.team),
+        rejects=[reject_to_json(r) for r in team_rejects(full, player, me.team).rejects],
         bot=_bot(me_t),
         scoreboard=scoreboard,
         map=_map_public(full, scenery=True),
@@ -214,6 +216,7 @@ def spectator_state(full: dict[str, Any]) -> SpectatorState:
         teams=teams,
         standings=_standings(full),
         feed=feed[:120],
+        rejects=[reject_to_json(r) for r in all_rejects(full).rejects],
         kills=kills[:40],
         map=_map_public(full, scenery=True),
     )
@@ -251,6 +254,7 @@ def admin_state(full: dict[str, Any], *, keys: dict[int, str], spectator_key: st
         spectator_key=spec,
         spectator_path=f"/spectator/{spec}",
         feed=[FeedItem.model_validate(e) for e in (full.get("feed") or [])][:40],
+        rejects=[reject_to_json(r) for r in all_rejects(full).rejects],
         map=_map_public(full, scenery=True),
     )
 

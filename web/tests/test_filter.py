@@ -60,6 +60,18 @@ def test_visible_and_fogged_enemies_only(full_snap):
     assert hidden_id not in ids
 
 
+def test_team_rejects_hide_rival_errors(full_snap):
+    st = team_state(full_snap, player=1)
+    assert any("evaluate" in r["error"] for r in st.rejects)
+    assert not any("socket" in r["error"] for r in st.rejects)
+    texts = [e.text for e in st.feed]
+    assert any("order rejected" in t for t in texts)
+    assert not any("socket" in t for t in texts)
+    gaul = team_state(full_snap, player=2)
+    assert any("socket" in r["error"] for r in gaul.rejects)
+    assert gaul.bot is not None and gaul.bot.status == "rejected"
+
+
 def test_team_feed_hides_other_bot_github_linear(full_snap):
     full_snap["feed"] = [
         {"t": 1, "kind": "bot", "text": "sparta secret plan", "player": 1, "team": "sparta"},

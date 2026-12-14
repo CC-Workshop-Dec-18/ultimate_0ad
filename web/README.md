@@ -65,9 +65,16 @@ A SPEC 4.4 object (`me`, `units`, `visible_enemies`, …) is also accepted and
 merged. WS2's spectator envelope (`factions` + `mapSize`) is normalized into
 `teams`. Browsers never receive `visibility` or rival `res` / pop / military.
 
+Rejected **bot code** and **orders** show on that team's feed (red) and at
+`GET /api/rejects?key=<team_key>` (frozen dataclass JSON: `source` is `bot` or
+`order`, plus `error`). They are also on `GET /api/state` as `rejects`. A team
+cannot read a rival's rejects. Spectator/admin keys see every team's. Linear
+notify is later.
+
 If a runner is already on `:8100` (WS2), start with `--no-fake` so this process
 only subscribes.
 
 ## Screenshots
 
-`web/screenshots/team.png`, `spectator.png`, `admin.png` (generated against the fake publisher).
+`web/screenshots/team.png` (order reject in feed), `team-rejected.png` (bot code reject),
+`spectator.png`, `admin.png` (generated against the fake publisher).

@@ -174,3 +174,48 @@ def test_websocket_rejects_bad_key(client):
     with client.websocket_connect("/ws?key=nope") as ws:
         msg = ws.receive_json()
         assert msg["type"] == "error"
+
+
+def test_api_rejects_team_sees_own_errors_only(client):
+    sparta = _key(client, "sparta")
+    gaul = _key(client, "gaul")
+    r = client.get("/api/rejects", params={"key": sparta})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["team"] == "sparta"
+    assert body["player"] == 1
+    errors = [x["error"] for x in body["rejects"]]
+    assert any("evaluate" in e for e in errors)
+    assert not any("socket" in e for e in errors)
+    assert all(x["player"] == 1 for x in body["rejects"])
+    gaul_body = client.get("/api/rejects", params={"key": gaul}).json()
+    gaul_errors = [x["error"] for x in gaul_body["rejects"]]
+    assert any("socket" in e for e in gaul_errors)
+    assert not any("evaluate" in e for e in gaul_errors)
+
+
+def test_api_rejects_unknown_key(client):
+    assert client.get("/api/rejects", params={"key": "demo-sparta"}).status_code == 403
+    assert client.get("/api/rejects", params={"key": "nope"}).status_code == 403
+
+
+def test_api_state_feed_shows_reject_and_not_rival(client):
+    sparta = _key(client, "sparta")
+    body = client.get("/api/state", params={"key": sparta}).json()
+    texts = [e["text"] for e in body["feed"]]
+    assert any("order rejected" in t and "evaluate" in t for t in texts)
+    assert not any("socket" in t for t in texts)
+    assert any(r["source"] == "order" for r in body["rejects"])
+    assert all(r["player"] == 1 for r in body["rejects"])
+    dumped = json.dumps(body)
+    assert "import socket" not in dumped
+
+
+def test_spectator_rejects_sees_all_teams(client):
+    spec = _key(client, role="spectator")
+    body = client.get("/api/rejects", params={"key": spec}).json()
+    sources = {(r["player"], r["source"]) for r in body["rejects"]}
+    assert (1, "order") in sources
+    assert (2, "bot") in sources
+    st = client.get("/api/state", params={"key": spec}).json()
+    assert st["rejects"]

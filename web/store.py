@@ -73,6 +73,10 @@ class Store:
             full.update({"t": msg.get("t", full.get("t")), "step": msg.get("step", full.get("step")), "match": msg.get("match", full.get("match")), "teams": teams})
             if msg.get("feed"):
                 full["feed"] = msg["feed"]
+            if msg.get("rejects"):
+                kept = [r for r in (full.get("rejects") or []) if r.get("player") != player]
+                kept.extend(list(msg["rejects"]))
+                full["rejects"] = kept[-80:]
             vis = dict(full.get("visibility") or {})
             vis[str(player)] = {
                 str(e["id"]): ("fogged" if e.get("fogged") else "visible") for e in msg.get("visible_enemies") or []
@@ -170,6 +174,7 @@ def _normalize_runner_snap(msg: dict[str, Any]) -> dict[str, Any]:
                     "stats": f.get("stats") or {},
                     "state": f.get("state") or "active",
                     "bot": f.get("bot"),
+                    "rejects": f.get("rejects") or [],
                 }
             )
         out["teams"] = teams

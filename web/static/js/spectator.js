@@ -29,9 +29,12 @@
     (s.teams || []).forEach((t) => { teams[t.player] = t; });
     $("feed").innerHTML = (s.feed || []).slice(0, 40).map((e) => {
       const t = teams[e.player];
-      const c = t ? t.color : "#777";
+      const reject = e.rejected || e.source === "bot" || e.source === "order"
+        || /^(bot code rejected|bot rejected|orders? rejected|dropped orders|orders dropped)/i.test(e.text || "");
+      const c = reject ? "var(--bad)" : (t ? t.color : "#777");
       const n = t ? t.name : "Arena";
-      return `<div class="ev" style="--c:${c}"><small>${fmt(e.t)} · ${n} · ${e.kind}</small><br>${e.text}</div>`;
+      const kind = reject ? (e.source || "reject") : e.kind;
+      return `<div class="ev${reject ? " reject" : ""}" style="--c:${c}"><small>${fmt(e.t)} · ${n} · ${kind}</small><br>${e.text}</div>`;
     }).join("");
   }
 

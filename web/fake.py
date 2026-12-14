@@ -17,6 +17,7 @@ import websockets
 from websockets.asyncio.server import ServerConnection, serve
 
 from web.config import TEAM_DEFS, Settings
+from web.rejects import Reject, feed_item_for_reject, reject_to_json
 from web.store import ControlBus
 
 KINDS_INF = ["swordsman", "spearman", "skirmisher"]
@@ -49,6 +50,7 @@ class FakeMatch:
         self.eid = 1000
         self.teams: list[dict[str, Any]] = []
         self.feed: list[dict[str, Any]] = []
+        self.rejects: list[dict[str, Any]] = []
         self.kills: list[dict[str, Any]] = []
         self.scenery = self._scenery()
         self._boot_teams()
@@ -173,6 +175,21 @@ class FakeMatch:
         self.feed.insert(0, ev)
         self.feed = self.feed[:120]
 
+    def _reject(self, source: str, error: str, player: int, team: str, sha: str | None = None) -> None:
+        item = Reject(
+            t=round(self.t, 1),
+            source=source,  # type: ignore[arg-type]
+            error=error,
+            team=team,
+            player=player,
+            sha=sha,
+            step=self.step,
+        )
+        self.rejects.insert(0, reject_to_json(item))
+        self.rejects = self.rejects[:80]
+        self.feed.insert(0, feed_item_for_reject(item))
+        self.feed = self.feed[:120]
+
     def _kill(self, killer: str, victim: str, text: str) -> None:
         self.kills.insert(0, {"t": round(self.t, 1), "killer": killer, "victim": victim, "text": text})
         self.kills = self.kills[:40]
@@ -197,6 +214,14 @@ class FakeMatch:
             self.t = t0 - (len(samples) - i) * 4
             self._say(kind, text, player or None, team)
         self.t = t0
+        gaul = next(t for t in self.teams if t["team"] == "gaul")
+        gaul["bot"]["status"] = "rejected"
+        gaul["bot"]["error"] = "import socket is not allowed"
+        gaul["bot"]["crashes"] = 1
+        gaul["bot"]["loaded_at"] = self.t
+        self._reject("bot", "import socket is not allowed", 2, "gaul", gaul["bot"]["sha"])
+        self._reject("order", "command 'evaluate' is not allow-listed", 1, "sparta")
+        self._reject("order", "entity 5120 is not owned by this player", 3, "rome")
         self._kill("sparta", "gaul", "Sparta killed 6 Gaul swordsmen")
         self._kill("rome", "britons", "Rome razed a Briton house")
         self._kill("persia", "athens", "Persia wiped an Athenian pack")
@@ -289,6 +314,15 @@ class FakeMatch:
             t = self.rng.choice(self.teams)
             ident = t["team"][:3].upper()
             self._say("linear", f"{ident}-{self.rng.randint(4, 40)} moved to In Progress", t["player"], t["team"])
+        if self.step % 41 == 0:
+            t = self.rng.choice(self.teams)
+            self._reject(
+                "order",
+                f"at most 50 orders per decision tick (got {50 + self.rng.randint(1, 12)})",
+                t["player"],
+                t["team"],
+                t["bot"].get("sha"),
+            )
 
     def snapshot(self) -> dict[str, Any]:
         teams = []
@@ -311,6 +345,7 @@ class FakeMatch:
             "map": {"size": self.size, "name": "fake-valley", "scenery": self.scenery},
             "teams": teams,
             "feed": list(self.feed),
+            "rejects": list(self.rejects),
             "kills": list(self.kills),
             "visibility": self._visibility(),
         }

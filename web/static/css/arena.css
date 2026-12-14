@@ -65,6 +65,8 @@ h2 {
 #feed, .feed { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 6px; min-height: 140px; }
 .ev { padding: 6px 8px; border-radius: 6px; background: #1f1f22; border-left: 3px solid var(--c, #555); }
 .ev small { color: var(--dim); }
+.ev.reject { background: #2a1515; }
+.ev.reject small { color: var(--bad); }
 .res { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .res div { background: #1f1f22; border-radius: 6px; padding: 8px; text-align: center; }
 .res b { display: block; font-variant-numeric: tabular-nums; font-size: 16px; }
