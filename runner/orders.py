@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
+from runner.resources import NodeSeen, gather_target_problem
+
 ALLOWED_TYPES = frozenset(
     {
         "walk",
@@ -75,6 +77,8 @@ _BLOCKED_TYPES = frozenset(
 class DroppedOrder:
     reason: str
     order: Any | None = None
+    # Soft drops (stale resource targets) lose only that order, not the whole call.
+    soft: bool = False
 
 
 def orders_to_dicts(raw: Any) -> list[dict[str, Any]]:
@@ -98,12 +102,14 @@ def validate_orders(
     owned_ids: Iterable[int],
     visible_ids: Iterable[int] | None = None,
     player_id: int | None = None,
+    nodes: Mapping[int, NodeSeen] | None = None,
 ) -> tuple[list[dict[str, Any]], list[DroppedOrder]]:
     """Return (accepted engine commands, drops).
 
     `visible_ids` is the set of entity ids this player may target with `attack`
     (own units plus currently visible enemies). If omitted, `attack` on a
-    non-owned target is dropped.
+    non-owned target is dropped. When `nodes` is given, `gather` targets must
+    be an own entity or a node this team has explored and not seen depleted.
     """
     drops: list[DroppedOrder] = []
     try:
@@ -125,12 +131,14 @@ def validate_orders(
     accepted: list[dict[str, Any]] = []
     for order in orders:
         ok, reason, cleaned = _validate_one(
-            order, owned=owned, visible=visible, player_id=player_id
+            order, owned=owned, visible=visible, player_id=player_id, nodes=nodes
         )
         if ok and cleaned is not None:
             accepted.append(cleaned)
         else:
-            drops.append(DroppedOrder(reason or "invalid", order))
+            drops.append(
+                DroppedOrder(reason or "invalid", order, soft=reason.startswith("gather target"))
+            )
     return accepted, drops
 
 
@@ -152,6 +160,7 @@ def _validate_one(
     owned: set[int],
     visible: set[int],
     player_id: int | None,
+    nodes: Mapping[int, NodeSeen] | None = None,
 ) -> tuple[bool, str, dict[str, Any] | None]:
     cmd_type = str(order.get("type") or "")
     if not cmd_type:
@@ -192,6 +201,16 @@ def _validate_one(
             return False, "attack target is not an id", None
         if target_id not in visible:
             return False, f"attack target {target_id} is not visible", None
+
+    if cmd_type == "gather" and nodes is not None:
+        target = order.get("target")
+        try:
+            target_id = int(target)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return False, "gather needs an integer target id", None
+        problem = gather_target_problem(target_id, nodes, owned)
+        if problem:
+            return False, problem, None
 
     allowed_keys = _TYPE_KEYS.get(cmd_type, frozenset({"type"}))
     cleaned = {k: v for k, v in order.items() if k in allowed_keys}

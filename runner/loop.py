@@ -13,6 +13,15 @@ from runner.game import GameEngine, open_engine
 from runner.orders import validate_orders
 from runner.pacing import Clock, Pacer
 from runner.publish import SnapshotHub
+from runner.resources import (
+    NodeSeen,
+    NodeStatic,
+    diff_nodes,
+    full_delta,
+    node_rows,
+    observe_spectator,
+    observe_team,
+)
 from runner.reload import current_sha, try_reload
 from runner.bot_io import Sandbox, maybe_ws3_open
 from runner.starters import idle
@@ -70,6 +79,13 @@ class MatchRunner:
         self._owns_game = game is None
         self.winner: str | None = None
         self.last_raw: dict[str, Any] | None = None
+        self._node_statics: tuple[NodeStatic, ...] = ()
+        self._node_memory: dict[int, dict[int, NodeSeen]] = {}
+        self._node_spectator: dict[int, NodeSeen] = {}
+        self._node_published: dict[int | None, dict[int, NodeSeen]] = {}
+        self._rejects: dict[str, list[dict[str, Any]]] = {}
+        self._publication: tuple[dict[str, Any], dict[int | None, dict[int, NodeSeen]]] | None = None
+        self.hub.full_provider = self._full_publication
 
     # --- admin (thread-safe) -------------------------------------------------
     def pause(self) -> None:
@@ -208,12 +224,72 @@ class MatchRunner:
             self.config.to_scenario_json(), save_replay=self.config.save_replay
         )
         self.last_raw = raw
+        self._load_nodes()
         for slot in self.slots.values():
             slot.crash_streak = 0
             slot.last_orders = []
             slot.sandbox.reset_memory()
         self.store.write_event(self.config.id, 0, "runner", "game reset")
         return raw
+
+    def _load_nodes(self) -> None:
+        self._node_statics = ()
+        self._node_memory = {t.player_id: {} for t in self.config.teams}
+        self._node_spectator = {}
+        self._node_published = {}
+        self._rejects = {}
+        self._publication = None
+        fetch = getattr(self.game, "resource_nodes", None)
+        if fetch is None:
+            return
+        try:
+            self._node_statics = tuple(fetch())
+        except Exception as exc:  # noqa: BLE001 — nodes must not stop the match
+            self.store.write_event(
+                self.config.id, 0, "runner", f"resource node query failed: {exc}"
+            )
+
+    def _refresh_nodes(self, t: float) -> None:
+        observe = getattr(self.game, "resource_observation", None)
+        if observe is None or not self._node_statics:
+            return
+        pids = [team.player_id for team in self.config.teams]
+        try:
+            obs = observe(pids, self._node_statics)
+        except Exception as exc:  # noqa: BLE001
+            self.store.write_event(
+                self.config.id, t, "runner", f"resource observation failed: {exc}"
+            )
+            return
+        self._node_memory = {
+            pid: observe_team(
+                self._node_memory.get(pid, {}),
+                self._node_statics,
+                obs.amounts,
+                obs.los.get(pid, {}),
+                t,
+            )
+            for pid in pids
+        }
+        self._node_spectator = observe_spectator(self._node_statics, obs.amounts, t)
+
+    def _note_reject(self, team: TeamConfig, reason: str, t: float) -> None:
+        rows = self._rejects.setdefault(team.slug, [])
+        rows.insert(
+            0,
+            {
+                "t": t,
+                "source": "order",
+                "error": reason,
+                "team": team.slug,
+                "player": team.player_id,
+                "step": self.step,
+            },
+        )
+        del rows[20:]
+        self.store.write_event(
+            self.config.id, t, "bot", f"order rejected: {reason}", team=team.slug
+        )
 
     def _drain(self, pacer: Pacer) -> None:
         while True:
@@ -322,6 +398,7 @@ class MatchRunner:
                     self.config.id, self._t(), "runner", f"fog query failed: {exc}"
                 )
 
+        self._refresh_nodes(self._t())
         for slot in self.slots.values():
             team = slot.team
             now = self.clock.monotonic()
@@ -332,6 +409,8 @@ class MatchRunner:
                 view = fog.team_state(raw, team.player_id, self.config, vis)
             else:
                 view = team_state(raw, team, self.config, self.step, vis=vis)
+            nodes = self._node_memory.get(team.player_id, {})
+            view = {**view, "nodes": node_rows(nodes)}
             result = slot.sandbox.act(view, budget_ms=self.config.bot_budget_ms)
             if result.failed:
                 slot.crash_streak += 1
@@ -358,8 +437,15 @@ class MatchRunner:
             owned = owned_entity_ids(raw, team.player_id)
             visible = visible_target_ids(view) | owned
             accepted, drops = validate_orders(
-                result.orders, owned_ids=owned, visible_ids=visible, player_id=team.player_id
+                result.orders,
+                owned_ids=owned,
+                visible_ids=visible,
+                player_id=team.player_id,
+                nodes=nodes,
             )
+            for soft in (d for d in drops if d.soft):
+                self._note_reject(team, soft.reason, self._t())
+            drops = [d for d in drops if not d.soft]
             if drops:
                 # SPEC 4.1: invalid orders drop the whole call; last orders stand.
                 slot.crash_streak += 1
@@ -406,7 +492,7 @@ class MatchRunner:
             spec = spectator_state(raw, self.config, self.step)
         spec["step"] = self.step
         self.store.write_snapshot(self.config.id, t_game, None, spec)
-        self.hub.publish(spec)
+        self.hub.publish(self._with_nodes(spec))
         for team in self.config.teams:
             view = team_state(raw, team, self.config, self.step)
             self.store.write_snapshot(self.config.id, t_game, team.slug, view)
@@ -415,6 +501,59 @@ class MatchRunner:
                 self.store.write_stats(
                     self.config.id, t_game, team.slug, players[team.player_id]
                 )
+
+    def _node_sources(self) -> dict[int | None, dict[int, NodeSeen]]:
+        sources: dict[int | None, dict[int, NodeSeen]] = {None: self._node_spectator}
+        sources.update(self._node_memory)
+        return sources
+
+    def _with_nodes(self, spec: dict[str, Any]) -> dict[str, Any]:
+        """Published copy: node deltas (full on first publish) and team rejects."""
+        current = self._node_sources()
+        payloads: dict[int | None, dict[str, Any]] = {}
+        for key, nodes in current.items():
+            before = self._node_published.get(key)
+            delta = full_delta(nodes) if before is None else diff_nodes(before, nodes)
+            if before is None or not delta.is_empty():
+                payloads[key] = delta.to_json(full=before is None)
+        self._node_published = dict(current)
+        self._publication = (spec, current)
+        out = {**spec}
+        if None in payloads:
+            out["map"] = {**self._map_base(spec), "nodes": payloads[None]}
+        team_nodes = {str(k): v for k, v in payloads.items() if k is not None}
+        if team_nodes:
+            out["team_nodes"] = team_nodes
+        rejects = [r for rows in self._rejects.values() for r in rows]
+        if rejects:
+            out["rejects"] = rejects
+        return out
+
+    def _map_base(self, spec: dict[str, Any]) -> dict[str, Any]:
+        base = dict(spec.get("map") or {})
+        base.setdefault("size", spec.get("mapSize") or self.config.size)
+        base.setdefault("name", self.config.map)
+        return base
+
+    def _full_publication(self) -> dict[str, Any] | None:
+        pub = self._publication
+        if pub is None:
+            return None
+        spec, current = pub
+        out = {**spec}
+        out["map"] = {
+            **self._map_base(spec),
+            "nodes": full_delta(current[None]).to_json(full=True),
+        }
+        out["team_nodes"] = {
+            str(k): full_delta(v).to_json(full=True)
+            for k, v in current.items()
+            if k is not None
+        }
+        rejects = [r for rows in self._rejects.values() for r in rows]
+        if rejects:
+            out["rejects"] = rejects
+        return out
 
     def _check_victory(self, raw: dict[str, Any], t_game: float) -> bool:
         players = raw.get("players") or []

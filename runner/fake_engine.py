@@ -11,6 +11,7 @@ import math
 from typing import Any
 
 from runner.config import MatchConfig
+from runner.resources import NodeObservation, NodeStatic, kind_of_template
 
 _STEP_MS = 200
 
@@ -23,6 +24,10 @@ class FakeGame:
         self.state: dict[str, Any] = {}
         self._dest: dict[int, tuple[float, float]] = {}
         self._next_id = 1000
+        self.nodes: dict[int, dict[str, Any]] = {}
+        self._explored: dict[int, set[int]] = {}
+        self._visible_now: dict[int, set[int]] = {}
+        self._gathering: dict[int, int] = {}
 
     def reset(self, scenario_json: str = "", save_replay: bool = False) -> dict[str, Any]:
         del scenario_json, save_replay
@@ -111,6 +116,10 @@ class FakeGame:
                 }
             )
         self._dest = {}
+        self._gathering = {}
+        self._explored = {}
+        self._visible_now = {}
+        self.nodes = self._place_nodes(size)
         self.state = {
             "entities": entities,
             "players": players,
@@ -120,10 +129,66 @@ class FakeGame:
         }
         return self.state
 
+    def _place_nodes(self, size: int) -> dict[int, dict[str, Any]]:
+        kinds = (
+            ("gaia/tree/oak", 200.0),
+            ("gaia/fruit/berry_01", 200.0),
+            ("gaia/mineral/stone_small", 500.0),
+            ("gaia/mineral/metal_small", 500.0),
+            ("gaia/fauna_fish_tilapia", 300.0),
+        )
+        nodes: dict[int, dict[str, Any]] = {}
+        step = max(16.0, size / 12)
+        n = int(size // step)
+        for i in range(n):
+            for j in range(n):
+                template, amount = kinds[(i * 7 + j * 3) % len(kinds)]
+                nid = self._alloc()
+                nodes[nid] = {
+                    "id": nid,
+                    "template": template,
+                    "x": step * (i + 0.5),
+                    "z": step * (j + 0.5),
+                    "amount": amount,
+                }
+        return nodes
+
+    def resource_nodes(self) -> tuple[NodeStatic, ...]:
+        return tuple(
+            NodeStatic(n["id"], kind_of_template(n["template"]) or "tree", n["x"], n["z"])
+            for n in self.nodes.values()
+        )
+
+    def resource_observation(
+        self, player_ids: list[int], statics: tuple[NodeStatic, ...]
+    ) -> NodeObservation:
+        sight = 45.0
+        los: dict[int, dict[int, str]] = {}
+        for pid in player_ids:
+            mine = [
+                e["position"]
+                for e in self.state["entities"].values()
+                if e["owner"] == pid
+            ]
+            seen_now = {
+                s.id
+                for s in statics
+                if any(math.hypot(s.x - px, s.z - pz) <= sight for px, pz in mine)
+            }
+            explored = self._explored.setdefault(pid, set()) | seen_now
+            self._explored[pid] = explored
+            los[pid] = {
+                s.id: ("visible" if s.id in seen_now else "fogged")
+                for s in statics
+                if s.id in explored
+            }
+        return NodeObservation({i: n["amount"] for i, n in self.nodes.items()}, los)
+
     def step(self, commands: list[tuple[int, dict[str, Any]]]) -> dict[str, Any]:
         for player, cmd in commands:
             self._apply(player, cmd)
         self._move()
+        self._gather()
         self.state["timeElapsed"] = int(self.state.get("timeElapsed") or 0) + _STEP_MS
         self.state["events"] = []
         self._refresh_pop()
@@ -160,6 +225,14 @@ class FakeGame:
         elif kind == "stop":
             for eid in owned:
                 self._dest.pop(eid, None)
+                self._gathering.pop(eid, None)
+        elif kind == "gather" and owned:
+            target = int(cmd.get("target") or 0)
+            node = self.nodes.get(target)
+            if node is not None:
+                for eid in owned:
+                    self._gathering[eid] = target
+                    self._dest[eid] = (node["x"], node["z"])
         elif kind == "train" and owned:
             building = self.state["entities"][str(owned[0])]
             tmpl = str(cmd.get("template") or "units/athen/infantry_spearman_b")
@@ -189,6 +262,20 @@ class FakeGame:
                 ent["position"] = [x + dx / dist * speed, z + dz / dist * speed]
         for eid in done:
             self._dest.pop(eid, None)
+
+    def _gather(self) -> None:
+        for eid, target in list(self._gathering.items()):
+            ent = self.state["entities"].get(str(eid))
+            node = self.nodes.get(target)
+            if ent is None or node is None:
+                self._gathering.pop(eid, None)
+                continue
+            x, z = ent["position"]
+            if math.hypot(node["x"] - x, node["z"] - z) > 8.0:
+                continue
+            node["amount"] -= 10.0
+            if node["amount"] <= 0:
+                del self.nodes[target]
 
     def _refresh_pop(self) -> None:
         counts: dict[int, int] = {}
