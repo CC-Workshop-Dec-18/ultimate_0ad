@@ -292,11 +292,11 @@ body.spectator .clock {
   overflow-anchor: none;
 }
 .feedwrap.chat .ev {
-  flex: 0 0 auto; font-size: 12.5px; padding: 8px 8px 6px;
-  background: transparent; border-radius: 0;
+  flex: 0 0 auto; font-size: 12.5px; padding: 6px 8px;
+  background: transparent; border-radius: 0; line-height: 1.45;
 }
 .feedwrap.chat .ev small {
-  display: block; line-height: 1.45; margin: 0 0 2px;
+  display: inline; white-space: nowrap; margin: 0 0.55em 0 0;
 }
 
 /* Admin */
@@ -370,7 +370,7 @@ input {
     to { opacity: 1; }
   }
   .feedwrap.chat { max-height: 36vh; }
-  .feedwrap.chat .feed { padding-top: 8px; }
+  .feedwrap.chat .feed { padding-top: 10px; }
   .legend { gap: 4px 8px; padding: 6px 8px; }
   .legend li { font-size: 10px; }
   .res { grid-template-columns: repeat(2, minmax(0, 1fr)); }

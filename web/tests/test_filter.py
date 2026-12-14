@@ -133,6 +133,27 @@ def test_team_page_sees_own_rejects_never_rival(full_snap):
     assert spec_feed.count("Gaul wins") <= 1
 
 
+def test_team_history_labels_acting_team_from_killer_slug(full_snap):
+    """Team pages have no teams[]; DeathBook kills often omit player. Still label Gaul, not Arena."""
+    full_snap["feed"] = []
+    full_snap["kills"] = [
+        {"t": 20, "killer": "gaul", "victim": "sparta", "text": "Gaul killed 1 Sparta soldier"},
+        {"t": 21, "killer": "sparta", "victim": "gaul", "text": "Sparta killed 1 Gaul soldier"},
+    ]
+    sparta = team_state(full_snap, player=1)
+    gaul_row = next(e for e in sparta.feed if "Gaul killed" in e.text)
+    own = next(e for e in sparta.feed if "Sparta killed" in e.text)
+    assert gaul_row.team == "gaul"
+    assert gaul_row.player == 2
+    assert own.team == "sparta"
+    assert own.player == 1
+    assert all(e.team not in (None, "", "Arena") for e in sparta.feed)
+    spec = spectator_state(full_snap)
+    spec_gaul = next(e for e in spec.feed if "Gaul killed" in e.text)
+    assert spec_gaul.player == 2
+    assert spec_gaul.team == "gaul"
+
+
 def test_team_feed_hides_other_bot_github_linear(full_snap):
     full_snap["feed"] = [
         {"t": 1, "kind": "bot", "text": "sparta secret plan", "player": 1, "team": "sparta"},

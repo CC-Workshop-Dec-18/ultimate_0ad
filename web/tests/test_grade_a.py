@@ -103,6 +103,18 @@ def test_killfeed_is_stacked_rare_events_not_a_marquee():
     assert "paintHistory" in js
     assert "revealHistoryTop" in js
     assert "scrollHeight" in js
+    assert "function historyActor" in js
+    assert "historyRoster" in js
+    actor = js.split("function historyActor", 1)[1].split("g.historyActor", 1)[0]
+    assert "scoreboard" in js.split("function historyRoster", 1)[1].split("function historyActor", 1)[0]
+    assert "e.team" in actor
+    assert "e.killer" in actor
+    assert "s.me" in js.split("function historyRoster", 1)[1].split("function historyActor", 1)[0]
+    stick = js.split("function stickHistory", 1)[1].split("function bindHistory", 1)[0]
+    assert "gap >= 64" in stick
+    chat_small = css.split(".feedwrap.chat .ev small", 1)[1].split("}", 1)[0]
+    assert "display: inline" in chat_small
+    assert "display: block" not in chat_small
 
 
 def test_ended_replaces_live_badge():

@@ -148,6 +148,35 @@
     el.dataset.kfSeen = items.map(kfKey).join("\n");
   };
 
+  function historyRoster(s) {
+    const rows = [];
+    (s.teams || []).forEach((t) => rows.push(t));
+    (s.standings || []).forEach((t) => rows.push(t));
+    (s.scoreboard || []).forEach((t) => rows.push(t));
+    if (s.me) rows.push(s.me);
+    return rows;
+  }
+  function historyActor(e, s) {
+    const rows = historyRoster(s);
+    const aliases = (t) => [t.team, t.name, t.civ, t.slug].filter(Boolean).map((x) => String(x).toLowerCase());
+    let hit = null;
+    if (e && e.player != null && e.player !== "") {
+      const want = Number(e.player);
+      hit = rows.find((t) => t.player != null && Number(t.player) === want) || null;
+    }
+    const slug = String((e && (e.team || e.killer)) || "").toLowerCase();
+    if (!hit && slug) hit = rows.find((t) => aliases(t).indexOf(slug) !== -1) || null;
+    const text = String((e && e.text) || "").toLowerCase();
+    if (!hit && text) {
+      hit = rows.slice().sort((a, b) => String(b.name || b.team || "").length - String(a.name || a.team || "").length)
+        .find((t) => aliases(t).some((a) => a && text.indexOf(a) === 0)) || null;
+    }
+    const raw = (hit && (hit.name || hit.team)) || (e && (e.team || e.killer)) || "";
+    const name = raw ? String(raw).replace(/^\w/, (c) => c.toUpperCase()) : "Arena";
+    const color = (hit && hit.color) || "";
+    return { name, color, hit };
+  }
+  g.historyActor = historyActor;
   function revealHistoryTop(el) {
     if (!el || el.clientHeight < 8) return;
     const box = el.getBoundingClientRect();
@@ -167,7 +196,8 @@
   function stickHistory(el) {
     if (!el || el.dataset.histStick === "0" || histAlign) return;
     histAlign = true;
-    el.scrollTop = el.scrollHeight;
+    const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (gap >= 64) el.scrollTop = el.scrollHeight;
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         revealHistoryTop(el);
@@ -192,9 +222,6 @@
     if (!el) return;
     bindHistory(el);
     const esc = g.esc || ((x) => String(x == null ? "" : x));
-    const teams = {};
-    (s.teams || []).forEach((t) => { teams[t.player] = t; });
-    (s.scoreboard || []).forEach((t) => { if (t.player != null && !teams[t.player]) teams[t.player] = t; });
     const items = (s.feed || []).slice(0, 40).slice().reverse();
     const key = items.map((e) => e.t + ":" + e.text).join("|");
     const stick = el.dataset.histStick !== "0";
@@ -205,15 +232,17 @@
     }
     el.dataset.histKey = key;
     el.innerHTML = items.map((e) => {
-      const t = teams[e.player] || {};
+      const actor = historyActor(e, s);
       const reject = g.isRejectFeed(e);
-      const c = reject ? "var(--bad)" : (t.color || "#777");
-      const n = t.name || t.team || "Arena";
+      const c = reject ? "var(--bad)" : (actor.color || "#777");
       const kind = reject ? (e.source || "reject") : e.kind;
-      return `<div class="ev${reject ? " reject" : ""}" style="--c:${c}"><small>${fmt(e.t)} · ${esc(n)} · ${esc(kind)}</small>${esc(g.pluralSoldiers(e.text))}</div>`;
+      return `<div class="ev${reject ? " reject" : ""}" style="--c:${c}"><small>${fmt(e.t)} · ${esc(actor.name)} · ${esc(kind)}</small> ${esc(g.pluralSoldiers(e.text))}</div>`;
     }).join("");
     if (!stick) el.scrollTop = Math.max(0, el.scrollHeight - fromBottom);
-    else stickHistory(el);
+    else {
+      el.scrollTop = el.scrollHeight;
+      stickHistory(el);
+    }
   };
 
   let delay = 400;

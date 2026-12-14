@@ -111,8 +111,65 @@ def _military(team: dict[str, Any]) -> int:
     return n
 
 
-def _feed_item(raw: dict[str, Any]) -> FeedItem:
+def _team_aliases(team: dict[str, Any]) -> set[str]:
+    out = {
+        str(team.get("team") or "").strip().lower(),
+        str(team.get("name") or "").strip().lower(),
+        str(team.get("civ") or "").strip().lower(),
+        str(team.get("slug") or "").strip().lower(),
+    }
+    out.discard("")
+    return out
+
+
+def _with_actor(raw: dict[str, Any], teams: list[dict[str, Any]]) -> dict[str, Any]:
+    """Fill player/team from killer slug or leading name in the text."""
     row = dict(raw)
+    roster = [t for t in teams if isinstance(t, dict)]
+    hit: dict[str, Any] | None = None
+    pid = row.get("player")
+    if pid is not None:
+        try:
+            want = int(pid)
+        except (TypeError, ValueError):
+            want = None
+        if want is not None:
+            for t in roster:
+                try:
+                    if int(t["player"]) == want:
+                        hit = t
+                        break
+                except (KeyError, TypeError, ValueError):
+                    continue
+    slug = str(row.get("team") or row.get("killer") or "").strip().lower()
+    if hit is None and slug:
+        for t in roster:
+            if slug in _team_aliases(t):
+                hit = t
+                break
+    text = str(row.get("text") or "").strip().lower()
+    if hit is None and text:
+        ranked = sorted(roster, key=lambda t: max((len(a) for a in _team_aliases(t)), default=0), reverse=True)
+        for t in ranked:
+            aliases = sorted(_team_aliases(t), key=len, reverse=True)
+            if any(text.startswith(a) or text.startswith(a + " ") for a in aliases):
+                hit = t
+                break
+    if hit is not None:
+        if row.get("player") is None:
+            try:
+                row["player"] = int(hit["player"])
+            except (KeyError, TypeError, ValueError):
+                pass
+        if not row.get("team"):
+            row["team"] = hit.get("team") or hit.get("name")
+    return row
+
+
+def _feed_item(raw: dict[str, Any], teams: list[dict[str, Any]] | None = None) -> FeedItem:
+    row = dict(raw)
+    if teams is not None:
+        row = _with_actor(row, teams)
     if row.get("text"):
         row["text"] = fix_soldier_plural(str(row["text"]))
     return FeedItem.model_validate(row)
@@ -177,10 +234,11 @@ def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedI
     seen: set[tuple[Any, Any]] = set()
     me_t = _team(full, player)
     name = str((me_t or {}).get("name") or "")
+    roster = _teams(full)
 
     def add(raw: dict[str, Any]) -> None:
         key = _feed_key(raw)
-        item = _feed_item(raw)
+        item = _feed_item(raw, roster)
         for i, prev in enumerate(out):
             if _feed_key({"t": prev.t, "text": prev.text, "kind": prev.kind}) == key:
                 if item.t >= prev.t:
@@ -221,7 +279,7 @@ def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedI
             continue
         add(row)
     collapsed = _collapse_feed([e.model_dump() if hasattr(e, "model_dump") else dict(e) for e in out])
-    items = [_feed_item(e) for e in collapsed]
+    items = [_feed_item(e, roster) for e in collapsed]
     items.sort(key=lambda e: (e.t, e.step or 0), reverse=True)
     return items[:80]
 
@@ -452,7 +510,7 @@ def spectator_state(full: dict[str, Any]) -> SpectatorState:
         status=match_status(full),
         teams=teams,
         standings=_standings(full),
-        feed=[_feed_item(e) for e in feed_raw][:120],
+        feed=[_feed_item(e, _teams(full)) for e in feed_raw][:120],
         rejects=errs,
         errors=errs,
         events=_events_json(full),
@@ -501,7 +559,7 @@ def admin_state(full: dict[str, Any], *, keys: dict[int, str], spectator_key: st
         teams=teams,
         spectator_key=spec,
         spectator_path=f"/spectator/{spec}",
-        feed=[_feed_item(e) for e in rare_feed_items(full.get("feed"))][:40],
+        feed=[_feed_item(e, _teams(full)) for e in rare_feed_items(full.get("feed"))][:40],
         rejects=_errors_of(full),
         errors=_errors_of(full),
         events=_events_json(full),
