@@ -10,18 +10,131 @@
     toast._t = setTimeout(() => { el.style.display = "none"; }, 2400);
   }
 
-  async function act(action) {
+  function showError(text) {
+    const el = $("errbar");
+    if (!text) { el.hidden = true; el.textContent = ""; return; }
+    el.hidden = false;
+    el.textContent = "Action failed: " + text;
+  }
+
+  const esc = (x) => String(x == null ? "" : x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  async function post(path, params) {
+    const u = new URL(path, location.origin);
+    u.searchParams.set("key", ARENA_KEY);
+    Object.entries(params || {}).forEach(([k, v]) => u.searchParams.set(k, v));
     try {
-      const d = await adminPost(action);
-      toast((d && d.text) || action);
+      const r = await fetch(u, { method: "POST" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok && d.ok === undefined) d.ok = false;
+      if (!d.error && d.detail) d.error = typeof d.detail === "string" ? d.detail : JSON.stringify(d.detail);
+      return d;
     } catch (e) {
-      toast("failed: " + action);
+      return { ok: false, error: "web server unreachable: " + e };
     }
   }
 
+  async function run(label, path, params) {
+    const d = await post(path, params);
+    if (d.ok) { showError(""); toast(d.text || label); }
+    else { showError(d.error || label + " failed"); toast("FAILED: " + label); }
+    refreshRound();
+    return d;
+  }
+
+  function act(action) { return run(action, "/api/admin/action/" + action); }
+
   document.querySelectorAll("[data-act]").forEach((btn) => {
-    btn.addEventListener("click", () => act(btn.getAttribute("data-act")));
+    btn.addEventListener("click", () => {
+      const q = btn.getAttribute("data-confirm");
+      if (q && !confirm(q)) return;
+      act(btn.getAttribute("data-act"));
+    });
   });
+
+  document.querySelectorAll("[data-round]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const kind = btn.getAttribute("data-round");
+      if (kind === "start" && round && round.phase !== "open" && !confirm("A round is already live. Starting again will fail; continue?")) return;
+      run("round " + kind, "/api/admin/round/" + kind);
+    });
+  });
+
+  $("rd-config").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    run("save settings", "/api/admin/round/config", {
+      auto_start: $("cfg-auto").checked,
+      countdown_s: $("cfg-count").value || 15,
+      auto_next_s: $("cfg-next").value || 10,
+    });
+  });
+
+  let round = null;
+  let roundAt = 0;
+  const STATUS = { none: "no upload", older: "earlier bot", building: "building", passed: "test passed", failed: "test failed" };
+
+  function ago(iso) {
+    if (!iso) return "never";
+    const sec = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+    if (sec < 60) return sec + "s ago";
+    if (sec < 3600) return Math.round(sec / 60) + "m ago";
+    return new Date(iso).toLocaleTimeString();
+  }
+
+  function setHtml(el, html) {
+    if (el._html !== html) { el._html = html; el.innerHTML = html; }
+  }
+
+  function paintRound() {
+    if (!round) return;
+    $("rd-no").textContent = round.round;
+    $("rd-phase").textContent = round.phase + (round.locked ? " (uploads locked)" : "");
+    setHtml($("rd-teams"), round.teams.map((t) => {
+      const err = t.errors && t.errors.length ? esc(t.errors[0]) : "";
+      const ext = t.external ? " · " + esc(t.external) : "";
+      return `<div class="rteam"><b>${esc(t.name)}</b><span class="chip ${esc(t.status)}">${STATUS[t.status] || esc(t.status)}</span>
+        <small>updated ${ago(t.updated)}${t.hash ? " · " + esc(t.hash) : ""}${ext}${err ? " · " + err : ""}</small></div>`;
+    }).join(""));
+    const left = round.countdown_left == null ? null : Math.max(0, round.countdown_left - (Date.now() - roundAt) / 1000);
+    const b = $("rd-banner");
+    if (left != null) { b.className = "rd-banner go"; b.textContent = "Starting in " + Math.ceil(left) + "s"; }
+    else {
+      b.className = "rd-banner";
+      b.textContent = round.phase === "live" ? "Round live. Pinned: " + round.pins.map((p) => p.team + "=" + (p.source === "starter" ? "starter" : (p.sha || "").slice(0, 8))).join(", ")
+        : round.all_passing ? (round.auto_start ? "All bots pass. Countdown held." : "All bots pass. Auto-start is off.") : "Waiting for every team to pass.";
+    }
+    $("rd-cancel").disabled = left == null;
+    $("rd-start").disabled = round.phase === "starting";
+    if (document.activeElement !== $("cfg-count")) $("cfg-count").value = round.countdown_s;
+    if (document.activeElement !== $("cfg-next")) $("cfg-next").value = round.auto_next_s;
+    if (document.activeElement !== $("cfg-auto")) $("cfg-auto").checked = round.auto_start;
+    if (round.error && $("errbar").hidden) showError(round.error);
+    const r = round.runner || {};
+    const el = $("rn-status");
+    if (round.stub) { el.className = "rn-status bad"; el.textContent = "STUB MODE: no runner admin configured (ARENA_RUNNER_ADMIN). Buttons do not reach the game."; }
+    else if (r.ok === false) { el.className = "rn-status bad"; el.textContent = "runner unreachable: " + (r.error || ""); }
+    else {
+      el.className = "rn-status";
+      const nxt = r.auto_next_in != null ? " · next match in " + Math.ceil(r.auto_next_in) + "s" : "";
+      el.textContent = `${r.match || "—"} · ${r.phase}${r.paused ? " (paused)" : ""} · set ${r.speed}x · measured ${r.measured_speed == null ? "—" : r.measured_speed + "x"}${r.winner ? " · winner " + r.winner : ""}${nxt}${r.error ? " · ERROR " + r.error : ""}`;
+      if (r.error) el.className = "rn-status bad";
+    }
+    setHtml($("rd-log"), (round.actions || []).map((a) =>
+      `<li class="${a.ok ? "" : "bad"}"><time>${new Date(a.at).toLocaleTimeString()}</time>${esc(a.text)}</li>`).join(""));
+  }
+
+  async function refreshRound() {
+    try {
+      const r = await fetch("/api/admin/round?key=" + encodeURIComponent(ARENA_KEY));
+      if (!r.ok) return;
+      round = await r.json();
+      roundAt = Date.now();
+      paintRound();
+    } catch (_) { /* next poll */ }
+  }
+  setInterval(refreshRound, 2000);
+  setInterval(paintRound, 500);
+  refreshRound();
 
   $("add-member").addEventListener("submit", async (ev) => {
     ev.preventDefault();

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Arena — admin</title>
   <link rel="icon" href="/favicon.ico" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/css/arena.css">
+  <link rel="stylesheet" href="/static/css/arena.css?v=mc1">
 </head>
 <body>
   <header>
@@ -17,17 +17,45 @@
   <main class="admin">
     <div style="display:flex;flex-direction:column;gap:12px;min-height:0">
       <canvas class="map" id="map" aria-label="overview"></canvas>
+      <div id="errbar" class="errbar" role="alert" hidden></div>
+      <div class="card" id="round-card">
+        <h2>Round <span id="rd-no">—</span> · <span id="rd-phase">—</span></h2>
+        <div id="rd-banner" class="rd-banner"></div>
+        <div id="rd-teams" class="rd-teams"></div>
+        <div class="btnrow big">
+          <button id="rd-start" class="acc" data-round="start">Start now</button>
+          <button id="rd-cancel" data-round="cancel">Cancel countdown</button>
+          <button id="rd-open" data-round="open">Open next round</button>
+        </div>
+        <form id="rd-config" class="btnrow cfg">
+          <label><input type="checkbox" id="cfg-auto" checked> auto-start</label>
+          <label>countdown s <input id="cfg-count" type="number" min="1" max="600" step="1"></label>
+          <label>auto-next s <input id="cfg-next" type="number" min="0" max="600" step="1"></label>
+          <button type="submit">Save</button>
+        </form>
+      </div>
       <div class="card">
-        <h2>Match controls (stub → WS2)</h2>
-        <div class="btnrow">
+        <h2>Match controls</h2>
+        <div id="rn-status" class="rn-status">runner: …</div>
+        <div class="btnrow big">
           <button data-act="pause">Pause</button>
           <button data-act="resume">Resume</button>
+          <button data-act="speed-down">Slower</button>
+          <button data-act="speed-up">Faster</button>
           <button data-act="speed-1">1x</button>
           <button data-act="speed-2">2x</button>
           <button data-act="speed-4">4x</button>
-          <button data-act="restart">Restart</button>
-          <button data-act="end" class="acc">End match</button>
+          <button data-act="speed-8">8x</button>
         </div>
+        <div class="btnrow big" style="margin-top:8px">
+          <button data-act="restart" data-confirm="Reset the game now?">New match (reset now)</button>
+          <button data-act="next">Next match</button>
+          <button data-act="end" class="acc" data-confirm="End the running match?">End match</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Admin actions</h2>
+        <ul id="rd-log" class="rd-log"></ul>
       </div>
       <div class="card">
         <h2>Lobby · assign people (stub)</h2>
@@ -57,6 +85,6 @@
   <script src="/static/js/iso.js?v=ui13"></script>
   <script src="/static/js/sprites.js?v=ui13"></script>
   <script src="/static/js/minimap.js?v=ui13"></script>
-  <script src="/static/js/admin.js?v=ui13"></script>
+  <script src="/static/js/admin.js?v=mc1"></script>
 </body>
 </html>
