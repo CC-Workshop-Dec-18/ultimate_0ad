@@ -1,0 +1,23 @@
+[Unit]
+Description=Arena sync (GitHub + Linear pollers, outbound only)
+Documentation=file:ops/README.md
+PartOf=arena.target
+ConditionUser=!root
+# No inbound webhooks: library Wi-Fi, SPEC WS7. The poller retries when the network returns.
+
+[Service]
+Type=simple
+EnvironmentFile=-%h/.config/arena/arena-root.env
+EnvironmentFile=-%h/.config/arena/env
+ExecStart=%h/.config/arena/bin/run-sync.sh
+Restart=always
+RestartSec=5
+TimeoutStopSec=15
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=arena-sync
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=arena.target

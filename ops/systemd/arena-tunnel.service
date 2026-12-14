@@ -1,0 +1,22 @@
+[Unit]
+Description=Arena tunnel (dev: tailscale serve --bg 8000; Cloudflare is gated)
+Documentation=file:ops/README.md
+Documentation=file:ops/cloudflare/README.md
+PartOf=arena.target
+After=arena-web.service
+Wants=arena-web.service
+ConditionUser=!root
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=-%h/.config/arena/arena-root.env
+EnvironmentFile=-%h/.config/arena/env
+ExecStart=%h/.config/arena/bin/run-tunnel.sh
+ExecStop=%h/.config/arena/bin/run-tunnel.sh stop
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=arena-tunnel
+
+[Install]
+WantedBy=arena.target

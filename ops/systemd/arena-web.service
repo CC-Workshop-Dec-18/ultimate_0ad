@@ -1,0 +1,23 @@
+[Unit]
+Description=Arena web (FastAPI: team pages, spectator, API) on 127.0.0.1:8000
+Documentation=file:ops/README.md
+PartOf=arena.target
+ConditionUser=!root
+
+[Service]
+Type=simple
+EnvironmentFile=-%h/.config/arena/arena-root.env
+EnvironmentFile=-%h/.config/arena/env
+ExecStart=%h/.config/arena/bin/run-web.sh
+Restart=always
+RestartSec=2
+TimeoutStopSec=15
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=arena-web
+NoNewPrivileges=yes
+PrivateTmp=yes
+# Bind loopback only (wrappers / ARENA_WEB_CMD). Ingress is arena-tunnel.service.
+
+[Install]
+WantedBy=arena.target

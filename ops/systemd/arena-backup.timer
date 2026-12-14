@@ -1,0 +1,15 @@
+[Unit]
+Description=Every 5 minutes, backup arena.db during a match
+Documentation=file:ops/README.md
+PartOf=arena.target
+ConditionUser=!root
+
+[Timer]
+OnActiveSec=30s
+OnUnitActiveSec=5min
+AccuracySec=15s
+Persistent=false
+Unit=arena-backup.service
+
+[Install]
+WantedBy=arena.target

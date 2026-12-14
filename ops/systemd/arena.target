@@ -1,0 +1,10 @@
+[Unit]
+Description=Arena stack (web, sync, tunnel, match-time DB backups)
+Documentation=file:ops/README.md
+# Game and runner instances are started by ops/up.sh from ARENA_MATCHES.
+Wants=arena-web.service arena-sync.service arena-tunnel.service arena-backup.timer
+After=default.target
+
+[Install]
+# Not enabled for boot: the game needs a graphical session. Cold boot = log in, then ops/up.sh.
+WantedBy=default.target

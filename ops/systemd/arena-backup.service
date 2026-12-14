@@ -1,0 +1,18 @@
+[Unit]
+Description=Backup arena.db (SQLite WAL-safe) while a match is running
+Documentation=file:ops/README.md
+ConditionUser=!root
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+UMask=0077
+EnvironmentFile=-%h/.config/arena/arena-root.env
+EnvironmentFile=-%h/.config/arena/env
+ExecStart=%h/.config/arena/bin/backup-arena-db.sh
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=arena-backup
+PrivateTmp=yes
+NoNewPrivileges=yes

@@ -1,0 +1,26 @@
+[Unit]
+Description=Arena runner (match %i): step loop, bots, fog, DB, hot reload
+Documentation=file:ops/README.md
+PartOf=arena.target
+After=arena-game@%i.service
+Wants=arena-game@%i.service
+ConditionUser=!root
+
+[Service]
+Type=simple
+EnvironmentFile=-%h/.config/arena/arena-root.env
+EnvironmentFile=-%h/.config/arena/env
+ExecStart=%h/.config/arena/bin/run-runner.sh %i
+Restart=on-failure
+RestartSec=2
+StartLimitBurst=8
+StartLimitIntervalSec=60
+TimeoutStopSec=20
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=arena-runner-%i
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=arena.target
