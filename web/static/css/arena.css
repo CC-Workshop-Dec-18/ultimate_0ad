@@ -310,6 +310,32 @@ body.spectator .clock {
 }
 
 /* Admin */
+main.admin > div:first-child { overflow-y: auto; }
+.errbar {
+  background: #3a1616; border: 1px solid var(--bad); color: #ffd9d9; border-radius: 10px;
+  padding: 10px 12px; font-size: 13px; line-height: 1.45; word-break: break-word;
+}
+.rd-banner { margin: 4px 0 8px; color: var(--dim); font-size: 13px; min-height: 18px; }
+.rd-banner.go { color: var(--warn); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rd-teams { display: grid; gap: 6px; margin-bottom: 10px; }
+.rteam { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; background: #161618; border-radius: 8px; padding: 8px 10px; align-items: center; }
+.rteam small { color: var(--dim); grid-column: 1 / -1; word-break: break-word; }
+.chip { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); }
+.chip.passed { color: var(--ok); border-color: var(--ok); }
+.chip.failed { color: var(--bad); border-color: var(--bad); }
+.chip.building { color: var(--warn); border-color: var(--warn); }
+.chip.older, .chip.none { color: var(--dim); }
+.btnrow.big button { min-height: 44px; flex: 1 1 120px; }
+.cfg { margin-top: 10px; align-items: center; font-size: 13px; color: var(--dim); }
+.cfg label { display: flex; align-items: center; gap: 6px; }
+.cfg input[type=number] { width: 72px; }
+.cfg input[type=checkbox] { width: auto; }
+.rn-status { font-size: 13px; color: var(--dim); margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+.rn-status.bad { color: var(--bad); }
+.rd-log { list-style: none; margin: 0; padding: 0; max-height: 200px; overflow: auto; font-size: 12px; }
+.rd-log li { padding: 4px 0; border-bottom: 1px solid var(--line); word-break: break-word; }
+.rd-log li.bad { color: var(--bad); }
+.rd-log time { color: var(--dim); margin-right: 6px; }
 .btnrow { display: flex; flex-wrap: wrap; gap: 8px; }
 button, .btn {
   background: #161618; color: var(--ink); border: 1px solid var(--line);

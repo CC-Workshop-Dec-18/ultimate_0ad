@@ -21,6 +21,7 @@ from web.keys import RedactKeysFilter, lookup
 from web.deaths import sim_t
 from web.maps import map_name_of
 from web.qr import svg_response
+from web.round_director import CONTROL_ACTIONS, Reply, RoundDirector, RunnerClient
 from web.rejects import all_rejects, team_rejects, team_rejects_to_json
 from web.store import Store
 from web.submissions import (
@@ -51,6 +52,20 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
     tasks: list[asyncio.Task[Any]] = []
     fake: FakePublisher | None = None
 
+    async def round_loop() -> None:
+        while not stop.is_set():
+            try:
+                before = director.state
+                await asyncio.to_thread(director.tick)
+                if director.state != before and store.full is not None:
+                    await store.broadcast()
+            except Exception:
+                log.exception("round tick failed")
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=1.0)
+            except TimeoutError:
+                pass
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         nonlocal fake
@@ -70,6 +85,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
                     except TimeoutError:
                         log.warning("fake publisher did not bind in time")
             tasks.append(asyncio.create_task(ingest_loop(store, settings, stop=stop), name="ingest"))
+            tasks.append(asyncio.create_task(round_loop(), name="round-loop"))
         yield
         stop.set()
         if fake:
@@ -83,6 +99,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
                 pass
 
     vault = SubmitVault(settings.league_dir)
+    director = RoundDirector(settings, vault, store, RunnerClient(settings.runner_admin))
     attempts: dict[str, tuple[float, ...]] = {}
     policy = settings.submit_policy
 
@@ -90,6 +107,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
     app.state.store = store
     app.state.settings = settings
     app.state.vault = vault
+    app.state.director = director
     logging.getLogger("uvicorn.access").addFilter(RedactKeysFilter())
     logging.getLogger("arena.web").addFilter(RedactKeysFilter())
 
@@ -235,35 +253,70 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
             await store.broadcast()
         return {"ok": True, "stub": True}
 
+    def sync_control(payload: dict[str, Any]) -> None:
+        c = store.control
+        if "paused" in payload:
+            c.paused = bool(payload["paused"])
+        if "speed" in payload:
+            try:
+                c.speed = float(payload["speed"])
+            except (TypeError, ValueError):
+                pass
+        if payload.get("phase") == "ended":
+            c.status = "ended"
+        elif "phase" in payload:
+            c.status = "paused" if c.paused else "running"
+
+    async def after_admin(reply: Reply | None = None) -> None:
+        if reply is not None and reply.payload and not reply.stub:
+            sync_control(reply.payload)
+        if store.full is not None:
+            store.apply_snap(store.full)
+            await store.broadcast()
+
+    def failure(action: str, reply: Reply, text: str) -> JSONResponse:
+        return JSONResponse({"ok": False, "action": action, "error": text, "runner_status": reply.status}, status_code=502)
+
+    def stub_apply(action: str, speed: float | None) -> None:
+        c = store.control
+        if action == "pause":
+            c.paused, c.status = True, "paused"
+        elif action in ("resume", "restart", "next"):
+            c.paused, c.status = False, "running"
+        elif action == "end":
+            c.paused, c.status = True, "ended"
+        elif speed is not None:
+            c.speed = speed
+
     @app.post("/api/admin/action/{action}")
     async def admin_action(action: str, key: str = Query("")):
         await admin_rec(key)
         t = float((store.full or {}).get("t") or 0)
         c = store.control
-        text = None
-        if action == "pause":
-            c.paused = True
-            c.status = "paused"
-            text = "match paused (stub)"
-        elif action == "resume":
-            c.paused = False
-            c.status = "running"
-            text = "match resumed (stub)"
-        elif action == "end":
-            c.status = "ended"
-            c.paused = True
-            text = "match ended (stub)"
-        elif action == "restart":
-            c.status = "running"
-            c.paused = False
-            text = "match restart queued (stub)"
-        elif action.startswith("speed-"):
-            try:
-                c.speed = float(action.split("-", 1)[1].replace("x", ""))
-            except ValueError as exc:
-                raise HTTPException(400, "bad speed") from exc
-            text = f"speed {c.speed}x (stub)"
-        elif action.startswith("bench-"):
+        if action in CONTROL_ACTIONS or action.startswith("speed-"):
+            speed_val: float | None = None
+            if action.startswith("speed-"):
+                arg = action.split("-", 1)[1].replace("x", "")
+                if arg in ("up", "down"):
+                    body, label = {"step": arg}, f"speed {arg}"
+                else:
+                    try:
+                        speed_val = float(arg)
+                    except ValueError as exc:
+                        raise HTTPException(400, "bad speed") from exc
+                    body, label = {"speed": speed_val}, f"speed {speed_val:g}x"
+                reply = await asyncio.to_thread(director.speed, body, label)
+            else:
+                reply = await asyncio.to_thread(director.control, action)
+            if not reply.ok:
+                await after_admin()
+                return failure(action, reply, director.actions[0]["text"])
+            if reply.stub:
+                stub_apply(action, speed_val)
+            await after_admin(reply)
+            text = director.actions[0]["text"]
+            return {"ok": True, "action": action, "stub": reply.stub, "text": text, "runner": reply.payload}
+        if action.startswith("bench-"):
             pid = int(action.split("-", 1)[1])
             c.benched.add(pid)
             text = f"benched player {pid} (stub)"
@@ -276,11 +329,55 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
             text = f"swap player {pid} to starter bot (stub)"
         else:
             raise HTTPException(404, "unknown action")
-        c.note("admin", text, t)
-        if store.full is not None:
-            store.apply_snap(store.full)
-            await store.broadcast()
+        director.log_action(action, True, text)
+        await after_admin()
         return {"ok": True, "action": action, "stub": True, "text": text}
+
+    @app.get("/api/admin/round")
+    async def admin_round(key: str = Query("")):
+        await admin_rec(key)
+        out = await asyncio.to_thread(director.to_json)
+        runner = out.get("runner") or {}
+        if runner.get("ok", True) and not runner.get("stub") and "phase" in runner:
+            sync_control(runner)
+        return out
+
+    @app.post("/api/admin/round/start")
+    async def admin_round_start(key: str = Query("")):
+        await admin_rec(key)
+        reply = await asyncio.to_thread(director.start_round, "admin")
+        await after_admin(reply if reply.ok else None)
+        if not reply.ok:
+            return failure("start", reply, director.actions[0]["text"])
+        return {"ok": True, "action": "start", "stub": reply.stub, "text": director.actions[0]["text"]}
+
+    @app.post("/api/admin/round/cancel")
+    async def admin_round_cancel(key: str = Query("")):
+        await admin_rec(key)
+        had = await asyncio.to_thread(director.cancel_countdown)
+        await after_admin()
+        return {"ok": True, "action": "cancel", "cancelled": had, "text": director.actions[0]["text"]}
+
+    @app.post("/api/admin/round/open")
+    async def admin_round_open(key: str = Query("")):
+        await admin_rec(key)
+        await asyncio.to_thread(director.open_next)
+        await after_admin()
+        return {"ok": True, "action": "open", "text": director.actions[0]["text"]}
+
+    @app.post("/api/admin/round/config")
+    async def admin_round_config(
+        key: str = Query(""),
+        auto_start: bool | None = Query(None),
+        countdown_s: float | None = Query(None),
+        auto_next_s: float | None = Query(None),
+    ):
+        await admin_rec(key)
+        reply = await asyncio.to_thread(director.configure, auto_start=auto_start, countdown_s=countdown_s, auto_next_s=auto_next_s)
+        await after_admin()
+        if not reply.ok:
+            return failure("config", reply, director.actions[0]["text"])
+        return {"ok": True, "action": "config", "text": director.actions[0]["text"]}
 
     async def post_submission_event(rec, row: Submission) -> None:
         if rec.player is None:
@@ -303,6 +400,14 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
         rec = lookup(settings, (x_team_key or "").strip())
         if rec is None or rec.role != "team":
             return JSONResponse({"error": "team key required in X-Team-Key"}, status_code=403)
+        if director.locked:
+            return JSONResponse(
+                {
+                    "id": None, "hash": None, "status": "rejected",
+                    "errors": [f"round {director.state.round_no} is live and bots are pinned; uploads reopen when the admin opens the next round"],
+                },
+                status_code=423,
+            )
         decision = rate_decision(attempts.get(rec.slug, ()), time.monotonic(), policy)
         if not decision.allowed:
             retry = max(1, int(decision.retry_after + 0.999))
@@ -335,8 +440,12 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
             row = vault.record_oversize(rec.slug, len(raw), (f"zip too large (cap {policy.max_zip_bytes} bytes)",))
             await post_submission_event(rec, row)
             return JSONResponse(_submit_json(row), status_code=413)
-        verdict = validate_bot_zip(raw, policy)
-        row = await asyncio.to_thread(vault.record, rec.slug, raw, verdict)
+        director.mark_building(rec.slug, True)
+        try:
+            verdict = validate_bot_zip(raw, policy)
+            row = await asyncio.to_thread(vault.record, rec.slug, raw, verdict)
+        finally:
+            director.mark_building(rec.slug, False)
         await post_submission_event(rec, row)
         return JSONResponse(_submit_json(row), status_code=200 if row.status == "accepted" else 422)
 
