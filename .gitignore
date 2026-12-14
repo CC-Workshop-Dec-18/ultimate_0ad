@@ -18,3 +18,4 @@ timeline.json
 venv/
 # Runner bot trees (zip upload and setup.py pull) plus SHA pins.
 /league/
+league/

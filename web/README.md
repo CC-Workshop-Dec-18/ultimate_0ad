@@ -39,6 +39,12 @@ python3 -m pytest web/tests -q    # filter + API tests, no 0 A.D. required
 Env: `ARENA_WEB_HOST`, `ARENA_WEB_PORT`, `ARENA_RUNNER_WS` (default
 `ws://127.0.0.1:8100`), `ARENA_FAKE=auto|always|never`, `ARENA_KEYS_FILE`.
 
+## Bot upload
+
+`POST /api/submit` (zip in multipart field `bot`, team key in `X-Team-Key`) and `GET /api/submissions`.
+Rules, response shape and the one-line curl are in [factions/README.md](../factions/README.md).
+Code: `web/submissions.py` (pure validation and rate limit), `web/submit_store.py` (disk). Set `ARENA_LEAGUE_DIR` to move `league/`.
+
 ## Runner protocol (8100)
 
 JSON text frames. A full snap looks like:

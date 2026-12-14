@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -21,11 +22,25 @@ from web.maps import map_name_of
 from web.qr import svg_response
 from web.rejects import all_rejects, team_rejects, team_rejects_to_json
 from web.store import Store
+from web.submissions import (
+    Submission,
+    accept_text,
+    rate_decision,
+    reject_text,
+    submission_to_json,
+    validate_bot_zip,
+    visible_submissions,
+)
+from web.submit_store import SubmitVault
 
 log = logging.getLogger("arena.web")
 WEB_DIR = Path(__file__).resolve().parent
 STATIC = WEB_DIR / "static"
 TEMPLATES = WEB_DIR / "templates"
+
+
+def _submit_json(row: Submission) -> dict[str, Any]:
+    return {"id": row.id, "hash": row.hash or None, "status": row.status, "errors": list(row.errors), "files": list(row.files)}
 
 
 def create_app(settings: Settings | None = None, *, ingest: bool = True) -> FastAPI:
@@ -66,9 +81,14 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
             except (asyncio.CancelledError, Exception):
                 pass
 
+    vault = SubmitVault(settings.league_dir)
+    attempts: dict[str, tuple[float, ...]] = {}
+    policy = settings.submit_policy
+
     app = FastAPI(title="Arena web", lifespan=lifespan)
     app.state.store = store
     app.state.settings = settings
+    app.state.vault = vault
     logging.getLogger("uvicorn.access").addFilter(RedactKeysFilter())
     logging.getLogger("arena.web").addFilter(RedactKeysFilter())
 
@@ -259,6 +279,79 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
             store.apply_snap(store.full)
             await store.broadcast()
         return {"ok": True, "action": action, "stub": True, "text": text}
+
+    async def post_submission_event(rec, row: Submission) -> None:
+        if rec.player is None:
+            return
+        t = float((store.full or {}).get("t") or 0)
+        if row.status == "accepted":
+            event = {"kind": "github", "text": accept_text(row), "t": t}
+        else:
+            event = {"kind": "reject", "source": "bot", "error": reject_text(row), "sha": row.hash[:12] or None, "t": t}
+        if store.full is None:
+            return
+        store.apply_event({**event, "player": rec.player, "team": rec.slug})
+        await store.broadcast()
+
+    def submit_key(header_key: str | None, query_key: str):
+        return lookup(settings, (header_key or query_key or "").strip())
+
+    @app.post("/api/submit")
+    async def api_submit(request: Request, x_team_key: str | None = Header(None)):
+        rec = lookup(settings, (x_team_key or "").strip())
+        if rec is None or rec.role != "team":
+            return JSONResponse({"error": "team key required in X-Team-Key"}, status_code=403)
+        decision = rate_decision(attempts.get(rec.slug, ()), time.monotonic(), policy)
+        if not decision.allowed:
+            retry = max(1, int(decision.retry_after + 0.999))
+            return JSONResponse(
+                {"id": None, "hash": None, "status": "rejected", "errors": [f"rate limit: try again in {retry}s"]},
+                status_code=429,
+                headers={"Retry-After": str(retry)},
+            )
+        attempts[rec.slug] = decision.history
+        declared = request.headers.get("content-length")
+        if declared and declared.isdigit() and int(declared) > policy.max_zip_bytes + 64 * 1024:
+            row = vault.record_oversize(rec.slug, int(declared), (f"upload too large (cap {policy.max_zip_bytes} bytes)",))
+            await post_submission_event(rec, row)
+            return JSONResponse(_submit_json(row), status_code=413)
+        try:
+            form = await request.form(max_files=1, max_fields=4)
+        except Exception:
+            return JSONResponse(
+                {"id": None, "hash": None, "status": "rejected", "errors": ['send multipart form field "bot" with a .zip']},
+                status_code=400,
+            )
+        upload = form.get("bot")
+        if upload is None or not hasattr(upload, "read"):
+            return JSONResponse(
+                {"id": None, "hash": None, "status": "rejected", "errors": ['missing multipart file field "bot"']},
+                status_code=400,
+            )
+        raw = await upload.read(policy.max_zip_bytes + 1)
+        if len(raw) > policy.max_zip_bytes:
+            row = vault.record_oversize(rec.slug, len(raw), (f"zip too large (cap {policy.max_zip_bytes} bytes)",))
+            await post_submission_event(rec, row)
+            return JSONResponse(_submit_json(row), status_code=413)
+        verdict = validate_bot_zip(raw, policy)
+        row = await asyncio.to_thread(vault.record, rec.slug, raw, verdict)
+        await post_submission_event(rec, row)
+        return JSONResponse(_submit_json(row), status_code=200 if row.status == "accepted" else 422)
+
+    @app.get("/api/submissions")
+    async def api_submissions(
+        key: str = Query(""),
+        team: str | None = Query(None),
+        x_team_key: str | None = Header(None),
+    ):
+        rec = submit_key(x_team_key, key)
+        if rec is None:
+            return JSONResponse({"error": "unknown key"}, status_code=403)
+        rows = visible_submissions(vault.rows(), role=rec.role, slug=rec.slug, team=team)
+        return {
+            "scope": "own" if rec.role == "team" else "all",
+            "submissions": [submission_to_json(r) for r in rows],
+        }
 
     @app.websocket("/ws")
     async def ws(w: WebSocket, key: str = ""):
