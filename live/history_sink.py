@@ -66,7 +66,11 @@ class HistorySink:
         if self._conn is None:
             from arena import db as arena_db
 
-            conn = arena_db.connect(self.path, check_same_thread=False)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            conn = sqlite3.connect(str(self.path), timeout=30, check_same_thread=False)
+            conn.row_factory = sqlite3.Row
+            for pragma in ("journal_mode=WAL", "foreign_keys=ON", "busy_timeout=5000", "synchronous=NORMAL"):
+                conn.execute(f"PRAGMA {pragma}")
             arena_db.migrate(conn)
             self._conn = conn
         return self._conn
