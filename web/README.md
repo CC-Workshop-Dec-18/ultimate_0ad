@@ -85,3 +85,16 @@ only subscribes.
 `web/screenshots/team.png` and `team-mobile.png` (legend, Food/Wood/Stone/Metal, army counts),
 `spectator.png` and `spectator-mobile.png` (every team’s resources and force),
 `team-rejected.png`, `admin.png`.
+
+## Rounds and match control
+
+The admin page has a **round panel** (per team: no upload, building, test passed, test failed, last update) fed by `/api/submit` rows.
+When every team in `ARENA_ROUND_TEAMS` (default: the snapshot's teams) has a passing bot for the open round, a countdown
+(`ARENA_ROUND_COUNTDOWN`, default 15 s) starts. **Cancel countdown** holds until a team uploads a different passing bot. **Start now** pins each team's
+newest accepted bot (or the starter bot), locks uploads (HTTP 423), writes `league/rounds/<N>/pins.json`, and calls the live runner admin
+(`ARENA_RUNNER_ADMIN`, e.g. `http://127.0.0.1:8200`, see `live/` on PR #20). Auto-next after a win is `ARENA_AUTO_NEXT` (default 10 s), set on the runner.
+**Open next round** unlocks uploads. Without `ARENA_RUNNER_ADMIN` the buttons are stubs and the page says so.
+
+Every action goes to the feed and the `arena.admin` log; a failed runner call shows a red banner with the error and the one-line CLI fallback.
+Admin key only: `POST /api/admin/action/{pause,resume,restart,next,end,speed-N|up|down}`, `GET /api/admin/round`,
+`POST /api/admin/round/{start,cancel,open,config}`.
