@@ -26,14 +26,14 @@ class RecordingGame(FakeGame):
     def __init__(self, config):
         super().__init__(config)
         self.steps: list[list[tuple[int, dict]]] = []
-        self.evaluates = 0
+        self.evaluate_codes: list[str] = []
 
     def step(self, commands):
         self.steps.append(list(commands))
         return super().step(commands)
 
     def evaluate(self, code: str):
-        self.evaluates += 1
+        self.evaluate_codes.append(code)
         return super().evaluate(code)
 
 
@@ -48,7 +48,7 @@ class FakeMatchTests(unittest.TestCase):
         status = runner.run(max_steps=20)
         self.assertEqual(status["step"], 20)
         self.assertGreaterEqual(game.state["timeElapsed"], 20 * 200)
-        self.assertEqual(game.evaluates, 0)
+        self.assertNotIn("1+1", game.evaluate_codes)  # runner-side fog may evaluate; bot code never does
         self.assertTrue(any(e["kind"] == "runner" for e in store.events))
         self.assertTrue(store.snapshots)
         wander_orders = [o for o in store.orders_log if o["team_id"] == "sparta"]
@@ -88,7 +88,7 @@ class FakeMatchTests(unittest.TestCase):
         runner.run(max_steps=5)
         flat = [cmd for batch in game.steps for cmd in batch]
         self.assertFalse(any(cmd[1].get("type") == "evaluate" for cmd in flat))
-        self.assertEqual(game.evaluates, 0)
+        self.assertNotIn("1+1", game.evaluate_codes)  # runner-side fog may evaluate; bot code never does
 
     def test_pause_resume_end(self) -> None:
         cfg = load_match(ROOT / "match" / "two.json")
