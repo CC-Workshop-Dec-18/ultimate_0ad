@@ -1,0 +1,11 @@
+[
+  {"t_game": 0.0, "t_wall": "2026-12-18T02:00:00Z", "team": null, "kind": "runner", "text": "match A started", "data": {"saveReplay": true}},
+  {"t_game": 0.0, "t_wall": "2026-12-18T02:00:00Z", "team": "rome", "kind": "bot", "text": "rome: starter_rush loaded", "data": {"sha": "aaa111"}},
+  {"t_game": 0.0, "t_wall": "2026-12-18T02:00:00Z", "team": "cart", "kind": "bot", "text": "cart: starter_turtle loaded", "data": {"sha": "bbb222"}},
+  {"t_game": 10.0, "t_wall": "2026-12-18T02:00:10Z", "team": "rome", "kind": "game", "text": "lost 4 swordsmen near (380, 410)", "data": {"lost": 4}},
+  {"t_game": 10.0, "t_wall": "2026-12-18T02:00:10Z", "team": "rome", "kind": "diplomacy", "text": "rome declared enemy on cart", "data": {"player_id": 2, "stance": "enemy"}},
+  {"t_game": 20.0, "t_wall": "2026-12-18T02:00:20Z", "team": "cart", "kind": "game", "text": "cart capital destroyed", "data": {"building": "civic_centre"}},
+  {"t_game": 20.0, "t_wall": "2026-12-18T02:00:20Z", "team": null, "kind": "admin", "text": "match ended", "data": {"winner_team": "rome"}},
+  {"t_game": 8.0, "t_wall": "2026-12-18T02:00:08Z", "team": "rome", "kind": "github", "text": "PR 12 merged", "data": {"number": 12}},
+  {"t_game": 9.0, "t_wall": "2026-12-18T02:00:09Z", "team": "rome", "kind": "linear", "text": "ARENA-7 in progress", "data": {"identifier": "ARENA-7"}}
+]
