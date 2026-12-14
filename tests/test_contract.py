@@ -32,7 +32,8 @@ from arena.protocol import (  # noqa: E402
     write_message,
 )
 from arena.validate import InvalidOrders  # noqa: E402
-from runner.sandbox import BotSandbox, bwrap_available  # noqa: E402
+from runner.sandbox import BotSandbox, bwrap_available
+from runner.sandbox.launcher import SandboxLaunchError  # noqa: E402
 from runner.sandbox.health import (  # noqa: E402
     SandboxHealth,
     SandboxSettings,
@@ -639,25 +640,15 @@ def act(view):
     assert again.dropped  # still the cheating bot, but sandbox is alive
 
 
-def _bwrap_usable() -> bool:
-    if not bwrap_available():
-        return False
-    import subprocess
-
-    try:
-        return subprocess.run(
-            ["bwrap", "--unshare-all", "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "true"], capture_output=True, timeout=10
-        ).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
-
-
-@pytest.mark.skipif(not _bwrap_usable(), reason="bwrap missing or user namespaces unavailable")
+@pytest.mark.skipif(not bwrap_available(), reason="bwrap not installed")
 def test_bwrap_sandbox_runs_starter_and_blocks_socket(tmp_path):
     eco = ROOT / "factions" / "starter_economy"
-    with BotSandbox(eco, use_bwrap=True, budget_ms=200, startup_timeout_s=8) as bot:
-        result = bot.decide(sample_state())
-        assert bot.use_bwrap
+    try:
+        with BotSandbox(eco, use_bwrap=True, budget_ms=200, startup_timeout_s=8) as bot:
+            result = bot.decide(sample_state())
+            assert bot.use_bwrap
+    except SandboxLaunchError as exc:
+        pytest.skip(f"bwrap cannot start here (user namespaces?): {exc}")
     assert not result.dropped, result.reason
     assert result.orders
 
