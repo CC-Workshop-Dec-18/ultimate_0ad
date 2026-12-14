@@ -169,8 +169,8 @@ class SnapshotRetroTests(unittest.TestCase):
 
     def test_retro_copies_into_factions(self) -> None:
         pins = (lg.TeamPin("rome", "mjveilleux/arena-team-rome", "abc123"),)
-        copies = lg.retro_copies(pins, Path("league/teams"), Path("factions"))
-        self.assertEqual(copies[0].src, "league/teams/rome")
+        copies = lg.retro_copies(pins, Path("league/active"), Path("factions"))
+        self.assertEqual(copies[0].src, "league/active/rome")
         self.assertEqual(copies[0].dest, "factions/rome")
         self.assertEqual(copies[0].sha, "abc123")
 
@@ -250,7 +250,7 @@ class PullRetroIoTests(unittest.TestCase):
     def test_pull_records_sha_and_retro_copies_tree(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            teams_dir = root / "league" / "teams"
+            active_dir = root / "league" / "active"
             snap_path = root / "league" / "snapshots.json"
             factions = root / "factions"
             git = MagicMock()
@@ -266,22 +266,24 @@ class PullRetroIoTests(unittest.TestCase):
             pins = setup_mod.perform_pull(
                 roster(),
                 git,
-                teams_dir,
+                active_dir,
                 snap_path,
                 ref="main",
             )
             self.assertEqual(pins[0].sha, "abc123deadbeef")
+            self.assertTrue((active_dir / "rome" / "strategy.py").is_file())
+            self.assertFalse((active_dir / "rome" / ".git").exists())
             payload = json.loads(snap_path.read_text())
             self.assertEqual(payload["teams"]["rome"]["sha"], "abc123deadbeef")
 
-            copies = setup_mod.perform_retro(pins, teams_dir, factions)
+            copies = setup_mod.perform_retro(pins, active_dir, factions)
             rome = factions / "rome" / "strategy.py"
             self.assertTrue(rome.is_file())
             self.assertFalse((factions / "rome" / ".git").exists())
             self.assertEqual(copies[0].dest, str(factions / "rome"))
 
             # Idempotent retro: run twice, still one strategy.py and no .git.
-            setup_mod.perform_retro(pins, teams_dir, factions)
+            setup_mod.perform_retro(pins, active_dir, factions)
             self.assertTrue(rome.is_file())
             self.assertFalse((factions / "rome" / ".git").exists())
 

@@ -2,8 +2,10 @@
 
 Real-time 0 A.D. war fought by bots. See the build spec in the project store.
 
-## Team bots: one private repo per team
+## How team bots get to the runner
 
-Mason approved **Option B**. Each team has a private `arena-team-<slug>` (7 attendees + `mason`). Members get push on their repo only and edit in [github.dev](https://github.dev) (open the repo, press `.`). Attendees have no access to this platform repo. At the retro, `python3 ops/repos/setup.py retro` copies each bot into `factions/<slug>/`.
+The **main workshop path** is a keyed zip upload (WS9) into `league/active/<team>/`.
 
-Details, tokens, and what Mason runs the day before: **[ops/repos/README.md](ops/repos/README.md)**.
+**Optional:** a private `arena-team-<slug>` per team (`ops/repos/setup.py`). Members push to their own repo; `setup.py pull` drops the same files into `league/active/<team>/` so the runner has one source. Attendees have no access to this platform repo. At the retro, `setup.py retro` copies `league/active/<team>/` into `factions/<slug>/`.
+
+Details: **[ops/repos/README.md](ops/repos/README.md)**.

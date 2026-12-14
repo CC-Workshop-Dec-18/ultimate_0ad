@@ -1,9 +1,9 @@
-# Team-repo layout for Arena (SPEC 5.1 / WS8).
+# Optional private per-team repos (SPEC 5.1 / WS8).
 #
-# Mason approved one private repo per team. Attendees never see each
-# other's code. The shared-repo / fork+PR approach is rejected.
-#
-# mode is kept as a flag; do not flip it in a drive-by PR.
+# Main workshop path: keyed zip upload into league/active/<team>/ (WS9).
+# This flag is for the optional GitHub repos: members push to
+# arena-team-<slug>, then `setup.py pull` writes the same layout.
+# Shared-repo / fork+PR is rejected. Do not flip this in a drive-by PR.
 
 mode = "private_team_repos" # private_team_repos | monorepo
 
@@ -15,9 +15,8 @@ arena_repo = "ultimate_0ad"
 template_repo = "arena-team-template"
 team_repo_prefix = "arena-team-"
 
-# Workshop: members push directly to main of their own private repo.
-# Do not apply a ruleset or auto-merge. Private personal repos also
-# need GitHub Pro for rulesets; we do not need them here.
+# Optional team repos: members push directly to main.
+# Do not apply a ruleset or auto-merge.
 skip_rulesets = true
 
 [ruleset]

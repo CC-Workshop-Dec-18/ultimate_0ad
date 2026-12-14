@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Private per-team GitHub repos for the workshop (SPEC 5.1 / WS8).
+"""Optional private per-team GitHub repos (SPEC 5.1 / WS8).
 
-Mason approved one private repo per team. Members get push on their repo only
-and commit straight to main (no rulesets, no auto-merge, no fork+PR).
+The main workshop path is a keyed zip upload into league/active/<team>/
+(WS9). This script is optional: create/invite those repos, pull their main
+into the same league/active/<team>/ layout, then retro-import.
 
 Default is dry-run. Never put tokens on argv or in files; read GITHUB_TOKEN
 or GH_TOKEN from the environment.
@@ -10,7 +11,7 @@ or GH_TOKEN from the environment.
   python3 ops/repos/setup.py                  # dry-run create plan
   python3 ops/repos/setup.py create           # same
   python3 ops/repos/setup.py create --apply   # Mason, after roster is filled
-  python3 ops/repos/setup.py pull             # read-token: snapshot each main
+  python3 ops/repos/setup.py pull             # into league/active/<team>/
   python3 ops/repos/setup.py retro            # copy pins into factions/<slug>/
 """
 
@@ -37,7 +38,7 @@ import league as lg  # noqa: E402
 
 API = "https://api.github.com"
 DEFAULT_ROSTER = OPS / "roster.yaml"
-DEFAULT_TEAMS_DIR = ROOT / "league" / "teams"
+DEFAULT_ACTIVE_DIR = ROOT / "league" / "active"
 DEFAULT_SNAPSHOTS = ROOT / "league" / "snapshots.json"
 TEMPLATE_PATCH = {
     "private": True,
@@ -162,12 +163,15 @@ def _perform_action(
     raise SystemExit(f"unknown action {action.kind}")
 
 
-def perform_pull(roster: lg.Roster, git, teams_dir: Path, snapshots_path: Path, *, ref: str = "main") -> tuple[lg.TeamPin, ...]:
+def perform_pull(roster: lg.Roster, git, active_dir: Path, snapshots_path: Path, *, ref: str = "main") -> tuple[lg.TeamPin, ...]:
     pins: list[lg.TeamPin] = []
     for team in roster.teams:
-        dest = lg.pull_dest(teams_dir, team.slug)
+        dest = lg.active_dest(active_dir, team.slug)
         url = lg.clone_url(roster.owner, roster.repo_name(team.slug))
         sha = git.sync(url, dest, ref, None)
+        git_dir = dest / ".git"
+        if git_dir.exists():
+            shutil.rmtree(git_dir)
         pins.append(
             lg.TeamPin(
                 slug=team.slug,
@@ -187,16 +191,17 @@ def perform_pull(roster: lg.Roster, git, teams_dir: Path, snapshots_path: Path, 
 
 def perform_retro(
     pins: tuple[lg.TeamPin, ...],
-    teams_dir: Path,
+    active_dir: Path,
     factions_dir: Path,
 ) -> tuple[lg.RetroCopy, ...]:
-    copies = lg.retro_copies(pins, teams_dir, factions_dir)
+    copies = lg.retro_copies(pins, active_dir, factions_dir)
     for copy in copies:
         src = Path(copy.src)
         dest = Path(copy.dest)
         if not src.is_dir():
             raise SystemExit(
-                f"missing pulled tree {src}; run: python3 ops/repos/setup.py pull"
+                f"missing {src}; run: python3 ops/repos/setup.py pull "
+                "(or use the zip upload into league/active/<team>/)"
             )
         if dest.exists():
             shutil.rmtree(dest)
@@ -458,7 +463,7 @@ def _cmd_pull(args: argparse.Namespace) -> int:
     pins = perform_pull(
         roster,
         GitSync(token),
-        Path(args.teams_dir),
+        Path(args.active_dir),
         Path(args.snapshots),
         ref=args.ref,
     )
@@ -474,7 +479,7 @@ def _cmd_retro(args: argparse.Namespace) -> int:
         raise SystemExit(f"missing {snap}; run: python3 ops/repos/setup.py pull")
     payload = json.loads(snap.read_text(encoding="utf-8"))
     pins = lg.pins_from_snapshots(payload)
-    copies = perform_retro(pins, Path(args.teams_dir), Path(args.factions_dir))
+    copies = perform_retro(pins, Path(args.active_dir), Path(args.factions_dir))
     for copy in copies:
         print(f"  {copy.slug:8} {copy.sha}  -> {copy.dest}")
     print(f"retro copied {len(copies)} teams into {args.factions_dir}")
@@ -498,13 +503,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     create.add_argument("--dry-run", action="store_true", help="print plan, no API (default)")
 
-    pull = sub.add_parser("pull", help="fetch each team's main into league/teams/<slug>/")
-    pull.add_argument("--teams-dir", default=str(DEFAULT_TEAMS_DIR))
+    pull = sub.add_parser(
+        "pull", help="fetch each team's main into league/active/<team>/"
+    )
+    pull.add_argument("--active-dir", default=str(DEFAULT_ACTIVE_DIR))
     pull.add_argument("--snapshots", default=str(DEFAULT_SNAPSHOTS))
     pull.add_argument("--ref", default="main")
 
-    retro = sub.add_parser("retro", help="copy pulled trees into factions/<slug>/")
-    retro.add_argument("--teams-dir", default=str(DEFAULT_TEAMS_DIR))
+    retro = sub.add_parser("retro", help="copy league/active/<team>/ into factions/<slug>/")
+    retro.add_argument("--active-dir", default=str(DEFAULT_ACTIVE_DIR))
     retro.add_argument("--snapshots", default=str(DEFAULT_SNAPSHOTS))
     retro.add_argument("--factions-dir", default=str(ROOT / "factions"))
 

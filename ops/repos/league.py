@@ -274,8 +274,9 @@ def plan_create(
     return tuple(actions)
 
 
-def pull_dest(teams_dir: Path, slug: str) -> Path:
-    return teams_dir / slug
+def active_dest(active_dir: Path, slug: str) -> Path:
+    """Same layout the keyed zip upload uses: league/active/<team>/."""
+    return active_dir / slug
 
 
 def snapshots_payload(pins: tuple[TeamPin, ...], pulled_at: str) -> dict:
@@ -304,7 +305,7 @@ def pins_from_snapshots(payload: dict) -> tuple[TeamPin, ...]:
 
 def retro_copies(
     pins: tuple[TeamPin, ...],
-    teams_dir: Path,
+    active_dir: Path,
     factions_dir: Path,
 ) -> tuple[RetroCopy, ...]:
     copies: list[RetroCopy] = []
@@ -313,7 +314,7 @@ def retro_copies(
             RetroCopy(
                 slug=pin.slug,
                 sha=pin.sha,
-                src=str(pull_dest(teams_dir, pin.slug)),
+                src=str(active_dest(active_dir, pin.slug)),
                 dest=str(factions_dir / pin.slug),
             )
         )

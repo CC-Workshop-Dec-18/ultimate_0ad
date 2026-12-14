@@ -1,2 +1,2 @@
-# Pulled team bots and SHA pins (local runner state, not secrets).
+# Runner bot trees (zip upload and setup.py pull) plus SHA pins.
 /league/
