@@ -289,13 +289,36 @@ def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedI
     return items[:80]
 
 
-def _map_public(full: dict[str, Any], scenery: bool) -> MapInfo:
+def team_scenery(full: dict[str, Any], player: int) -> list[dict[str, Any]]:
+    """Resource nodes this team has explored, as the runner already fogged them.
+
+    The runner publishes one list per team (`team_nodes`). The omniscient
+    `map.scenery` is never used for a team, so a snapshot without per-team
+    nodes shows a team no scenery rather than every node.
+    """
+    by_player = full.get("team_nodes") or {}
+    payload = by_player.get(str(player))
+    if payload is None:
+        payload = by_player.get(player)
+    rows = payload.get("rows") if isinstance(payload, dict) else payload
+    return [dict(r) for r in rows or [] if isinstance(r, dict)]
+
+
+def _map_public(
+    full: dict[str, Any],
+    scenery: bool,
+    scenery_rows: list[dict[str, Any]] | None = None,
+) -> MapInfo:
     m = full.get("map") if isinstance(full.get("map"), dict) else {}
     scenery_list = (m or {}).get("scenery") or full.get("scenery") or []
+    if scenery_rows is not None:
+        rows = scenery_rows
+    else:
+        rows = list(scenery_list) if scenery else []
     return MapInfo(
         size=float((m or {}).get("size") or full.get("mapSize") or 320),
         name=map_name_of(full) or str((m or {}).get("name") or ""),
-        scenery=list(scenery_list) if scenery else [],
+        scenery=rows,
     )
 
 
@@ -429,7 +452,7 @@ def team_state(full: dict[str, Any], player: int) -> TeamState:
         kills=_kills_for(full, player, me.team, str(me_t.get("name") or "")),
         bot=_bot(me_t),
         scoreboard=scoreboard,
-        map=_map_public(full, scenery=True),
+        map=_map_public(full, scenery=False, scenery_rows=team_scenery(full, player)),
         force=force_to_json(counted_force(me_t.get("units") or [], me_t.get("buildings") or [])),
         seen=force_to_json(seen_counts),
         fogged=fogged_n,
