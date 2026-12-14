@@ -43,7 +43,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import history_rows as hr  # noqa: E402
 import match_ctl as mc  # noqa: E402
-from history_sink import HistorySink  # noqa: E402
+from history_sink import HistorySink, default_db_path  # noqa: E402
 from live_admin import LiveController, start_admin  # noqa: E402
 
 WEB = HERE / "web" / "index.html"
@@ -355,7 +355,7 @@ def control_event(kind: str, text: str) -> None:
 
 CONTROL = LiveController(on_event=control_event)
 HISTORY = HistorySink(
-    os.environ.get("ARENA_DB"),
+    default_db_path(),
     on_error=lambda msg: record_error(0, "engine", msg, {"src": "history"}, (latest.get("snap") or {}).get("t") or 0),
     every_s=float(os.environ.get("ARENA_HISTORY_EVERY", "5")),
 )

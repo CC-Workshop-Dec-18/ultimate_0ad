@@ -213,6 +213,28 @@ class SinkTests(unittest.TestCase):
         self.assertEqual(self.errors, [])
         self.assertEqual(len(self.rows("SELECT 1 FROM events")), 1 + 40 + 20)
 
+    def test_default_db_is_repo_local_and_overridable(self) -> None:
+        import os
+
+        old = os.environ.pop("ARENA_DB", None)
+        try:
+            p = history_sink.default_db_path()
+            self.assertEqual(p.parts[-2:], ("data", "arena.db"))
+            self.assertNotIn("/tmp", str(p))
+            os.environ["ARENA_DB"] = ""
+            self.assertIsNone(history_sink.default_db_path())
+            os.environ["ARENA_DB"] = "/x/y.db"
+            self.assertEqual(str(history_sink.default_db_path()), "/x/y.db")
+        finally:
+            os.environ.pop("ARENA_DB", None)
+            if old is not None:
+                os.environ["ARENA_DB"] = old
+
+    def test_sink_creates_missing_data_dir(self) -> None:
+        sink = history_sink.HistorySink(Path(self.tmp.name) / "data" / "arena.db", self.errors.append)
+        self.assertTrue(sink.start_match("R1-M1", 1, map_name="m", map_size=1, seed=1, speed=1.0, teams=TEAMS, pins={}))
+        self.assertTrue((Path(self.tmp.name) / "data" / "arena.db").exists())
+
     def test_failure_logs_traceback(self) -> None:
         with self.assertLogs("arena.live.history", level="ERROR") as cm:
             self.sink._fail("event", ValueError("boom"))

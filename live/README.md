@@ -18,7 +18,7 @@ Tests: `python3 -m unittest tests.test_live_control -v`.
 
 ## History in arena.db
 
-Set `ARENA_DB=/path/arena.db` and put the arena package (PR #18, `cursor/history-core-b96b`) on `PYTHONPATH`.
+The runner writes `<repo>/data/arena.db` by default (created on first use, git-ignored). Set `ARENA_DB=/path/arena.db` to move it, or `ARENA_DB=` (empty) to turn history off. Put the arena package (PR #18, `cursor/history-core-b96b`) on `PYTHONPATH`.
 `history_sink.py` migrates the db (001 + 002), then per match writes `matches` (running, then ended with `winner_team`, `round`),
 `teams`, `bot_versions` (pinned sha, or `starter`), `stats` and team-scoped `snapshots` every `ARENA_HISTORY_EVERY` game-seconds (5),
 and `events`. After `status='ended'` is committed it calls `arena.history_db.record_match(conn, id, round_n=round)`.

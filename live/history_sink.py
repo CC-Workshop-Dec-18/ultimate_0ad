@@ -21,6 +21,16 @@ import history_rows as hr
 log = logging.getLogger("arena.live.history")
 
 
+def default_db_path() -> Path | None:
+    """Repo-local data/arena.db. ARENA_DB overrides it; ARENA_DB set to an empty string turns history off."""
+    import os
+
+    env = os.environ.get("ARENA_DB")
+    if env is not None:
+        return Path(env) if env else None
+    return Path(__file__).resolve().parent.parent / "data" / "arena.db"
+
+
 def _utc() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
