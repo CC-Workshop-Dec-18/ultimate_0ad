@@ -7,7 +7,7 @@ from pathlib import Path
 
 from arena.db import connect, migrate
 
-SLUG_PLAYER = {"alpha": 1, "bravo": 2, "charlie": 3, "delta": 4}
+SLUG_PLAYER = {"alpha": 1, "bravo": 2, "charlie": 3, "delta": 4, "rome": 5, "gaul": 6, "sparta": 7, "carthage": 8}
 
 
 def make_scratch(

@@ -12,6 +12,7 @@ from arena import export as arena_export
 from arena import history_db as arena_history
 from arena import ingest as arena_ingest
 from arena import public_db as arena_public
+from arena import tournament as arena_tournament
 from arena import replay as arena_replay
 
 
@@ -123,6 +124,34 @@ def cmd_public_build(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"public db {build.path} revision {build.revision}: {build.counts}")
+    return 0
+
+
+def cmd_tournament(args: argparse.Namespace) -> int:
+    conn = _db(args)
+    try:
+        arena_db.migrate(conn)
+        if args.tournament_cmd == "status":
+            t = arena_tournament.load(conn, args.id) if args.id else arena_tournament.current(conn)
+            print("no tournament" if t is None else json.dumps(
+                {"id": t.id, "name": t.name, "status": t.status,
+                 "rounds": [(r.n, r.status) for r in t.rounds]}))
+            return 0 if t else 1
+        settings = arena_tournament.TournamentSettings(
+            max_rounds=args.rounds, max_sim_seconds=args.max_sim_seconds, seeds_per_pair=args.seeds,
+        ) if args.tournament_cmd == "create" else None
+        try:
+            t = arena_tournament.apply(conn, args.tournament_cmd, args.id, name=getattr(args, "name", ""), settings=settings)
+        except arena_tournament.TransitionError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        arena_ingest.bump_public_revision(conn)
+        conn.commit()
+        if args.public:
+            arena_public.build_public_db(conn, args.public)
+    finally:
+        conn.close()
+    print(f"{t.id}: {t.status}, rounds {[(r.n, r.status) for r in t.rounds]}")
     return 0
 
 
@@ -272,6 +301,19 @@ def main(argv: list[str] | None = None) -> int:
     p_pb = pub_sub.add_parser("build", parents=[parent], help="rebuild arena_public.db")
     p_pb.add_argument("--out", default="data/arena_public.db")
     p_pb.set_defaults(func=cmd_public_build)
+
+    p_tn = sub.add_parser("tournament", help="create, start, advance and end a tournament")
+    tn_sub = p_tn.add_subparsers(dest="tournament_cmd", required=True)
+    for name in ("create", "start", "next", "end", "status"):
+        sp = tn_sub.add_parser(name, parents=[parent])
+        sp.add_argument("--id", default="" if name == "status" else None, required=name != "status")
+        sp.add_argument("--public", default=None, help="rebuild this arena_public.db afterwards")
+        if name == "create":
+            sp.add_argument("--name", default="")
+            sp.add_argument("--rounds", type=int, default=3)
+            sp.add_argument("--max-sim-seconds", type=int, default=800)
+            sp.add_argument("--seeds", type=int, default=2)
+        sp.set_defaults(func=cmd_tournament)
 
     p_hist = sub.add_parser("history", help="match history for retros")
     h_sub = p_hist.add_subparsers(dest="history_cmd", required=True)

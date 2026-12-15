@@ -25,6 +25,7 @@ from arena.standings import (
     StandingsSettings,
     compute_standings,
     games_from_records,
+    standings_history,
 )
 
 PUBLIC_TABLES = (
@@ -36,6 +37,8 @@ PUBLIC_TABLES = (
     "version_summary",
     "head_to_head",
     "leaderboard",
+    "leaderboard_history",
+    "tournament_rounds_public",
 )
 
 _DDL = {
@@ -74,6 +77,15 @@ _DDL = {
         "tournament_id TEXT, rank INTEGER, slug TEXT, name TEXT, version INTEGER, score REAL, "
         "wins INTEGER, losses INTEGER, draws INTEGER, games INTEGER, games_vs_each_min INTEGER, "
         "kill_diff_per_game REAL, provisional INTEGER, PRIMARY KEY (tournament_id, slug)"
+    ),
+    "leaderboard_history": (
+        "tournament_id TEXT, seq INTEGER, match_id TEXT, round INTEGER, ended_at TEXT, "
+        "slug TEXT, rank INTEGER, score REAL, provisional INTEGER, "
+        "PRIMARY KEY (tournament_id, seq, slug)"
+    ),
+    "tournament_rounds_public": (
+        "tournament_id TEXT, n INTEGER, status TEXT, opened_at TEXT, closed_at TEXT, "
+        "PRIMARY KEY (tournament_id, n)"
     ),
 }
 
@@ -165,7 +177,8 @@ def build_public_db(conn: sqlite3.Connection, out_path: str | Path) -> PublicBui
     versions = version_map(conn)
     settings = standings_settings(conn)
     records = tuple(r for r in history_db.load_ended_records(conn) if r.id in metas)
-    standings = compute_standings(games_from_records(records, metas, versions), settings)
+    games = games_from_records(records, metas, versions)
+    standings = compute_standings(games, settings)
     accepted = {
         (r["team_slug"], r["version_no"]): r["accepted_at"]
         for r in conn.execute("SELECT team_slug, version_no, accepted_at FROM strategy_versions")
@@ -239,6 +252,20 @@ def build_public_db(conn: sqlite3.Connection, out_path: str | Path) -> PublicBui
         )
         counts["head_to_head"] = _insert(out, "head_to_head", [astuple(h) for h in standings.head_to_head])
         counts["leaderboard"] = _insert(out, "leaderboard", [astuple(r) for r in standings.rows])
+        counts["leaderboard_history"] = _insert(
+            out, "leaderboard_history", [astuple(h) for h in standings_history(games, settings)]
+        )
+        counts["tournament_rounds_public"] = _insert(
+            out,
+            "tournament_rounds_public",
+            [
+                (r["tournament_id"], r["n"], r["status"], r["opened_at"], r["closed_at"])
+                for r in conn.execute(
+                    "SELECT tournament_id, n, status, opened_at, closed_at FROM tournament_rounds "
+                    "ORDER BY tournament_id, n"
+                )
+            ],
+        )
         out.commit()
     finally:
         out.close()
