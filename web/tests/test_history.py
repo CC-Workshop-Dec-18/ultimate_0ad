@@ -100,7 +100,8 @@ def test_briefing_is_own_team_only(hc, hs) -> None:
     assert hc.get(f"/api/history/briefing?key={spec}&team=sparta").json()["team"] == "sparta"
 
 
-def test_no_history_db_is_empty_not_error(settings) -> None:
+def test_no_history_db_is_empty_not_error(settings, tmp_path) -> None:
+    settings.history_db = str(tmp_path / "empty.db")
     app = create_app(settings, ingest=False)
     with TestClient(app) as c:
         k = key_of(settings, "team", "rome")

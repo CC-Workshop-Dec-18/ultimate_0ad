@@ -86,7 +86,9 @@ def export_parquet(
     """Write one Parquet file per table using DuckDB COPY."""
     out_dir.mkdir(parents=True, exist_ok=True)
     con = _duckdb_connect()
-    con.execute("ATTACH ? AS arena (TYPE SQLITE)", [str(db_path)])
+    # DuckDB >= 1.5 no longer accepts a `?` parameter for the ATTACH path, so
+    # inline an escaped literal (older DuckDB accepts this form too).
+    con.execute(f"ATTACH '{_sql_literal(str(db_path))}' AS arena (TYPE SQLITE)")
     written: dict[str, Path] = {}
     for table in SCHEMA_TABLES:
         dest = out_dir / f"{table}.parquet"
@@ -105,3 +107,7 @@ def export_parquet(
 
 def _safe_ident(value: str) -> bool:
     return bool(value) and all(ch.isalnum() or ch in "-_." for ch in value)
+
+
+def _sql_literal(value: str) -> str:
+    return value.replace("'", "''")
