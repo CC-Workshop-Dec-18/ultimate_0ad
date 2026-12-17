@@ -139,12 +139,16 @@ def has_room_to_train(view: View) -> bool:
 
 
 def choose_gather_target(view: View, kind: str, home: Any) -> Any:
-    """Nearest explored node of this kind; older views only list nearby piles."""
-    node = view.nearest(kind, home)
-    if node is not None:
-        return node
-    piles = view.resources_near(kind, home, 180)
-    return piles[0] if piles else None
+    """Nearest explored node of this kind. Workers can't hunt ("game" is for cavalry),
+    so for food try berries first, then any food."""
+    for candidate in (("berry", "food") if kind == "food" else (kind,)):
+        node = view.nearest(candidate, home)
+        if node is not None:
+            return node
+        piles = view.resources_near(candidate, home, 180)
+        if piles:
+            return piles[0]
+    return None
 
 
 def split_between(workers: list[Entity], targets: list[Any]) -> list[tuple[Any, list[Entity]]]:

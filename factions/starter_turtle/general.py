@@ -94,6 +94,7 @@ def tower_orders(view: View, builders: list[Entity], capital: Entity | None, pol
 
 
 def resource_piles(view: View, kind: str, home: tuple[float, float], radius_m: float) -> list[Any]:
-    """Explored resource nodes near home, nearest first; older views list piles instead."""
-    nodes = sorted(view.in_radius(kind, home, radius_m), key=lambda node: (node.x - home[0]) ** 2 + (node.z - home[1]) ** 2)
-    return nodes or view.resources_near(kind, home, radius_m)
+    """Piles near home, nearest first. Workers can't hunt ("game" is for cavalry): food means berries first."""
+    if kind == "food":
+        return view.resources_near("berry", home, radius_m) or view.resources_near("food", home, radius_m)
+    return view.resources_near(kind, home, radius_m)

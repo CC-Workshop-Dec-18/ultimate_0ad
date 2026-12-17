@@ -269,3 +269,17 @@ def test_loads_without_sys_modules_registration():
     module = importlib.util.module_from_spec(loose)
     loose.loader.exec_module(module)  # type: ignore[union-attr]
     assert callable(module.act)
+
+
+def test_food_means_berries_not_game():
+    view = View.from_state(
+        {
+            "me": {"player": 1},
+            "units": [worker(11)],
+            "nodes": [
+                {"id": 950, "kind": "game", "x": 101, "z": 100, "amount": 100, "visible": True},
+                {"id": 951, "kind": "berry", "x": 150, "z": 100, "amount": 100, "visible": True},
+            ],
+        }
+    )
+    assert template.choose_gather_target(view, "food", HOME).id == 951

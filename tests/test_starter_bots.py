@@ -35,6 +35,7 @@ def live_like_view() -> View:
             "buildings": [{"id": 301, "kind": "civic_centre", "cls": ["civic"], "x": 100, "z": 100}],
             "nodes": [
                 {"id": 905, "kind": "berry", "x": 170, "z": 100, "amount": 100, "visible": True},
+                {"id": 906, "kind": "game", "x": 101, "z": 100, "amount": 100, "visible": True},
                 {"id": 900, "kind": "berry", "x": 120, "z": 100, "amount": 100, "visible": True},
                 {"id": 901, "kind": "tree", "x": 80, "z": 100, "amount": 100, "visible": True},
             ],
@@ -47,6 +48,7 @@ def test_starter_gathers_from_explored_nodes_nearest_first(slug):
     module = load_loose(slug)
     targets = {order.target for order in module.act(live_like_view()) if order.type == "gather"}
     assert 900 in targets and 905 not in targets
+    assert 906 not in targets  # workers can't hunt
 
 
 @pytest.mark.parametrize("slug", STARTERS)
