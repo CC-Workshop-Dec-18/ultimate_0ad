@@ -19,28 +19,33 @@ import sys
 import time
 import traceback
 from pathlib import Path
+from dataclasses import dataclass
 from types import SimpleNamespace
 
-ALLOWED_COMMANDS = frozenset(
-    {
-        "walk",
-        "attack-walk",
-        "attack",
-        "gather",
-        "train",
-        "construct",
-        "stance",
-        "formation",
-        "diplomacy",
-        "tribute",
-        "stop",
-        "garrison",
-        "ungarrison",
-    }
-)
-BUDGET_S = 0.150
-MAX_ORDERS = 50
-MAX_ENTITY_IDS = 200
+@dataclass(frozen=True)
+class SmokePolicy:
+    """Contract limits (SPEC section 4): budget per act(), orders per tick, entity ids per order."""
+
+    budget_s: float = 0.150
+    max_orders: int = 50
+    max_entity_ids: int = 200
+    allowed_commands: frozenset[str] = frozenset(
+        {
+            "walk",
+            "attack-walk",
+            "attack",
+            "gather",
+            "train",
+            "construct",
+            "stance",
+            "formation",
+            "diplomacy",
+            "tribute",
+            "stop",
+            "garrison",
+            "ungarrison",
+        }
+    )
 
 
 class FakeView:
@@ -105,11 +110,11 @@ class FakeView:
     def resources_near(self, kind, point, radius):
         return []
 
-    def log(self, msg):
+    def log(self, message):
         return None
 
 
-def _bot_file(bot_dir: Path) -> Path:
+def find_bot_file(bot_dir: Path) -> Path:
     for name in ("strategy.py", "general.py"):
         path = bot_dir / name
         if path.is_file():
@@ -117,36 +122,30 @@ def _bot_file(bot_dir: Path) -> Path:
     raise SystemExit(f"no strategy.py or general.py in {bot_dir}")
 
 
-def _load_act(bot_dir: Path):
-    general = _bot_file(bot_dir)
-    spec = importlib.util.spec_from_file_location("arena_bot_general", general)
+def load_act(bot_dir: Path):
+    bot_file = find_bot_file(bot_dir)
+    spec = importlib.util.spec_from_file_location("arena_bot_general", bot_file)
     if spec is None or spec.loader is None:
-        raise SystemExit(f"cannot load {general}")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    act = getattr(mod, "act", None)
+        raise SystemExit(f"cannot load {bot_file}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    act = getattr(module, "act", None)
     if not callable(act):
-        raise SystemExit(f"{general} has no callable act(view)")
+        raise SystemExit(f"{bot_file} has no callable act(view)")
     return act
 
 
-def _order_type(order) -> str | None:
+def order_type(order) -> str | None:
     if order is None:
         return None
-    if isinstance(order, dict):
-        for key in ("type", "command", "kind"):
-            val = order.get(key)
-            if isinstance(val, str):
-                return val
-        return None
-    for key in ("type", "command", "kind"):
-        val = getattr(order, key, None)
-        if isinstance(val, str):
-            return val
+    for field_name in ("type", "command", "kind"):
+        value = order.get(field_name) if isinstance(order, dict) else getattr(order, field_name, None)
+        if isinstance(value, str):
+            return value
     return None
 
 
-def _entity_ids(order) -> list:
+def entity_ids_of(order) -> list:
     if isinstance(order, dict):
         raw = order.get("units") or order.get("entities") or order.get("ids") or []
     else:
@@ -166,52 +165,66 @@ def _entity_ids(order) -> list:
         return [raw]
 
 
-def check_bot(bot_dir: Path) -> None:
-    act = _load_act(bot_dir)
-    view = FakeView()
-    t0 = time.perf_counter()
-    try:
-        orders = act(view)
-    except Exception as exc:
-        raise SystemExit(f"act() raised: {exc}\n{traceback.format_exc()}") from exc
-    elapsed = time.perf_counter() - t0
-    if elapsed > BUDGET_S:
-        raise SystemExit(f"act() over budget: {elapsed:.3f}s > {BUDGET_S:.3f}s")
+def find_contract_violation(
+    orders,
+    own_entity_ids: set,
+    elapsed_s: float,
+    policy: SmokePolicy = SmokePolicy(),
+) -> str | None:
+    """The first rule act()'s result breaks, as a message; None when it passes."""
+    if elapsed_s > policy.budget_s:
+        return f"act() over budget: {elapsed_s:.3f}s > {policy.budget_s:.3f}s"
     if orders is None:
         orders = []
     if not isinstance(orders, list):
-        raise SystemExit(f"act() must return a list, got {type(orders).__name__}")
-    if len(orders) > MAX_ORDERS:
-        raise SystemExit(f"too many orders: {len(orders)} > {MAX_ORDERS}")
-    own_ids = {u.id for u in view.units()} | {b.id for b in view.buildings()}
-    for i, order in enumerate(orders):
-        kind = _order_type(order)
-        if kind is None:
-            raise SystemExit(f"order {i} has no type/command")
-        if kind not in ALLOWED_COMMANDS:
-            raise SystemExit(f"order {i} type {kind!r} is not allowed")
-        ids = _entity_ids(order)
-        if len(ids) > MAX_ENTITY_IDS:
-            raise SystemExit(f"order {i} has too many entity ids")
-        for eid in ids:
-            if eid not in own_ids:
-                raise SystemExit(f"order {i} references entity {eid} not owned by this bot")
+        return f"act() must return a list, got {type(orders).__name__}"
+    if len(orders) > policy.max_orders:
+        return f"too many orders: {len(orders)} > {policy.max_orders}"
+    for index, order in enumerate(orders):
+        command = order_type(order)
+        if command is None:
+            return f"order {index} has no type/command"
+        if command not in policy.allowed_commands:
+            return f"order {index} type {command!r} is not allowed"
+        entity_ids = entity_ids_of(order)
+        if len(entity_ids) > policy.max_entity_ids:
+            return f"order {index} has too many entity ids"
+        for entity_id in entity_ids:
+            if entity_id not in own_entity_ids:
+                return f"order {index} references entity {entity_id} not owned by this bot"
+    return None
 
 
-def _self_test() -> int:
-    here = Path(__file__).resolve().parent / "testdata"
-    good = here / "good"
-    bad = here / "bad"
+def check_bot(bot_dir: Path, policy: SmokePolicy = SmokePolicy()) -> None:
+    """Edge: load the bot, time one act() on a FakeView, exit with the first violation."""
+    act = load_act(bot_dir)
+    view = FakeView()
+    started_s = time.perf_counter()
     try:
-        check_bot(good)
-    except SystemExit as exc:
-        print(f"FAIL: good bot was rejected: {exc}", file=sys.stderr)
+        orders = act(view)
+    except Exception as error:
+        raise SystemExit(f"act() raised: {error}\n{traceback.format_exc()}") from error
+    elapsed_s = time.perf_counter() - started_s
+    own_entity_ids = {unit.id for unit in view.units()} | {building.id for building in view.buildings()}
+    violation = find_contract_violation(orders, own_entity_ids, elapsed_s, policy)
+    if violation is not None:
+        raise SystemExit(violation)
+
+
+def run_self_test() -> int:
+    testdata_dir = Path(__file__).resolve().parent / "testdata"
+    good_bot_dir = testdata_dir / "good"
+    bad_bot_dir = testdata_dir / "bad"
+    try:
+        check_bot(good_bot_dir)
+    except SystemExit as error:
+        print(f"FAIL: good bot was rejected: {error}", file=sys.stderr)
         return 1
     print("ok: good bot accepted")
     try:
-        check_bot(bad)
-    except SystemExit as exc:
-        print(f"ok: bad bot rejected ({exc})")
+        check_bot(bad_bot_dir)
+    except SystemExit as error:
+        print(f"ok: bad bot rejected ({error})")
         return 0
     print("FAIL: bad bot was accepted", file=sys.stderr)
     return 1
@@ -229,15 +242,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     if args.self_test:
-        return _self_test()
+        return run_self_test()
     if args.bot is None:
         parser.error("pass --bot DIR or --self-test")
     try:
         check_bot(args.bot.resolve())
-    except SystemExit as exc:
-        if exc.code in (0, None):
+    except SystemExit as error:
+        if error.code in (0, None):
             return 0
-        print(exc, file=sys.stderr)
+        print(error, file=sys.stderr)
         return 1
     print(f"ok: {args.bot}")
     return 0
