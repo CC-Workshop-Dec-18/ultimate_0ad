@@ -162,14 +162,14 @@ def test_start_now_pins_newest_and_starter_and_locks_uploads(env, tmp_path):
     assert pins["gaul"]["source"] == "starter" and pins["gaul"]["sha"] == ""
     pinned = json.loads((tmp_path / "league" / "rounds" / "1" / "pins.json").read_text())
     assert {p["team"] for p in pinned["pins"]} == {"sparta", "gaul"}
-    locked = upload(c, sp)
-    assert locked.status_code == 423 and "live" in locked.json()["errors"][0]
+    during = upload(c, sp)  # Mason: uploads during the main game are kept and go in the next round
+    assert during.status_code == 200 and during.json()["queued_for_round"] == 2
     assert c.post("/api/admin/round/start", params={"key": admin}).status_code == 502
     c.post("/api/admin/round/open", params={"key": admin})
     state = round_json(c, admin)
     assert state["round"] == 2 and state["phase"] == "open"
-    assert upload(c, sp).status_code == 200
-    assert {t["slug"]: t["status"] for t in state["teams"]} == {"sparta": "older", "gaul": "none"}
+    assert {t["slug"]: t["status"] for t in state["teams"]} == {"sparta": "passed", "gaul": "none"}
+    assert upload(c, sp).json()["queued_for_round"] == 2
 
 
 def test_runner_failure_is_shown_logged_and_has_a_fallback(env, caplog):

@@ -5,7 +5,7 @@ from __future__ import annotations
 from web.app import should_start_fake
 from web.config import KeyRecord
 from web.routes_admin import AdminAction, apply_runner_control, apply_stub_action, parse_admin_action
-from web.routes_bot import newest_accepted, upload_refusal
+from web.routes_bot import newest_accepted, queued_for_round, upload_refusal
 from web.routes_pages import entry_redirect_path
 from web.routes_team import health_payload, logs_payload
 from web.store import ControlBus
@@ -42,11 +42,14 @@ def test_control_bus_updates():
 
 
 def test_upload_refusal():
-    assert upload_refusal(None, False, 1).http_status == 403
-    assert upload_refusal(ADMIN, False, 1).http_status == 403
-    locked = upload_refusal(GAUL, True, 3)
-    assert locked.http_status == 423 and "round 3 is live" in locked.payload["errors"][0]
-    assert upload_refusal(GAUL, False, 3) is None
+    assert upload_refusal(None).http_status == 403
+    assert upload_refusal(ADMIN).http_status == 403
+    assert upload_refusal(GAUL) is None
+
+
+def test_upload_during_a_live_round_waits_for_the_next_round():
+    assert queued_for_round(is_locked=True, round_number=3) == 4
+    assert queued_for_round(is_locked=False, round_number=3) == 3
 
 
 def test_newest_accepted_skips_rejected():

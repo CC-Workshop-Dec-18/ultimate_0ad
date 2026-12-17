@@ -113,3 +113,39 @@ def test_dataclasses_are_frozen():
         rd.RoundState().round_no = 9  # type: ignore[misc]
     with pytest.raises(FrozenInstanceError):
         panel([])[0].status = "passed"  # type: ignore[misc]
+
+
+def test_upload_during_a_live_round_counts_for_the_next_round():
+    """Mason: code changes go in next rounds. The next round opens at the moment the last one was pinned."""
+    live = rd.start_succeeded(rd.begin_start(rd.RoundState(round_no=1), (), pinned_at="2026-12-14T10:00:10.000+00:00"))
+    nxt = rd.open_next_round(live, "2026-12-14T10:30:00.000+00:00")
+    assert (nxt.round_no, nxt.opened_at, nxt.pinned_at) == (2, "2026-12-14T10:00:10.000+00:00", None)
+    during = [row("sparta", "20"), row("gaul", "05")]
+    assert statuses(panel(during, opened_at=nxt.opened_at)) == {"sparta": "passed", "gaul": "older"}
+
+
+def test_pins_ignore_uploads_from_before_the_team_joined():
+    rows = [row("sparta", "01"), row("sparta", "30")]
+    pins = rd.pins_for(rows, ["sparta"], joined_at={"sparta": "2026-12-14T10:00:20.000+00:00"})
+    assert pins[0].upload_id == rows[1].id
+    fresh = rd.pins_for(rows[:1], ["sparta"], joined_at={"sparta": "2026-12-14T10:00:20.000+00:00"})
+    assert fresh[0].source == "starter"
+
+
+def test_empty_slot_gets_the_starter_or_sits_out():
+    rows = [row("gaul", "01")]
+    filled = rd.pins_for(rows, ["sparta", "gaul"], joined_at={})
+    assert [p.source for p in filled] == ["starter", "bot"]  # a per-slot key's upload still plays
+    sitting = rd.pins_for(rows, ["sparta", "gaul"], joined_at={"gaul": "2026-12-14T10:00:00.000+00:00"}, empty_slot_mode="sit_out")
+    assert [p.source for p in sitting] == ["idle", "bot"]
+    joined_late = rd.pins_for(rows, ["gaul"], joined_at={"gaul": "2026-12-14T10:00:30.000+00:00"}, empty_slot_mode="sit_out")
+    assert [p.source for p in joined_late] == ["starter"]  # a team that joined plays, never sits out
+
+
+def test_join_and_upload_times_compare_as_instants_not_text():
+    """Rehearsal bug: a team that joined at ...43Z and uploaded at ...43.711+00:00 got the starter bot."""
+    upload = replace(row("persia", "43"), time="2026-12-17T16:29:43.711+00:00")
+    pins = rd.pins_for([upload], ["persia"], joined_at={"persia": "2026-12-17T16:29:43Z"})
+    assert pins[0].source == "bot"
+    assert rd.is_at_or_after("2026-12-17T16:29:43.711+00:00", "2026-12-17T16:29:43Z")
+    assert not rd.is_at_or_after("2026-12-17T16:29:42.999+00:00", "2026-12-17T16:29:43Z")

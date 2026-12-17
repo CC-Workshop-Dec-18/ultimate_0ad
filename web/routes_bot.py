@@ -70,14 +70,22 @@ class UploadRefusal:
     payload: dict[str, Any]
 
 
-def upload_refusal(key_record: KeyRecord | None, is_locked: bool, round_number: int) -> UploadRefusal | None:
-    """Only a team key may upload, and never while a round is live (bots are pinned)."""
+def upload_refusal(key_record: KeyRecord | None) -> UploadRefusal | None:
+    """Only a team key may upload. A live round does not refuse: the upload waits for the next round."""
     if key_record is None or key_record.role != "team":
         return UploadRefusal(403, {"error": "team key required in X-Team-Key"})
-    if is_locked:
-        message = f"round {round_number} is live and bots are pinned; uploads reopen when the admin opens the next round"
-        return UploadRefusal(423, rejected_upload_json(message))
     return None
+
+
+def queued_for_round(is_locked: bool, round_number: int) -> int:
+    """The round whose pins take an upload made now: this one while it is open, else the next."""
+    return round_number + 1 if is_locked else round_number
+
+
+def queue_note(row: Submission, round_number: int) -> str:
+    if row.status != "accepted":
+        return "not queued: fix the errors and upload again"
+    return f"queued for round {round_number}: it plays in the main game from round {round_number}, and in practice scrimmages within minutes"
 
 
 def bot_router(context: AppContext) -> APIRouter:
@@ -140,7 +148,7 @@ def bot_router(context: AppContext) -> APIRouter:
         # Header only (X-Team-Key or Authorization: Bearer): uploads never carry the key in the URL.
         header_key = (request.headers.get("x-team-key") or "").strip() or bearer(request.headers.get("authorization"))
         key_record = lookup(settings, header_key)
-        refusal = upload_refusal(key_record, director.locked, director.state.round_no)
+        refusal = upload_refusal(key_record)
         if refusal is not None:
             return JSONResponse(refusal.payload, status_code=refusal.http_status)
         decision = rate_decision(upload_times_by_team.get(key_record.slug, ()), time.monotonic(), policy)
@@ -172,7 +180,9 @@ def bot_router(context: AppContext) -> APIRouter:
         finally:
             director.mark_building(key_record.slug, False)
         await post_submission_event(key_record, row)
-        return JSONResponse(submit_json(row), status_code=200 if row.status == "accepted" else 422)
+        round_number = queued_for_round(director.locked, director.state.round_no)
+        payload = {**submit_json(row), "queued_for_round": round_number if row.status == "accepted" else None, "note": queue_note(row, round_number)}
+        return JSONResponse(payload, status_code=200 if row.status == "accepted" else 422)
 
     @router.get("/api/submissions")
     async def api_submissions(
@@ -202,8 +212,9 @@ def bot_router(context: AppContext) -> APIRouter:
         current = newest_accepted(rows)
         return {
             "team": key_record.slug,
-            "uploads_open": not director.locked,
+            "uploads_open": True,
             "round": director.state.round_no,
+            "queued_for_round": queued_for_round(director.locked, director.state.round_no),
             "current": bot_version_json(current) if current else None,
             "history": [bot_history_json(row) for row in rows[:limit]],
         }

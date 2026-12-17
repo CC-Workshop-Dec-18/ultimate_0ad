@@ -383,11 +383,14 @@ def test_submit_raw_py_oversize_413(web, settings):
     assert r.status_code == 413 and r.json()["status"] == "rejected"
 
 
-def test_submit_raw_py_locked_423(web, settings, monkeypatch):
+def test_submit_during_live_round_is_queued_for_the_next_round(web, settings, monkeypatch):
     director = web.app.state.director
     monkeypatch.setattr(type(director), "locked", property(lambda self: True))
     r = web.post("/api/submit", content=GOOD, headers={"X-Team-Key": key_of(settings, "sparta")})
-    assert r.status_code == 423 and "pinned" in r.json()["errors"][0]
+    body = r.json()
+    assert r.status_code == 200 and body["status"] == "accepted"
+    assert body["queued_for_round"] == director.state.round_no + 1
+    assert f"queued for round {director.state.round_no + 1}" in body["note"]
 
 
 def test_submit_raw_py_rate_limited(settings, league, full_snap):

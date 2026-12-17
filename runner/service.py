@@ -41,6 +41,7 @@ if str(LIVE) not in sys.path:
 import history_rows  # noqa: E402
 import live_admin  # noqa: E402
 import match_ctl as match_control  # noqa: E402
+import team_results  # noqa: E402
 from history_sink import HistorySink  # noqa: E402
 
 from runner.config import MatchConfig, TeamConfig, load_match  # noqa: E402
@@ -52,23 +53,78 @@ from runner.store import MemoryStore  # noqa: E402
 log = logging.getLogger("arena.service")
 
 STARTER_DIR = Path(os.environ.get("ARENA_STARTER_DIR", str(ROOT / "factions" / "_template")))
+IDLE_DIR = ROOT / "runner" / "idle_bot"
 ENGINE_VERSION = "0.28.0"
+DEFAULT_ROUND_LIMIT_MIN = 25.0
 
 
 # --- pure helpers -----------------------------------------------------------
 
 def teams_for_pins(config: MatchConfig, pins: tuple[match_control.Pin, ...], starter: Path = STARTER_DIR) -> tuple[TeamConfig, ...]:
-    """Each team's faction_dir: its pinned upload dir, else the starter bot."""
+    """Each team's faction_dir: its pinned upload dir, the idle bot for a slot that sits out, else the starter bot."""
     by_team = {p.team: p for p in pins}
     out = []
     for team in config.teams:
         pin = by_team.get(team.slug)
+        if pin is not None and pin.source == "idle":
+            out.append(replace(team, faction_dir=str(IDLE_DIR)))
+            continue
         path = Path(pin.path) if pin and pin.path and pin.source != "starter" else None
         if path is not None and not (path / "general.py").is_file():
             log.warning("pin for %s has no general.py at %s; using starter", team.slug, path)
             path = None
         out.append(replace(team, faction_dir=str(path or starter)))
     return tuple(out)
+
+
+def named_teams(teams: tuple[TeamConfig, ...], joined: dict[str, tuple[int, str]]) -> tuple[TeamConfig, ...]:
+    """Show the team of people's name (Mason: track people, not nations); the slug stays the nation slot."""
+    return tuple(replace(team, name=joined[team.slug][1]) if team.slug in joined else team for team in teams)
+
+
+def team_rows(teams: tuple[TeamConfig, ...], joined: dict[str, tuple[int, str]]) -> list[dict[str, Any]]:
+    return [
+        {"slug": t.slug, "name": t.name, "color": t.color, "civ": t.civ, "player": t.player_id,
+         "workshop_team_id": joined[t.slug][0] if t.slug in joined else None}
+        for t in teams
+    ]
+
+
+def standings_at(raw: dict[str, Any] | None, teams: tuple[TeamConfig, ...], kills: dict[str, Any]) -> list[team_results.Standing]:
+    """Each slot's standing from the engine state, for the time-limit winner."""
+    players = (raw or {}).get("players") or []
+    out = []
+    for team in teams:
+        player = players[team.player_id] if team.player_id < len(players) else {}
+        out.append(team_results.Standing(
+            slug=team.slug,
+            is_defeated=str(player.get("state") or "active") == "defeated",
+            population=int(player.get("popCount") or 0),
+            kills=int(((kills.get(team.slug) or {}).get("enemyUnitsKilled")) or 0),
+        ))
+    return out
+
+
+def replay_dir_for(match_id: str, before: set[str], root: Path) -> Path | None:
+    """This match's new replay dir. Two engines (main + scrimmage) share the replay root, so match
+    on the `"Name":"<match id>"` in commands.txt; fall back to the newest new dir."""
+    if not root.is_dir():
+        return None
+    fresh = [p for p in root.iterdir() if p.is_dir() and p.name not in before]
+    needle = f'"Name":{json.dumps(match_id)}'
+    for path in sorted(fresh, key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            with (path / "commands.txt").open("r", encoding="utf-8", errors="replace") as stream:
+                if needle in stream.readline(1 << 20):
+                    return path
+        except OSError:
+            continue
+    return max(fresh, key=lambda p: p.stat().st_mtime) if fresh else None
+
+
+def is_past_limit(tally: match_control.PaceTally, limit_s: float) -> bool:
+    """The safety time limit counts unpaused wall seconds; 0 means no limit."""
+    return limit_s > 0 and tally.unpaused_wall_s >= limit_s
 
 
 def history_kind(kind: str) -> str:
@@ -94,6 +150,23 @@ def new_replay_dir(before: set[str], root: Path) -> Path | None:
         return None
     fresh = [p for p in root.iterdir() if p.is_dir() and p.name not in before]
     return max(fresh, key=lambda p: p.stat().st_mtime) if fresh else None
+
+
+def engine_statistics(game: GameEngine, teams: tuple[TeamConfig, ...]) -> dict[str, dict]:
+    """Per-slot engine StatisticsTracker totals (kills, losses, gathered)."""
+    ids = {t.player_id: t.slug for t in teams}
+    js = (
+        "(function(){let o={};for (let p of " + json.dumps(list(ids)) + "){"
+        "let st=QueryPlayerIDInterface(p, IID_StatisticsTracker); if(!st) continue;"
+        "o[p]={enemyUnitsKilled:st.enemyUnitsKilled&&st.enemyUnitsKilled.total,"
+        "unitsLost:st.unitsLost&&st.unitsLost.total,resourcesGathered:st.resourcesGathered};}return o;})()"
+    )
+    try:
+        raw = game.evaluate(js) or {}
+        return {ids[int(p)]: v for p, v in raw.items() if int(p) in ids and isinstance(v, dict)}
+    except Exception as exc:  # noqa: BLE001
+        log.warning("engine statistics unavailable: %s", exc)
+        return {}
 
 
 # --- history adapter --------------------------------------------------------
@@ -141,6 +214,7 @@ class Service:
         replay_index: Path,
         public_db: str | None,
         snapshot_every: int = 5,
+        round_limit_min: float = DEFAULT_ROUND_LIMIT_MIN,
     ) -> None:
         self.base = replace(base, save_replay=True, snapshot_interval_steps=snapshot_every)
         self.game = game
@@ -152,6 +226,9 @@ class Service:
         self.control = live_admin.LiveController(on_event=self._on_event)
         self.runner: MatchRunner | None = None
         self._runner_lock = threading.Lock()
+        self._public_lock = threading.Lock()
+        self.round_limit_s = max(0.0, float(round_limit_min)) * 60.0  # 0 = no limit
+        self.scrimmage: Any = None  # runner.scrimmage.ScrimmageLane when the practice lane is on
 
     # admin extras (orders, replays, bots in status)
     def extra(self, method: str, parts: list[str], body: dict[str, Any]) -> tuple[int, dict[str, Any]] | None:
@@ -159,11 +236,19 @@ class Service:
             return self.post_orders(body)
         if parts == ["replays"] and method == "GET":
             return 200, {"replays": self.read_index()}
+        if parts and parts[0] == "scrimmage":
+            if self.scrimmage is None:
+                return 409, {"ok": False, "error": "scrimmage lane is off (ARENA_SCRIMMAGE=0 or no --scrimmage-port)"}
+            return self.scrimmage.admin(method, parts[1:], body)
         return None
 
     def status_extra(self) -> dict[str, Any]:
         runner = self.runner
-        return {"runner": "sandbox", "bots": runner.status()["bots"] if runner else {}, "step": runner.step if runner else 0}
+        return {
+            "runner": "sandbox", "bots": runner.status()["bots"] if runner else {}, "step": runner.step if runner else 0,
+            "round_limit_min": self.round_limit_s / 60.0,
+            "scrimmage": self.scrimmage.status() if self.scrimmage is not None else {"enabled": False, "paused": False, "match": None, "played": 0, "last": None},
+        }
 
     def post_orders(self, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         runner = self.runner
@@ -196,6 +281,10 @@ class Service:
     def write_index(self, match_id: str, path: Path | None, ended: bool) -> None:
         if path is None:
             return
+        with self._public_lock:
+            self._write_index(match_id, path, ended)
+
+    def _write_index(self, match_id: str, path: Path, ended: bool) -> None:
         index = self.read_index()
         index[match_id] = {"dir": str(path), "ended": ended, "engine": ENGINE_VERSION}
         self.replay_index.parent.mkdir(parents=True, exist_ok=True)
@@ -207,19 +296,19 @@ class Service:
         runner = self.runner
         if runner is None:
             return {}
-        ids = {t.player_id: t.slug for t in runner.config.teams}
-        js = (
-            "(function(){let o={};for (let p of " + json.dumps(list(ids)) + "){"
-            "let st=QueryPlayerIDInterface(p, IID_StatisticsTracker); if(!st) continue;"
-            "o[p]={enemyUnitsKilled:st.enemyUnitsKilled&&st.enemyUnitsKilled.total,"
-            "unitsLost:st.unitsLost&&st.unitsLost.total,resourcesGathered:st.resourcesGathered};}return o;})()"
-        )
-        try:
-            raw = self.game.evaluate(js) or {}
-            return {ids[int(p)]: v for p, v in raw.items() if int(p) in ids and isinstance(v, dict)}
-        except Exception as exc:  # noqa: BLE001
-            log.warning("engine statistics unavailable: %s", exc)
+        return engine_statistics(self.game, runner.config.teams)
+
+    def joined_teams(self) -> dict[str, tuple[int, str]]:
+        """Slot -> (team id, team name) of the teams of people holding a slot (web /join writes them)."""
+        if not self.sink.enabled:
             return {}
+        try:
+            with self.sink._lock:
+                return team_results.slot_teams(self.sink._connect())
+        except Exception as exc:  # noqa: BLE001
+            log.warning("team names unavailable: %s", exc)
+            return {}
+
 
     # game thread
     def game_thread(self) -> None:
@@ -239,15 +328,15 @@ class Service:
                     self.sink.end_match(None)
 
     def play(self, controller: match_control.Control) -> None:
-        teams = teams_for_pins(self.base, controller.pins)
+        joined = self.joined_teams()
+        teams = named_teams(teams_for_pins(self.base, controller.pins), joined)
         config = replace(self.base, id=controller.match_id, teams=teams, speed=controller.speed)
         store = HistoryStore(self.sink, config, self.engine_stats)
         runner = MatchRunner(config, game=self.game, hub=self.hub, store=store)
         before = {p.name for p in self.replay_root.iterdir()} if self.replay_root.is_dir() else set()
         self.sink.start_match(
             config.id, controller.round_no, map_name=config.map, map_size=config.size, seed=config.seed,
-            speed=config.speed, teams=[{"slug": t.slug, "name": t.name, "color": t.color, "civ": t.civ, "player": t.player_id} for t in teams],
-            pins={p.team: p.sha for p in controller.pins},
+            speed=config.speed, teams=team_rows(teams, joined), pins={p.team: p.sha for p in controller.pins}, kind="live",
         )
         with self._runner_lock:
             self.runner = runner
@@ -262,6 +351,7 @@ class Service:
         th = threading.Thread(target=run_match, name=f"match-{config.id}", daemon=True)
         th.start()
         started = False
+        timed_out = False
         shown = (controller.paused, controller.speed)
         pace = match_control.PaceTally()
         while th.is_alive():
@@ -269,13 +359,19 @@ class Service:
             self.control.tick()
             if not started and runner.step > 0:
                 self.control.started(controller.generation)
-                self.write_index(config.id, new_replay_dir(before, self.replay_root), False)
+                self.write_index(config.id, replay_dir_for(config.id, before, self.replay_root), False)
                 started = True
             if started:
                 self.control.progress(runner._t())
                 pace = match_control.tally_after(pace, time.monotonic(), shown[0])
             cursor = self.control.snapshot()
-            if self.control.has_pending_reset() or cursor.phase == "ended":
+            if started and not timed_out and is_past_limit(pace, self.round_limit_s):
+                timed_out = True
+                runner.winner = team_results.timeout_winner(standings_at(runner.last_raw, teams, self.engine_stats()))
+                name = next((t.name for t in teams if t.slug == runner.winner), "nobody")
+                store.write_event(config.id, runner._t(), "runner", f"time limit ({self.round_limit_s / 60:g} wall-min): {name} wins on score")
+                runner.end_match()
+            elif self.control.has_pending_reset() or cursor.phase == "ended":
                 runner.end_match()
             elif (cursor.paused, cursor.speed) != shown:
                 runner.pause() if cursor.paused else runner.resume()
@@ -292,15 +388,19 @@ class Service:
         elif winner:
             name = next((t.name for t in teams if t.slug == winner), winner)
             self.control.won(name)
-        replay = new_replay_dir(before, self.replay_root)
+        replay = replay_dir_for(config.id, before, self.replay_root)
         self.write_index(config.id, replay, True)
         if self.sink.active:
-            self.sink.end_match(winner, match_control.measured_speed(pace, runner._t()))
+            self.sink.end_match(winner, match_control.measured_speed(pace, runner._t()), "cap" if timed_out else None)
         self.rebuild_public()
 
     def rebuild_public(self) -> None:
         if not self.public_db or not self.sink.enabled:
             return
+        with self._public_lock:
+            self._rebuild_public()
+
+    def _rebuild_public(self) -> None:
         try:
             from arena import db as arena_db
             from arena import public_db
@@ -358,8 +458,43 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--replay-index", default=os.environ.get("ARENA_REPLAY_INDEX", str(ROOT / "data" / "replays" / "index.json")))
     parser.add_argument("--snapshot-every", type=int, default=5, help="engine steps between published snapshots")
     parser.add_argument("--autostart", action="store_true", help="start round 1 with starter bots at boot")
+    parser.add_argument("--round-limit-min", type=float, default=float(os.environ.get("ARENA_ROUND_LIMIT_MIN", str(DEFAULT_ROUND_LIMIT_MIN))),
+                        help="safety limit for a main match in unpaused wall minutes; at the limit the highest score wins (recorded ended_by='cap'). 0 = off")
+    parser.add_argument("--scrimmage", default=os.environ.get("ARENA_SCRIMMAGE", "1"), choices=("0", "1"),
+                        help="1: run the fast practice lane on a second engine (needs --scrimmage-port)")
+    parser.add_argument("--scrimmage-port", type=int, default=int(os.environ.get("ARENA_SCRIMMAGE_PORT", "0") or 0),
+                        help="RL port of the second (practice) engine, e.g. 6001; 0 = no practice lane")
+    parser.add_argument("--scrimmage-limit-min", type=float, default=float(os.environ.get("ARENA_SCRIMMAGE_LIMIT_MIN", "6")),
+                        help="wall-minute limit of one practice match (highest score wins)")
+    parser.add_argument("--scrimmage-nice", type=int, default=int(os.environ.get("ARENA_SCRIMMAGE_NICE", "10")),
+                        help="nice value of the practice lane thread and its bots")
     parser.add_argument("--fake", action="store_true", help="FakeGame instead of 0 A.D. (tests/demo only)")
     return parser
+
+
+def start_scrimmage_lane(svc: Service, base: MatchConfig, args: argparse.Namespace) -> Any:
+    """Second engine + its own history sink (same database) + the lane thread."""
+    from runner.scrimmage import ScrimmageLane
+
+    lane_base = replace(base, game_port=args.scrimmage_port, game_host=args.game_host)
+    if args.fake:
+        from runner.fake_engine import FakeGame
+
+        game: GameEngine = FakeGame(lane_base)
+    else:
+        if not probe(lane_base.game_host, lane_base.game_port, timeout=2.0):
+            log.error("practice lane off: no 0 A.D. RL interface at %s:%s", lane_base.game_host, lane_base.game_port)
+            return None
+        game = HttpGame(lane_base.game_host, lane_base.game_port, timeout=60.0)
+    lane = ScrimmageLane(
+        lane_base, game, HistorySink(args.db or None),
+        replay_root=svc.replay_root, write_index=svc.write_index, rebuild_public=svc.rebuild_public,
+        joined_teams=svc.joined_teams, round_no=lambda: svc.control.snapshot().round_no,
+        limit_min=args.scrimmage_limit_min, nice=args.scrimmage_nice,
+    )
+    lane.start()
+    log.info("practice lane: engine %s:%s, nice %s, limit %s wall-min", lane_base.game_host, lane_base.game_port, args.scrimmage_nice, args.scrimmage_limit_min)
+    return lane
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -389,8 +524,12 @@ def main(argv: list[str] | None = None) -> int:
     svc = Service(
         base, game, hub, sink,
         replay_root=Path(args.replay_root), replay_index=Path(args.replay_index),
-        public_db=args.public_db or None, snapshot_every=args.snapshot_every,
+        public_db=args.public_db or None, snapshot_every=args.snapshot_every, round_limit_min=args.round_limit_min,
     )
+    if args.scrimmage == "1" and args.scrimmage_port:
+        svc.scrimmage = start_scrimmage_lane(svc, base, args)
+    elif args.scrimmage == "1":
+        log.info("practice lane off: set ARENA_SCRIMMAGE_PORT (second engine) to run it")
     live_admin.start_admin(svc.control, "127.0.0.1", args.admin_port, extra=svc.extra, status_extra=svc.status_extra)
     log.info("runner service: engine %s:%s, publish 127.0.0.1:%s, admin 127.0.0.1:%s",
              base.game_host, base.game_port, args.publish_port, args.admin_port)

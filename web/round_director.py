@@ -163,9 +163,9 @@ class RoundDirector:
             rows = self.vault.rows()
             slugs = [s for s, _ in self.teams()]
             paths = {r.id: str(self.vault.dirs.team_dir(r.team) / r.id / "bot") for r in rows if r.status == "accepted"}
-            pins = rd.pins_for(rows, slugs, paths)
+            pins = rd.pins_for(rows, slugs, paths, **self.slot_rules())
             panel = self.panel()
-            self.state = rd.begin_start(self.state, pins)
+            self.state = rd.begin_start(self.state, pins, self.now_iso())
             round_no = self.state.round_no
             auto_next = self.state.auto_next_s
         self.write_pins(round_no, pins)
@@ -183,6 +183,39 @@ class RoundDirector:
                 self.state = rd.start_failed(self.state, text, panel)
                 self.log_action("start", False, f"round {round_no} did not start: {text}")
         return reply
+
+    def slot_rules(self) -> dict[str, Any]:
+        """Joined teams and the empty-slot setting from the team registry (web/team_registry.py), if wired."""
+        registry = getattr(self, "registry", None)
+        if registry is None:
+            return {}
+        try:
+            teams = registry.slot_teams()
+            return {"joined_at": {slot: team.created_at for slot, team in teams.items()}, "empty_slot_mode": registry.empty_slot_mode()}
+        except Exception as exc:  # noqa: BLE001 — a broken registry must not stop a round
+            log.warning("team registry unavailable; every slot plays its newest upload: %s", exc)
+            return {}
+
+    def scrimmage_pins(self) -> dict[str, Any]:
+        """Each slot's NEWEST accepted upload, for the fast practice lane (no round pinning)."""
+        rows = self.vault.rows()
+        paths = {r.id: str(self.vault.dirs.team_dir(r.team) / r.id / "bot") for r in rows if r.status == "accepted"}
+        rules = self.slot_rules()
+        pins = rd.pins_for(rows, [s for s, _ in self.teams()], paths, **rules)
+        return {p.team: rd.pin_to_json(p) for p in pins}
+
+    def push_scrimmage_pins(self) -> None:
+        """Send the practice lane its pins when they change. Cheap: one POST per change."""
+        try:
+            pins = self.scrimmage_pins()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("scrimmage pins unavailable: %s", exc)
+            return
+        if pins == getattr(self, "_scrimmage_pins_sent", None):
+            return
+        reply = self.client.call("POST", "/scrimmage/pins", {"pins": pins})
+        if reply.ok or reply.stub:
+            self._scrimmage_pins_sent = pins
 
     def write_pins(self, round_no: int, pins: tuple[rd.Pin, ...]) -> None:
         try:
@@ -230,6 +263,7 @@ class RoundDirector:
             plan = rd.plan_round(self.state, self.panel(), self.clock())
             armed = self.state.countdown_deadline is None and plan.state.countdown_deadline is not None
             self.state = plan.state
+        self.push_scrimmage_pins()
         if armed:
             self.log_action("countdown", True, f"every team has a passing bot; round starts in {plan.state.countdown_s:g}s unless cancelled")
         if plan.start:

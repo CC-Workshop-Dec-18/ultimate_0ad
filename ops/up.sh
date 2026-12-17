@@ -88,6 +88,11 @@ start_stack() {
     echo "arena: starting match ${m} (rl-interface 127.0.0.1:$(arena_rl_port "$m"))"
     arena_systemctl start "arena-game@${m}.service" "arena-runner@${m}.service"
   done
+  # Practice lane: a second, headless engine; the main runner drives it (no runner unit of its own).
+  if [[ "${ARENA_SCRIMMAGE:-0}" == "1" ]]; then
+    echo "arena: starting practice engine ${ARENA_SCRIMMAGE_MATCH:-B} (headless, nice ${ARENA_SCRIMMAGE_NICE:-10}, rl-interface 127.0.0.1:$(arena_rl_port "${ARENA_SCRIMMAGE_MATCH:-B}"))"
+    arena_systemctl start "arena-game@${ARENA_SCRIMMAGE_MATCH:-B}.service"
+  fi
 }
 
 echo "arena: repo $REPO"
@@ -102,6 +107,7 @@ if [[ "$DRY" -eq 1 ]]; then
     for m in ${ARENA_MATCHES}; do
       local_matches+=" arena-game@${m}.service arena-runner@${m}.service"
     done
+    [[ "${ARENA_SCRIMMAGE:-0}" == "1" ]] && local_matches+=" arena-game@${ARENA_SCRIMMAGE_MATCH:-B}.service (practice lane)"
     echo "  ${local_matches# }"
   fi
   exit 0

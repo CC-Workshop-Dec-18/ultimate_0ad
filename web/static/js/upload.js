@@ -22,7 +22,10 @@
     let head;
     let cls;
     if (status === 200 && body && body.status === "accepted") {
-      head = `Accepted · <code>${esc(short(body.hash))}</code> is your bot for the next round`;
+      const queued = body.queued_for_round != null ? `queued for round ${esc(body.queued_for_round)}` : "your bot for the next round";
+      head = `Accepted · <code>${esc(short(body.hash))}</code> · <span class="queued">${queued}</span>` +
+        (body.note ? `<div class="k">${esc(body.note)}</div>` : "") +
+        `<div class="k">The practice lane plays it within minutes: see Practice games.</div>`;
       cls = "ok";
     } else if (status === 423) {
       head = "Round is live: bots are locked. Submit again when the next round opens."; cls = "warn";
@@ -49,8 +52,10 @@
       return;
     }
     const cur = body.current;
-    el("up-open").textContent = body.uploads_open ? "uploads open" : "round live · locked";
-    el("up-open").className = "tag " + (body.uploads_open ? "live" : "rejected");
+    const queuedFor = body.queued_for_round;
+    el("up-open").textContent = queuedFor != null ? `uploads open · newest bot queued for round ${queuedFor}`
+      : (body.uploads_open ? "uploads open" : "round live · locked");
+    el("up-open").className = "tag " + (body.uploads_open !== false ? "live" : "rejected");
     el("up-live").innerHTML = cur
       ? `<span class="k">live bot</span> <code>${esc(short(cur.hash))}</code> · ${when(cur.time)} · ${esc((cur.files || []).join(", "))}`
       : `<span class="k">live bot</span> none yet: the starter bot plays for you`;

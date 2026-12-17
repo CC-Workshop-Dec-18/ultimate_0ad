@@ -24,6 +24,19 @@ if ! command -v "$PYROGENESIS" >/dev/null 2>&1 && [[ ! -x "$PYROGENESIS" ]]; the
   exit 127
 fi
 
+# Two engines (main + practice) share these folders; pyrogenesis aborts if another process creates
+# one between its "exists?" check and its mkdir (EEXIST). Create them first.
+_data="${XDG_DATA_HOME:-${HOME}/.local/share}/0ad"
+mkdir -p "${_data}/replays/0.28.0" "${_data}/saves" "${_data}/logs" \
+  "${XDG_STATE_HOME:-${HOME}/.local/state}/0ad/log" "${XDG_CACHE_HOME:-${HOME}/.cache}/0ad" "${XDG_CONFIG_HOME:-${HOME}/.config}/0ad/config"
+
+# The practice (scrimmage) engine: headless, lower CPU priority, so it never slows the main game.
+if [[ "${ARENA_SCRIMMAGE:-0}" == "1" && "$MATCH" == "${ARENA_SCRIMMAGE_MATCH:-B}" ]]; then
+  cd "$ARENA_ROOT"
+  # shellcheck disable=SC2086
+  exec nice -n "${ARENA_SCRIMMAGE_NICE:-10}" "$PYROGENESIS" -rl-interface=127.0.0.1:"$PORT" -mod=public ${ARENA_SCRIMMAGE_GAME_ARGS:--mod=user -autostart-nonvisual -autostart=scenarios/arcadia}
+fi
+
 if ! arena_have_display; then
   echo "arena-game@${MATCH}: no display at DISPLAY=${DISPLAY:-unset}." >&2
   echo "0 A.D. must run windowed on the GPU desktop (SPEC section 1). Log in graphically." >&2
