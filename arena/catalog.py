@@ -88,16 +88,18 @@ CLASSES = {
 
 
 def stub_catalog() -> dict[str, Any]:
+    """The R28 catalog built from the patterns above, for when catalog.json is missing."""
     return {
         "source": "R28-stub",
         "note": "Generated without /templates. Replace from the live engine when available.",
         "civs": list(CIVS),
         "units": {
-            kind: {civ: pat.format(civ=civ) for civ in CIVS} for kind, pat in UNIT_PATTERNS.items()
+            kind: {civ: pattern.format(civ=civ) for civ in CIVS}
+            for kind, pattern in UNIT_PATTERNS.items()
         },
         "structures": {
-            kind: {civ: pat.format(civ=civ) for civ in CIVS}
-            for kind, pat in STRUCTURE_PATTERNS.items()
+            kind: {civ: pattern.format(civ=civ) for civ in CIVS}
+            for kind, pattern in STRUCTURE_PATTERNS.items()
         },
         "classes": CLASSES,
     }
@@ -105,32 +107,37 @@ def stub_catalog() -> dict[str, Any]:
 
 @lru_cache(maxsize=1)
 def load_catalog() -> dict[str, Any]:
+    """``arena/catalog.json`` (cached), or the built-in stub if the file is absent."""
     if CATALOG_PATH.is_file():
         return json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
     return stub_catalog()
 
 
-def resolve_unit(civ: str, kind: str) -> str:
-    catalog = load_catalog()
-    table = catalog.get("units", {}).get(kind, {})
+def resolve_template(
+    catalog: dict[str, Any], section: str, patterns: dict[str, str], civ: str, kind: str
+) -> str:
+    """Template for ``kind`` in ``catalog[section]`` for ``civ``, else from ``patterns``."""
+    table = catalog.get(section, {}).get(kind, {})
     if civ in table:
         return str(table[civ])
-    if kind in UNIT_PATTERNS:
-        return UNIT_PATTERNS[kind].format(civ=civ)
-    raise KeyError(f"unknown unit kind {kind!r} for civ {civ!r}")
+    if kind in patterns:
+        return patterns[kind].format(civ=civ)
+    label = "unit" if section == "units" else "structure"
+    raise KeyError(f"unknown {label} kind {kind!r} for civ {civ!r}")
+
+
+def resolve_unit(civ: str, kind: str) -> str:
+    """Engine template for a unit kind, e.g. ``("rome", "spearman")``. ``KeyError`` if unknown."""
+    return resolve_template(load_catalog(), "units", UNIT_PATTERNS, civ, kind)
 
 
 def resolve_structure(civ: str, kind: str) -> str:
-    catalog = load_catalog()
-    table = catalog.get("structures", {}).get(kind, {})
-    if civ in table:
-        return str(table[civ])
-    if kind in STRUCTURE_PATTERNS:
-        return STRUCTURE_PATTERNS[kind].format(civ=civ)
-    raise KeyError(f"unknown structure kind {kind!r} for civ {civ!r}")
+    """Engine template for a structure kind, e.g. ``("gaul", "house")``. ``KeyError`` if unknown."""
+    return resolve_template(load_catalog(), "structures", STRUCTURE_PATTERNS, civ, kind)
 
 
 def write_stub(path: Path | None = None) -> Path:
-    dest = path or CATALOG_PATH
-    dest.write_text(json.dumps(stub_catalog(), indent=2) + "\n", encoding="utf-8")
-    return dest
+    """Write the stub catalog to ``path`` (default ``arena/catalog.json``); return the path."""
+    destination = path or CATALOG_PATH
+    destination.write_text(json.dumps(stub_catalog(), indent=2) + "\n", encoding="utf-8")
+    return destination
