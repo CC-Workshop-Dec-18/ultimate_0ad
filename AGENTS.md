@@ -1,6 +1,6 @@
 # Agent rules: legal Arena bots
 
-Teams ship **`general.py`** by keyed zip upload (`POST /api/submit`, see [factions/README.md](factions/README.md)); a merged PR into **`factions/<slug>/`** is the optional/retro path. Runner calls `act(view)` in **bubblewrap**: **150 ms**/tick, **no network**, stdlib + `arena` (+ `numpy`). Keys and contracts: [docs/SPEC.md](docs/SPEC.md) §4, [docs/python-style.md](docs/python-style.md). CI: pass **`check`** ([`.github/workflows/check.yml`](.github/workflows/check.yml); locally `bash ops/repos/run-check.sh`) — don’t touch `ops/repos/` in bot PRs.
+Teams ship **`general.py`** (or a zip) by keyed upload (`POST /api/submit` with `X-Team-Key`, see [factions/README.md](factions/README.md)); a merged PR into **`factions/<slug>/`** is the optional/retro path. Runner calls `act(view)` in **bubblewrap**: **150 ms**/tick, **no network**, stdlib + `arena` (+ `numpy`). Keys and contracts: [docs/SPEC.md](docs/SPEC.md) §4, [docs/python-style.md](docs/python-style.md). CI: pass **`check`** ([`.github/workflows/check.yml`](.github/workflows/check.yml); locally `bash ops/repos/run-check.sh`) — don’t touch `ops/repos/` in bot PRs.
 
 ---
 
@@ -98,7 +98,7 @@ curl -sS -X POST "$BASE/api/orders" -H "X-Team-Key: $TEAM_KEY" -H 'Content-Type:
   -d '{"orders":[{"type":"attack-walk","entities":[4211],"x":400,"z":380,"targetClasses":{"attack":["Unit","Structure"]},"queued":false}]}'
 ```
 
-`?key=$TEAM_KEY` still works everywhere except `POST /api/submit` (header only), and is what the current live runner (`live/server_three.py`) needs until it reads the header; `http_agent.py` sends the header and falls back to `?key=` when a server refuses it.
+`?key=$TEAM_KEY` still works for reads, never for `POST /api/submit` (header only). Prefer the header: URLs end up in logs and shell history. `http_agent.py` sends the header and falls back to `?key=` when a server refuses it.
 
 Rejections: **`GET /api/errors`** (with `X-Team-Key`) or `state.errors` — don’t guess. Loop example: [factions/_template/http_agent.py](factions/_template/http_agent.py).
 

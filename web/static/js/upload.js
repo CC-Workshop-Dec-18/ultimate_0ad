@@ -27,8 +27,6 @@
         (body.note ? `<div class="k">${esc(body.note)}</div>` : "") +
         `<div class="k">The practice lane plays it within minutes: see Practice games.</div>`;
       cls = "ok";
-    } else if (status === 423) {
-      head = "Round is live: bots are locked. Submit again when the next round opens."; cls = "warn";
     } else if (status === 429) {
       head = "Too many uploads. Wait a minute and try again."; cls = "warn";
     } else if (status === 0) {

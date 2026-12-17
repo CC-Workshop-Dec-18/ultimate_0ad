@@ -25,17 +25,17 @@ Agents: run exactly that, then read the JSON.
 ```
 
 - `accepted`: your bot is now what the runner loads at the next round or match start. HTTP 200.
-- `rejected`: HTTP 422 (413 if over 2 MB), `errors` says why; your previous bot stays active.
+- `rejected`: HTTP 422 (413 if a zip is over 2 MB or a `general.py` over 1 MB), `errors` says why (`general.py:<line>: ...`); your previous bot stays active.
 - `429`: too many uploads (6 per minute per team); wait `Retry-After` seconds.
 - `403`: missing or wrong key.
 
 Rules: zip at most 2 MB; only `.py .md .json .toml .txt`; no `..` paths, absolute paths, hidden files or symlinks;
 `general.py` or `strategy.py` must be at the top of the zip (a single wrapping folder is fine); every `.py` must parse,
-and the entry file must define a top-level `act`. A single `.py` upload is checked as a zip holding just `general.py`
+must import nothing the sandbox blocks (`socket`, `subprocess`, `urllib.request`, ...), and the entry file must define a top-level `act`. A single `.py` upload is checked as a zip holding just `general.py`
 (1 MB cap); it is stored as a deterministic one-file `upload.zip`, so the same source always gets the same hash.
 A `strategy.py` bot is also given a `general.py` copy, because that is the name the runner loads.
 
-- `423`: a round is live and bots are pinned; submit again when the next round opens.
+- Uploads are open at any time. During a live round an accepted upload answers `queued_for_round: N+1`: the practice lane plays it within minutes, the main game from the next round.
 
 Results also show up on your team page feed and in `/api/rejects`. Your live bot and recent uploads:
 

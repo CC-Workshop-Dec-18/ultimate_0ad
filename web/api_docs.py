@@ -248,12 +248,14 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
     # ---- Bot upload
     ("POST", "/api/submit"): RouteDoc(
         BOT_UPLOAD, "Upload your bot (general.py or .zip)",
-        "Uploads a new bot. It is checked (it parses, defines `act(view)`, fits the size and file limits) and, if accepted, "
+        "Uploads a new bot. It is checked (it parses, defines `act(view)`, imports nothing blocked such as `socket` or "
+        "`subprocess`, fits the size and file limits) and, if accepted, "
         "becomes your team's newest bot. The **main game** pins bots at round start, so an upload during a live round "
         "is queued: `queued_for_round` says which round it first plays in and `note` says it in words "
         "(e.g. `queued for round 3`). The fast **practice lane** (scrimmages) picks up your newest upload within minutes.\n\n"
         "```bash\ncurl -sS -H \"X-Team-Key: $TEAM_KEY\" --data-binary @general.py \"$ARENA_URL/api/submit\"\n```\n\n"
-        "**200** accepted, **422** stored but rejected (read `errors`), "
+        "**200** accepted, **413** too large (1 MB for `general.py`, 2 MB for a zip), "
+        "**422** stored but rejected (read `errors`: `general.py:<line>: ...`), "
         "**429** more than 6 uploads a minute. The key must be in the header here, never `?key=`.",
         {
             **models.ok(models.UploadResult, "Accepted.", {"id": "u7", "hash": "3f2a9c…", "status": "accepted", "errors": [], "files": ["general.py"], "queued_for_round": 3, "note": "queued for round 3"}),

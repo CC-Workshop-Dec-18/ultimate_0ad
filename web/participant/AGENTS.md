@@ -70,7 +70,7 @@ def act(view: View) -> list[Order]:
 ```
 
 - The runner calls `act(view)` on every decision tick. It must exist at the top level of `general.py`.
-- **150 ms** per call. Slow ticks are skipped; a bot that keeps timing out is benched.
+- **150 ms** per call. A slow or crashing tick is skipped (no orders that tick); **3 in a row** and the bot is benched for **30 s** (your units sit idle).
 - **No network, no files.** Imports allowed: the Python standard library, `arena`, `numpy`.
 - At most **50 orders** per tick and **200 unit ids** per order. Only your own units.
 - `view.memory` is a dict that survives between ticks (it is reset when a new bot loads). Store plans there.
@@ -119,9 +119,9 @@ Unit kinds for `train`: `worker`, `civilian`, `spearman`, `swordsman`,
 
 Use `attack_move` to advance an army: a plain attack on a target you cannot see does nothing.
 
-`arena.orders.diplomacy(...)` and `arena.orders.tribute(...)` exist, but the
-live server may reject them as `disallowed type`, which can drop that whole
-tick's orders. Leave them out unless the organisers say they are on.
+`arena.orders.diplomacy(player_id, "ally")` and `arena.orders.tribute(player_id, {"food": 100})`
+work; the player must be in this match (a key of `view.diplomacy`). An invalid
+order is rejected **on its own** and shows in `GET /api/rejects`; your other orders that tick still run.
 
 ### A small, complete bot
 
@@ -138,7 +138,7 @@ def act(view: View) -> list[Order]:
     workers = view.idle_workers()
     food = view.nearest("food", home) or view.nearest("wood", home)
     if workers and food:
-        orders.append(arena.orders.gather([w.id for w in workers], food))
+        orders.append(arena.orders.gather(workers, food))
     if int(view.t) % 5 == 0:
         orders.append(arena.orders.train(home.id, "spearman", 2))
     army = view.units("infantry")
@@ -146,7 +146,7 @@ def act(view: View) -> list[Order]:
         targets = view.enemies("civic") or view.enemies()
         if targets:
             goal = targets[0]
-            orders.append(arena.orders.attack_move([u.id for u in army[:200]], goal.x, goal.z))
+            orders.append(arena.orders.attack_move(army[:200], goal.x, goal.z))
     return orders
 ```
 
@@ -178,15 +178,14 @@ A zip with `general.py` at the top (plus `.md`, `.json`, `.txt` notes) still wor
 
 | HTTP | Meaning | What to do |
 |---|---|---|
-| 200 `accepted` | This is now your team's bot for the next round. | Nothing. Watch your team page. |
+| 200 `accepted` | This is now your team's newest bot: practice games use it within minutes, the main game from `queued_for_round`. Uploads are open at any time, also during a live round. | Watch `/api/scrimmages`. |
 | 422 `rejected` | Your file failed a check. `errors` says which line and why. Your previous bot stays live. | Fix each error, submit again. |
 | 413 | File too large (limit 1 MB for `general.py`, 2 MB for a zip). | Make it smaller. |
-| 423 | A round is live and bots are locked in. | Wait for the next round, then submit. |
 | 429 | Too many uploads (6 per minute per team). | Wait `Retry-After` seconds. |
 | 403 | Missing or wrong team key. | Check `X-Team-Key`. |
 
-The server checks that the file is UTF-8 Python that parses and defines
-`act`. It does **not** run your bot: a bot that crashes during the match shows
+The server checks that the file is UTF-8 Python that parses, defines `act`
+and imports nothing blocked (`socket`, `subprocess`, `urllib.request`, ...). It does **not** run your bot: a bot that crashes during the match shows
 its error on your team page feed and in `GET /api/errors`:
 
 ```bash
@@ -204,8 +203,9 @@ curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/bot          # live version +
 curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/bot/source   # the live general.py
 ```
 
-At the start of each round the organisers lock in each team's newest accepted
-bot. A team with no accepted bot plays the starter bot.
+At the start of each round the organisers pin each team's newest accepted
+bot. A team with no accepted bot plays the starter bot. Each game in
+`GET /api/scrimmages` names the upload it played in `bot_hash` (the `hash` your upload returned).
 
 ---
 
