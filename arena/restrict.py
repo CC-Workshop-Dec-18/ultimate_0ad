@@ -84,14 +84,16 @@ _OS_BLOCKLIST = (
 
 
 class RestrictedImportFinder(importlib.abc.MetaPathFinder):
+    """Meta-path hook that refuses network, subprocess and FFI modules by name."""
+
     def find_spec(  # type: ignore[override]
         self,
         fullname: str,
         path: Sequence[str] | None,
         target: Any = None,
     ) -> importlib.machinery.ModuleSpec | None:
-        root = fullname.split(".", 1)[0]
-        if fullname in BLOCKED_MODULES or root in BLOCKED_MODULES:
+        top_level = fullname.split(".", 1)[0]
+        if fullname in BLOCKED_MODULES or top_level in BLOCKED_MODULES:
             raise ImportError(f"import of {fullname!r} is not allowed in arena bots")
         for prefix in BLOCKED_PREFIXES:
             if fullname.startswith(prefix):
