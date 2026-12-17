@@ -1,6 +1,8 @@
 """Bot upload rules: frozen dataclasses, pure functions. No disk, no clock, no globals.
 
-`validate_bot_zip` turns upload bytes into a `Verdict`. `rate_decision` turns a
+`validate_bot_zip` turns upload bytes into a `Verdict`; `validate_bot_py` does the
+same for a single pasted or uploaded `general.py` by wrapping it in a one-file zip
+(`wrap_bot_py`), so both paths share every check. `rate_decision` turns a
 team's recent attempt times into allow/deny. The disk side lives in
 `web.submit_store`.
 """
@@ -144,12 +146,14 @@ def is_archive_junk(name: str) -> bool:
 
 def syntax_error(path: str, data: bytes) -> str | None:
     try:
-        ast.parse(data.decode("utf-8"), filename=path)
+        ast.parse(data.decode("utf-8-sig"), filename=path)
     except UnicodeDecodeError:
         return f"{path}: not valid UTF-8"
     except SyntaxError as exc:
-        return f"{path}:{exc.lineno}: {exc.msg}"
-    except (ValueError, RecursionError, MemoryError) as exc:
+        return f"{path}:{exc.lineno}: {exc.msg}" if exc.lineno else f"{path}: {exc.msg}"
+    except ValueError as exc:
+        return f"{path}: cannot parse ({exc})"
+    except (RecursionError, MemoryError) as exc:
         return f"{path}: cannot parse ({exc.__class__.__name__})"
     return None
 
@@ -237,9 +241,56 @@ def validate_bot_zip(raw: bytes, policy: SubmitPolicy = DEFAULT_POLICY) -> Verdi
     if entry is None:
         problems.append(f"entry file missing: need {' or '.join(policy.entries)} at the top of the zip")
     problems.extend(e for f in files if f.path.endswith(".py") for e in [syntax_error(f.path, f.data)] if e)
+    if entry is not None and not problems:
+        problems.extend(e for e in [missing_act(entry, next(f.data for f in files if f.path == entry))] if e)
     if problems:
         return Verdict(False, tuple(problems), tuple(files), entry)
     return Verdict(True, (), with_runner_entry(tuple(files), entry), entry)
+
+
+def missing_act(path: str, data: bytes) -> str | None:
+    """The runner calls `act(view)`; say so now rather than at match start."""
+    tree = ast.parse(data.decode("utf-8-sig"), filename=path)
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == "act":
+            return None
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, (ast.AnnAssign, ast.AugAssign)) else []
+        if any(isinstance(t, ast.Name) and t.id == "act" for t in targets):
+            return None
+        if isinstance(node, (ast.Import, ast.ImportFrom)) and any((a.asname or a.name) == "act" for a in node.names):
+            return None
+    return f"{path}: no top-level act(view) function; the runner calls act(view) every tick"
+
+
+BOT_PY_STAMP = (1980, 1, 1, 0, 0, 0)
+
+
+def wrap_bot_py(source: bytes, name: str = RUNNER_ENTRY) -> bytes:
+    """A one-file zip holding `source` as general.py. Deterministic: same source, same bytes, same hash."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        info = zipfile.ZipInfo(name, date_time=BOT_PY_STAMP)
+        info.external_attr = (stat.S_IFREG | 0o644) << 16
+        info.compress_type = zipfile.ZIP_DEFLATED
+        zf.writestr(info, source)
+    return buf.getvalue()
+
+
+def validate_bot_py(source: bytes, policy: SubmitPolicy = DEFAULT_POLICY) -> Verdict:
+    """A single general.py (paste, file field or raw body). Same checks as a zip holding just that file."""
+    if not source.strip():
+        return Verdict(False, ("empty upload: send the text of your general.py",))
+    if len(source) > policy.max_file_bytes:
+        return Verdict(False, (f"general.py too large ({len(source)} > {policy.max_file_bytes} bytes)",))
+    return validate_bot_zip(wrap_bot_py(source), policy)
+
+
+ZIP_MAGIC = (b"PK\x03\x04", b"PK\x05\x06")
+
+
+def looks_like_zip(raw: bytes, filename: str | None = None) -> bool:
+    """Zip by magic bytes or a .zip name; anything else is treated as a single general.py."""
+    return raw.startswith(ZIP_MAGIC) or (filename or "").lower().endswith(".zip")
 
 
 def with_runner_entry(files: tuple[BotFile, ...], entry: str | None) -> tuple[BotFile, ...]:

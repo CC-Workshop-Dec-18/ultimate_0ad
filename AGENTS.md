@@ -50,7 +50,7 @@ arena.orders.tribute(other_player_id, {"food": 100})
 - `amount` is the **last value you saw**. It only updates while `visible` is true; otherwise read `seen_t` (game seconds) to judge how stale it is. `None` means explored but never seen.
 - A depleted node disappears from the list once you see it empty. A node you cannot see may already be gone.
 - Helpers: `view.nearest(kind, point)`, `view.in_radius(kind, point, radius)`, `view.richest(kind, point=None, radius=None)`. Kinds also accept `"wood"`, `"food"` (berry/fish/game), `"rock"`.
-- `arena.orders.gather(workers, node)` takes a node or an id. An unexplored, unknown, or known-depleted id is **rejected** (only that order, you are not benched); the reason shows on your rejects feed (`state.rejects`, `GET /api/rejects?key=...`). Check it after trying new ids.
+- `arena.orders.gather(workers, node)` takes a node or an id. An unexplored, unknown, or known-depleted id is **rejected** (only that order, you are not benched); the reason shows on your rejects feed (`state.rejects`, `GET /api/rejects` with `X-Team-Key`). Check it after trying new ids.
 
 ```python
 from dataclasses import dataclass, replace
@@ -87,13 +87,17 @@ def act(view: arena.View) -> list[arena.Order]:
 
 ## HTTP sidecar (optional)
 
+Send the key in the **`X-Team-Key`** header, not the URL (URLs end up in proxy logs and shell history):
+
 ```bash
-curl -sS "$BASE/api/state?key=$TEAM_KEY"
-curl -sS -X POST "$BASE/api/orders?key=$TEAM_KEY" -H 'Content-Type: application/json' \
+curl -sS -H "X-Team-Key: $TEAM_KEY" "$BASE/api/state"
+curl -sS -X POST "$BASE/api/orders" -H "X-Team-Key: $TEAM_KEY" -H 'Content-Type: application/json' \
   -d '{"orders":[{"type":"attack-walk","entities":[4211],"x":400,"z":380,"targetClasses":{"attack":["Unit","Structure"]},"queued":false}]}'
 ```
 
-Rejections: **`GET /api/errors?key=…`** or `state.errors` — don’t guess. Loop example: [factions/_template/http_agent.py](factions/_template/http_agent.py).
+`?key=$TEAM_KEY` still works everywhere except `POST /api/submit` (header only), and is what the current live runner (`live/server_three.py`) needs until it reads the header; `http_agent.py` sends the header and falls back to `?key=` when a server refuses it.
+
+Rejections: **`GET /api/errors`** (with `X-Team-Key`) or `state.errors` — don’t guess. Loop example: [factions/_template/http_agent.py](factions/_template/http_agent.py).
 
 ---
 
@@ -108,7 +112,7 @@ Rejections: **`GET /api/errors?key=…`** or `state.errors` — don’t guess. L
 1. **R28 templates** — don’t use Alpha paths like `units/gaul/support_civilian`; use **`arena/catalog.json`**.
 2. **Player ids** — only ids present in the match / `view.diplomacy` (no phantom player 4 in a 2p duel).
 3. **Fog** — you never see the other team’s full positions; plan from `view.enemies()` / `visible_enemies`. Resource nodes are fogged too: only explored ones are listed, with last-seen amounts.
-4. **Keys** — team URLs/API keys are secrets; never commit.
+4. **Keys** — team URLs/API keys are secrets; never commit. Send them as `X-Team-Key`, not `?key=`, in scripts.
 5. **`attack-walk`** for advancing armies; blind `attack` on hidden targets is a no-op.
 6. **Two different keys today** — your team page key (`/t/<key>`, used for `/api/submit`, history, data) comes from the web app; the live runner that answers `/api/state` + `/api/orders` mints its own. Use whatever key your team card gives for each URL until they are unified.
 7. **`diplomacy` / `tribute`** are in the contract, but the current live runner (`live/server_three.py`) still rejects them as `disallowed type`. Check `/api/errors` before relying on alliances.

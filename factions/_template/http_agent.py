@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Sidecar agent: GET /api/state, POST /api/orders. Team key from env ARENA_TEAM_KEY."""
+"""Sidecar agent: GET /api/state, POST /api/orders. Team key from env ARENA_TEAM_KEY.
+
+The key goes in the X-Team-Key header, not the URL, so it stays out of proxy logs and
+browser history. `?key=` still works; servers that only read `?key=` (a runner that
+answers 403/422 to a header-only request) are retried that way once, then remembered.
+"""
 from __future__ import annotations
 
 import json
@@ -10,6 +15,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlencode
 
 
 @dataclass(frozen=True)
@@ -18,18 +24,37 @@ class Config:
     team_key: str
 
 
-def _get(url: str) -> dict[str, Any]:
-    with urllib.request.urlopen(url, timeout=10) as resp:
-        return json.loads(resp.read().decode())
+# Paths whose server only accepted ?key= (filled in at runtime).
+_QUERY_KEY_PATHS: set[str] = set()
 
 
-def _post(url: str, body: dict[str, Any]) -> dict[str, Any]:
-    data = json.dumps(body).encode()
-    req = urllib.request.Request(
-        url, data=data, headers={"Content-Type": "application/json"}, method="POST"
-    )
-    with urllib.request.urlopen(req, timeout=10) as resp:
-        return json.loads(resp.read().decode())
+def _request(cfg: Config, path: str, body: dict[str, Any] | None = None, **params: Any) -> dict[str, Any]:
+    """GET (body None) or POST JSON to base_url + path, key in the X-Team-Key header."""
+    use_query = path in _QUERY_KEY_PATHS
+    query = dict(params, key=cfg.team_key) if use_query else dict(params)
+    url = cfg.base_url + path + ("?" + urlencode(query) if query else "")
+    headers = {"X-Team-Key": cfg.team_key}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method="GET" if body is None else "POST")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return json.loads(resp.read().decode())
+    except urllib.error.HTTPError as e:
+        if use_query or e.code not in (403, 422):
+            raise
+        _QUERY_KEY_PATHS.add(path)  # this server wants ?key=; retry once that way
+        return _request(cfg, path, body, **params)
+
+
+def _get(cfg: Config, path: str, **params: Any) -> dict[str, Any]:
+    return _request(cfg, path, None, **params)
+
+
+def _post(cfg: Config, path: str, body: dict[str, Any]) -> dict[str, Any]:
+    return _request(cfg, path, body)
 
 
 def my_unit_ids(state: dict[str, Any]) -> list[int]:
@@ -66,14 +91,11 @@ def main() -> None:
         print("set ARENA_TEAM_KEY", file=sys.stderr)
         sys.exit(2)
     cfg = Config(base, key)
-    state_url = f"{base}/api/state?key={key}"
-    order_url = f"{base}/api/orders?key={key}"
-    errors_url = f"{base}/api/errors?key={key}"
     tick = 0
     last_error_id = 0
     while True:
         try:
-            state = _get(state_url)
+            state = _get(cfg, "/api/state")
             if state.get("error"):
                 time.sleep(0.5)
                 continue
@@ -84,11 +106,11 @@ def main() -> None:
             orders = decide(state, tick)
             if orders:
                 try:
-                    _post(order_url, {"orders": orders, "note": "http_agent"})
+                    _post(cfg, "/api/orders", {"orders": orders, "note": "http_agent"})
                 except urllib.error.HTTPError as e:
                     body = e.read().decode()
                     print("orders rejected:", e.code, body, file=sys.stderr)
-                    err_snap = _get(f"{errors_url}&since={last_error_id}")
+                    err_snap = _get(cfg, "/api/errors", since=last_error_id)
                     for err in err_snap.get("errors") or []:
                         print("  ", err.get("text"), file=sys.stderr)
                         last_error_id = max(last_error_id, int(err.get("id", 0)))

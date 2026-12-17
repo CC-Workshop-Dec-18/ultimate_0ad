@@ -101,6 +101,8 @@ ROUTE_CLASSES: tuple[tuple[str, str], ...] = (
     ("history", "/api/history"),
     ("history", "/api/tournament"),
     ("history", "/api/submissions"),
+    ("bot", "/api/bot"),
+    ("public", "/bot/"),
     ("qr", "/api/qr"),
     ("ws", "/ws"),
 )
@@ -116,6 +118,11 @@ DEFAULT_LIMITS: Mapping[str, Limit] = {
     "ws": Limit(rate=0.5, burst=10.0),
     "admin": Limit(rate=5.0, burst=40.0),
     "qr": Limit(rate=2.0, burst=40.0),
+    # GET /api/bot and /api/bot/source: the team page polls every 15 s; agents check after each upload.
+    "bot": Limit(rate=1.0, burst=20.0),
+    # Public participant files (/bot/AGENTS.md, starter, submit.py), always per client IP. A whole
+    # workshop room can share one IP, so the burst covers every team fetching both files at once.
+    "public": Limit(rate=5.0, burst=120.0),
     # Missing or wrong key on any limited route, per client IP.
     "anon": Limit(rate=2.0, burst=20.0),
 }
@@ -242,9 +249,12 @@ class EdgeGuard:
             return
         path = scope.get("path") or ""
         cls = route_class(path)
-        if cls is not None:
+        if cls == "public":
+            decision = self.limiter.check(cls, f"ip:{client_ip(scope)}")
+        elif cls is not None:
             who = self.who(scope)
             decision = self.limiter.check(cls if who else "anon", who or f"ip:{client_ip(scope)}")
+        if cls is not None:
             if not decision.allowed:
                 retry = str(max(1, int(decision.retry_after + 0.999)))
                 if kind == "websocket":

@@ -29,7 +29,7 @@ You are editing a **0 A.D. Arena** bot for a live workshop. Read repo [AGENTS.md
 ## Style
 
 - [docs/python-style.md](../../docs/python-style.md): frozen dataclasses + pure functions; persist via `view.memory`.
-- After changing order logic, verify rejections via **`GET /api/errors?key=…`** — never guess why POST returned 400.
+- After changing order logic, verify rejections via **`GET /api/errors`** (header `X-Team-Key`) — never guess why POST returned 400.
 
 ## Fog and secrets
 
@@ -38,7 +38,7 @@ You are editing a **0 A.D. Arena** bot for a live workshop. Read repo [AGENTS.md
 
 ## HTTP sidecars
 
-- `GET /api/state?key=…`, `POST /api/orders?key=…` with JSON `{"orders":[...],"note":"..."}`.
+- `GET /api/state`, `POST /api/orders` with header `X-Team-Key: <key>` (`?key=` still works) and JSON `{"orders":[...],"note":"..."}`.
 - Diplomacy / player ids must exist in the current match (`view.diplomacy` keys only).
 
 ## Before PR

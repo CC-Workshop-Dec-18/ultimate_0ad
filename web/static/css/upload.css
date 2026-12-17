@@ -1,0 +1,27 @@
+/* Team page "Upload bot" card. Same palette as arena.css. */
+.upload .up-links { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; margin: 0 0 8px; }
+.upload textarea {
+  width: 100%; min-height: 150px; resize: vertical; box-sizing: border-box;
+  background: #161618; color: var(--ink); border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 10px; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 4;
+}
+.upload textarea:focus, .upload button:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+.upload .btnrow { margin: 8px 0 0; align-items: center; }
+.upload .btnrow button { padding: 6px 10px; font-size: 13px; }
+.upload input[type=file] { display: none; }
+.upload .up-fname { font-size: 12px; color: var(--dim); margin-top: 6px; word-break: break-all; }
+.upload .up-status { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 0 0 8px; }
+.upload .up-status .tag { margin-left: 0; }
+.up-verdict { margin-top: 8px; font-size: 13px; line-height: 1.4; }
+.up-verdict:empty { display: none; }
+.up-verdict.ok { color: var(--ok); }
+.up-verdict.warn { color: var(--warn); }
+.up-verdict.bad { color: var(--bad); }
+.up-verdict ul { margin: 4px 0 0; padding-left: 18px; color: var(--ink); }
+.up-verdict li { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; word-break: break-word; }
+.upload .up-live { font-size: 13px; margin: 10px 0 4px; word-break: break-word; }
+.upload .up-hist { list-style: none; margin: 0; padding: 0; font-size: 12px; max-height: 160px; overflow: auto; }
+.upload .up-hist li { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.upload .up-hist time { color: var(--dim); margin-right: 6px; }
+.upload .up-hist .tag { margin-left: 6px; }
+.upload .up-err { color: var(--bad); word-break: break-word; }
