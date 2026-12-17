@@ -421,6 +421,15 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         models.ok(dict, "Live facts.", {"is_live": True, "round": 2, "game_time_s": 812.4, "map": "Mainland",
                                         "teams": [{"slug": "rome", "name": "Rome", "color": "#c0392b"}]}),
     ),
+    ("GET", "/api/live/series"): RouteDoc(
+        TOURNAMENT, "Public: population, army and resources gathered over the match on the map (no key)",
+        "No key needed: for the map's tooltips. Per team, rows of `[t, pop, army, gathered]` (game seconds; at most "
+        "90, evenly spaced) and `out_at`, the game time it lost its last unit (null while it has any). The match on "
+        "the main lane: the one running, else the last one. With `?team=<slug>` during a match, only that team.",
+        models.ok(dict, "Series.", {"match_id": "R2-M1", "is_live": True, "columns": ["t", "pop", "army", "gathered"],
+                                    "teams": {"rome": {"points": [[60.0, 12, 3, 850], [120.0, 19, 6, 2210]], "out_at": None}}}),
+        takes_team=True,
+    ),
     ("GET", "/api/public/rounds/{round_no}"): RouteDoc(
         TOURNAMENT, "Public: a finished round's full view (no key)",
         "No key needed: the same omniscient post-match view as `GET /api/rounds/<n>`, without people's names. "

@@ -29,7 +29,13 @@
     }
     return t > 0 ? t : 0;
   };
-  g.setLive = (state) => {
+  // A page that knows the tournament's stage (/live) sets g.liveStage; the badge then follows the stage
+  // (Live / Review / Finished), not the snapshot's guess, which said "ended" mid-match.
+  g.liveStage = null;
+  g.lastLiveState = "";
+  g.setLive = (connection) => {
+    g.lastLiveState = connection;
+    const state = g.liveStage && g.ArenaFullView ? g.ArenaFullView.badgeFor(g.liveStage, connection) : connection;
     const el = $("live");
     if (!el) return;
     el.className = state ? "live " + state : "live";
@@ -38,6 +44,8 @@
       : state === "reconnecting" ? "reconnecting"
       : state === "stale" ? "stale"
       : state === "offline" ? "offline"
+      : state === "review" ? "review"
+      : state === "finished" ? "finished"
       : "";
   };
   g.ready = () => { document.body.dataset.ready = "1"; };

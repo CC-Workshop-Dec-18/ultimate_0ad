@@ -233,9 +233,17 @@
     return true;
   }
 
+  /** Is a point on the canvas (with a margin)? Labels of things off-screen are not drawn: pinned to the
+      edge they stacked on each other and pointed at the wrong place. */
+  function onCanvas(sx, sy, canvasW, canvasH, margin) {
+    return sx >= -margin && sy >= -margin && sx <= canvasW + margin && sy <= canvasH + margin;
+  }
+  g.onCanvas = onCanvas;
+
   function drawHqBadge(cx, fit, badge, canvasW, canvasH, taken, narrow, zoom) {
     const uh = spriteH(fit, "civic");
     const [sx, sy] = g.screenXY(fit, badge.x, badge.z);
+    if (!onCanvas(sx, sy, canvasW, canvasH, 0)) return;
     let kind = hqBadgeKind(zoom);
     if (kind === "pip") {
       drawHqPip(cx, sx, sy, uh, badge.color, taken);
@@ -256,7 +264,7 @@
     const th = Math.max(16 * zScale, fs + 12 * zScale);
     const ty = sy - uh * (kind === "compact" ? 0.7 : 0.92);
     const pos = g.clampLabel(sx, ty, tw, th, canvasW, canvasH, narrow ? 6 : 8);
-    if (badgeHits(taken, pos[0], pos[1] - th / 2, tw, th + 10)) {
+    if (pos[1] - th < 2 || badgeHits(taken, pos[0], pos[1] - th / 2, tw, th + 10)) {
       drawHqPip(cx, sx, sy, uh, badge.color, taken);
       return;
     }
@@ -296,17 +304,23 @@
   }
 
   function drawTeamName(cx, fit, badge, canvasW, canvasH, taken, narrow) {
-    if (!badge.name) return;
+    if (!badge.name) return null;
     const uh = spriteH(fit, "civic");
     const [sx, sy] = g.screenXY(fit, badge.x, badge.z);
-    const above = taken.filter((t) => Math.abs(t.x - sx) < 60 && t.y < sy && t.y > sy - uh * 2.2);
+    if (!onCanvas(sx, sy, canvasW, canvasH, 0)) return null;
+    const above = taken.filter((t) => !t.reserved && Math.abs(t.x - sx) < 60 && t.y < sy && t.y > sy - uh * 2.2);
     const top = above.reduce((m, t) => Math.min(m, t.y - (t.h || 0) / 2), sy - uh * 0.9);
     const fs = narrow ? 12 : 14;
     cx.save();
     cx.font = "800 " + fs + "px ui-sans-serif, system-ui, sans-serif";
     const tw = cx.measureText(badge.name).width + 14;
     const th = fs + 8;
-    const pos = g.clampLabel(sx, top - 4, tw, th, canvasW, canvasH, narrow ? 6 : 8);
+    let pos = null;
+    for (const lift of [0, th + 4, -(th + 4), 2 * (th + 4)]) {
+      const p = g.clampLabel(sx, top - 4 - lift, tw, th, canvasW, canvasH, narrow ? 6 : 8);
+      if (!badgeHits(taken.filter((t) => t.reserved || t.name), p[0], p[1] - th / 2, tw, th)) { pos = p; break; }
+    }
+    if (!pos) { cx.restore(); return null; }
     const x = pos[0] - tw / 2, y = pos[1] - th;
     roundRect(cx, x, y, tw, th, 5);
     cx.fillStyle = "rgba(12,12,14,0.88)";
@@ -319,7 +333,8 @@
     cx.textBaseline = "middle";
     cx.fillText(badge.name, pos[0], y + th / 2 + 0.5);
     cx.restore();
-    taken.push({ x: pos[0], y: y + th / 2, w: tw, h: th });
+    taken.push({ x: pos[0], y: y + th / 2, w: tw, h: th, name: true });
+    return { x: x, y: y, w: tw, h: th };
   }
 
   function drawUnitLabel(cx, sx, sy, h, text, role, canvasW, canvasH) {
@@ -776,14 +791,29 @@
     }
   }
 
+  /** The map's controls over the canvas, as label boxes (centre x/y, w, h) no label may overlap. */
+  function reservedAreas(cv, canvasBox) {
+    const wrap = cv.closest(".mapwrap");
+    if (!wrap) return [];
+    const out = [];
+    wrap.querySelectorAll(".map-tools, .fv-open, .fv-teams, .fv-chips, .map-caption").forEach((el) => {
+      const b = el.getBoundingClientRect();
+      if (!b.width || !b.height) return;
+      out.push({ x: b.left - canvasBox.left + b.width / 2, y: b.top - canvasBox.top + b.height / 2, w: b.width + 8, h: b.height + 8, reserved: true });
+    });
+    return out;
+  }
+
   g.drawMinimap = function drawMinimap(cv, snap, opts) {
     if (!cv || !snap) return;
     const fog = !!(opts && opts.fog);
     const cx = cv.getContext("2d");
     const r = cv.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    cv.width = Math.max(1, r.width * dpr);
-    cv.height = Math.max(1, r.height * dpr);
+    const pixelW = Math.max(1, Math.round(r.width * dpr));
+    const pixelH = Math.max(1, Math.round(r.height * dpr));
+    if (cv.width !== pixelW) cv.width = pixelW;
+    if (cv.height !== pixelH) cv.height = pixelH;
     cx.setTransform(dpr, 0, 0, dpr, 0, 0);
     cx.imageSmoothingEnabled = true;
     if (cx.imageSmoothingQuality) cx.imageSmoothingQuality = "high";
@@ -809,22 +839,23 @@
     }
     if (snap.teams) {
       for (const t of snap.teams) {
-        for (const b of t.buildings || []) bits.push({ x: b.x, z: b.z, role: g.roleOf(b.kind, b.cls), color: t.color, fogged: false, kind: b.kind });
+        for (const b of t.buildings || []) bits.push({ x: b.x, z: b.z, role: g.roleOf(b.kind, b.cls), color: t.color, fogged: false, kind: b.kind, player: t.player });
         for (const u of t.units || []) {
           const [x, z] = liveXZ(u, dt);
-          bits.push({ x, z, role: g.roleOf(u.kind, u.cls), color: t.color, fogged: false, kind: u.kind });
+          bits.push({ x, z, role: g.roleOf(u.kind, u.cls), color: t.color, fogged: false, kind: u.kind, player: t.player });
         }
       }
     } else {
       const meColor = (snap.scoreboard || []).find((s) => !s.hidden)?.color || "#D9561F";
-      for (const b of snap.buildings || []) bits.push({ x: b.x, z: b.z, role: g.roleOf(b.kind, b.cls), color: meColor, fogged: false, kind: b.kind });
+      const mePlayer = snap.me ? snap.me.player : null;
+      for (const b of snap.buildings || []) bits.push({ x: b.x, z: b.z, role: g.roleOf(b.kind, b.cls), color: meColor, fogged: false, kind: b.kind, player: mePlayer });
       for (const u of snap.units || []) {
         const [x, z] = liveXZ(u, dt);
-        bits.push({ x, z, role: g.roleOf(u.kind, u.cls), color: meColor, fogged: false, kind: u.kind });
+        bits.push({ x, z, role: g.roleOf(u.kind, u.cls), color: meColor, fogged: false, kind: u.kind, player: mePlayer });
       }
       for (const e of snap.visible_enemies || []) {
         const [x, z] = liveXZ(e, e.fogged ? 0 : dt);
-        bits.push({ x, z, role: g.roleOf(e.kind, e.cls), color: scoreColor(snap, e.owner), fogged: !!e.fogged, kind: e.kind });
+        bits.push({ x, z, role: g.roleOf(e.kind, e.cls), color: scoreColor(snap, e.owner), fogged: !!e.fogged, kind: e.kind, player: e.owner });
       }
     }
 
@@ -842,18 +873,28 @@
     }
     if (fog) applyFog(cx, fit, snap, r.width, r.height, dpr);
     actors.sort((a, b) => g.drawOrderKey(a.x, a.z) - g.drawOrderKey(b.x, b.z));
+    // What is under the pointer: team names, civic centres and units, for the full view's tooltips.
+    const hits = { names: [], civics: [], units: [] };
     for (const b of actors) {
       const [sx, sy] = g.screenXY(fit, b.x, b.z);
-      g.drawSprite(cx, b.role, b.color, sx, sy, spriteH(fit, b.role), b.fogged);
+      const uh = spriteH(fit, b.role);
+      g.drawSprite(cx, b.role, b.color, sx, sy, uh, b.fogged);
+      if (b.fogged || b.player == null || sx < -20 || sy < -20 || sx > r.width + 20 || sy > r.height + 20) continue;
+      if (b.role === "civic") hits.civics.push({ player: b.player, x: sx, y: sy - uh * 0.4, r: Math.max(10, uh * 0.6), wx: b.x, wz: b.z });
+      else hits.units.push({ player: b.player, x: sx, y: sy - uh * 0.35, r: Math.max(6, uh * 0.4), kind: b.kind, role: b.role });
     }
-    const taken = [];
+    const taken = reservedAreas(cv, r);
     const narrow = r.width < 520;
     const badges = collectHqBadges(snap);
     for (const badge of badges) {
       drawHqBadge(cx, fit, badge, r.width, r.height, taken, narrow, cam.zoom);
     }
     // Every team's name above its civic centre, always: the colours alone don't say who is who.
-    for (const badge of badges) drawTeamName(cx, fit, badge, r.width, r.height, taken, narrow);
+    for (const badge of badges) {
+      const box = drawTeamName(cx, fit, badge, r.width, r.height, taken, narrow);
+      if (box) hits.names.push({ player: badge.player, x: box.x, y: box.y, w: box.w, h: box.h, wx: badge.x, wz: badge.z });
+    }
+    cv._arenaHits = hits;
     function tryLabel(sx, sy, uh, text, role) {
       if (!text) return false;
       if (sx < -40 || sx > r.width + 40 || sy < -40 || sy > r.height + 40) return false;
@@ -897,13 +938,79 @@
     }
   };
 
+  // Units glide between snapshots (vx, vz) for up to 0.7 s; after that a frame would be identical.
+  const moving = new WeakMap();
+  function isGliding(snap) {
+    if (!snap || snap._at == null || performance.now() - snap._at > 750) return false;
+    if (!moving.has(snap)) {
+      const all = (snap.units || []).concat(snap.visible_enemies || [], ...(snap.teams || []).map((t) => t.units || []));
+      moving.set(snap, all.some((u) => Number(u.vx) || Number(u.vz)));
+    }
+    return moving.get(snap);
+  }
+
+  /** What a frame depends on: draw again only when one of these changes (no needless repaints). */
+  function frameKey(cv, snap) {
+    const r = cv.getBoundingClientRect();
+    const cam = cams.get(cv) || {};
+    return [snap, snap && snap._at, snap && snap.step, snap && snap.t, r.width, r.height, window.devicePixelRatio || 1, cam.zoom, cam.focus_x, cam.focus_z, cv._arenaDirty || 0];
+  }
+  function sameKey(a, b) {
+    if (!a || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+
   g.loopMinimap = function loopMinimap(canvasId, getSnap, opts) {
     const cv = document.getElementById(canvasId);
     if (cv) bindMap(cv, getSnap);
+    let lastKey = null;
     function frame() {
-      g.drawMinimap(cv, getSnap(), opts);
+      const snap = getSnap();
+      if (cv && snap) {
+        const cam = cams.get(cv);
+        const key = frameKey(cv, snap);
+        if ((cam && cam.anim) || isGliding(snap) || !sameKey(lastKey, key)) {
+          g.drawMinimap(cv, snap, opts);
+          lastKey = frameKey(cv, snap);
+        }
+      }
       requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);
+  };
+
+  /** Camera moves for other scripts (the full view): fly to a point, zoom, pan, fit the map. */
+  g.mapCamera = function mapCamera(cv, getSnap) {
+    const size = () => Number(((getSnap() || {}).map || {}).size) || 320;
+    const box = () => cv.getBoundingClientRect();
+    const cam = () => cams.get(cv);
+    return {
+      flyTo(x, z, zoom) {
+        const c = cam();
+        if (!c) return;
+        queueFly(c, g.clampCam({ zoom: zoom || Math.max(c.zoom, 3.2), focus_x: Number(x), focus_z: Number(z) }, size()));
+        c.user = true;
+      },
+      zoomBy(factor) {
+        const c = cam();
+        if (!c) return;
+        const r = box();
+        queueZoom(c, r.width / 2, r.height / 2, targetZoomOf(c) * factor);
+        c.user = true;
+      },
+      pan(dx, dy) {
+        const c = cam();
+        if (!c) return;
+        const r = box();
+        c.anim = null;
+        snapCam(c, g.panCam(g.fittedIso(size(), r.width, r.height), c, r.width, r.height, dx, dy));
+        c.user = true;
+      },
+      fit() {
+        const c = cam();
+        if (c) queueFly(c, g.defaultCam(size(), 1));
+      },
+    };
   };
 })(window);

@@ -1,0 +1,253 @@
+"""The map's full view: key bindings, tooltip model, sparklines, hit-testing (fullview.js, run in node),
+the live series behind the sparklines (web/live_series.py), and the pages that load it."""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import sqlite3
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from web import live_series as ls
+
+WEB = Path(__file__).resolve().parents[1]
+FULLVIEW_JS = WEB / "static" / "js" / "fullview.js"
+MINIMAP_JS = WEB / "static" / "js" / "minimap.js"
+NODE = shutil.which("node")
+needs_node = pytest.mark.skipif(NODE is None, reason="needs node to load fullview.js")
+
+
+def run(expression: str, script: Path = FULLVIEW_JS):
+    program = (f"globalThis.window = undefined; const fv = require({json.dumps(str(script))}); "
+               f"console.log(JSON.stringify({expression}));")
+    return json.loads(subprocess.run([NODE, "-e", program], capture_output=True, text=True, check=True, timeout=30).stdout)
+
+
+# ---- key bindings ------------------------------------------------------------------------------
+
+@needs_node
+@pytest.mark.parametrize(("key", "is_full", "action"), [
+    ("f", False, "toggle"), ("F", True, "toggle"),
+    ("Escape", True, "exit"), ("Escape", False, ""),
+    ("+", True, "zoom-in"), ("=", True, "zoom-in"), ("-", True, "zoom-out"),
+    ("ArrowLeft", True, "pan-left"), ("ArrowRight", True, "pan-right"), ("ArrowUp", True, "pan-up"), ("ArrowDown", True, "pan-down"),
+    ("0", True, "fit"), ("x", True, ""),
+])
+def test_keys(key, is_full, action):
+    assert run(f'fv.keyAction({{key: {json.dumps(key)}, target: {{tagName: "CANVAS"}}}}, {json.dumps(is_full)})') == action
+
+
+@needs_node
+def test_keys_never_fire_while_typing_or_with_a_modifier():
+    assert run('fv.keyAction({key: "f", target: {tagName: "INPUT"}}, false)') == ""
+    assert run('fv.keyAction({key: "f", target: {tagName: "TEXTAREA"}}, false)') == ""
+    assert run('fv.keyAction({key: "f", ctrlKey: true, target: {tagName: "BODY"}}, false)') == ""
+    assert run('fv.keyAction({key: "+", metaKey: true, target: {tagName: "BODY"}}, true)') == ""
+
+
+# ---- tooltip model ---------------------------------------------------------------------------------
+
+TEAM = {"player": 3, "slug": "gaul", "name": "Gaul", "color": "#3B82F6", "state": "active", "pop": 41, "army": 17}
+STANDING = {"slot": "gaul", "infantry_killed": 52, "civilians_killed": 9, "civic_centres_destroyed": 1, "rounds_won": 2}
+SERIES = {"points": [[60, 10, 2, 500], [120, 20, 6, 1400], [180, 41, 17, 2900]], "out_at": None}
+
+
+@needs_node
+def test_the_card_has_state_now_metrics_gathered_and_three_sparklines():
+    model = run(f"fv.tooltipModel({json.dumps(TEAM)}, {json.dumps(STANDING)}, {json.dumps(SERIES)}, {{mode: 'live'}})")
+    assert (model["name"], model["color"], model["state"], model["hidden"]) == ("Gaul", "#3B82F6", "alive", False)
+    assert model["now"] == [["Population", 41], ["Army", 17]]
+    assert model["metrics"] == [["Infantry kills", 52], ["Civilian kills", 9], ["Civic centres destroyed", 1], ["Rounds won", 2]]
+    assert model["gathered"] == 2900
+    assert model["sparks"] == [["Population", [10, 20, 41]], ["Army", [2, 6, 17]], ["Gathered", [500, 1400, 2900]]]
+
+
+@needs_node
+def test_a_hovered_unit_shows_its_type():
+    model = run(f"fv.tooltipModel({json.dumps(TEAM)}, null, null, {{mode: 'admin'}}, {{kind: 'cavalry_javelineer'}})")
+    assert model["unit"] == "Cavalry Javelineer"
+    assert model["metrics"][0] == ["Infantry kills", "–"]  # not measured yet reads as a dash
+    assert model["sparks"] == [] and model["gathered"] is None
+
+
+@needs_node
+def test_out_shows_when():
+    out = {**TEAM, "state": "defeated"}
+    model = run(f"fv.tooltipModel({json.dumps(out)}, null, {json.dumps({**SERIES, 'out_at': 754.2})}, {{mode: 'live'}})")
+    assert model["state"] == "out at 12:34"
+    assert run('fv.stateText("defeated", null)') == "out" and run('fv.stateText("won", 5)') == "won"
+
+
+@needs_node
+def test_team_pages_keep_rivals_fogged_during_the_match():
+    viewer = {"mode": "team", "slug": "rome", "ended": False}
+    rival = run(f"fv.tooltipModel({json.dumps(TEAM)}, {json.dumps(STANDING)}, {json.dumps(SERIES)}, {json.dumps(viewer)})")
+    assert rival["hidden"] and rival["now"] == [] and rival["metrics"] == [] and rival["sparks"] == [] and rival["state"] == ""
+    own = run(f"fv.tooltipModel({json.dumps({**TEAM, 'slug': 'rome'})}, null, null, {json.dumps(viewer)})")
+    assert not own["hidden"] and own["now"]
+    after = run(f"fv.tooltipModel({json.dumps(TEAM)}, null, null, {json.dumps({**viewer, 'ended': True})})")
+    assert not after["hidden"]
+
+
+@needs_node
+def test_the_card_escapes_names():
+    html = run("fv.cardHtml(fv.tooltipModel({name: '<b>x</b>', slug: 's', color: '#fff'}, null, null, {mode: 'live'}))")
+    assert "<b>x</b>" not in html and "&lt;b&gt;x&lt;/b&gt;" in html
+
+
+# ---- sparklines ----------------------------------------------------------------------------------------
+
+@needs_node
+def test_sparkline_points_span_the_width_and_scale_to_the_peak():
+    points = run('fv.sparkPoints([0, 5, 10], 90, 22)').split()
+    assert points == ["0.0,21.0", "45.0,11.0", "90.0,1.0"]
+    assert run('fv.sparkPoints([], 90, 22)') == ""
+    assert run('fv.sparkPoints([0, 0], 90, 22)') == "0.0,21.0 90.0,21.0"  # flat, never divides by zero
+
+
+@needs_node
+def test_spark_data_reads_the_series_columns():
+    assert run(f"fv.sparkData({json.dumps(SERIES)})") == {"pop": [10, 20, 41], "army": [2, 6, 17], "gathered": [500, 1400, 2900]}
+    assert run("fv.sparkData(null)") == {"pop": [], "army": [], "gathered": []}
+
+
+# ---- hit-testing ----------------------------------------------------------------------------------------
+
+HITS = {
+    "names": [{"player": 1, "x": 100, "y": 50, "w": 60, "h": 20, "wx": 10, "wz": 20}],
+    "civics": [{"player": 2, "x": 300, "y": 300, "r": 30, "wx": 50, "wz": 60}],
+    "units": [{"player": 3, "x": 310, "y": 320, "r": 8, "kind": "spearman", "role": "infantry"},
+              {"player": 4, "x": 500, "y": 500, "r": 8, "kind": "cavalry", "role": "cavalry"}],
+}
+
+
+@needs_node
+def test_hits_prefer_names_then_civic_centres_then_units():
+    assert run(f"fv.hitAt({json.dumps(HITS)}, 120, 60)") == {"kind": "name", "player": 1, "wx": 10, "wz": 20}
+    assert run(f"fv.hitAt({json.dumps(HITS)}, 310, 318)")["kind"] == "civic"  # a unit inside the civic centre's ring
+    assert run(f"fv.hitAt({json.dumps(HITS)}, 503, 498)") == {"kind": "unit", "player": 4, "unit": {"kind": "cavalry", "role": "cavalry"}}
+    assert run(f"fv.hitAt({json.dumps(HITS)}, 900, 900)") is None
+
+
+# ---- status badge from the tournament stage (finding #10) -------------------------------------------------
+
+@needs_node
+@pytest.mark.parametrize(("stage", "connection", "badge"), [
+    ("match", "ended", "live"),          # the snapshot said "ended" mid-match: the stage wins
+    ("match", "stale", "live"),
+    ("match", "offline", "offline"),     # a real connection problem still shows
+    ("review", "stale", "review"),       # it said "stale" during the review
+    ("countdown", "live", "review"),
+    ("finished", "live", "finished"),
+    (None, "ended", "ended"),            # no tournament: the connection's own state
+])
+def test_badge_follows_the_stage(stage, connection, badge):
+    assert run(f"fv.badgeFor({json.dumps(stage)}, {json.dumps(connection)})") == badge
+
+
+@needs_node
+def test_match_over_trusts_the_stage_first():
+    assert run("fv.matchOver('match', true)") is False
+    assert run("fv.matchOver('review', false)") is True
+    assert run("fv.matchOver(null, true)") is True and run("fv.matchOver('idle', false)") is False
+
+
+@needs_node
+def test_labels_of_things_off_the_canvas_are_skipped():
+    program = (f"globalThis.window = globalThis; require({json.dumps(str(MINIMAP_JS))}); "
+               "console.log(JSON.stringify([onCanvas(10, 10, 100, 100, 0), onCanvas(-5, 10, 100, 100, 0), onCanvas(50, 120, 100, 100, 0)]));")
+    out = subprocess.run([NODE, "-e", program], capture_output=True, text=True, check=True, timeout=30).stdout
+    assert json.loads(out) == [True, False, False]
+
+
+# ---- the series behind the sparklines (Python) ---------------------------------------------------------
+
+def sample(t, slug, pop, army=0, gathered=0):
+    return ls.Sample(float(t), slug, pop, army, gathered)
+
+
+def test_samples_read_like_build_series():
+    point = ls.sample_from_stats(90.0, "rome", {"pop": 22, "army": 9, "resourcesGathered": {"food": 100, "wood": 50, "stone": 0, "metal": 5}})
+    assert point == ls.Sample(90.0, "rome", 22, 9, 155)
+    assert ls.sample_from_stats(0, "rome", {}) == ls.Sample(0.0, "rome", 0, 0, 0)
+
+
+def test_thinned_keeps_first_and_last():
+    points = [sample(t, "rome", t) for t in range(500)]
+    kept = ls.thinned(points, 90)
+    assert len(kept) == 90 and kept[0].t == 0 and kept[-1].t == 499
+    assert ls.thinned(points[:5], 90) == points[:5]
+
+
+def test_out_at_is_the_first_sample_with_no_one_left():
+    alive = [sample(0, "rome", 5, 2), sample(10, "rome", 3, 1)]
+    assert ls.out_at(alive) is None
+    gone = alive + [sample(20, "rome", 0, 0), sample(30, "rome", 0, 0)]
+    assert ls.out_at(gone) == 20.0
+    assert ls.out_at([sample(0, "rome", 0)]) is None  # never had anyone: not "out"
+
+
+def test_payload_per_team_and_only_one_team_for_a_team_page_during_the_match():
+    samples = [sample(10, "rome", 4, 1, 100), sample(10, "gaul", 5, 2, 120), sample(20, "rome", 6, 2, 300)]
+    payload = ls.series_payload("R1-M1", samples)
+    assert payload["columns"] == ["t", "pop", "army", "gathered"]
+    assert payload["teams"]["rome"]["points"] == [[10.0, 4, 1, 100], [20.0, 6, 2, 300]] and "gaul" in payload["teams"]
+    assert list(ls.series_payload("R1-M1", samples, team="rome")["teams"]) == ["rome"]
+    assert set(ls.series_payload("R1-M1", samples, team="rome", is_live=False)["teams"]) == {"rome", "gaul"}
+
+
+def history_with_stats(path: Path) -> None:
+    connection = sqlite3.connect(path)
+    connection.executescript(
+        "CREATE TABLE matches (id TEXT, status TEXT, kind TEXT, started_at TEXT);"
+        "CREATE TABLE teams (id INTEGER, slug TEXT);"
+        "CREATE TABLE stats (match_id TEXT, t_game REAL, team_id INTEGER, json TEXT);"
+        "INSERT INTO matches VALUES ('R1-M1', 'ended', 'live', '2026-12-18T10:00:00Z'), ('R2-M1', 'running', 'live', '2026-12-18T10:20:00Z'),"
+        " ('P-9', 'running', 'scrimmage', '2026-12-18T10:30:00Z');"
+        "INSERT INTO teams VALUES (1, 'rome'), (2, 'gaul');"
+    )
+    rows = [("R2-M1", 30.0, 1, {"pop": 12, "army": 3, "resourcesGathered": {"food": 200}}),
+            ("R2-M1", 30.0, 2, {"pop": 14, "army": 5, "resourcesGathered": {"wood": 300}}),
+            ("P-9", 30.0, 1, {"pop": 99})]
+    connection.executemany("INSERT INTO stats VALUES (?, ?, ?, ?)", [(m, t, team, json.dumps(data)) for m, t, team, data in rows])
+    connection.commit()
+    connection.close()
+
+
+def test_the_endpoint_reads_the_running_main_match(client, settings, tmp_path):
+    settings.history_db = str(tmp_path / "arena.db")
+    history_with_stats(Path(settings.history_db))
+    everyone = client.get("/api/live/series").json()
+    assert everyone["match_id"] == "R2-M1" and everyone["is_live"] is True  # never the practice lane
+    assert everyone["teams"]["rome"]["points"] == [[30.0, 12, 3, 200]] and everyone["teams"]["gaul"]["points"] == [[30.0, 14, 5, 300]]
+    assert list(client.get("/api/live/series?team=gaul").json()["teams"]) == ["gaul"]
+
+
+def test_the_endpoint_without_a_database(client, settings, tmp_path):
+    settings.history_db = str(tmp_path / "missing.db")
+    assert client.get("/api/live/series").json()["teams"] == {}
+
+
+# ---- pages --------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("template", ["admin.html", "spectator.html", "team.html"])
+def test_the_three_map_pages_load_the_full_view(template):
+    page = (WEB / "templates" / template).read_text()
+    assert re.search(r'/static/js/fullview\.js\?v=\w+', page) and re.search(r'/static/css/fullview\.css\?v=\w+', page)
+    assert page.index("fullview.js") < page.index(f'/static/js/{ {"admin.html": "admin", "spectator.html": "spectator", "team.html": "team"}[template] }.js')
+    assert '<div class="mapwrap' in page and 'data-zoom="fit"' in page
+
+
+def test_live_is_called_live():
+    page = (WEB / "templates" / "spectator.html").read_text()
+    assert "<title>Arena — live</title>" in page and ">Spectator<" not in page
+
+
+def test_never_the_browsers_fullscreen_by_itself():
+    source = FULLVIEW_JS.read_text()
+    calls = [line for line in source.splitlines() if "requestFullscreen()" in line]
+    assert len(calls) == 1 and "click" in source[source.rindex("button.addEventListener", 0, source.index(calls[0].strip())):source.index(calls[0].strip())]

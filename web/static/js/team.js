@@ -1,6 +1,7 @@
 (function () {
   let snap = null;
   loopMinimap("map", () => snap, { fog: true, frame: "civic" });
+  if (window.ArenaFullView) ArenaFullView.attach({ canvasId: "map", getSnap: () => snap, mode: "team", slug: decodeURIComponent(location.pathname.split("/").filter(Boolean)[1] || "") });
 
   function scoreboard(s) {
     const rows = s.scoreboard || [];
