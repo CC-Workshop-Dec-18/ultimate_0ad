@@ -73,7 +73,7 @@ def security_schemes() -> dict[str, Any]:
     team_key = APIKeyHeader(
         name="X-Team-Key",
         scheme_name=TEAM_KEY_SCHEME,
-        description="Your team key, e.g. `ccworkshop_gaul`. Paste it here and every **Try it out** sends it.",
+        description="Your team key, e.g. `ccworkshop_gaul_4821`. Paste it here and every **Try it out** sends it.",
         auto_error=False,
     )
     bearer = HTTPBearer(scheme_name=BEARER_SCHEME, description="The same key as `Authorization: Bearer <key>`.", auto_error=False)
@@ -170,10 +170,10 @@ JOIN_EXAMPLE = {
     "ok": True,
     "person": {"id": 12, "name": "@chen", "team": "carthage", "joined_at": "2026-12-18T15:02:11Z", "moved_at": None, "removed": False},
     "team": JOIN_TEAM_EXAMPLE,
-    "nation": "Carthage", "key": "ccworkshop_carthage", "team_page": "/t/ccworkshop_carthage",
-    "team_url": "https://arena.gameplan-science.com/t/ccworkshop_carthage",
+    "nation": "Carthage", "key": "ccworkshop_carthage_4821", "team_page": "/t/ccworkshop_carthage_4821",
+    "team_url": "https://arena.gameplan-science.com/t/ccworkshop_carthage_4821",
     "slack_channel": "#carthage", "linear_project": "Arena Carthage",
-    "prompt": "We are playing the Arena bot game. Our team key is ccworkshop_carthage.\n...",
+    "prompt": "We are playing the Arena bot game. Our team key is ccworkshop_carthage_4821.\n...",
 }
 JOIN_REFUSALS = {
     400: {"model": models.JoinRefusal, "description": "The name is not valid (`invalid`) or the team does not play (`unknown_team`).",

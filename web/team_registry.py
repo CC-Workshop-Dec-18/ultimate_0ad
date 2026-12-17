@@ -3,7 +3,7 @@
 Mason, Dec 17: the teams ARE the nations (rome, athens, sparta, ...). The admin sets how many play
 (the first N of TEAM_ORDER). A person joins on `/join` with their name and picks a team that still
 has room, or "put me anywhere" (the team with the fewest people). Everyone on a team shares its key
-`ccworkshop_<slug>`. A team with nobody on it is filled by the house bot.
+`ccworkshop_<slug>_<PIN>`. A team with nobody on it is filled by the house bot.
 
 - Pure rules first (`decide_person_join`, `team_with_room`, `parse_person_name`, ...): frozen
   dataclasses in, frozen dataclasses out, no I/O.

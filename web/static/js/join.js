@@ -16,8 +16,7 @@
       ` style="--nation:${esc(team.color || "#888")}" aria-label="Join ${esc(team.nation)}${team.is_full ? " (full)" : ""}">` +
       `<span class="team-choice-head"><span class="sw"></span><b>${esc(team.nation)}</b>` +
       `<span class="team-size">${team.size}/${team.size_max}${team.is_full ? " · full" : ""}</span></span>` +
-      `<span class="members">${people}</span>` +
-      `<span class="k team-links">${esc(team.slack_channel || "")} · ${esc(team.linear_project || "")}</span></button>`;
+      `<span class="members">${people}</span></button>`;
   }
 
   function paintPicker(status) {
@@ -71,7 +70,6 @@
     el("reveal-page").href = reply.team_page;
     el("reveal-slack").textContent = reply.slack_channel;
     el("reveal-linear").textContent = reply.linear_project;
-    el("reveal-prompt").textContent = reply.prompt;
     window.scrollTo(0, 0);
   }
 

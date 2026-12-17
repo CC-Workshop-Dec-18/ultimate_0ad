@@ -69,7 +69,7 @@ _TEAM_ID = ColumnDoc("Stable id of the team (`workshop_teams_public.team_id`). S
 _TEAM_NAME = ColumnDoc("Team name: the nation (`Rome`, `Carthage`, ...); a self-named team from before migration 007 keeps the name it chose.")
 _MEMBERS = ColumnDoc("The people on the team, comma separated (the names they entered on /join).")
 _KIND = ColumnDoc("`live` (main game) or `scrimmage` (practice lane); records are kept apart per kind.")
-_SLUG = ColumnDoc("Team slug (`rome`, `gaul`, ...). Your own team is the slug in your key `ccworkshop_<slug>`.")
+_SLUG = ColumnDoc("Team slug (`rome`, `gaul`, ...). Your own team is the slug in your key `ccworkshop_<slug>_<PIN>`.")
 _ISO_TIME = "ISO 8601 UTC"
 _GAMES = ColumnDoc("Games counted.", "games")
 _WINS = ColumnDoc("Games won.", "games")
@@ -346,7 +346,7 @@ TABLE_DOCS: Mapping[str, TableDoc] = {
     ),
 }
 
-# Replace 'gaul' with your own slug (your key is ccworkshop_<slug>).
+# Replace 'gaul' with your own slug (your key is ccworkshop_<slug>_<PIN>).
 EXAMPLE_QUERIES: tuple[ExampleQuery, ...] = (
     ExampleQuery(
         "My army over time (last match)",
@@ -439,7 +439,7 @@ Once a round's match has ended, every team's rejects for that match are on `GET 
 DUCKDB_RECIPE = """Download whole tables as Parquet (or CSV) and chart them locally with DuckDB:
 
 ```bash
-export ARENA_URL=https://arena.gameplan-science.com TEAM_KEY=ccworkshop_gaul
+export ARENA_URL=https://arena.gameplan-science.com TEAM_KEY=ccworkshop_gaul_4821
 curl -sS -H "X-Team-Key: $TEAM_KEY" -o team_series.parquet  "$ARENA_URL/api/data/export/team_series.parquet"
 curl -sS -H "X-Team-Key: $TEAM_KEY" -o team_results.parquet "$ARENA_URL/api/data/export/team_results.parquet"
 ```
@@ -485,7 +485,7 @@ ORDER BY s.tournament_id, s.points DESC, s.wins DESC, s.average_score DESC;
 Teams and people in the full database (migration 007; not in the public database, which shows names only):
 
 - `workshop_teams`: one row per team. The teams are the nations: `name` = the nation (`Rome`), `key_slug` = `slot` =
-  the slug (`rome`, key `ccworkshop_rome`). The row is created when the nation's first person joins; its id is what
+  the slug (`rome`, key `ccworkshop_rome_4821`). The row is created when the nation's first person joins; its id is what
   `team_match_results.workshop_team_id` points at. `members_json` mirrors the people on it now. `slot` is empty while
   nobody is on it (the house bot plays it). Self-named teams from before migration 007 are kept with `removed_at` set.
 - `workshop_people`: one row per person who joined: `id`, `name`, `team_slug` (the team they are on now),
@@ -598,7 +598,7 @@ Ask questions about finished games with read-only SQL. Same data in your browser
 ## How to query
 
 ```bash
-export ARENA_URL=https://arena.gameplan-science.com TEAM_KEY=ccworkshop_gaul
+export ARENA_URL=https://arena.gameplan-science.com TEAM_KEY=ccworkshop_gaul_4821
 curl -sS -H "X-Team-Key: $TEAM_KEY" -H 'Content-Type: application/json' \\
   -d '{{"sql": "SELECT slug, wins, score FROM leaderboard ORDER BY rank", "format": "json"}}' \\
   "$ARENA_URL/api/data/sql"
@@ -619,7 +619,7 @@ curl -sS -H "X-Team-Key: $TEAM_KEY" -H 'Content-Type: application/json' \\
 {render_tables_markdown(schema, docs)}
 ## Example queries
 
-Replace `'gaul'` with your own slug (your key is `ccworkshop_<slug>`).
+Replace `'gaul'` with your own slug (your key is `ccworkshop_<slug>_<PIN>`).
 
 {render_examples_markdown()}
 **Timeline of rejected orders**

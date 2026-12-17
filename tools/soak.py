@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import math
 import os
 import random
@@ -555,7 +556,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 recorder.note(f"join {person} ({team}): http {status} {raw[:200]!r}")
         check("30 people join 8 teams through /join", sorted(team_keys) == sorted(TEAM_SLUGS) and sum(team_people.values()) == len(join_requests())
-              and all(k == f"ccworkshop_{s}" for s, k in team_keys.items()), f"{team_people}")
+              and all(re.fullmatch(rf"ccworkshop_{s}_\d{{4}}", k) for s, k in team_keys.items()), f"{team_people}")
         if len(team_keys) != 8:
             return 1
         team_ips = {slot: f"10.18.{index}" for index, slot in enumerate(sorted(team_keys))}

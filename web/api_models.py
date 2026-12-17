@@ -31,7 +31,7 @@ TAG_DESCRIPTIONS: dict[str, str] = {
     TEAMS: (
         "The teams are **nations** (Rome, Athens, Sparta, ...): the organiser sets how many play. Each person "
         "joins on `/join` with their name and picks a team that still has room (or lets the game put them on "
-        "the smallest one). Everyone on a team shares its key `ccworkshop_<slug>`, its Slack channel `#team-<slug>` "
+        "the smallest one). Everyone on a team shares its key `ccworkshop_<slug>_<PIN>`, its Slack channel `#team-<slug>` "
         "and its Linear project. Stats count per team (stable `team_id`). Your team key reads your team and "
         "lists your practice-lane games (`GET /api/scrimmages`)."
     ),
@@ -68,13 +68,13 @@ TAG_DESCRIPTIONS: dict[str, str] = {
 API_DESCRIPTION = """\
 The Arena API for the Claude Code 0 A.D. workshop. Your team's agent can use every route here.
 
-**Your key.** Your team card has a key like `ccworkshop_gaul`. Send it as a header:
+**Your key.** Your team card has a key like `ccworkshop_gaul_4821`. Send it as a header:
 
 ```
-X-Team-Key: ccworkshop_gaul
+X-Team-Key: ccworkshop_gaul_4821
 ```
 
-(`Authorization: Bearer ccworkshop_gaul` works too.) Click **Authorize** above, paste the key
+(`Authorization: Bearer ccworkshop_gaul_4821` works too.) Click **Authorize** above, paste the key
 into *TeamKey*, and **Try it out** sends it for you. A missing or wrong key gets **403**.
 
 **Start here:** `GET /bot/AGENTS.md` (the rules for your agent), `GET /bot/starter/general.py`
@@ -247,7 +247,7 @@ class JoinResult(BaseModel):
     person: JoinPerson = Field(description="You.")
     team: JoinTeam = Field(description="Your team, with you on it.")
     nation: str = Field(description="Your team's nation (`Carthage`).")
-    key: str = Field(description="Your team key (`ccworkshop_carthage`), shared by everyone on the team. Keep it out of git and chat.")
+    key: str = Field(description="Your team key (`ccworkshop_carthage_4821`), shared by everyone on the team. Keep it out of git and chat.")
     team_page: str = Field(description="Path of your team page (`/t/<key>`).")
     team_url: str = Field(description="Full URL of your team page.")
     slack_channel: str = Field(description="Your team's Slack channel (`#team-carthage`).")

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import math
 import os
 import shutil
@@ -381,7 +382,7 @@ def main(argv: list[str] | None = None) -> int:
         rome = next((team for team in (join_status or {}).get("teams") or [] if team.get("slug") == "rome"), {})
         _, last_join = http_json("GET", f"{web}/api/team", key=team_keys.get("athens", ""))
         report.record("1b people join pre-named teams: pick, anywhere, full team and taken name refused",
-                      sorted(team_keys) == sorted(TEAM_ORDER) and all(key == f"ccworkshop_{slug}" for slug, key in team_keys.items())
+                      sorted(team_keys) == sorted(TEAM_ORDER) and all(re.fullmatch(rf"ccworkshop_{slug}_\d{{4}}", key) for slug, key in team_keys.items())
                       and full_status == 409 and (full or {}).get("code") == "team_full" and taken_status == 409
                       and rome.get("is_full") and rome.get("people") == list(ROME_PEOPLE) and (last_join or {}).get("slack_channel") == "#team-athens",
                       f"{' '.join(join_notes)}; full={full_status} taken={taken_status} rome={rome.get('people')} athens={json.dumps(last_join)[:120]}")

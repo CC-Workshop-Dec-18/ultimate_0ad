@@ -65,17 +65,20 @@ def test_pages_ok(client):
 
 
 def test_guessable_keys_rejected(client):
-    for guess in ("demo-sparta", "sparta", "demo-admin", "demo-spectator", "admin"):
+    for guess in ("demo-sparta", "sparta", "demo-admin", "demo-spectator", "admin", "ccworkshop_sparta"):
+        client.app.state.limiter.reset()  # 2 wrong keys per guess; the wrong-key limit is tested in test_security.py
         assert client.get(f"/t/{guess}").status_code == 403
         assert client.get("/api/state", params={"key": guess}).status_code == 403
         assert not is_strong_secret(guess)
 
 
 def test_keys_follow_mode(client):
-    """Workshop default: team keys are ccworkshop_<slug>; spectator/admin stay random."""
+    """Workshop default: team keys are ccworkshop_<slug>_<PIN>; spectator/admin stay random."""
+    from web.config import is_workshop_team_key
+
     for key_record in client.app.state.settings.keys.values():
         if key_record.role == "team":
-            assert key_record.key == f"ccworkshop_{key_record.slug}"
+            assert is_workshop_team_key(key_record.key, key_record.slug)
         else:
             assert len(key_record.key) >= MIN_SECRET_CHARS
             assert is_strong_secret(key_record.key)
@@ -263,7 +266,7 @@ def test_admin_has_keys_and_qr(client):
     assert r.status_code == 200
     body = r.json()
     assert body["role"] == "admin"
-    assert body["teams"][0]["key"] == sparta == "ccworkshop_sparta"
+    assert body["teams"][0]["key"] == sparta == "ccworkshop_sparta_1234"
     hdr = {"Authorization": f"Bearer {admin}"}
     qr = client.get("/api/qr", params={"data": f"http://127.0.0.1:8000/t/{sparta}"}, headers=hdr)
     assert qr.status_code == 200
