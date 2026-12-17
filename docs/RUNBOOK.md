@@ -16,7 +16,9 @@ Keys: team keys are fixed, **`ccworkshop_<slug>`** (team page `…/t/ccworkshop_
 - [ ] **Engine** (persistent, survives reboot): `./ops/install-0ad.sh --write-env`. It should print `Pyrogenesis 0.28.0` and `PYROGENESIS=~/.local/opt/0ad-r28/squashfs-root/usr/bin/pyrogenesis`. Don't use `/tmp/0ad-squash`, because `/tmp` is wiped on reboot.
 - [ ] **Env** `~/.config/arena/env` (mode 600; `up.sh` creates it from `ops/env.example`). Set:
   - `ARENA_TUNNEL_MODE=cloudflare`. If you leave it on `tailscale`, `up.sh` runs `tailscale serve --bg 8000` and replaces your current Serve mapping.
-  - `ARENA_WEB_CMD`, `ARENA_RUNNER_CMD`: the start commands from the platform branch (web on `127.0.0.1:8000`, runner publish `:8100`, runner admin `:8200`, `ARENA_RUNNER_ADMIN=http://127.0.0.1:8200`). Confirm them against `docs/e2e-walkthrough.md` after merging.
+  - `ARENA_WEB_CMD`, `ARENA_RUNNER_CMD` and the web↔runner wiring are already filled in `ops/env.example` (web `127.0.0.1:8000`, runner publish `:8100`, admin and order intake `:8200`, match `match/eight.json`). If `python` is not on the systemd user PATH (mise/pyenv), replace `python` with the absolute interpreter path.
+  - `./ops/install-0ad.sh` also copies the arena `user` mod (needed by `-mod=user`) into `~/.local/share/0ad/mods/user` if it is missing.
+- [ ] **Dress rehearsal** on spare ports (engine :6020, runner :8140/:8240, web :8050, data in `~/.cache/arena-rehearsal`): `python tools/rehearse.py`. It uses these same wrappers and env commands, plays 8 uploaded bots to a win, and checks history, data SQL, replay zip, archive and round 2. It stops everything it started.
 - [ ] **Tunnel config** `~/.config/arena/cloudflared.yml`. Not in git. Start from `ops/cloudflare/config.example.yml`:
   ```yaml
   tunnel: 2740b0a7-41ee-44cb-be2c-7bf046339973        # arena-workshop

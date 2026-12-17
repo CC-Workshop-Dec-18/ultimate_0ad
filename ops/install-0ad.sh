@@ -82,8 +82,30 @@ write_env() {
   say "PYROGENESIS=${BIN} written to ${cfg}"
 }
 
+# The arena 'user' mod (loading title, camera script; ARENA_GAME_ARGS passes -mod=user).
+# Copied only when missing: an existing user mod is never overwritten.
+install_user_mod() {
+  local target="${XDG_DATA_HOME:-${HOME}/.local/share}/0ad/mods/user"
+  if [[ -e "$target" ]]; then
+    if diff -rq -x "arena_cam_*.json" "${OPS_DIR}/0ad-mod/user" "$target" >/dev/null 2>&1; then
+      say "user mod up to date at ${target}"
+    else
+      say "user mod at ${target} differs from ops/0ad-mod/user; left as is (compare by hand)"
+    fi
+    return
+  fi
+  if [[ "$DRY" -eq 1 ]]; then
+    say "dry-run: would copy ops/0ad-mod/user to ${target}"
+    return
+  fi
+  mkdir -p "$(dirname "$target")"
+  cp -r "${OPS_DIR}/0ad-mod/user" "$target"
+  say "user mod installed at ${target}"
+}
+
 if installed_ok && [[ "$FORCE" -eq 0 ]]; then
   say "already installed: $("$BIN" --version 2>/dev/null | tail -n 1) at ${BIN}"
+  install_user_mod
   [[ "$WRITE_ENV" -eq 1 ]] && write_env
   echo "PYROGENESIS=${BIN}"
   exit 0
@@ -95,6 +117,7 @@ say "appimage ${APPIMAGE}"
 if [[ "$DRY" -eq 1 ]]; then
   [[ -f "$APPIMAGE" ]] || say "dry-run: would download ${URL}"
   say "dry-run: would verify sha256, extract to ${PREFIX}/squashfs-root"
+  install_user_mod
   [[ "$WRITE_ENV" -eq 1 ]] && write_env
   exit 0
 fi
@@ -135,5 +158,6 @@ mkdir -p "$PREFIX"
 mv "${stage}/squashfs-root" "${PREFIX}/squashfs-root"
 
 say "installed: $("$BIN" --version | tail -n 1)"
+install_user_mod
 [[ "$WRITE_ENV" -eq 1 ]] && write_env
 echo "PYROGENESIS=${BIN}"
