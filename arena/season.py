@@ -75,6 +75,7 @@ class Highlights:
 
 
 def kd_ratio(kills: float, losses: float) -> float:
+    """Kills per loss, rounded to 2 places; zero losses count as one."""
     return round(kills / max(losses, 1), 2)
 
 
@@ -83,75 +84,88 @@ def _avg(values: Sequence[float]) -> float:
 
 
 def _ended(records: Sequence[MatchRecord]) -> tuple[MatchRecord, ...]:
-    return tuple(r for r in records if r.status == "ended" and r.results)
+    return tuple(record for record in records if record.status == "ended" and record.results)
 
 
 def team_season(slug: str, rows: Sequence[tuple[MatchRecord, TeamResult]]) -> TeamSeason:
-    results = [r for _, r in rows]
-    wins = [m.id for m, r in rows if r.result == "win"]
-    kills = sum(r.kills for r in results)
-    losses = sum(r.losses for r in results)
+    """One team's season totals and averages from its ``(match, result)`` rows."""
+    results = [result for _, result in rows]
+    wins = [match.id for match, result in rows if result.result == "win"]
+    kills = sum(result.kills for result in results)
+    losses = sum(result.losses for result in results)
     first = results[0]
     return TeamSeason(
         slug=slug, name=first.name, color=first.color,
         matches=len(results), wins=len(wins),
         win_rate=round(len(wins) / len(results), 2),
-        mean_placement=_avg([r.placement for r in results]),
+        mean_placement=_avg([result.placement for result in results]),
         kills=kills, losses=losses, kd=kd_ratio(kills, losses),
-        avg_food=_avg([r.food for r in results]), avg_wood=_avg([r.wood for r in results]),
-        avg_stone=_avg([r.stone for r in results]), avg_metal=_avg([r.metal for r in results]),
-        avg_gathered=_avg([r.gathered for r in results]),
-        avg_army=_avg([r.army_peak for r in results]), avg_pop=_avg([r.pop_peak for r in results]),
-        cc_destroyed=sum(r.cc_destroyed for r in results), cc_lost=sum(r.cc_lost for r in results),
-        match_ids=tuple(m.id for m, _ in rows), win_ids=tuple(wins),
+        avg_food=_avg([result.food for result in results]),
+        avg_wood=_avg([result.wood for result in results]),
+        avg_stone=_avg([result.stone for result in results]),
+        avg_metal=_avg([result.metal for result in results]),
+        avg_gathered=_avg([result.gathered for result in results]),
+        avg_army=_avg([result.army_peak for result in results]),
+        avg_pop=_avg([result.pop_peak for result in results]),
+        cc_destroyed=sum(result.cc_destroyed for result in results),
+        cc_lost=sum(result.cc_lost for result in results),
+        match_ids=tuple(match.id for match, _ in rows), win_ids=tuple(wins),
+    )
+
+
+def round_trend(
+    slug: str, round_number: int, results: Sequence[TeamResult]
+) -> RoundTrend:
+    """One team's averages over its matches in one round."""
+    kills = _avg([result.kills for result in results])
+    losses = _avg([result.losses for result in results])
+    return RoundTrend(
+        slug=slug, round=round_number, matches=len(results),
+        wins=sum(1 for result in results if result.result == "win"),
+        mean_placement=_avg([result.placement for result in results]),
+        kills=kills, losses=losses, kd=kd_ratio(kills, losses),
+        gathered=_avg([result.gathered for result in results]),
+        army=_avg([result.army_peak for result in results]),
+        pop=_avg([result.pop_peak for result in results]),
     )
 
 
 def build_season(records: Sequence[MatchRecord]) -> SeasonStats:
+    """Season table (by wins, then K/D, then placement) and per-round trends."""
     ended = _ended(records)
     by_team: dict[str, list[tuple[MatchRecord, TeamResult]]] = {}
-    for rec in sorted(ended, key=lambda r: (r.round or 0, r.id)):
-        for res in rec.results:
-            by_team.setdefault(res.slug, []).append((rec, res))
+    for record in sorted(ended, key=lambda record: (record.round or 0, record.id)):
+        for result in record.results:
+            by_team.setdefault(result.slug, []).append((record, result))
     teams = sorted(
         (team_season(slug, rows) for slug, rows in by_team.items()),
-        key=lambda t: (-t.wins, -t.kd, t.mean_placement, t.slug),
+        key=lambda team: (-team.wins, -team.kd, team.mean_placement, team.slug),
     )
     trend: list[RoundTrend] = []
-    rounds = sorted({r.round for r in ended if r.round is not None})
+    rounds = sorted({record.round for record in ended if record.round is not None})
     for slug, rows in sorted(by_team.items()):
-        for n in rounds:
-            rs = [r for m, r in rows if m.round == n]
-            if not rs:
-                continue
-            kills, losses = _avg([r.kills for r in rs]), _avg([r.losses for r in rs])
-            trend.append(
-                RoundTrend(
-                    slug=slug, round=n, matches=len(rs),
-                    wins=sum(1 for r in rs if r.result == "win"),
-                    mean_placement=_avg([r.placement for r in rs]),
-                    kills=kills, losses=losses, kd=kd_ratio(kills, losses),
-                    gathered=_avg([r.gathered for r in rs]),
-                    army=_avg([r.army_peak for r in rs]), pop=_avg([r.pop_peak for r in rs]),
-                )
-            )
+        for round_number in rounds:
+            round_results = [result for match, result in rows if match.round == round_number]
+            if round_results:
+                trend.append(round_trend(slug, round_number, round_results))
     return SeasonStats(len(ended), tuple(rounds), tuple(teams), tuple(trend))
 
 
-def _leader(r: TeamResult | None, value: int | None = None) -> Leader | None:
-    if r is None:
+def _leader(result: TeamResult | None, value: int | None = None) -> Leader | None:
+    if result is None:
         return None
-    return Leader(r.slug, r.name, r.color, r.gathered if value is None else value)
+    return Leader(result.slug, result.name, result.color, result.gathered if value is None else value)
 
 
-def match_highlights(rec: MatchRecord) -> Highlights:
-    results = rec.results
-    killer = max(results, key=lambda r: (r.kills, -r.placement), default=None)
-    gatherer = max(results, key=lambda r: (r.gathered, -r.placement), default=None)
-    winner = next((r for r in results if r.slug == rec.winner), None)
+def match_highlights(record: MatchRecord) -> Highlights:
+    """Winner, top killer and top gatherer of one match (ties go to the better placement)."""
+    results = record.results
+    killer = max(results, key=lambda result: (result.kills, -result.placement), default=None)
+    gatherer = max(results, key=lambda result: (result.gathered, -result.placement), default=None)
+    winner = next((result for result in results if result.slug == record.winner), None)
     return Highlights(
         winner=_leader(winner, winner.placement if winner else 0),
-        duration_s=rec.duration_s,
+        duration_s=record.duration_s,
         top_killer=_leader(killer, killer.kills if killer else 0),
         top_gatherer=_leader(gatherer),
         teams=len(results),

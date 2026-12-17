@@ -30,6 +30,20 @@ MIN_ARMY_SHARE = 0.12
 
 
 @dataclass(frozen=True)
+class BriefingPolicy:
+    """Thresholds for hints. Shares and ratios are fractions (0.65 = 65 %)."""
+
+    lopsided_share: float = LOPSIDED_SHARE
+    efficiency_gap: float = EFFICIENCY_GAP
+    efficiency_praise: float = 1.2
+    stall_ratio: float = STALL_RATIO
+    min_army_share: float = MIN_ARMY_SHARE
+
+
+DEFAULT_POLICY = BriefingPolicy()
+
+
+@dataclass(frozen=True)
 class MetricRow:
     metric: str
     label: str
@@ -73,39 +87,42 @@ class TeamRound:
 
 
 def metric_value(results: Sequence[TeamResult], metric: str) -> float:
+    """Mean of ``metric`` over ``results`` (0 when there are none)."""
     if not results:
         return 0.0
-    return float(mean(getattr(r, metric) for r in results))
+    return float(mean(getattr(result, metric) for result in results))
 
 
-def collect_round(records: Sequence[MatchRecord], round_n: int) -> tuple[TeamRound, ...]:
+def collect_round(records: Sequence[MatchRecord], round_number: int) -> tuple[TeamRound, ...]:
     """Group ended matches of one round by team."""
     results: dict[str, list[TeamResult]] = {}
     series: dict[str, list[tuple[SeriesPoint, ...]]] = {}
-    for rec in records:
-        if rec.round != round_n or rec.status != "ended":
+    for record in records:
+        if record.round != round_number or record.status != "ended":
             continue
-        for r in rec.results:
-            results.setdefault(r.slug, []).append(r)
-            series.setdefault(r.slug, []).append(tuple(rec.series.get(r.slug, ())))
+        for result in record.results:
+            results.setdefault(result.slug, []).append(result)
+            series.setdefault(result.slug, []).append(tuple(record.series.get(result.slug, ())))
     return tuple(
-        TeamRound(slug, rs[0].name, tuple(rs), tuple(series[slug]))
-        for slug, rs in sorted(results.items())
+        TeamRound(slug, team_results[0].name, tuple(team_results), tuple(series[slug]))
+        for slug, team_results in sorted(results.items())
     )
 
 
 def rank_of(value: float, values: Sequence[float], higher_better: bool) -> int:
-    better = sum(1 for v in values if (v > value if higher_better else v < value))
+    """1-based rank of ``value`` among ``values`` (ties share the better rank)."""
+    better = sum(1 for other in values if (other > value if higher_better else other < value))
     return better + 1
 
 
 def metric_rows(team: str, field: Sequence[TeamRound]) -> tuple[MetricRow, ...]:
-    mine = next(t for t in field if t.slug == team)
+    """``team``'s value, rank and the field median and leader for every metric."""
+    mine = next(entry for entry in field if entry.slug == team)
     rows: list[MetricRow] = []
     for metric, label, higher in METRICS:
-        values = {t.slug: metric_value(t.results, metric) for t in field}
+        values = {entry.slug: metric_value(entry.results, metric) for entry in field}
         pick = max if higher else min
-        best_slug = pick(sorted(values), key=lambda s: values[s])
+        best_slug = pick(sorted(values), key=lambda slug: values[slug])
         rows.append(
             MetricRow(
                 metric=metric,
@@ -122,42 +139,54 @@ def metric_rows(team: str, field: Sequence[TeamRound]) -> tuple[MetricRow, ...]:
 
 
 def resource_share(results: Sequence[TeamResult]) -> Mapping[str, float]:
-    totals = {r: sum(getattr(x, r) for x in results) for r in RESOURCES}
-    grand = sum(totals.values())
-    return {r: (totals[r] / grand if grand else 0.0) for r in RESOURCES}
+    """Fraction of all gathering that went to each resource."""
+    totals = {
+        resource: sum(getattr(result, resource) for result in results) for resource in RESOURCES
+    }
+    grand_total = sum(totals.values())
+    return {
+        resource: (totals[resource] / grand_total if grand_total else 0.0) for resource in RESOURCES
+    }
 
 
 def gather_per_pop(results: Sequence[TeamResult]) -> float:
-    pop = sum(r.pop_peak for r in results)
-    return sum(r.gathered for r in results) / pop if pop else 0.0
+    """Resources gathered per unit of peak population."""
+    pop = sum(result.pop_peak for result in results)
+    return sum(result.gathered for result in results) / pop if pop else 0.0
 
 
-def late_stall(series: Sequence[tuple[SeriesPoint, ...]]) -> bool:
+def late_stall(
+    series: Sequence[tuple[SeriesPoint, ...]], stall_ratio: float = STALL_RATIO
+) -> bool:
     """True when the gather rate over the last third fell well below the middle third."""
     stalls = 0
-    for pts in series:
-        if len(pts) < 6:
+    for points in series:
+        if len(points) < 6:
             continue
-        n = len(pts)
-        a, b, c = pts[n // 3], pts[2 * n // 3], pts[-1]
-        mid = (b.gathered - a.gathered) / max(b.t - a.t, 1e-9)
-        end = (c.gathered - b.gathered) / max(c.t - b.t, 1e-9)
-        if mid > 0 and end < mid * STALL_RATIO:
+        count = len(points)
+        start, middle, end = points[count // 3], points[2 * count // 3], points[-1]
+        middle_rate = (middle.gathered - start.gathered) / max(middle.t - start.t, 1e-9)
+        end_rate = (end.gathered - middle.gathered) / max(end.t - middle.t, 1e-9)
+        if middle_rate > 0 and end_rate < middle_rate * stall_ratio:
             stalls += 1
     return stalls * 2 > len(series) if series else False
 
 
 def findings(
-    team: str, field: Sequence[TeamRound], rows: Sequence[MetricRow]
+    team: str,
+    field: Sequence[TeamRound],
+    rows: Sequence[MetricRow],
+    policy: BriefingPolicy = DEFAULT_POLICY,
 ) -> tuple[tuple[Finding, ...], tuple[Finding, ...], tuple[Finding, ...]]:
-    mine = next(t for t in field if t.slug == team)
-    by_metric = {r.metric: r for r in rows}
+    """What worked, what didn't (top/bottom third vs the median) and hints from ``policy``."""
+    mine = next(entry for entry in field if entry.slug == team)
+    by_metric = {row.metric: row for row in rows}
     worked: list[Finding] = []
     didnt: list[Finding] = []
     hints: list[Finding] = []
     third = max(1, by_metric["placement"].of // 3)
     for row in rows:
-        higher = next(h for m, _, h in METRICS if m == row.metric)
+        higher = next(is_higher for metric, _, is_higher in METRICS if metric == row.metric)
         ahead = row.value > row.field_median if higher else row.value < row.field_median
         behind = row.value < row.field_median if higher else row.value > row.field_median
         line = f"{row.label}: {row.value:g} vs field median {row.field_median:g} (rank {row.rank} of {row.of})"
@@ -167,8 +196,8 @@ def findings(
             didnt.append(Finding("didnt", row.metric, line))
 
     share = resource_share(mine.results)
-    top = max(share, key=lambda r: share[r])
-    if share[top] >= LOPSIDED_SHARE:
+    top = max(share, key=lambda resource: share[resource])
+    if share[top] >= policy.lopsided_share:
         hints.append(
             Finding(
                 "hint",
@@ -177,31 +206,35 @@ def findings(
                 f"resource types so upgrades and champions are not blocked.",
             )
         )
-    for res in ("stone", "metal"):
-        if share[res] == 0 and share["food"] + share["wood"] > 0:
+    for resource in ("stone", "metal"):
+        if share[resource] == 0 and share["food"] + share["wood"] > 0:
             hints.append(
-                Finding("hint", "resource_mix", f"You gathered no {res}; later techs and units may need it.")
+                Finding("hint", "resource_mix", f"You gathered no {resource}; later techs and units may need it.")
             )
-    mine_gpp = gather_per_pop(mine.results)
-    field_gpp = [gather_per_pop(t.results) for t in field if t.slug != team]
-    if field_gpp and median(field_gpp) > 0 and mine_gpp < median(field_gpp) * EFFICIENCY_GAP:
+    my_efficiency = gather_per_pop(mine.results)
+    field_efficiency = [gather_per_pop(entry.results) for entry in field if entry.slug != team]
+    if (
+        field_efficiency
+        and median(field_efficiency) > 0
+        and my_efficiency < median(field_efficiency) * policy.efficiency_gap
+    ):
         hints.append(
             Finding(
                 "hint",
                 "efficiency",
-                f"{mine_gpp:.1f} resources per peak citizen vs field median "
-                f"{median(field_gpp):.1f}: check for idle workers and long walks to nodes.",
+                f"{my_efficiency:.1f} resources per peak citizen vs field median "
+                f"{median(field_efficiency):.1f}: check for idle workers and long walks to nodes.",
             )
         )
-    elif field_gpp and mine_gpp > median(field_gpp) * 1.2:
+    elif field_efficiency and my_efficiency > median(field_efficiency) * policy.efficiency_praise:
         worked.append(
             Finding(
                 "worked",
                 "efficiency",
-                f"Resource efficiency: {mine_gpp:.1f} per peak citizen vs field median {median(field_gpp):.1f}.",
+                f"Resource efficiency: {my_efficiency:.1f} per peak citizen vs field median {median(field_efficiency):.1f}.",
             )
         )
-    if late_stall(mine.series):
+    if late_stall(mine.series, policy.stall_ratio):
         hints.append(
             Finding(
                 "hint",
@@ -210,14 +243,14 @@ def findings(
                 "move to fresh nodes, or spend the stockpile.",
             )
         )
-    pop = sum(r.pop_peak for r in mine.results)
-    army = sum(r.army_peak for r in mine.results)
-    if pop and army / pop < MIN_ARMY_SHARE:
+    pop = sum(result.pop_peak for result in mine.results)
+    army = sum(result.army_peak for result in mine.results)
+    if pop and army / pop < policy.min_army_share:
         hints.append(
             Finding("hint", "army", f"Army was {army / pop:.0%} of peak population; thin defence invites raids.")
         )
-    kills = sum(r.kills for r in mine.results)
-    losses = sum(r.losses for r in mine.results)
+    kills = sum(result.kills for result in mine.results)
+    losses = sum(result.losses for result in mine.results)
     if losses > kills and losses > 0:
         hints.append(
             Finding("hint", "trades", f"You lost {losses} units for {kills} kills: fight near your base or avoid even trades.")
@@ -226,23 +259,27 @@ def findings(
 
 
 def build_briefing(
-    team: str, records: Sequence[MatchRecord], round_n: int
+    team: str,
+    records: Sequence[MatchRecord],
+    round_number: int,
+    policy: BriefingPolicy = DEFAULT_POLICY,
 ) -> Briefing | None:
-    field = collect_round(records, round_n)
-    if not any(t.slug == team for t in field):
+    """``team``'s stats-only briefing for one round, or ``None`` if it did not play."""
+    field = collect_round(records, round_number)
+    if not any(entry.slug == team for entry in field):
         return None
-    mine = next(t for t in field if t.slug == team)
+    mine = next(entry for entry in field if entry.slug == team)
     rows = metric_rows(team, field)
-    placement = next(r for r in rows if r.metric == "placement")
-    worked, didnt, hints = findings(team, field, rows)
-    wins = sum(1 for r in mine.results if r.result == "win")
+    placement = next(row for row in rows if row.metric == "placement")
+    worked, didnt, hints = findings(team, field, rows, policy)
+    wins = sum(1 for result in mine.results if result.result == "win")
     summary = (
-        f"Round {round_n}: {placement.rank} of {placement.of} by mean placement "
+        f"Round {round_number}: {placement.rank} of {placement.of} by mean placement "
         f"({placement.value:g}), {wins} win(s) in {len(mine.results)} match(es)."
     )
     return Briefing(
         team=team,
-        round=round_n,
+        round=round_number,
         matches=len(mine.results),
         wins=wins,
         mean_placement=placement.value,
@@ -257,5 +294,8 @@ def build_briefing(
 
 
 def latest_round(records: Sequence[MatchRecord]) -> int | None:
-    rounds = [r.round for r in records if r.status == "ended" and r.round is not None]
+    """Highest round number among ended matches, or ``None``."""
+    rounds = [
+        record.round for record in records if record.status == "ended" and record.round is not None
+    ]
     return max(rounds) if rounds else None
