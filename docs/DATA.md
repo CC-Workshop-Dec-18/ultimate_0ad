@@ -303,7 +303,7 @@ Cumulative standings of each tournament of rounds, one row per team (nation slot
 | `tournament_id` (key) | TEXT | — | Tournament id (`team_match_results_public.tournament_id`). |
 | `kind` (key) | TEXT | — | `live` (main game) or `scrimmage` (practice lane); records are kept apart per kind. |
 | `rank` | INTEGER | rank | Place in the standings, 1 = leader. |
-| `slot` (key) | TEXT | — | Team slug (`rome`, `gaul`, ...). Your own team is the slug in your key `ccworkshop_<slug>_<PIN>`. |
+| `slot` (key) | TEXT | — | Team slug (`rome`, `gaul`, ...). Your own team is the slug on your team page `/team/<slug>`. |
 | `team_id` | INTEGER | — | The team of people on this nation now (`workshop_teams_public.team_id`); empty if nobody joined it. |
 | `name` | TEXT | — | The nation (`Rome`, `Gaul`, ...). |
 | `members` | TEXT | — | The people on the team now, comma separated (empty if nobody joined it). |

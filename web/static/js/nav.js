@@ -62,8 +62,10 @@
 
   /** What a response says about the key: "dead" (unknown key), "locked" (too many wrong keys) or "". */
   function keyVerdict(status, body) {
-    const error = String((body && body.error) || "");
-    if (status === 403 && error === "unknown key") return "dead";
+    const error = String((body && (body.error || body.detail)) || "");
+    // Only admin pages run this guard, and the admin key is the only key left: a 403 that says the
+    // key is unknown or not the admin's means this link is dead.
+    if (status === 403 && (error === "unknown key" || error === "admin key required")) return "dead";
     if (status === 429 && error.startsWith("too many wrong keys")) return "locked";
     return "";
   }

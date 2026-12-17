@@ -16,7 +16,7 @@ NAV_JS = Path(__file__).resolve().parents[1] / "static" / "js" / "nav.js"
 NAV_TAG = re.compile(r'<script src="/static/js/nav\.js\?v=(\w+)"></script>')
 NAV_CSS_TAG = re.compile(r'<link rel="stylesheet" href="/static/css/nav\.css\?v=(\w+)">')
 NODE = shutil.which("node")
-NAV_VERSION = "n4"
+NAV_VERSION = "n5"
 NAV_CSS_VERSION = "n2"
 BROWSER = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
 
@@ -127,7 +127,8 @@ def test_only_admin_pages_get_tabs_or_the_key_guard():
 def test_only_an_unknown_key_or_a_wrong_key_lockout_stops_a_page():
     assert run_nav('nav.keyVerdict(403, {error: "unknown key"})') == "dead"
     assert run_nav('nav.keyVerdict(429, {error: "too many wrong keys from your address"})') == "locked"
-    assert run_nav('nav.keyVerdict(403, {error: "admin key required"})') == ""
+    assert run_nav('nav.keyVerdict(403, {error: "admin key required"})') == "dead"
+    assert run_nav('nav.keyVerdict(403, {detail: "admin key required"})') == "dead"
     assert run_nav('nav.keyVerdict(429, {error: "rate limit: try again in 2s"})') == ""
     assert run_nav('nav.keyVerdict(500, null)') == ""
 
@@ -163,7 +164,7 @@ def test_a_dead_key_stops_polling_after_the_first_403_in_a_browser(tmp_path, set
 
 PROBE_PAGE = """<!doctype html><html><head><script src="/static/js/nav.js?v=test"></script></head><body>
 <script>
-  const poll = () => fetch("/api/state", { headers: { "Authorization": "Bearer stale-admin-key" } });
+  const poll = () => fetch("/api/admin/round", { headers: { "Authorization": "Bearer stale-admin-key" } });
   poll().then(() => new Promise((done) => setTimeout(done, 300)))
     .then(() => poll().then(() => { document.body.dataset.second = "sent"; }, () => { document.body.dataset.second = "blocked"; }));
 </script></body></html>"""
@@ -199,7 +200,7 @@ class serve:
 
             @app.middleware("http")
             async def count_state_polls(request, call_next):
-                if request.url.path == "/api/state":
+                if request.url.path == "/api/admin/round":
                     hits.append(request.url.path)
                 return await call_next(request)
 
