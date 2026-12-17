@@ -20,8 +20,8 @@ Full document is the workshop source of truth. This file carries **contracts (§
 ### 4.2 SDK (`import arena`)
 
 ```python
-view.me            # player id, civ, resources, pop, phase
-view.t             # game seconds
+view.me            # player id, civ, resources, pop, pop_limit, phase (population, population_limit are aliases)
+view.t             # game seconds (view.game_seconds is an alias)
 view.units(cls=None)       # own units
 view.buildings(cls=None)
 view.capital()
@@ -36,7 +36,9 @@ view.log(msg)
 view.memory
 ```
 
-Order helpers: `arena.orders.walk`, `attack_move`, `gather`, `train`, `build`, `stance`, `formation`, `retreat`, `diplomacy`, `tribute`. Unit kinds resolve via `arena/catalog.json` (R28 templates).
+Every value is a frozen dataclass: `arena.Entity` (`id`, `kind`, `cls`/`classes`, `x`, `z`, `hp`, `owner`, `fogged`, `idle`, `template`), `arena.ResourceNode`, `arena.Me`, `arena.Order`. Keep strategy in your own frozen dataclasses, decide with pure functions, and store only the fields you need in `view.memory` (see [python-style.md](python-style.md) and the example in [AGENTS.md](../AGENTS.md)).
+
+Order helpers: `arena.orders.walk`, `attack_move`, `gather`, `train`, `build`, `stance`, `formation`, `retreat`, `diplomacy`, `tribute`, `stop`, `garrison`, `ungarrison`. Unit kinds resolve via `arena/catalog.json` (R28 templates).
 
 ### 4.3 Order validation (runner)
 

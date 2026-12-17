@@ -32,7 +32,7 @@ Edit **only** `factions/<your-slug>/`. Persist strategy in `view.memory` (cleare
 ### Orders (use the same helpers as `_template`)
 
 ```python
-arena.orders.gather([w.id for w in workers], resource_entity_id)
+arena.orders.gather(workers, node)                  # a ResourceNode or its id
 arena.orders.train(capital.id, "spearman", count)   # kinds from arena/catalog.json
 arena.orders.attack_move(unit_ids, x, z)
 arena.orders.diplomacy(other_player_id, "ally")     # "neutral" | "enemy"
