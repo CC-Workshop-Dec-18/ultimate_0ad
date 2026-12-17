@@ -138,8 +138,9 @@ def bot_router(context: AppContext) -> APIRouter:
             return upload.encode()[:read_limit_bytes], None
         return await upload.read(read_limit_bytes), upload.filename
 
-    async def record_oversize(key_record: KeyRecord, size_bytes: int) -> JSONResponse:
-        row = vault.record_oversize(key_record.slug, size_bytes, (f"upload too large (cap {policy.max_zip_bytes} bytes)",))
+    async def record_oversize(key_record: KeyRecord, size_bytes: int, what: str = "upload", cap_bytes: int | None = None) -> JSONResponse:
+        cap_bytes = policy.max_zip_bytes if cap_bytes is None else cap_bytes
+        row = vault.record_oversize(key_record.slug, size_bytes, (f"{what} too large ({size_bytes} > {cap_bytes} bytes)",))
         await post_submission_event(key_record, row)
         return JSONResponse(submit_json(row), status_code=413)
 
@@ -169,7 +170,10 @@ def bot_router(context: AppContext) -> APIRouter:
         raw, filename = upload
         if len(raw) > policy.max_zip_bytes:
             return await record_oversize(key_record, len(raw))
-        if looks_like_zip(raw, filename):
+        is_zip = looks_like_zip(raw, filename)
+        if not is_zip and len(raw) > policy.max_file_bytes:
+            return await record_oversize(key_record, len(raw), "general.py", policy.max_file_bytes)
+        if is_zip:
             verdict = validate_bot_zip(raw, policy)
         else:
             verdict = validate_bot_py(raw, policy)
