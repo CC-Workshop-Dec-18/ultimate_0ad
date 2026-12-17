@@ -31,7 +31,7 @@ TAG_DESCRIPTIONS: dict[str, str] = {
     TEAMS: (
         "The teams are **nations** (Rome, Athens, Sparta, ...): the organiser sets how many play. Each person "
         "joins on `/join` with their name and picks a team that still has room (or lets the game put them on "
-        "the smallest one). Everyone on a team shares its key `ccworkshop_<slug>`, its Slack channel `#<slug>` "
+        "the smallest one). Everyone on a team shares its key `ccworkshop_<slug>_<PIN>`, its Slack channel `#team-<slug>` "
         "and its Linear project. Stats count per team (stable `team_id`). Your team key reads your team; "
         "after each match, `GET /api/rounds/<n>` and `/api/rounds/<n>/bots` reveal every team's stats and code."
     ),
@@ -68,13 +68,13 @@ TAG_DESCRIPTIONS: dict[str, str] = {
 API_DESCRIPTION = """\
 The Arena API for the Claude Code 0 A.D. workshop. Your team's agent can use every route here.
 
-**Your key.** Your team card has a key like `ccworkshop_gaul`. Send it as a header:
+**Your key.** Your team card has a key like `ccworkshop_gaul_4821`. Send it as a header:
 
 ```
-X-Team-Key: ccworkshop_gaul
+X-Team-Key: ccworkshop_gaul_4821
 ```
 
-(`Authorization: Bearer ccworkshop_gaul` works too.) Click **Authorize** above, paste the key
+(`Authorization: Bearer ccworkshop_gaul_4821` works too.) Click **Authorize** above, paste the key
 into *TeamKey*, and **Try it out** sends it for you. A missing or wrong key gets **403**.
 
 **Start here:** `GET /bot/AGENTS.md` (the rules for your agent), `GET /bot/starter/general.py`
@@ -224,8 +224,10 @@ class JoinTeam(BaseModel):
     size: int = Field(description="How many people are on it.")
     size_max: int = Field(description="Most people a team can have (`ARENA_TEAM_SIZE_MAX`, default 5).")
     is_full: bool = Field(description="True when `size` reached `size_max`: pick another team.")
-    slack_channel: str = Field(description="The team's Slack channel (`#carthage`).")
-    linear_project: str = Field(description="The team's Linear project name (`Arena Carthage`).")
+    slack_channel: str = Field(description="The team's Slack channel (`#team-carthage`).")
+    linear_project: str = Field(description="The team's Linear project name (`Carthage`).")
+    slack_url: str = Field(description="Opens the Slack channel.")
+    linear_url: str = Field(description="The workshop's Linear projects; the team's project is named after the nation.")
 
 
 class JoinPerson(BaseModel):
@@ -247,11 +249,13 @@ class JoinResult(BaseModel):
     person: JoinPerson = Field(description="You.")
     team: JoinTeam = Field(description="Your team, with you on it.")
     nation: str = Field(description="Your team's nation (`Carthage`).")
-    key: str = Field(description="Your team key (`ccworkshop_carthage`), shared by everyone on the team. Keep it out of git and chat.")
+    key: str = Field(description="Your team key (`ccworkshop_carthage_4821`), shared by everyone on the team. Keep it out of git and chat.")
     team_page: str = Field(description="Path of your team page (`/t/<key>`).")
     team_url: str = Field(description="Full URL of your team page.")
-    slack_channel: str = Field(description="Your team's Slack channel (`#carthage`).")
+    slack_channel: str = Field(description="Your team's Slack channel (`#team-carthage`).")
     linear_project: str = Field(description="Your team's Linear project name.")
+    slack_url: str = Field(description="Opens the Slack channel.")
+    linear_url: str = Field(description="The workshop's Linear projects; the team's project is named after the nation.")
     prompt: str = Field(description="Copy-paste prompt for Claude Code, with your key filled in.")
 
 
@@ -304,8 +308,10 @@ class OwnTeamResponse(BaseModel):
     civ: str = Field(description="0 A.D. civ code.")
     color: str = Field(description="Nation colour.")
     people: list[str] = Field(description="Names of the people on your team.")
-    slack_channel: str = Field(description="Your team's Slack channel (`#carthage`).")
+    slack_channel: str = Field(description="Your team's Slack channel (`#team-carthage`).")
     linear_project: str = Field(description="Your team's Linear project name.")
+    slack_url: str = Field(description="Opens the Slack channel.")
+    linear_url: str = Field(description="The workshop's Linear projects; the team's project is named after the nation.")
     team: PublicTeam | None = Field(description="Your team's stats identity; null until its first person joins.")
     join_url: str = Field(description="Where people join (`/join`).")
     records: list[TeamRecordRow] = Field(description="Your record, main game and practice lane separately.")

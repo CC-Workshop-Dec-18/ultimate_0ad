@@ -136,17 +136,20 @@ def wait_for_port(host: str, port: int, deadline: float = 20.0) -> bool:
 
 
 def try_spawn_pyrogenesis(host: str, port: int) -> subprocess.Popen[bytes] | None:
-    """Start 0 A.D. windowed with the RL interface. Never as root (SPEC §1)."""
+    """Start 0 A.D. with the RL interface: headless (no display) unless ARENA_ENGINE_HEADLESS=0.
+    Never as root (SPEC §1)."""
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         return None
     binary = shutil.which("pyrogenesis") or shutil.which("0ad")
     if not binary:
         return None
-    # Single dash; do not pass -autostart-nonvisual (SPEC §1).
-    command = [binary, f"-rl-interface={host}:{port}", "-mod=public"]
+    from runner.headless import HEADLESS_ARGS, engine_env, is_headless
+
+    command = [binary, f"-rl-interface={host}:{port}", "-mod=public", *(HEADLESS_ARGS if is_headless(os.environ) else ())]
     try:
         return subprocess.Popen(
             command,
+            env=engine_env(os.environ),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )

@@ -46,9 +46,10 @@ def key_of(s: Settings, role: str, slug: str = "") -> str:
 
 def test_pages_need_a_key_and_serve_html(tc, ts) -> None:
     team, spec, admin = key_of(ts, "team", "rome"), key_of(ts, "spectator"), key_of(ts, "admin")
-    for path in (f"/t/{team}/tournament", f"/t/{team}/versions", f"/spectator/{spec}/tournament", f"/admin/{admin}/tournament"):
+    assert "tournament.js" in tc.get(f"/t/{team}/versions").text  # My versions
+    for path in (f"/t/{team}/tournament", f"/spectator/{spec}/tournament", f"/admin/{admin}/tournament"):
         r = tc.get(path)
-        assert r.status_code == 200 and "tournament.js" in r.text
+        assert r.status_code == 200 and "tourney.js" in r.text  # the tournament standings, one scoring rule
     for path in ("/t/nope/tournament", "/t/nope/versions", "/spectator/nope/tournament"):
         assert tc.get(path).status_code == 403
 

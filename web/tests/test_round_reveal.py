@@ -328,3 +328,55 @@ def test_standings_join_teams_with_no_match_yet(settings, tmp_path):
     rows = (tr.ResultRow("m", "rome", "rome", 1, "live", "", 1, "win", 1.0, None, "t", tournament_id="T"),)
     teams = {1: tr.TeamIdentity(1, "A", (), "rome"), 2: tr.TeamIdentity(2, "B", (), "gaul")}
     assert [row.name for row in tr.tournament_standings(rows, teams, "T", include_team_ids=[2])] == ["A", "B"]
+
+
+# ---- public, no key (/standings, /spectate) ----------------------------------------------
+
+
+def test_the_public_tournament_needs_no_key_and_shows_no_names_or_bots(tournament_app, settings):
+    tournament_app.stand_in.through, tournament_app.stand_in.stage = 1, "review"
+    reply = tournament_app.get("/api/public/tournament")
+    assert reply.status_code == 200
+    body = reply.json()
+    assert body["tournament"]["stage"] == "review" and body["tournament"]["review_left_s"] == 200.0
+    assert body["rounds"][0]["is_revealed"] is True and body["rounds"][0]["bots_api"] is None
+    assert body["standings"][0]["points"] == 2 and "members" not in body["standings"][0]
+    assert "Ana" not in reply.text and "ccworkshop_" not in reply.text and "ab12" not in reply.text
+
+
+def test_a_public_round_opens_only_after_its_match_and_without_names(tournament_app, settings):
+    assert tournament_app.get("/api/public/rounds/1").status_code == 409  # round 1 still playing
+    tournament_app.stand_in.through = 1
+    reply = tournament_app.get("/api/public/rounds/1")
+    assert reply.status_code == 200 and reply.json()["match"]["id"] == "R1-M1"
+    assert "Ana" not in reply.text and "round two secret" not in reply.text
+    assert tournament_app.get("/api/public/rounds/2").status_code == 409
+    assert tournament_app.get("/api/rounds/1/bots").status_code == 403  # the bots' source still needs a key
+
+
+def test_public_routes_share_a_room_sized_per_ip_bucket():
+    from web.security import DEFAULT_LIMITS, PER_IP_CLASSES, route_class
+
+    assert route_class("/api/public/tournament") == "spectate" and "spectate" in PER_IP_CLASSES
+    assert DEFAULT_LIMITS["spectate"].burst_tokens >= 100
+
+
+def test_a_public_round_drops_every_members_list():
+    from web.routes_rounds import public_round
+
+    view = {"match": {"id": "M"}, "teams": [{"slot": "rome", "team": {"name": "Rome", "members": ["Ana"]}}]}
+    assert public_round(view)["teams"] == [{"slot": "rome", "team": {"name": "Rome"}}]
+
+
+def test_tournament_and_people_controls_refuse_everyone_but_a_same_site_admin(tournament_app, settings):
+    stand_in = tournament_app.stand_in
+    calls_before = list(stand_in.calls)
+    controls = [f"/api/admin/tournament/{action}" for action in ("start", "pause", "resume", "extend", "next", "end")]
+    controls += ["/api/admin/people/1/move", "/api/admin/people/1/remove", "/api/admin/team-count", "/api/admin/teams/rome/show-key"]
+    spectator = {"X-Team-Key": by_role(settings, "spectator").key}
+    for path in controls:
+        for headers in ({}, team_headers(settings), spectator):
+            assert tournament_app.post(path, headers=headers, json={"team": "rome", "count": 2}).status_code == 403, (path, headers)
+        cross_site = {**admin_headers(settings), "Origin": "https://evil.example", "Content-Type": "text/plain"}
+        assert tournament_app.post(path, headers=cross_site, content='{"team": "rome"}').status_code == 403, path
+    assert stand_in.calls == calls_before

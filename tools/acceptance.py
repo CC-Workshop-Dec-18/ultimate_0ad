@@ -45,7 +45,7 @@ from tools.rehearse import (  # noqa: E402
 
 STARTER_PATH = "/bot/starter/general.py"
 RULES_PATH = "/bot/AGENTS.md"
-KEY_PATTERN = re.compile(r"^ccworkshop_[a-z]+$")
+KEY_PATTERN = re.compile(r"^ccworkshop_([a-z]+)_\d{4}$")
 PARTICIPANT_ROUTES = (
     "/api/join", "/api/team", "/api/submit", "/api/bot", "/api/bot/source", "/api/state", "/api/errors",
     "/api/rejects", "/api/orders", "/api/replays", "/api/data/sql", "/api/rounds", "/api/rounds/{round_no}",
@@ -96,8 +96,9 @@ class Upload:
 
 
 def is_workshop_key(key: str | None, slot: str | None) -> bool:
-    """A team key is ccworkshop_<the nation slug it was given>."""
-    return bool(key) and bool(slot) and key == f"ccworkshop_{slot}" and bool(KEY_PATTERN.match(key))
+    """A team key is ccworkshop_<the nation slug it was given>_<4-digit PIN>."""
+    match = KEY_PATTERN.match(key or "")
+    return bool(match) and match.group(1) == slot
 
 
 def defines_act(source: str) -> bool:
@@ -266,9 +267,9 @@ def run(web: str, runner_admin: str, admin_key: str, policy: AcceptancePolicy, r
     ada = people["Ada"]
     key_rome = str(ada.get("key") or "")
     prompt = str(ada.get("prompt") or "")
-    check("1.3 pick a team: key ccworkshop_<slug>, team page, prompt, Slack and Linear shown",
+    check("1.3 pick a team: key ccworkshop_<slug>_<PIN>, team page, prompt, Slack and Linear shown",
           is_workshop_key(key_rome, "rome") and ada.get("team_page") == f"/t/{key_rome}" and key_rome in prompt and "X-Team-Key" in prompt
-          and ada.get("slack_channel") == "#rome" and bool(ada.get("linear_project")),
+          and ada.get("slack_channel") == "#team-rome" and bool(ada.get("linear_project")),
           f"key_ok={is_workshop_key(key_rome, 'rome')} slack={ada.get('slack_channel')} linear={ada.get('linear_project')}")
     full_status, full = join(web, "Cy", "rome")
     taken_status, taken = join(web, "ada", "athens")
@@ -292,8 +293,17 @@ def run(web: str, runner_admin: str, admin_key: str, policy: AcceptancePolicy, r
     for slug in NATION_ORDER:
         _, shown = admin_call(web, admin_key, f"/api/admin/teams/{slug}/show-key")
         keys_by_slot[slug] = str((shown or {}).get("key") or "")
-    check("A.1 admin shows every team's key (ccworkshop_<slug>)", all(is_workshop_key(key, slug) for slug, key in keys_by_slot.items()),
+    check("A.1 admin shows every team's key (ccworkshop_<slug>_<PIN>)", all(is_workshop_key(key, slug) for slug, key in keys_by_slot.items()),
           f"{ {slug: key[:16] for slug, key in keys_by_slot.items()} }")
+    old_carthage = keys_by_slot["carthage"]
+    pin_status, repinned = admin_call(web, admin_key, "/api/admin/teams/carthage/regenerate-pin")
+    keys_by_slot["carthage"] = str((repinned or {}).get("key") or "")
+    old_key_status, _ = http_json("GET", f"{web}/api/team", key=old_carthage)
+    new_key_status, _ = http_json("GET", f"{web}/api/team", key=keys_by_slot["carthage"])
+    check("A.1 admin regenerates a team's PIN: the old key stops working, the new one works",
+          pin_status == 200 and is_workshop_key(keys_by_slot["carthage"], "carthage") and keys_by_slot["carthage"] != old_carthage
+          and old_key_status == 403 and new_key_status == 200,
+          f"http={pin_status} old={old_key_status} new={new_key_status}")
     key = keys_by_slot["rome"]
 
     page_status, _ = http("GET", f"{web}/t/{key}")
@@ -392,7 +402,10 @@ def run(web: str, runner_admin: str, admin_key: str, policy: AcceptancePolicy, r
     zip_status, zip_bytes = http("GET", f"{web}{(view or {}).get('replay') or '/api/replays/none.zip'}", key=keys_by_slot["sparta"], timeout_s=60)
     check("5.3 replay zip downloads", zip_status == 200 and zip_bytes[:2] == b"PK", f"http={zip_status} bytes={len(zip_bytes)}")
     page_status, _ = http("GET", f"{web}/t/{key}/rounds/1")
-    check("5.4 review page /t/<key>/rounds/1 opens", page_status == 200, f"http={page_status}")
+    standings_page, _ = http("GET", f"{web}/standings")
+    spectate_page, _ = http("GET", f"{web}/spectate")
+    check("5.4 review page /t/<key>/rounds/1 and public /standings and /spectate open",
+          page_status == standings_page == spectate_page == 200, f"review={page_status} standings={standings_page} spectate={spectate_page}")
     standings_status, standings = http_json("GET", f"{web}/api/tournament/standings", key=key)
     rows = (standings or {}).get("standings") or []
     check("5.5 standings per team of people (Rome and Athens), points and members",

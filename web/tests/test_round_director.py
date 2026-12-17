@@ -235,8 +235,10 @@ def test_admin_key_only(env):
     admin, sp, ga, spec = keys(app)
     n = len(runner.calls)
     for key in (sp, spec, "nope", ""):
+        app.state.limiter.reset()  # 6 tries with a wrong key would hit the wrong-key limit (test_security.py)
         for path in ("/api/admin/action/pause", "/api/admin/round/start", "/api/admin/round/cancel", "/api/admin/round/open", "/api/admin/round/config"):
             assert c.post(path, params={"key": key}).status_code == 403
+        app.state.limiter.reset()
         assert c.get("/api/admin/round", params={"key": key}).status_code == 403
     assert len(runner.calls) == n
 

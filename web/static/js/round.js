@@ -1,5 +1,7 @@
 /* The round page: everything about a finished round's match, revealed after it ends.
- * /t/<key>/rounds/<n>, /spectator/<key>/rounds/<n>, /admin/<key>/rounds/<n>, or /rounds/<n> (asks for a key). */
+ * /t/<key>/rounds/<n>, /spectator/<key>/rounds/<n>, /admin/<key>/rounds/<n>, or /rounds/<n>.
+ * The key comes from the URL, else the one this browser tab already used (sessionStorage). With no key at
+ * all the page still shows the revealed round through /api/public/; only the bots' source needs a key. */
 (function () {
   const parts = location.pathname.split("/").filter(Boolean);
   const keyed = ["t", "spectator", "admin"].includes(parts[0]);
@@ -14,8 +16,14 @@
   const PALETTE = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#42d4f4", "#f032e6", "#bfef45"];
   let tournament = null, tournamentAt = 0, shownRound = null;
 
+  function publicPath(path) {
+    if (path === "/api/rounds") return "/api/public/tournament";
+    return path.replace(/^\/api\/rounds\/(\d+)$/, "/api/public/rounds/$1");
+  }
+
   async function get(path) {
-    const r = await fetch(path, { headers: { "X-Team-Key": key }, cache: "no-store" });
+    if (!key && /\/bots$/.test(path)) return { status: 403, body: {} };
+    const r = await fetch(key ? path : publicPath(path), { headers: key ? { "X-Team-Key": key } : {}, cache: "no-store" });
     const d = await r.json().catch(() => ({}));
     return { status: r.status, body: d };
   }
@@ -179,7 +187,7 @@
 
   async function refresh() {
     const listing = await get("/api/rounds");
-    if (listing.status === 403) { $("rp-keyform").hidden = false; $("rp-body").innerHTML = "<p class='k'>Paste your team key to see the rounds.</p>"; return false; }
+    if (listing.status === 403 && key) { key = ""; sessionStorage.removeItem("arena_key"); return refresh(); }  // a stale key: show the public view
     if (listing.status !== 200) return false;
     tournament = listing.body.tournament;
     tournamentAt = Date.now();

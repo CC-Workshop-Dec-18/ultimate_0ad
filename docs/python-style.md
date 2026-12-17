@@ -48,7 +48,7 @@ Names say what a value *is*, in full words. A reader should know the rule from t
 - **Units in names** when a number has one: `retry_after_s`, `max_zip_bytes`, `fight_after_game_s`.
 - **Functions** are verbs that say what they return or decide: `choose_attack_target`, `validate_orders_body`, `next_bucket`.
 - **Policy objects** hold tuning numbers instead of module globals: `StarterPolicy(fight_at_military=28, fight_after_game_s=600.0)`.
-- **Team slugs** are the place: the city or state, not the people: `rome`, `athens`, `sparta`, `gaul`, `carthage`, `persia`, `maurya`, `britain`. Team keys are `ccworkshop_<slug>`, for example `ccworkshop_gaul`. Engine civ codes (`athen`, `spart`, `maur`, `brit`, …) are a different thing and don't change.
+- **Team slugs** are the place: the city or state, not the people: `rome`, `athens`, `sparta`, `gaul`, `carthage`, `persia`, `maurya`, `britain`. Team keys are `ccworkshop_<slug>_<PIN>`, for example `ccworkshop_gaul_4821`. Engine civ codes (`athen`, `spart`, `maur`, `brit`, …) are a different thing and don't change.
 
 ## Where the style applies
 

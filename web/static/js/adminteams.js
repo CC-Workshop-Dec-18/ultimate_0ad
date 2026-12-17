@@ -6,7 +6,6 @@
   const KIND = { live: "Main", scrimmage: "Practice" };
   const NATION_ORDER = ["rome", "athens", "sparta", "gaul", "carthage", "persia", "maurya", "britain"];
   const auth = () => ({ "Authorization": "Bearer " + window.ARENA_KEY, "Content-Type": "application/json" });
-  const shownKeys = {};
   let data = null;
 
   function say(text, bad) {
@@ -40,8 +39,8 @@
   }
 
   function row(team) {
-    const shown = shownKeys[team.slug];
-    const keyCell = shown ? `<code class="shown-key">${esc(shown)}</code>` : `<button data-show-key="${esc(team.slug)}">show key</button>`;
+    const keyCell = `PIN <b class="pin">${esc(team.pin || "—")}</b> <button data-regenerate="${esc(team.slug)}">regenerate PIN</button>` +
+      `<br><code class="shown-key">${esc(team.key || "")}</code>`;
     const people = (team.people || []).map(personLine).join("") ||
       `<span class="k">nobody: ${data.empty_slot_mode === "sit_out" ? "sits out" : "house bot plays"}</span>`;
     return `<tr><td><span class="sw" style="background:${esc(team.color || "#888")}"></span> <b>${esc(team.nation)}</b>` +
@@ -107,10 +106,12 @@
   el("teams-card").addEventListener("click", async (event) => {
     const button = event.target.closest("button");
     if (!button || !data) return;
-    if (button.dataset.showKey) {
-      const d = await post(`/api/admin/teams/${encodeURIComponent(button.dataset.showKey)}/show-key`);
-      if (d.ok) { shownKeys[button.dataset.showKey] = d.key || "none"; paint(); }
-      else say(d.error || "show key failed", true);
+    if (button.dataset.regenerate) {
+      const slug = button.dataset.regenerate;
+      if (!confirm(`New PIN for ${slug}? Its current key stops working at once; tell the team the new key.`)) return;
+      const d = await post(`/api/admin/teams/${encodeURIComponent(slug)}/regenerate-pin`);
+      say(d.ok ? d.text : (d.error || "regenerate failed"), !d.ok);
+      refresh();
     } else if (button.dataset.remove) {
       const person = findPerson(Number(button.dataset.remove));
       if (!confirm(`Remove ${person.name} from ${person.team}? Their team keeps its key and history.`)) return;

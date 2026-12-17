@@ -61,6 +61,7 @@ def main() -> None:
     settings = Settings()
     keys_path = default_keys_file()
     settings.keys = load_or_mint_keys(keys_path, settings.key_policy)
+    settings.keys_path = keys_path
     if args.host:
         settings.web_host = args.host
     if args.port:

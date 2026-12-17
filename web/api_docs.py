@@ -73,7 +73,7 @@ def security_schemes() -> dict[str, Any]:
     team_key = APIKeyHeader(
         name="X-Team-Key",
         scheme_name=TEAM_KEY_SCHEME,
-        description="Your team key, e.g. `ccworkshop_gaul`. Paste it here and every **Try it out** sends it.",
+        description="Your team key, e.g. `ccworkshop_gaul_4821`. Paste it here and every **Try it out** sends it.",
         auto_error=False,
     )
     bearer = HTTPBearer(scheme_name=BEARER_SCHEME, description="The same key as `Authorization: Bearer <key>`.", auto_error=False)
@@ -100,7 +100,7 @@ HIDDEN_PREFIXES = (
     "/favicon.ico",
     "/rounds/",
 )
-HIDDEN_EXACT = frozenset({"/", "/join", "/join/", "/rounds"})
+HIDDEN_EXACT = frozenset({"/", "/join", "/join/", "/rounds", "/standings", "/spectate"})
 
 
 def is_hidden_path(path: str) -> bool:
@@ -164,16 +164,16 @@ NOT_REVEALED = {
 
 JOIN_TEAM_EXAMPLE = {
     "slug": "carthage", "nation": "Carthage", "civ": "cart", "color": "#7B3FA0", "people": ["Ana", "Bo", "@chen"],
-    "size": 3, "size_max": 5, "is_full": False, "slack_channel": "#carthage", "linear_project": "Arena Carthage",
+    "size": 3, "size_max": 5, "is_full": False, "slack_channel": "#team-carthage", "slack_url": "https://ccworkshopdec18.slack.com/app_redirect?channel=team-carthage", "linear_project": "Carthage", "linear_url": "https://linear.app/cc-workshop-dec-18/projects",
 }
 JOIN_EXAMPLE = {
     "ok": True,
     "person": {"id": 12, "name": "@chen", "team": "carthage", "joined_at": "2026-12-18T15:02:11Z", "moved_at": None, "removed": False},
     "team": JOIN_TEAM_EXAMPLE,
-    "nation": "Carthage", "key": "ccworkshop_carthage", "team_page": "/t/ccworkshop_carthage",
-    "team_url": "https://arena.gameplan-science.com/t/ccworkshop_carthage",
-    "slack_channel": "#carthage", "linear_project": "Arena Carthage",
-    "prompt": "We are playing the Arena bot game. Our team key is ccworkshop_carthage.\n...",
+    "nation": "Carthage", "key": "ccworkshop_carthage_4821", "team_page": "/t/ccworkshop_carthage_4821",
+    "team_url": "https://arena.gameplan-science.com/t/ccworkshop_carthage_4821",
+    "slack_channel": "#team-carthage", "slack_url": "https://ccworkshopdec18.slack.com/app_redirect?channel=team-carthage", "linear_project": "Carthage", "linear_url": "https://linear.app/cc-workshop-dec-18/projects",
+    "prompt": "We are playing the Arena bot game. Our team key is ccworkshop_carthage_4821.\n...",
 }
 JOIN_REFUSALS = {
     400: {"model": models.JoinRefusal, "description": "The name is not valid (`invalid`) or the team does not play (`unknown_team`).",
@@ -259,7 +259,7 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "becomes your team's newest bot. Each **match** pins every team's newest accepted bot when it starts, so an "
         "upload during a match or a review plays in the **next match**: `queued_for_round` says which round and `note` "
         "says it in words (e.g. `queued for round 3`). After that match, every team can read your code.\n\n"
-        "```bash\ncurl -sS -H \"X-Team-Key: $TEAM_KEY\" --data-binary @general.py \"$ARENA_URL/api/submit\"\n```\n\n"
+        "```bash\ncurl -H \"X-Team-Key: $TEAM_KEY\" -F bot=@general.py https://arena.gameplan-science.com/api/submit\n```\n\n"
         "**200** accepted, **413** too large (1 MB for `general.py`, 2 MB for a zip), "
         "**422** stored but rejected (read `errors`: `general.py:<line>: ...`), "
         "**429** more than 6 uploads a minute. The key must be in the header here, never `?key=`.",
@@ -401,6 +401,25 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "resources gathered by type and spent, units trained, buildings built, peak population, elimination time, average "
         "score and the bot versions that played. `tournament` picks another tournament id. Also in SQL as `tournament_standings`.",
         documented(models.StandingsResponse, "Standings.", 403, 429),
+    ),
+    ("GET", "/api/public/tournament"): RouteDoc(
+        TOURNAMENT, "Public: stage, countdown, rounds and standings (no key)",
+        "No key needed: what the public `/standings` and `/spectate` pages show. The tournament stage and countdown, "
+        "one row per round (facts only once its match ended) and the standings ranked by placement points, then wins, "
+        "average score and units killed. No people's names, no bot sources, nothing of a match still playing.",
+        models.ok(models.RoundsResponse, "The public tournament.", {
+            "tournament": TOURNAMENT_EXAMPLE, "revealed_through": 1,
+            "rounds": [{"round": 1, "is_revealed": True, "match_id": "R1-M1", "ended_at": "2026-12-18T15:12:00Z", "ended_by": "cap", "winner": "rome", "api": "/api/rounds/1", "bots_api": None}],
+            "standings": [{"rank": 1, "name": "Rome", "points": 8, "wins": 1, "matches": 1}],
+        }),
+        needs_key=False,
+    ),
+    ("GET", "/api/public/rounds/{round_no}"): RouteDoc(
+        TOURNAMENT, "Public: a finished round's full view (no key)",
+        "No key needed: the same omniscient post-match view as `GET /api/rounds/<n>`, without people's names. "
+        "**409** until that round's match has ended.",
+        models.ok(models.RoundViewResponse, "The round.") | NOT_REVEALED | error_responses(404),
+        needs_key=False,
     ),
     ("GET", "/api/replays"): RouteDoc(
         HISTORY, "List replays of ended matches",

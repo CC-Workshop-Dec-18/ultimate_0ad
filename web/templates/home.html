@@ -12,13 +12,14 @@
     <h1>Arena</h1>
     <p><a class="btn acc" href="/join" style="display:inline-block;padding:12px 18px;font-size:17px;text-decoration:none">New team? Join the Arena →</a></p>
     <p>Join a team on the <a href="/join">join page</a>: enter your name and pick a nation with room (or let us place you). You get your team's key, Slack channel and Linear project.</p>
-    <p>Already joined? Your team page has a private URL. That URL <b>is the password</b>. Paste your key here. Do not share it with other teams.</p>
+    <p>Already joined? Your <b>team key is your password</b> (<code>ccworkshop_&lt;team&gt;_&lt;PIN&gt;</code>, shown when you joined). Keep it to your team. Paste it here to open your team page.</p>
     <form action="/enter" method="get" class="btnrow" style="margin:16px 0">
-      <input name="key" type="text" autocomplete="off" spellcheck="false" placeholder="paste your private key" required>
+      <input name="key" type="text" autocomplete="off" spellcheck="false" placeholder="paste your team key" required>
       <button type="submit" class="acc">Open my view</button>
     </form>
     <p>Writing a bot? Read the <a href="/bot/AGENTS.md">bot rules</a> (give them to Claude Code) and start from the <a href="/bot/starter/general.py">starter general.py</a>. Submit it from your team page, or with one <code>curl</code> as the rules show.</p>
-    <p>This page does not list teams, keys, or URLs. Spectator and admin each have their own secret.</p>
+    <p>Watching? The <a href="/standings">standings</a> and the <a href="/spectate">spectator view</a> are open to everyone: points, the round's countdown, and each round's full map and stats once its match ends.</p>
+    <p>This page does not list keys. Spectator and admin each have their own secret.</p>
   </div>
 </body>
 </html>
