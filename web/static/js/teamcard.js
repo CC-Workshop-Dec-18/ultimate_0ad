@@ -43,7 +43,7 @@
     const when = s.ended_at ? new Date(s.ended_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
     const problems = s.reject_count + s.error_count;
     const errors = (s.errors || []).map((e) => `<div class="err">${fmtT(e.t)} ${esc(e.text)}</div>`).join("");
-    return `<li><b>${result}</b> · score ${Number(s.score).toFixed(2)} · bot v${s.version_no || "starter"}` +
+    return `<li><b>${result}</b> · score ${Number(s.score).toFixed(2)} · bot v${s.version_no || "starter"}${s.bot_hash ? ` <code>${esc(String(s.bot_hash).slice(0, 12))}</code>` : ""}` +
       ` <span class="secondary">${esc(s.slot)} · ${when}${s.ended_by === "cap" ? " · time limit" : ""}</span>` +
       (problems ? `<details><summary>${s.reject_count} rejected orders, ${s.error_count} bot errors</summary>${errors}</details>` : "<div class='k'>no rejects</div>") +
       "</li>";
