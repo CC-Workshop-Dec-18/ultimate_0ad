@@ -234,9 +234,16 @@ def test_body_cap_413(client, clock):
     assert r.status_code == 413
 
 
-def test_swagger_ui_is_off(client):
-    assert client.get("/docs").status_code == 404
-    assert client.get("/redoc").status_code == 404
+def test_docs_pages_allow_only_the_pinned_cdn(client):
+    from web.security import CSP
+
+    for path in ("/docs", "/redoc"):
+        response = client.get(path)
+        assert response.status_code == 200
+        policy = response.headers["content-security-policy"]
+        assert "https://cdn.jsdelivr.net" in policy and "frame-ancestors 'none'" in policy
+    assert "cdn.jsdelivr.net" not in client.get("/api/health").headers["content-security-policy"]
+    assert client.get("/api/health").headers["content-security-policy"] == CSP
 
 
 def test_keys_never_in_access_logs(client, clock, caplog):

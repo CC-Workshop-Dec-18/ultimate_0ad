@@ -16,6 +16,7 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
+from web.api_docs import install_api_docs
 from web.app_context import STATIC, AppContext
 from web.config import Settings
 from web.data import data_router
@@ -105,9 +106,8 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
             except (asyncio.CancelledError, Exception):
                 pass
 
-    # No Swagger/ReDoc UI on the public origin (they pull CDN assets the CSP blocks);
-    # /openapi.json stays so a team's agent can discover the API.
-    app = FastAPI(title="Arena web", lifespan=lifespan, docs_url=None, redoc_url=None)
+    # FastAPI's own /docs and /redoc are replaced by web.api_docs (pinned CDN, per-page CSP).
+    app = FastAPI(title="Arena API", version="2026.12", lifespan=lifespan, docs_url=None, redoc_url=None)
     limiter = RateLimiter()
     app.add_middleware(EdgeGuard, settings=settings, limiter=limiter)
     app.state.limiter = limiter
@@ -127,6 +127,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
     app.include_router(team_router(context))
     app.include_router(admin_router(context))
     app.include_router(bot_router(context))
+    install_api_docs(app)
     return app
 
 
