@@ -1,36 +1,82 @@
-/* Persistent tab bar: top strip on desktop, thumb-reach bottom bar on mobile. */
+/* The site nav (web/static/js/nav.js): mobile first, wraps instead of hiding, 44px tap targets.
+   Self-contained colours (fallbacks) so it also styles the /docs pages, which skip arena.css. */
 :root { --tabh: 0px; }
-body.hasnav { --tabh: 44px; }
-.tabbar {
-  display: flex; gap: 4px; align-items: stretch;
-  padding: 4px 12px; background: #121214; border-bottom: 1px solid var(--line);
-  position: sticky; top: 0; z-index: 20; height: 44px;
+.site-nav {
+  position: sticky; top: 0; z-index: 30;
+  background: #121214; border-bottom: 1px solid var(--line, #2E2E34);
+  font: 600 15px/1.2 Inter, ui-sans-serif, system-ui, sans-serif;
+  padding-top: env(safe-area-inset-top, 0px);
 }
-.tabbar .tab {
-  display: inline-flex; align-items: center; gap: 8px; padding: 0 14px;
-  border-radius: 8px; color: var(--dim); text-decoration: none; font-weight: 650; font-size: 14px;
-  border-bottom: 2px solid transparent;
+.site-nav a { text-decoration: none; -webkit-tap-highlight-color: transparent; }
+.nav-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 8px; }
+.nav-brand { color: var(--ink, #F4F4F5); font-weight: 800; font-size: 17px; padding: 0 6px; min-height: 44px; display: inline-flex; align-items: center; }
+/* Phones: Home, Join and API docs stay on top; Live, Rounds, Standings, Teams (and Admin on
+   admin pages) move to a small bottom bar within thumb reach. */
+.nav-main { display: flex; gap: 4px; flex: 1 1 auto; justify-content: flex-end; }
+.nav-main .in-bottom { display: none; }
+.nav-main .nav-teams:has(.in-bottom) { display: none; }
+.nav-bottom {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+  display: flex; gap: 2px; padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
+  background: rgba(18,18,20,.97); border-top: 1px solid var(--line, #2E2E34);
+  font: 600 13px/1.1 Inter, ui-sans-serif, system-ui, sans-serif;
 }
-.tabbar .tab svg { width: 18px; height: 18px; flex: none; }
-.tabbar .tab:hover { color: var(--ink); background: var(--panel); }
-.tabbar .tab.on { color: var(--ink); background: var(--panel); border-bottom-color: var(--acc); }
+.nav-bottom > a, .nav-bottom > details { flex: 1 1 0; min-width: 0; }
+.nav-bar {
+  display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 4px 2px;
+  border-radius: 8px; color: var(--dim, #A1A1A8); text-align: center;
+}
+.nav-bar.on { color: var(--ink, #F4F4F5); box-shadow: inset 0 2px 0 var(--acc, #D9561F); background: var(--panel, #1E1E22); }
+.nav-bottom .nav-teamlist { top: auto; bottom: calc(100% + 6px); right: 0; left: auto; }
+body.hasnav { padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px)); }
+.nav-item, .nav-tab {
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  min-height: 44px; padding: 6px 10px; border-radius: 8px;
+  color: var(--dim, #A1A1A8); background: transparent;
+}
+.nav-item:hover, .nav-tab:hover { color: var(--ink, #F4F4F5); background: var(--panel, #1E1E22); }
+.nav-item.on, .nav-tab.on { color: var(--ink, #F4F4F5); background: var(--panel, #1E1E22); box-shadow: inset 0 -2px 0 var(--acc, #D9561F); }
+.nav-tabs {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px;
+  padding: 4px 8px 6px; border-top: 1px solid var(--line, #2E2E34); background: #17171a;
+}
+.nav-tab { font-size: 14px; }
+.nav-item { font-size: 14px; }
+/* Teams: a tap opens the eight team pages. */
+.nav-teams { position: relative; }
+.nav-teams > summary { list-style: none; cursor: pointer; }
+.nav-teams > summary::-webkit-details-marker { display: none; }
+.nav-teams > summary::after { content: "▾"; margin-left: 4px; font-size: 11px; }
+.nav-teams[open] > summary { color: var(--ink, #F4F4F5); background: var(--panel, #1E1E22); }
+.nav-teamlist {
+  position: absolute; z-index: 40; top: calc(100% + 4px); right: 0; min-width: 220px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 6px;
+  background: #121214; border: 1px solid var(--line, #2E2E34); border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.45);
+}
+.nav-team { display: flex; align-items: center; min-height: 44px; padding: 6px 10px; border-radius: 8px; color: var(--dim, #A1A1A8); }
+.nav-team:hover, .nav-team.on { color: var(--ink, #F4F4F5); background: var(--panel, #1E1E22); }
+.key-stop {
+  margin: 10px; padding: 12px 14px; border-radius: 10px; font: 15px/1.4 Inter, ui-sans-serif, system-ui, sans-serif;
+  background: #3a1616; color: #F4F4F5; border: 1px solid var(--bad, #E24B4B);
+}
+.key-stop a { color: #ffb38f; font-weight: 700; }
+
+/* Wider screens: one line, items sized to their text. */
+@media (min-width: 720px) {
+  .nav-main { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-start; }
+  .nav-main .in-bottom { display: flex; }
+  .nav-main .nav-teams:has(.in-bottom) { display: block; }
+  .nav-bottom { display: none; }
+  body.hasnav { padding-bottom: 0; }
+  .nav-teamlist { left: 0; right: auto; }
+  .nav-tabs { display: flex; flex-wrap: wrap; }
+  .nav-tab { min-height: 40px; }
+}
+
+/* Pages laid out to fill the window leave room for the bar (nav.js sets --tabh to its height). */
 body.hasnav main.team, body.hasnav main.admin { height: calc(100dvh - 52px - var(--tabh)); }
 body.hasnav main.spectator { height: calc(100dvh - 64px - var(--tabh)); }
-
 @media (max-width: 900px) {
-  body.hasnav { --tabh: 0px; padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
-  .tabbar {
-    position: fixed; top: auto; bottom: 0; left: 0; right: 0; height: auto;
-    padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px)); gap: 2px;
-    border-top: 1px solid var(--line); border-bottom: 0; background: rgba(18,18,20,.97);
-    backdrop-filter: blur(10px);
-  }
-  .tabbar .tab {
-    flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 3px;
-    min-height: 52px; padding: 4px 2px; font-size: 11px; text-align: center; line-height: 1.1;
-    border-bottom: 0; border-top: 2px solid transparent;
-  }
-  .tabbar .tab.on { border-top-color: var(--acc); }
-  .tabbar .tab svg { width: 22px; height: 22px; }
   body.hasnav main.team, body.hasnav main.admin, body.hasnav main.spectator { height: auto; }
 }

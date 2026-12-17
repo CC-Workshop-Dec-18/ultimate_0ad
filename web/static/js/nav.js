@@ -1,50 +1,165 @@
-/* One persistent tab bar on every page. The key comes from the URL, so it carries across pages. */
-(function () {
-  const parts = location.pathname.split("/").filter(Boolean);
-  const prefix = parts[0], key = parts[1] || "";
-  if (!key || !["t", "spectator", "admin", "history"].includes(prefix)) return;
-  const ICON = {
-    live: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="currentColor"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8M8.4 8.4a5 5 0 0 0 0 7.2M15.6 8.4a5 5 0 0 1 0 7.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
-    past: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
-    season: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
-    tourn: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3M12 14v4M8 20h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    versions: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18l5-6 4 3 7-9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    rounds: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3.5 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
-    mine: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 4.4 3.2 7.6 8 9 4.8-1.4 8-4.6 8-9V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
-  };
-  const livePath = { t: "/t/", spectator: "/spectator/", admin: "/admin/", history: null };
+/* One nav bar on every page: Home · Join · Live · Standings · Rounds · Teams · API docs.
+   On an admin page (/admin/<key>/...) a second row links back to that key's pages. Load it in
+   <head>: on admin pages it also stops polling once the server says the key is unknown (a stale
+   link after a restart would otherwise retry until the IP is locked out). */
+(function (root) {
+  const MAIN = [
+    ["home", "Home", "/"],
+    ["join", "Join", "/join"],
+    ["live", "Live", "/live"],
+    ["standings", "Standings", "/standings"],
+    ["rounds", "Rounds", "/rounds"],
+    ["teams", "Teams", "/team/"],
+    ["docs", "API docs", "/docs"],
+  ];
+  const TEAMS = [
+    ["rome", "Rome"], ["athens", "Athens"], ["sparta", "Sparta"], ["gaul", "Gaul"],
+    ["carthage", "Carthage"], ["persia", "Persia"], ["maurya", "Maurya"], ["britain", "Britain"],
+  ];
+  // Phones get these in a small bottom bar (thumb reach); the rest stay in the top row.
+  const BOTTOM = ["live", "rounds", "standings", "teams"];
+  const DEAD_KEY_TEXT = "This link no longer works.";
 
-  function active(role, me) {
-    if (prefix !== "history") return parts[2] === "tournament" ? "tourn" : parts[2] === "versions" ? "versions" : parts[2] === "rounds" ? "rounds" : "live";
-    const sub = parts[2];
-    if (sub === "season") return "season";
-    if (sub === "team") return decodeURIComponent(parts[3] || "") === me && role === "team" ? "mine" : "season";
-    return "past";
+  /** The admin key in the path, or "" on every other page. */
+  function adminKey(pathname) {
+    const parts = pathname.split("/").filter(Boolean);
+    return parts[0] === "admin" && parts[1] ? decodeURIComponent(parts[1]) : "";
   }
-  function build(role, me) {
-    const live = prefix === "history" ? (livePath[{ team: "t", spectator: "spectator", admin: "admin" }[role]] || "/t/") + key : "/" + prefix + "/" + key;
-    const tabs = [
-      ["live", "Live match", live],
-      ["past", "Past matches", "/history/" + key],
-      ["season", "Season stats", "/history/" + key + "/season"],
-    ];
-    const base = "/" + ({ team: "t", spectator: "spectator", admin: "admin" }[role] || "t") + "/" + key;
-    tabs.splice(1, 0, ["rounds", "Rounds", base + "/rounds"], ["tourn", "Tournament", base + "/tournament"]);
-    if (role === "team") tabs.push(["versions", "My versions", base + "/versions"]);
-    if (role === "team" && me) tabs.push(["mine", "My team", "/history/" + key + "/team/" + encodeURIComponent(me)]);
-    const cur = active(role, me);
-    const nav = document.createElement("nav");
-    nav.className = "tabbar";
-    nav.setAttribute("aria-label", "Sections");
-    nav.innerHTML = tabs.map(([id, label, href]) =>
-      `<a href="${href}" class="tab ${id === cur ? "on" : ""}" ${id === cur ? 'aria-current="page"' : ""}>${ICON[id]}<span>${label}</span></a>`).join("");
-    const header = document.querySelector("header");
-    if (header) header.after(nav); else document.body.prepend(nav);
+
+  function mainActive(pathname) {
+    const path = pathname.replace(/\/+$/, "") || "/";
+    if (path === "/") return "home";
+    if (path === "/join") return "join";
+    if (path === "/live" || path === "/spectate") return "live";
+    if (path === "/standings") return "standings";
+    if (path === "/rounds" || path.startsWith("/rounds/")) return "rounds";
+    if (path === "/team" || path.startsWith("/team/") || path === "/teams") return "teams";
+    if (path === "/docs" || path === "/redoc") return "docs";
+    return "";
+  }
+
+  function adminActive(pathname) {
+    const sub = pathname.replace(/\/+$/, "").split("/").filter(Boolean)[2];
+    return sub === "rounds" || sub === "tournament" ? sub : "page";
+  }
+
+  /** The whole bar for a path: pure, so it is tested without a browser. */
+  function navModel(pathname) {
+    const mainOn = mainActive(pathname);
+    const main = MAIN.map(([id, label, href]) => ({ id, label, href, on: id === mainOn }));
+    const path = pathname.replace(/\/+$/, "");
+    const teams = TEAMS.map(([slug, name]) => ({ slug, name, href: "/team/" + slug, on: path === "/team/" + slug }));
+    const key = adminKey(pathname);
+    const bottom = BOTTOM.map((id) => main.find((item) => item.id === id));
+    if (!key) return { main, teams, bottom, tabs: [] };
+    const base = "/admin/" + encodeURIComponent(key);
+    const tabOn = adminActive(pathname);
+    const tabs = [["page", "Admin", base], ["rounds", "Rounds", base + "/rounds"], ["tournament", "Tournament", base + "/tournament"]]
+      .map(([id, label, href]) => ({ id, label, href, on: id === tabOn }));
+    bottom.push({ id: "admin", label: "Admin", href: base, on: tabOn === "page" });
+    return { main, teams, bottom, tabs };
+  }
+
+  /** What a response says about the key: "dead" (unknown key), "locked" (too many wrong keys) or "". */
+  function keyVerdict(status, body) {
+    const error = String((body && body.error) || "");
+    if (status === 403 && error === "unknown key") return "dead";
+    if (status === 429 && error.startsWith("too many wrong keys")) return "locked";
+    return "";
+  }
+
+  function renderNav(model) {
+    const current = (on) => (on ? ' aria-current="page"' : "");
+    const link = (item, cls) => `<a class="${cls}${item.on ? " on" : ""}" href="${item.href}"${current(item.on)}>${item.label}</a>`;
+    const teamsMenu = (item, cls) => `<details class="nav-teams${item.on ? " on" : ""}"><summary class="${cls}${item.on ? " on" : ""}">${item.label}</summary>`
+      + `<div class="nav-teamlist">${model.teams.map((team) => `<a class="nav-team${team.on ? " on" : ""}" href="${team.href}"${current(team.on)}>${team.name}</a>`).join("")}</div></details>`;
+    const item = (entry, cls) => (entry.id === "teams" ? teamsMenu(entry, cls) : link(entry, cls));
+    const items = model.main.map((entry) => item(entry, BOTTOM.includes(entry.id) ? "nav-item in-bottom" : "nav-item")).join("");
+    const main = `<a class="nav-brand" href="/">Arena</a><div class="nav-main">${items}</div>`;
+    const tabs = model.tabs.length ? `<div class="nav-tabs" aria-label="Admin pages">${model.tabs.map((item) => link(item, "nav-tab")).join("")}</div>` : "";
+    const bottom = `<div class="nav-bottom" aria-label="Quick links">${model.bottom.map((entry) => item(entry, "nav-bar")).join("")}</div>`;
+    return `<div class="nav-row">${main}</div>${tabs}${bottom}`;
+  }
+
+  const api = { navModel, keyVerdict, adminKey, renderNav, DEAD_KEY_TEXT };
+  if (typeof module === "object" && module.exports) module.exports = api;
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  root.ArenaNav = api;
+
+  // ---- in the browser ------------------------------------------------------------------
+  const key = adminKey(location.pathname);
+  let verdict = "";
+
+  function sameOrigin(url) {
+    try { return new URL(url, location.href).origin === location.origin; } catch (_) { return false; }
+  }
+
+  function showStop(kind, detail) {
+    const apply = () => {
+      if (document.getElementById("key-stop")) return;
+      const box = document.createElement("div");
+      box.id = "key-stop";
+      box.className = "key-stop";
+      box.setAttribute("role", "alert");
+      box.innerHTML = kind === "locked"
+        ? `<strong>Too many wrong keys from this address.</strong> <span></span> Then open your link from <a href="/join">/join</a> again.`
+        : `<strong>${DEAD_KEY_TEXT}</strong> Get a new one at <a href="/join">/join</a>.`;
+      if (kind === "locked") box.querySelector("span").textContent = detail || "";
+      const nav = document.getElementById("site-nav");
+      if (nav) nav.after(box); else document.body.prepend(box);
+      document.body.classList.add("key-stopped");
+    };
+    if (document.body) apply(); else document.addEventListener("DOMContentLoaded", apply);
+  }
+
+  function stop(kind, detail) {
+    if (verdict) return;
+    verdict = kind;
+    showStop(kind, detail);
+  }
+
+  // Once the key is dead, every same-origin request fails here without reaching the server.
+  if (key && root.fetch) {
+    const realFetch = root.fetch.bind(root);
+    root.fetch = function (input, init) {
+      const url = typeof input === "string" ? input : (input && input.url) || String(input);
+      if (!sameOrigin(url)) return realFetch(input, init);
+      if (verdict) return Promise.reject(new Error("key stopped: " + verdict));
+      return realFetch(input, init).then((response) => {
+        if (response.status === 403 || response.status === 429) {
+          response.clone().json().then((body) => {
+            const kind = keyVerdict(response.status, body);
+            if (kind) stop(kind, body.error);
+          }).catch(() => {});
+        }
+        return response;
+      });
+    };
+    const RealSocket = root.WebSocket;
+    if (RealSocket) {
+      root.WebSocket = function (url, protocols) {
+        if (verdict) throw new Error("key stopped: " + verdict);
+        return protocols === undefined ? new RealSocket(url) : new RealSocket(url, protocols);
+      };
+      root.WebSocket.prototype = RealSocket.prototype;
+      ["CONNECTING", "OPEN", "CLOSING", "CLOSED"].forEach((name) => { root.WebSocket[name] = RealSocket[name]; });
+    }
+  }
+
+  function mount() {
+    const old = document.getElementById("site-nav");
+    const nav = old || document.createElement("nav");
+    nav.id = "site-nav";
+    nav.className = "site-nav";
+    nav.setAttribute("aria-label", "Site");
+    nav.innerHTML = renderNav(navModel(location.pathname));
+    if (!old) document.body.prepend(nav);
     document.body.classList.add("hasnav");
+    const measure = () => document.body.style.setProperty("--tabh", nav.offsetHeight + "px");
+    measure();
+    if (root.ResizeObserver) new ResizeObserver(measure).observe(nav);
   }
-  const direct = { t: "team", spectator: "spectator", admin: "admin" }[prefix];
-  if (direct) {
-    if (direct !== "team") return build(direct, "");
-  }
-  fetch("/api/whoami", { headers: { "Authorization": "Bearer " + key } }).then((r) => r.json()).then((w) => build(w.role, w.slug || "")).catch(() => {});
-})();
+
+  function start() { mount(); }
+  if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+})(typeof window !== "undefined" ? window : globalThis);

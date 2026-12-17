@@ -24,8 +24,8 @@
   }
   function revealBadge(revealed) {
     const r = document.getElementById("reveal");
-    r.className = "live" + (revealed ? "" : " stale");
-    r.textContent = revealed ? "Final retro: strategies open" : "Strategies hidden until final retro";
+    r.className = "live";
+    r.textContent = "Everything is revealed after each match";
   }
 
   // Teams of people: the team that played a slot (from the server's `people` map); the nation is secondary.
@@ -74,7 +74,7 @@
       app.innerHTML = `
         <section class="hhead">
           <h2>Past matches</h2>
-          <p class="k note">Every ended match with all teams' results and stats. Code, prompts and strategy stay hidden until the final retro.</p>
+          <p class="k note">Every ended match with all teams' results and stats. Everything is revealed after each match: open its round for every team's bot code.</p>
           <div class="filters">
             <div class="chiprow" role="group" aria-label="Round">
               <button type="button" class="chip ${f.round === "all" ? "on" : ""}" data-r="all">All rounds</button>
@@ -112,7 +112,7 @@
     paint();
   }
 
-  /* ---------- season stats ---------- */
+  /* ---------- tournament stats ---------- */
   async function seasonView() {
     const d = await api("season");
     nav(d.viewer, d.me);
@@ -138,8 +138,8 @@
     let metric = "gathered";
     app.innerHTML = `
       <section class="hhead">
-        <h2>Season stats</h2>
-        <p class="k note">${S.matches} ended match${S.matches === 1 ? "" : "es"} across ${S.rounds.length} round${S.rounds.length === 1 ? "" : "s"}. Averages are per match; tap any number to see the matches behind it.</p>
+        <h2>Tournament</h2>
+        <p class="k note">${S.matches} ended match${S.matches === 1 ? "" : "es"} across ${S.rounds.length} round${S.rounds.length === 1 ? "" : "s"}. Averages are per match; tap any number to see the matches behind it. Points and ranks: <a href="/standings">Standings</a>.</p>
       </section>
       ${S.teams.length ? `
       <div class="card"><h2>Leaderboard <span class="k">by wins, then K/D</span></h2>
