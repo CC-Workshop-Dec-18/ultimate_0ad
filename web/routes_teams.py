@@ -1,8 +1,8 @@
 """Pre-named teams: the public /join page (a person picks a team), a team's own record, admin people actions.
 
 The rules live in `web.team_registry` (people, teams, team count) and `arena.team_records`
-(stats). These handlers read input, call them, and write JSON. Keys are never logged; the
-admin sees a team's key only through the explicit "show key" action.
+(stats). These handlers read input, call them, and write JSON. No team secrets: /join sends a
+person to their team's public page /team/<slug>; a team's record is read with `?team=<slug>`.
 """
 
 from __future__ import annotations
@@ -20,11 +20,11 @@ from fastapi.responses import JSONResponse
 
 from arena import team_records as tr
 from web.app_context import AppContext, error_json, page
-from web.config import KeyRecord, pin_of, save_keys, with_new_team_key
-from web.keys import by_slug, lookup
+from web.config import KeyRecord
+from web.keys import lookup
 from web.routes_bot import PARTICIPANT_RULES, public_origin
 from web.scrimmage_feed import DEFAULT_GAMES_SHOWN, MAX_GAMES_SHOWN, game_to_json, load_scrimmage_games
-from web.security import Bucket, BucketLimit, client_ip, next_bucket, request_key, retry_after_header_s
+from web.security import Bucket, BucketLimit, client_ip, next_bucket, request_key, request_viewer, retry_after_header_s
 from web.team_registry import (
     EMPTY_SLOT_MODES,
     PersonJoinDecision,
@@ -111,9 +111,8 @@ def teams_router(context: AppContext) -> APIRouter:
     join_buckets: dict[str, Bucket] = {}
     join_buckets_lock = threading.Lock()
 
-    def team_key(key: str) -> KeyRecord | None:
-        key_record = lookup(settings, key)
-        return key_record if key_record is not None and key_record.role == "team" else None
+    def team_required() -> JSONResponse:
+        return error_json("which team? add ?team=<slug>, e.g. ?team=rome", 400)
 
     def is_admin(key: str) -> bool:
         key_record = lookup(settings, key)
@@ -160,10 +159,6 @@ def teams_router(context: AppContext) -> APIRouter:
         if person is None:
             return JSONResponse(join_refusal_json(decision, registry, settings.linear_project_format),
                                 status_code=JOIN_STATUS_HTTP.get(decision.outcome, 409))
-        key_record = by_slug(settings, person.team)
-        if key_record is None:
-            log.error("join: team %s has no key record", person.team)
-            return error_json("this team has no key configured; ask the organiser", 500, ok=False, code="no_key")
         origin = public_origin(request)
         rules_text = PARTICIPANT_RULES.read_text() if PARTICIPANT_RULES.is_file() else ""
         team = next(t for t in teams_json(registry, settings.linear_project_format) if t["slug"] == person.team)
@@ -173,14 +168,13 @@ def teams_router(context: AppContext) -> APIRouter:
             "person": person_to_json(person),
             "team": team,
             "nation": team["nation"],
-            "key": key_record.key,
-            "team_page": f"/t/{key_record.key}",
-            "team_url": f"{origin}/t/{key_record.key}",
+            "team_page": f"/team/{person.team}",
+            "team_url": f"{origin}/team/{person.team}",
             "slack_channel": team["slack_channel"],
             "slack_url": team["slack_url"],
             "linear_project": team["linear_project"],
             "linear_url": team["linear_url"],
-            "prompt": join_prompt(rules_text, key_record.key, origin),
+            "prompt": join_prompt(rules_text, person.team, origin, person.name),
         }
 
     # ---- a team's own record ----------------------------------------------------------
@@ -205,17 +199,15 @@ def teams_router(context: AppContext) -> APIRouter:
         }
 
     @router.get("/api/team")
-    async def api_team(key: str = Depends(request_key)):
-        key_record = team_key(key)
-        if key_record is None:
-            return error_json("team key required", 403)
+    async def api_team(key_record: KeyRecord = Depends(request_viewer)):
+        if key_record.role != "team":
+            return team_required()
         return await asyncio.to_thread(own_team_json, key_record)
 
     @router.get("/api/scrimmages")
-    async def api_scrimmages(key: str = Depends(request_key), limit: int = Query(DEFAULT_GAMES_SHOWN, ge=1, le=MAX_GAMES_SHOWN)):
-        key_record = team_key(key)
-        if key_record is None:
-            return error_json("team key required", 403)
+    async def api_scrimmages(key_record: KeyRecord = Depends(request_viewer), limit: int = Query(DEFAULT_GAMES_SHOWN, ge=1, le=MAX_GAMES_SHOWN)):
+        if key_record.role != "team":
+            return team_required()
 
         def collect() -> dict[str, Any]:
             team = registry.team_for_slot(key_record.slug)
@@ -245,9 +237,6 @@ def teams_router(context: AppContext) -> APIRouter:
         teams = teams_json(registry, settings.linear_project_format)
         for team in teams:
             team["people"] = [person_to_json(person) for person in people if person.team == team["slug"]]
-            key_record = by_slug(settings, team["slug"])  # admin only: the PIN is shown here, with regenerate
-            team["key"] = key_record.key if key_record else None
-            team["pin"] = pin_of(key_record.key) if key_record else None
         return {
             "teams": teams,
             "people_elsewhere": [person_to_json(person) for person in people if person.team not in registry.playing_teams()],
@@ -275,35 +264,6 @@ def teams_router(context: AppContext) -> APIRouter:
         if not is_admin(key):
             return error_json("admin key required", 403)
         return await asyncio.to_thread(admin_teams_json)
-
-    @router.post("/api/admin/teams/{slug}/show-key")
-    async def api_admin_show_key(slug: str, key: str = Depends(request_key)):
-        if not is_admin(key):
-            return error_json("admin key required", 403)
-        key_record = by_slug(settings, slug)
-        if key_record is None or slug not in registry.slot_order:
-            return error_json(f"no team {slug!r}", 404, ok=False)
-        log.info("admin: showed the key of %s", slug)
-        return {"ok": True, "action": "show-key", "team": slug, "key": key_record.key, "team_page": f"/t/{key_record.key}",
-                "text": f"{key_record.name}: {key_record.key}"}
-
-    @router.post("/api/admin/teams/{slug}/regenerate-pin")
-    async def api_admin_regenerate_pin(slug: str, key: str = Depends(request_key)):
-        """A new random PIN for one team: its key becomes ccworkshop_<slug>_<new PIN>; the old key stops working."""
-        if not is_admin(key):
-            return error_json("admin key required", 403)
-        if by_slug(settings, slug) is None or slug not in registry.slot_order:
-            return error_json(f"no team {slug!r}", 404, ok=False)
-
-        def regenerate() -> KeyRecord:
-            settings.keys = with_new_team_key(settings.keys, slug, settings.key_policy)
-            save_keys(settings.keys_path, settings.keys, settings.key_policy)
-            return by_slug(settings, slug)  # type: ignore[return-value]
-
-        key_record = await asyncio.to_thread(regenerate)
-        director.log_action("regenerate-pin", True, f"new PIN for {key_record.name}; the old key no longer works")
-        return {"ok": True, "action": "regenerate-pin", "team": slug, "key": key_record.key, "pin": pin_of(key_record.key),
-                "team_page": f"/t/{key_record.key}", "text": f"{key_record.name}: new key {key_record.key} (tell the team)"}
 
     @router.post("/api/admin/people/{person_id}/{action}")
     async def api_admin_person_action(person_id: int, action: str, request: Request, key: str = Depends(request_key)):

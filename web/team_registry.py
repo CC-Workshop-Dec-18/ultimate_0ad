@@ -292,14 +292,17 @@ def team_to_public_json(team: WorkshopTeam, nations: Mapping[str, Nation]) -> di
     }
 
 
-def join_prompt(rules_text: str, key: str, arena_url: str) -> str:
-    """The copy-paste Claude Code prompt from the participant rules, with the key filled in."""
+def join_prompt(rules_text: str, team: str, arena_url: str, name: str = "") -> str:
+    """The copy-paste Claude Code prompt from the participant rules, with the team, name and URL filled in."""
     match = re.search(r"## Tell Claude Code:.*?```text\n(.*?)```", rules_text, re.S)
     block = match.group(1) if match else (
-        "We are playing the Arena bot game. Our team key is PASTE-YOUR-TEAM-KEY.\n"
+        "We are playing the Arena bot game. Our team is {{TEAM}}; I am {{NAME}}.\n"
         "Read the rules: curl -sS {{ARENA_URL}}/bot/AGENTS.md\n"
     )
-    return block.replace("PASTE-YOUR-TEAM-KEY", key).replace("{{ARENA_URL}}", arena_url.rstrip("/")).strip() + "\n"
+    filled = {"{{TEAM}}": team, "{{NAME}}": name or "me", "{{ARENA_URL}}": arena_url.rstrip("/"), "PASTE-YOUR-TEAM-KEY": team}
+    for placeholder, value in filled.items():
+        block = block.replace(placeholder, value)
+    return block.strip() + "\n"
 
 
 def utc_now_iso() -> str:

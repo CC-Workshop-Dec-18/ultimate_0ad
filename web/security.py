@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlsplit
 from fastapi import Request
 
 from web.config import KeyRecord, Settings
-from web.keys import key_from, lookup
+from web.keys import key_from, lookup, viewer_of
 
 Scope = dict[str, Any]
 Receive = Callable[[], Any]
@@ -34,6 +34,12 @@ Send = Callable[[dict[str, Any]], Any]
 def request_key(request: Request) -> str:
     """FastAPI dependency: `X-Team-Key`, then `Authorization: Bearer`, then `?key=`."""
     return key_from(request.headers, request.query_params)
+
+
+def request_viewer(request: Request) -> KeyRecord:
+    """FastAPI dependency: who a read request is (see `web.keys.viewer_of`); never refuses."""
+    settings = request.app.state.settings
+    return viewer_of(settings, request_key(request), request.query_params.get("team") or "")
 
 
 def scope_key(scope: Scope) -> str:
@@ -128,21 +134,23 @@ ROUTE_CLASSES: tuple[tuple[str, str], ...] = (
     ("public", "/redoc"),
     ("public", "/openapi.json"),
     ("qr", "/api/qr"),
+    ("replay", "/api/replays"),
     ("ws", "/ws"),
 )
 
 # Route classes whose bucket is always per client IP, whatever key is sent.
-PER_IP_CLASSES = frozenset({"public", "join", "spectate"})
-# Bucket for a missing or unknown key on a limited route (per client IP).
+PER_IP_CLASSES = frozenset({"public", "join", "spectate", "replay"})
+# Bucket for a missing or unknown key on a limited route (per client IP). With no team secrets this
+# is every participant's page, and a whole room can share one address.
 ANONYMOUS_CLASS = "anon"
-# Any request that presents a key no one has (header, ?key= or a /t/<key>-style page path), on ANY
-# route, per client IP. Team keys end in a 4-digit PIN (ccworkshop_rome_4821, 10,000 choices): 10
-# wrong keys in a minute, then the address is refused for 5 minutes. That is at most ~100 guesses an
-# hour, so finding a PIN takes about two days. A right key is never slowed by this.
+# The only secret left is the admin key. A request to an admin path that presents a key no one has
+# counts here, per client IP: 10 wrong keys in a minute, then the address is refused for 5 minutes.
+# A right key is never slowed by this. Wrong keys elsewhere are just read as the public view.
 WRONG_KEY_TRIES = 10
 WRONG_KEY_WINDOW_S = 60.0
 WRONG_KEY_BACKOFF_S = 300.0
-KEY_PAGE_PREFIXES = ("t", "spectator", "admin", "history", "data")
+ADMIN_PATH_PREFIXES = ("/admin/", "/api/admin/", "/api/tournament/admin", "/api/qr")
+KEY_PAGE_PREFIXES = ("admin",)
 
 # Generous enough for a page plus a 2 Hz sidecar; tight enough to stop a loop gone wrong.
 DEFAULT_LIMITS: Mapping[str, BucketLimit] = {
@@ -163,10 +171,12 @@ DEFAULT_LIMITS: Mapping[str, BucketLimit] = {
     # /join, per client IP: a room of ~40 people behind one address polls GET /api/join every 5 s
     # while they pick a team (POST /api/join has its own tighter bucket in web/routes_teams.py).
     "join": BucketLimit(tokens_per_s=12.0, burst_tokens=200.0),
-    # Missing or wrong key on any limited route, per client IP.
     # /api/public/ (the /standings and /spectate pages), per client IP: a room on one address polls every 5 s.
     "spectate": BucketLimit(tokens_per_s=12.0, burst_tokens=200.0),
-    ANONYMOUS_CLASS: BucketLimit(tokens_per_s=2.0, burst_tokens=20.0),
+    # No key (every team page, /live, history, data), per client IP: ~40 people behind one address.
+    ANONYMOUS_CLASS: BucketLimit(tokens_per_s=20.0, burst_tokens=300.0),
+    # Replay zips (up to 64 MB each, built on request), per client IP whatever key is sent.
+    "replay": BucketLimit(tokens_per_s=0.2, burst_tokens=20.0),
 }
 
 
@@ -192,8 +202,12 @@ def presented_keys(scope: Scope) -> tuple[str, ...]:
     return tuple(key for key in (scope_key(scope), path_key(str(scope.get("path") or ""))) if key)
 
 
-WRONG_KEY_MESSAGE = ("too many wrong keys from your address (10 a minute, then a 5-minute wait): "
-                     "try again in {seconds}s, and check the key /join showed you")
+WRONG_KEY_MESSAGE = ("too many wrong admin keys from your address (10 a minute, then a 5-minute wait): "
+                     "try again in {seconds}s")
+
+
+def is_admin_path(path: str, prefixes: tuple[str, ...] = ADMIN_PATH_PREFIXES) -> bool:
+    return any(path.startswith(prefix) for prefix in prefixes)
 
 
 def choose_rate_bucket(limit_class: str, key_record: KeyRecord | None, client_address: str) -> tuple[str, str]:
@@ -351,7 +365,8 @@ SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
 )
 
 # Pages and APIs whose responses are per-key: never cache (Cloudflare or browser).
-_NO_STORE_PREFIXES = ("/api/", "/t/", "/spectator/", "/admin/", "/history/", "/data/", "/enter", "/ws")
+# Live pages and APIs: never cache (Cloudflare or browser), or a team page shows a stale match.
+_NO_STORE_PREFIXES = ("/api/", "/t/", "/team/", "/live", "/spectator/", "/admin/", "/history/", "/data/", "/enter", "/ws")
 
 
 def _json(status: int, payload: dict[str, Any], extra: tuple[tuple[bytes, bytes], ...] = ()) -> tuple[dict, dict]:
@@ -402,7 +417,9 @@ class EdgeGuard:
         self.limiter = limiter
 
     def wrong_key_decision(self, scope: Scope) -> BucketDecision:
-        """Spend from the per-IP wrong-key bucket when the request presents a key no one has."""
+        """Spend from the per-IP wrong-key bucket when an admin path is sent a key no one has."""
+        if not is_admin_path(str(scope.get("path") or "")):
+            return ALWAYS_ALLOWED
         if not any(lookup(self.settings, key) is None for key in presented_keys(scope)):
             return ALWAYS_ALLOWED
         return self.limiter.check_wrong_key(client_ip(scope))

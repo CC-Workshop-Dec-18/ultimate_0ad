@@ -73,6 +73,7 @@ class Submission:
     status: Status
     errors: tuple[str, ...] = ()
     entry: str | None = None
+    uploaded_by: str = ""  # the person's name sent with the upload ("" when none was given)
 
 
 @dataclass(frozen=True)
@@ -342,6 +343,7 @@ def submission_to_json(row: Submission) -> dict[str, Any]:
         "status": row.status,
         "errors": list(row.errors),
         "entry": row.entry,
+        "uploaded_by": row.uploaded_by,
     }
 
 
@@ -357,6 +359,7 @@ def submission_from_json(raw: Mapping[str, Any]) -> Submission | None:
             status="accepted" if raw.get("status") == "accepted" else "rejected",
             errors=tuple(str(e) for e in raw.get("errors") or ()),
             entry=str(raw["entry"]) if raw.get("entry") else None,
+            uploaded_by=str(raw.get("uploaded_by") or ""),
         )
     except (KeyError, TypeError, ValueError):
         return None

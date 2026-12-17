@@ -12,7 +12,7 @@ from web.data_docs import TABLE_DOCS, current_schema, render_data_markdown, sche
 from web.security import route_class
 
 DATA_MD = Path(__file__).resolve().parents[2] / "docs" / "DATA.md"
-ADMIN_OR_PRIVATE = ("/api/admin/", "/api/tournament/admin", "/api/qr", "/admin/", "/spectator/", "/t/")
+ADMIN_OR_PRIVATE = ("/api/admin/", "/api/tournament/admin", "/api/qr", "/admin/", "/spectator/", "/t/", "/team/")
 
 
 @pytest.fixture
@@ -28,10 +28,9 @@ def operations(spec):
             yield method.upper(), path, operation
 
 
-def test_openapi_builds_with_both_key_schemes(spec):
-    schemes = spec["components"]["securitySchemes"]
-    assert schemes["TeamKey"] == {**schemes["TeamKey"], "type": "apiKey", "in": "header", "name": "X-Team-Key"}
-    assert schemes["Bearer"]["scheme"] == "bearer"
+def test_openapi_has_only_the_admin_key_scheme(spec):
+    assert set(spec["components"]["securitySchemes"]) == {"AdminKey"}
+    assert spec["components"]["securitySchemes"]["AdminKey"]["scheme"] == "bearer"
     assert [tag["name"] for tag in spec["tags"]] == list(PUBLIC_TAGS)
 
 
@@ -57,15 +56,14 @@ def test_route_docs_name_only_real_routes(spec):
     assert set(ROUTE_DOCS) == shown
 
 
-def test_keyed_routes_document_403_and_429_and_send_the_key(spec):
+def test_only_the_file_upload_needs_a_key_and_team_reads_document_team(spec):
     for method, path, operation in operations(spec):
-        if ROUTE_DOCS[(method, path)].needs_key:
-            assert {"403", "429"} <= set(operation["responses"]), (method, path)
-            assert operation["security"] == [{"TeamKey": []}, {"Bearer": []}]
-        else:
-            assert operation["security"] == []
+        route_doc = ROUTE_DOCS[(method, path)]
+        assert operation["security"] == ([{"AdminKey": []}] if (method, path) == ("POST", "/api/submit") else []), (method, path)
         names = {(parameter["in"], parameter["name"].lower()) for parameter in operation.get("parameters", [])}
-        assert ("header", "x-team-key") not in names, (method, path)
+        assert ("header", "x-team-key") not in names and ("query", "key") not in names, (method, path)
+        assert (("query", "team") in names) == route_doc.takes_team, (method, path)
+    assert "410" in spec["paths"]["/api/orders"]["post"]["responses"]
 
 
 def test_upload_documents_its_refusals_with_examples(spec):
@@ -74,9 +72,11 @@ def test_upload_documents_its_refusals_with_examples(spec):
         assert responses[status]["content"]["application/json"]["example"], status
     assert "423" not in responses  # uploads during a live round are queued, not refused
     accepted = responses["200"]["content"]["application/json"]["example"]
-    assert accepted["queued_for_round"] == 3 and "queued for round" in accepted["note"]
+    assert accepted["queued_for_round"] == 3 and "unless someone on your team submits again" in accepted["note"]
     upload_fields = spec["components"]["schemas"]["UploadResult"]["properties"]
-    assert {"queued_for_round", "note"} <= set(upload_fields)
+    assert {"queued_for_round", "note", "team", "uploaded_by"} <= set(upload_fields)
+    form = spec["paths"]["/api/submit"]["post"]["requestBody"]["content"]["multipart/form-data"]["schema"]["properties"]
+    assert {"team", "name", "bot"} <= set(form)
     assert "Retry-After" in responses["429"]["headers"]
     assert "multipart/form-data" in spec["paths"]["/api/submit"]["post"]["requestBody"]["content"]
 
@@ -106,6 +106,7 @@ def test_docs_routes_are_rate_limited_per_ip():
 
 def test_hidden_paths():
     assert is_hidden_path("/") and is_hidden_path("/t/abc") and is_hidden_path("/api/admin/round")
+    assert is_hidden_path("/team/rome") and is_hidden_path("/live")
     assert not is_hidden_path("/api/state") and not is_hidden_path("/bot/AGENTS.md")
 
 

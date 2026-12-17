@@ -51,11 +51,13 @@ def test_pages_need_a_key_and_serve_html(tc, ts) -> None:
         r = tc.get(path)
         assert r.status_code == 200 and "tourney.js" in r.text  # the tournament standings, one scoring rule
     for path in ("/t/nope/tournament", "/t/nope/versions", "/spectator/nope/tournament"):
-        assert tc.get(path).status_code == 403
+        assert tc.get(path).status_code == 200
+    assert tc.get("/admin/nope/tournament").status_code == 403
+    assert tc.get(f"/admin/{team}/tournament").status_code == 403
 
 
 def test_api_returns_standings_for_any_valid_key(tc, ts) -> None:
-    assert tc.get("/api/tournament").status_code == 403
+    assert tc.get("/api/tournament").json()["viewer"] == "spectator"
     team = key_of(ts, "team", "rome")
     d = tc.get("/api/tournament", headers={"Authorization": f"Bearer {team}"}).json()
     assert d["viewer"] == "team" and d["me"] == "rome" and d["tournament"]["id"] == "ws"

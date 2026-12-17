@@ -23,7 +23,7 @@ from arena import tournament as tn
 from arena.db import connect, migrate
 from arena.tournament_view import payload
 from web.config import KeyRecord, Settings
-from web.keys import lookup
+from web.keys import lookup, viewer_of
 from web.security import request_key
 
 log = logging.getLogger("arena.web")
@@ -71,18 +71,11 @@ def tournament_router(settings: Settings) -> APIRouter:
     router = APIRouter()
     admin_lock = asyncio.Lock()
 
-    def denied() -> JSONResponse:
-        return JSONResponse({"error": "unknown key"}, status_code=403)
-
     def page(key: str) -> FileResponse:
-        if lookup(settings, key) is None:
-            return FileResponse(TEMPLATES / "denied.html", status_code=403, media_type="text/html")
         return FileResponse(TEMPLATES / "tournament.html", media_type="text/html")
 
     def standings_page(key: str) -> FileResponse:
-        """The keyed Tournament tab: the same standings as the public /standings, with the tab bar."""
-        if lookup(settings, key) is None:
-            return FileResponse(TEMPLATES / "denied.html", status_code=403, media_type="text/html")
+        """The Tournament tab under a team or admin path: the same standings as the public /standings."""
         return FileResponse(TEMPLATES / "standings.html", media_type="text/html")
 
     @router.get("/standings")
@@ -109,6 +102,9 @@ def tournament_router(settings: Settings) -> APIRouter:
 
     @router.get("/admin/{key}/tournament")
     async def admin_tournament(key: str):
+        key_record = lookup(settings, key)
+        if key_record is None or key_record.role != "admin":
+            return FileResponse(TEMPLATES / "denied.html", status_code=403, media_type="text/html")
         return standings_page(key)
 
     @router.get("/api/tournament")
@@ -116,9 +112,7 @@ def tournament_router(settings: Settings) -> APIRouter:
         key: str = Depends(request_key),
         tournament: str = Query(""),
     ):
-        key_record = lookup(settings, key)
-        if key_record is None:
-            return denied()
+        key_record = viewer_of(settings, key)
         public_database = Path(settings.public_db)
         if not public_database.is_file():
             return empty_tournament_payload(key_record)
@@ -145,9 +139,7 @@ def tournament_router(settings: Settings) -> APIRouter:
     @router.post("/api/tournament/admin")
     async def api_admin(body: AdminBody, key: str = Depends(request_key)):
         key_record = lookup(settings, key)
-        if key_record is None:
-            return denied()
-        if key_record.role != "admin":
+        if key_record is None or key_record.role != "admin":
             return JSONResponse({"error": "admin key required"}, status_code=403)
         async with admin_lock:
             try:

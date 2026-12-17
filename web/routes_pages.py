@@ -1,4 +1,7 @@
-"""HTML pages. A key in the path opens its page: keep team keys to the team (see web/README.md)."""
+"""HTML pages. No team secrets: /team/<slug> and /live are public. Only /admin/<key> needs a key.
+
+Old links keep working mid-workshop: /t/<key> redirects to /team/<slug>, /spectator/<key> to /live.
+"""
 
 from __future__ import annotations
 
@@ -7,14 +10,22 @@ from fastapi.responses import FileResponse, RedirectResponse
 
 from web.app_context import STATIC, AppContext, page
 from web.config import KeyRecord
-from web.keys import lookup
+from web.keys import lookup, team_by_slug
 
-ROLE_PAGES = {"team": "/t/", "spectator": "/spectator/", "admin": "/admin/"}
+LIVE_PAGE = "/live"
+
+
+def team_page_path(slug: str) -> str:
+    return f"/team/{slug}"
 
 
 def entry_redirect_path(key_record: KeyRecord) -> str:
-    """Where a pasted key lands: its role's page."""
-    return ROLE_PAGES[key_record.role] + key_record.key
+    """Where a pasted key lands: the admin page, a team's public page, or the live map."""
+    if key_record.role == "admin":
+        return "/admin/" + key_record.key
+    if key_record.role == "team":
+        return team_page_path(key_record.slug)
+    return LIVE_PAGE
 
 
 def pages_router(context: AppContext) -> APIRouter:
@@ -37,18 +48,32 @@ def pages_router(context: AppContext) -> APIRouter:
 
     @router.get("/enter")
     async def enter(key: str = ""):
-        key_record = lookup(settings, key.strip())
+        key_record = lookup(settings, key.strip()) or team_by_slug(settings, key)
         if key_record is None:
-            return page("denied.html", 403)
+            return RedirectResponse(url=LIVE_PAGE, status_code=303)
         return RedirectResponse(url=entry_redirect_path(key_record), status_code=303)
 
+    @router.get("/team/{slug}")
+    async def team_page(slug: str):
+        if team_by_slug(settings, slug) is None or slug != slug.lower():
+            return page("denied.html", 404)
+        return page("team.html")
+
+    @router.get("/live")
+    async def live_page():
+        return page("spectator.html")
+
     @router.get("/t/{key}")
-    async def team_page(key: str):
-        return role_page(key, "team", "team.html")
+    async def old_team_link(key: str):
+        """An old team link (key or slug) lands on the team's public page."""
+        key_record = lookup(settings, key) or team_by_slug(settings, key)
+        if key_record is None or key_record.role != "team":
+            return page("denied.html", 404)
+        return RedirectResponse(url=team_page_path(key_record.slug), status_code=307)
 
     @router.get("/spectator/{key}")
-    async def spectator_page(key: str):
-        return role_page(key, "spectator", "spectator.html")
+    async def old_spectator_link(key: str):
+        return RedirectResponse(url=LIVE_PAGE, status_code=307)
 
     @router.get("/admin/{key}")
     async def admin_page(key: str):

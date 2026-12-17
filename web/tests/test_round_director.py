@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from web.app import create_app
+from web.tests.conftest import admin_upload
 from web.config import Settings
 from web.fake import FakeMatch
 from web.keys import by_role, by_slug
@@ -103,7 +104,7 @@ def keys(app):
 
 
 def upload(c, key, body=GOOD):
-    return c.post("/api/submit", headers={"X-Team-Key": key}, files={"bot": ("bot.zip", make_zip(body), "application/zip")})
+    return c.post("/api/submit", **admin_upload(c.app.state.settings, key), files={"bot": ("bot.zip", make_zip(body), "application/zip")})
 
 
 def round_json(c, admin):

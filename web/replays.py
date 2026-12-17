@@ -2,8 +2,8 @@
 
 The runner service (`python -m runner.service`) writes `ARENA_REPLAY_INDEX`
 (default `<repo>/data/replays/index.json`): `{match_id: {"dir": "...", "ended": bool, "engine": "0.28.0"}}`.
-Only ended matches are served. Any valid team, spectator or admin key may download: a replay is the
-whole match (no fog), the same as the ended-match history every team can already see.
+Only ended matches are served, to anyone (no team secrets): a replay is the whole match (no fog), the
+same as the ended-match history. Downloads are rate limited per address (`replay` in web/security.py).
 
 Open it in stock 0 A.D. 0.28.0: unzip into `<user data>/replays/0.28.0/` and use Replays in the main menu.
 """
@@ -18,11 +18,10 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Header, Query
+from fastapi import APIRouter
 from fastapi.responses import JSONResponse, Response
 
 from web.config import Settings
-from web.keys import lookup
 
 ROOT = Path(__file__).resolve().parent.parent
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
@@ -60,19 +59,8 @@ def zip_replay(folder: Path, match_id: str) -> bytes:
 def replays_router(settings: Settings) -> APIRouter:
     router = APIRouter()
 
-    def key_of(x_team_key: str | None, authorization: str | None, key: str) -> str:
-        if x_team_key:
-            return x_team_key.strip()
-        if authorization and authorization.lower().startswith("bearer "):
-            return authorization[7:].strip()
-        return key.strip()
-
     @router.get("/api/replays")
-    async def list_replays(
-        key: str = Query(""), x_team_key: str | None = Header(None), authorization: str | None = Header(None)
-    ):
-        if lookup(settings, key_of(x_team_key, authorization, key)) is None:
-            return JSONResponse({"error": "unknown key"}, status_code=403)
+    async def list_replays():
         idx = read_index(index_path())
         rows = [
             {"match": mid, "engine": row.get("engine", "0.28.0"), "zip": f"/api/replays/{mid}.zip"}
@@ -82,14 +70,7 @@ def replays_router(settings: Settings) -> APIRouter:
         return {"replays": rows}
 
     @router.get("/api/replays/{name}")
-    async def get_replay(
-        name: str,
-        key: str = Query(""),
-        x_team_key: str | None = Header(None),
-        authorization: str | None = Header(None),
-    ):
-        if lookup(settings, key_of(x_team_key, authorization, key)) is None:
-            return JSONResponse({"error": "unknown key"}, status_code=403)
+    async def get_replay(name: str):
         if not name.endswith(".zip") or not _SAFE_ID.match(name[:-4]):
             return JSONResponse({"error": "use /api/replays/<match_id>.zip"}, status_code=404)
         match_id = name[:-4]
