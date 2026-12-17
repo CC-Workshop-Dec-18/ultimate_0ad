@@ -22,9 +22,10 @@ def _isolate_deaths_file(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def settings() -> Settings:
+def settings(tmp_path) -> Settings:
     s = Settings()
     s.fake_mode = "never"
+    s.league_dir = tmp_path / "league"  # never the repo's league/ (tournament.json, uploads)
     return s
 
 

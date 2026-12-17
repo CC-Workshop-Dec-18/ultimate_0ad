@@ -1,6 +1,6 @@
-"""Teams of people: the public /join page, a team's own name/members/scrimmages, admin team actions.
+"""Pre-named teams: the public /join page (a person picks a team), a team's own record, admin people actions.
 
-The rules live in `web.team_registry` (join, names, members, slots) and `arena.team_records`
+The rules live in `web.team_registry` (people, teams, team count) and `arena.team_records`
 (stats). These handlers read input, call them, and write JSON. Keys are never logged; the
 admin sees a team's key only through the explicit "show key" action.
 """
@@ -27,11 +27,13 @@ from web.scrimmage_feed import DEFAULT_GAMES_SHOWN, MAX_GAMES_SHOWN, game_to_jso
 from web.security import Bucket, BucketLimit, client_ip, next_bucket, request_key, retry_after_header_s
 from web.team_registry import (
     EMPTY_SLOT_MODES,
-    JoinDecision,
+    PersonJoinDecision,
     RegistryError,
     TeamRegistry,
     WorkshopTeam,
     join_prompt,
+    person_to_json,
+    team_links,
     team_to_public_json,
 )
 
@@ -40,32 +42,46 @@ log = logging.getLogger("arena.web")
 # /join is keyless, so it has its own per-IP budget. A whole room can share one IP: the burst
 # covers every group joining at once plus typos.
 JOIN_LIMIT = BucketLimit(tokens_per_s=0.2, burst_tokens=30.0)
-ADMIN_TEAM_ACTIONS = ("show-key", "rename", "free", "remove", "assign")
-JOIN_STATUS_HTTP = {"invalid": 400, "name_taken": 409, "arena_full": 409}
+ADMIN_PERSON_ACTIONS = ("move", "remove")
+JOIN_STATUS_HTTP = {"invalid": 400, "unknown_team": 400, "name_taken": 409, "team_full": 409, "all_full": 409}
 
 
-def join_status_json(registry: TeamRegistry) -> dict[str, Any]:
-    """Public: who has joined (names, members, nation) and how many nations are free. No keys."""
-    teams = registry.all_teams(include_removed=False)
+def teams_json(registry: TeamRegistry, linear_format: str) -> list[dict[str, Any]]:
+    """Every playing team with the people on it, its size and whether it has room. No keys."""
     nations = registry.nations_by_slug
-    free = registry.free_slots()
+    people = registry.people()
+    out = []
+    for slug in registry.playing_teams():
+        nation = nations[slug]
+        names = [person.name for person in people if person.team == slug]
+        out.append({
+            "slug": slug, "nation": nation.name, "civ": nation.civ, "color": nation.color,
+            "people": names, "size": len(names), "size_max": registry.team_size_max,
+            "is_full": len(names) >= registry.team_size_max, **team_links(slug, nation.name, linear_format),
+        })
+    return out
+
+
+def join_status_json(registry: TeamRegistry, linear_format: str) -> dict[str, Any]:
+    """Public: the teams, who is on each and which still have room. No keys."""
+    teams = teams_json(registry, linear_format)
     return {
-        "slots_total": len(registry.slot_order),
-        "slots_free": len(free),
-        "is_full": not free,
-        "teams": [team_to_public_json(team, nations) for team in teams if team.holds_key],
+        "team_count": len(teams),
+        "size_max": registry.team_size_max,
+        "is_all_full": all(team["is_full"] for team in teams),
+        "teams": teams,
     }
 
 
-def join_refusal_json(decision: JoinDecision, registry: TeamRegistry) -> dict[str, Any]:
+def join_refusal_json(decision: PersonJoinDecision, registry: TeamRegistry, linear_format: str) -> dict[str, Any]:
     out: dict[str, Any] = {
         "ok": False,
         "code": decision.outcome,
         "error": decision.problems[0] if decision.problems else decision.outcome,
         "problems": list(decision.problems),
     }
-    if decision.outcome == "arena_full":
-        out["teams"] = join_status_json(registry)["teams"]
+    if decision.outcome in ("team_full", "all_full", "unknown_team"):
+        out["teams"] = teams_json(registry, linear_format)
     return out
 
 
@@ -121,7 +137,7 @@ def teams_router(context: AppContext) -> APIRouter:
 
     @router.get("/api/join")
     async def api_join_status():
-        return await asyncio.to_thread(join_status_json, registry)
+        return await asyncio.to_thread(join_status_json, registry, settings.linear_project_format)
 
     @router.post("/api/join")
     async def api_join(request: Request):
@@ -133,27 +149,34 @@ def teams_router(context: AppContext) -> APIRouter:
         try:
             body = await request.json()
         except ValueError:
-            return error_json('body must be JSON: {"name": "...", "members": ["...", "..."]}', 400, ok=False, code="invalid")
+            return error_json('body must be JSON: {"name": "...", "team": "rome" or "anywhere"}', 400, ok=False, code="invalid")
         if not isinstance(body, dict):
             return error_json('body must be a JSON object', 400, ok=False, code="invalid")
-        decision, team = await asyncio.to_thread(registry.join, body.get("name"), body.get("members"))
-        if team is None or team.slot is None:
-            return JSONResponse(join_refusal_json(decision, registry), status_code=JOIN_STATUS_HTTP.get(decision.outcome, 409))
-        key_record = by_slug(settings, team.slot)
+        try:
+            decision, person = await asyncio.to_thread(registry.join_person, body.get("name"), body.get("team"))
+        except RegistryError as refusal:
+            return error_json(str(refusal), refusal.http_status, ok=False, code="conflict")
+        if person is None:
+            return JSONResponse(join_refusal_json(decision, registry, settings.linear_project_format),
+                                status_code=JOIN_STATUS_HTTP.get(decision.outcome, 409))
+        key_record = by_slug(settings, person.team)
         if key_record is None:
-            log.error("join: slot %s has no key record", team.slot)
-            return error_json("this nation has no key configured; ask the organiser", 500, ok=False, code="no_key")
+            log.error("join: team %s has no key record", person.team)
+            return error_json("this team has no key configured; ask the organiser", 500, ok=False, code="no_key")
         origin = public_origin(request)
         rules_text = PARTICIPANT_RULES.read_text() if PARTICIPANT_RULES.is_file() else ""
-        public_team = team_to_public_json(team, registry.nations_by_slug)
-        log.info("team %r joined as %s (id %s)", team.name, team.slot, team.id)
+        team = next(t for t in teams_json(registry, settings.linear_project_format) if t["slug"] == person.team)
+        log.info("person id %s joined %s", person.id, person.team)
         return {
             "ok": True,
-            "team": public_team,
-            "nation": public_team["nation"],
+            "person": person_to_json(person),
+            "team": team,
+            "nation": team["nation"],
             "key": key_record.key,
             "team_page": f"/t/{key_record.key}",
             "team_url": f"{origin}/t/{key_record.key}",
+            "slack_channel": team["slack_channel"],
+            "linear_project": team["linear_project"],
             "prompt": join_prompt(rules_text, key_record.key, origin),
         }
 
@@ -164,11 +187,14 @@ def teams_router(context: AppContext) -> APIRouter:
         records, versions = read_records(settings.history_db)
         own_records = [tr.record_to_json(record) for record in records if team and record.workshop_team_id == team.id]
         own_versions = [tr.record_to_json(record) for record in versions if team and record.workshop_team_id == team.id]
+        people = [person.name for person in registry.people() if person.team == key_record.slug]
         return {
             "slot": key_record.slug,
             "nation": key_record.name,
             "civ": key_record.civ,
             "color": key_record.color,
+            "people": people,
+            **team_links(key_record.slug, key_record.name, settings.linear_project_format),
             "team": team_to_public_json(team, registry.nations_by_slug) if team else None,
             "join_url": "/join",
             "records": own_records,
@@ -181,33 +207,6 @@ def teams_router(context: AppContext) -> APIRouter:
         if key_record is None:
             return error_json("team key required", 403)
         return await asyncio.to_thread(own_team_json, key_record)
-
-    async def change_members(request: Request, key: str):
-        key_record = team_key(key)
-        if key_record is None:
-            return error_json("team key required", 403)
-        team = await asyncio.to_thread(registry.team_for_slot, key_record.slug)
-        if team is None:
-            return error_json(f"no team has joined as {key_record.name} yet; join at /join", 404, ok=False)
-        try:
-            body = await request.json()
-        except ValueError:
-            return error_json('body must be JSON: {"members": ["...", "..."]}', 400, ok=False)
-        if not isinstance(body, dict) or "members" not in body:
-            return error_json('body must be JSON: {"members": ["...", "..."]}', 400, ok=False)
-        try:
-            updated = await asyncio.to_thread(registry.update_members, team.id, body["members"])
-        except RegistryError as refusal:
-            return error_json(str(refusal), refusal.http_status, ok=False, problems=str(refusal).split("; "))
-        return {"ok": True, "team": team_to_public_json(updated, registry.nations_by_slug)}
-
-    @router.patch("/api/team")
-    async def api_team_patch(request: Request, key: str = Depends(request_key)):
-        return await change_members(request, key)
-
-    @router.put("/api/team")
-    async def api_team_put(request: Request, key: str = Depends(request_key)):
-        return await change_members(request, key)
 
     @router.get("/api/scrimmages")
     async def api_scrimmages(key: str = Depends(request_key), limit: int = Query(DEFAULT_GAMES_SHOWN, ge=1, le=MAX_GAMES_SHOWN)):
@@ -233,14 +232,24 @@ def teams_router(context: AppContext) -> APIRouter:
 
     # ---- admin --------------------------------------------------------------------------
 
+    def is_before_tournament() -> bool:
+        tournament_json = getattr(director, "tournament_json", None)
+        return tournament_json is None or tournament_json().get("stage") == "idle"
+
     def admin_teams_json() -> dict[str, Any]:
-        teams = registry.all_teams()
         records, versions = read_records(settings.history_db)
-        nations = registry.nations_by_slug
+        people = registry.people()
+        teams = teams_json(registry, settings.linear_project_format)
+        for team in teams:
+            team["people"] = [person_to_json(person) for person in people if person.team == team["slug"]]
         return {
-            "teams": [admin_team_json(team, registry) for team in teams],
-            "free_slots": [{"slug": slug, "nation": nations[slug].name} for slug in registry.free_slots()],
-            "nations": [{"slug": nation.slug, "nation": nation.name, "civ": nation.civ, "color": nation.color} for nation in registry.nations],
+            "teams": teams,
+            "people_elsewhere": [person_to_json(person) for person in people if person.team not in registry.playing_teams()],
+            "team_count": registry.team_count(),
+            "team_count_max": len(registry.nations),
+            "can_change_team_count": is_before_tournament(),
+            "size_max": registry.team_size_max,
+            "empty_teams": list(registry.empty_teams()),
             "empty_slot_mode": registry.empty_slot_mode(),
             "empty_slot_modes": list(EMPTY_SLOT_MODES),
             "settings_file": str(registry.settings_path),
@@ -248,53 +257,64 @@ def teams_router(context: AppContext) -> APIRouter:
             "versions": [tr.record_to_json(record) for record in versions],
         }
 
+    async def admin_body(request: Request) -> dict[str, Any]:
+        try:
+            body = await request.json()
+        except ValueError:
+            return {}
+        return body if isinstance(body, dict) else {}
+
     @router.get("/api/admin/teams")
     async def api_admin_teams(key: str = Depends(request_key)):
         if not is_admin(key):
             return error_json("admin key required", 403)
         return await asyncio.to_thread(admin_teams_json)
 
-    @router.post("/api/admin/teams/{team_id}/{action}")
-    async def api_admin_team_action(team_id: int, action: str, request: Request, key: str = Depends(request_key)):
+    @router.post("/api/admin/teams/{slug}/show-key")
+    async def api_admin_show_key(slug: str, key: str = Depends(request_key)):
         if not is_admin(key):
             return error_json("admin key required", 403)
-        if action not in ADMIN_TEAM_ACTIONS:
-            return error_json(f"action must be one of {', '.join(ADMIN_TEAM_ACTIONS)}", 404, ok=False)
+        key_record = by_slug(settings, slug)
+        if key_record is None or slug not in registry.slot_order:
+            return error_json(f"no team {slug!r}", 404, ok=False)
+        log.info("admin: showed the key of %s", slug)
+        return {"ok": True, "action": "show-key", "team": slug, "key": key_record.key, "team_page": f"/t/{key_record.key}",
+                "text": f"{key_record.name}: {key_record.key}"}
+
+    @router.post("/api/admin/people/{person_id}/{action}")
+    async def api_admin_person_action(person_id: int, action: str, request: Request, key: str = Depends(request_key)):
+        if not is_admin(key):
+            return error_json("admin key required", 403)
+        if action not in ADMIN_PERSON_ACTIONS:
+            return error_json(f"action must be one of {', '.join(ADMIN_PERSON_ACTIONS)}", 404, ok=False)
+        body = await admin_body(request)
         try:
-            body = await request.json()
-        except ValueError:
-            body = {}
-        body = body if isinstance(body, dict) else {}
-        if action == "show-key":
-            team = await asyncio.to_thread(registry.team, team_id)
-            if team is None:
-                return error_json(f"no team with id {team_id}", 404, ok=False)
-            key_record = by_slug(settings, team.slot) if team.holds_key and team.slot else None
-            log.info("admin: showed the key of team id %s", team_id)
-            return {
-                "ok": True, "action": action, "team_id": team_id,
-                "key": key_record.key if key_record else None,
-                "team_page": f"/t/{key_record.key}" if key_record else None,
-                "text": f"{team.name} holds {key_record.name}" if key_record else f"{team.name} holds no nation (freed or removed)",
-            }
-        try:
-            if action == "rename":
-                team = await asyncio.to_thread(registry.rename, team_id, body.get("name"))
-                text = f"renamed team {team_id} to {team.name}"
-            elif action == "free":
-                team = await asyncio.to_thread(registry.free_slot, team_id)
-                text = f"freed the nation of {team.name}; it keeps its history"
-            elif action == "remove":
-                team = await asyncio.to_thread(registry.remove, team_id)
-                text = f"removed {team.name}; its history stays"
+            if action == "move":
+                person = await asyncio.to_thread(registry.move_person, person_id, body.get("team"))
+                text = f"moved {person.name} to {person.team}"
             else:
-                team = await asyncio.to_thread(registry.assign, team_id, str(body.get("slot") or ""))
-                text = f"{team.name} now plays {team.slot}"
+                person = await asyncio.to_thread(registry.remove_person, person_id)
+                text = f"removed {person.name} from {person.team}"
         except RegistryError as refusal:
-            director.log_action(f"team-{action}", False, str(refusal))
+            director.log_action(f"person-{action}", False, str(refusal))
             return error_json(str(refusal), refusal.http_status, ok=False)
-        director.log_action(f"team-{action}", True, text)
-        return {"ok": True, "action": action, "team": admin_team_json(team, registry), "text": text}
+        director.log_action(f"person-{action}", True, text)
+        return {"ok": True, "action": action, "person": person_to_json(person), "text": text}
+
+    @router.post("/api/admin/team-count")
+    async def api_admin_team_count(request: Request, key: str = Depends(request_key)):
+        if not is_admin(key):
+            return error_json("admin key required", 403)
+        if not is_before_tournament():
+            return error_json("the team count is fixed once the tournament has started", 409, ok=False)
+        body = await admin_body(request)
+        try:
+            count = await asyncio.to_thread(registry.set_team_count, body.get("count"))
+        except RegistryError as refusal:
+            return error_json(str(refusal), refusal.http_status, ok=False)
+        text = f"{count} teams play: {', '.join(registry.playing_teams())}"
+        director.log_action("team-count", True, text)
+        return {"ok": True, "team_count": count, "teams": list(registry.playing_teams()), "text": text}
 
     @router.post("/api/admin/empty-slot-mode")
     async def api_admin_empty_slot_mode(request: Request, key: str = Depends(request_key)):

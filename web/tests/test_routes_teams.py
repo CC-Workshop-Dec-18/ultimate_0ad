@@ -16,8 +16,8 @@ from web.keys import by_role
 def app_client(settings, tmp_path):
     settings.history_db = str(tmp_path / "arena.db")
     settings.public_db = str(tmp_path / "arena_public.db")
+    settings.team_size_max = 2
     app = create_app(settings, ingest=False)
-    app.state.director.registry.pick = lambda options: options[0]
     with TestClient(app) as client:
         yield client
 
@@ -26,8 +26,8 @@ def admin_headers(settings) -> dict[str, str]:
     return {"Authorization": "Bearer " + by_role(settings, "admin").key}
 
 
-def join(client, name="Red Wolves", members=("Ana", "Bo")):
-    return client.post("/api/join", json={"name": name, "members": list(members)})
+def join(client, name="Ana", team="rome"):
+    return client.post("/api/join", json={"name": name, "team": team})
 
 
 def test_join_page_is_public_and_linked_from_home(app_client):
@@ -35,48 +35,48 @@ def test_join_page_is_public_and_linked_from_home(app_client):
     assert 'href="/join"' in app_client.get("/").text
 
 
-def test_join_answers_nation_key_team_page_and_prompt(app_client):
-    reply = join(app_client)
-    assert reply.status_code == 200
-    body = reply.json()
-    assert body["ok"] and body["key"] == f"ccworkshop_{body['team']['slot']}"
-    assert body["nation"] == body["team"]["nation"] and body["team"]["members"] == ["Ana", "Bo"]
-    assert body["team_page"] == "/t/" + body["key"] and body["team_url"].endswith(body["team_page"])
+def test_join_answers_team_key_page_slack_linear_and_prompt(app_client):
+    body = join(app_client).json()
+    assert body["ok"] and body["key"] == "ccworkshop_rome" and body["nation"] == "Rome"
+    assert body["person"]["name"] == "Ana" and body["team"]["people"] == ["Ana"]
+    assert body["slack_channel"] == "#rome" and body["linear_project"] == "Arena Rome"
+    assert body["team_page"] == "/t/ccworkshop_rome" and body["team_url"].endswith(body["team_page"])
     assert body["key"] in body["prompt"] and "PASTE-YOUR-TEAM-KEY" not in body["prompt"]
 
 
-def test_join_status_lists_teams_without_keys(app_client):
+def test_join_status_lists_every_team_its_people_and_room_without_keys(app_client):
     join(app_client)
+    join(app_client, name="Bo")
     status = app_client.get("/api/join").json()
-    assert status["slots_free"] == status["slots_total"] - 1 and not status["is_full"]
-    assert status["teams"][0]["name"] == "Red Wolves"
+    assert [team["slug"] for team in status["teams"]] == ["rome", "athens", "sparta", "gaul", "carthage", "persia", "maurya", "britain"]
+    rome = status["teams"][0]
+    assert rome["people"] == ["Ana", "Bo"] and rome["is_full"] and not status["is_all_full"]
     assert "ccworkshop" not in str(status)
 
 
 def test_join_refusals_carry_a_code(app_client):
     join(app_client)
-    taken = join(app_client, name="red wolves")
-    assert taken.status_code == 409 and taken.json()["code"] == "name_taken"
-    invalid = join(app_client, name="", members=())
-    assert invalid.status_code == 400 and invalid.json()["code"] == "invalid" and len(invalid.json()["problems"]) == 2
+    assert join(app_client, name="ana", team="athens").json()["code"] == "name_taken"
+    join(app_client, name="Bo")
+    full = join(app_client, name="Cy")
+    assert full.status_code == 409 and full.json()["code"] == "team_full" and len(full.json()["teams"]) == 8
+    assert join(app_client, name="Cy", team="atlantis").status_code == 400
+    invalid = join(app_client, name="")
+    assert invalid.status_code == 400 and invalid.json()["code"] == "invalid"
     assert app_client.post("/api/join", content=b"nope").status_code == 400
 
 
-def test_full_arena_lists_teams_to_join_instead(app_client):
-    for number in range(8):
-        assert join(app_client, name=f"Team {number}").status_code == 200
-    full = join(app_client, name="Team Late")
-    assert full.status_code == 409 and full.json()["code"] == "arena_full"
-    assert len(full.json()["teams"]) == 8 and full.json()["teams"][0]["members"] == ["Ana", "Bo"]
+def test_anywhere_fills_the_emptiest_team(app_client):
+    join(app_client)
+    assert join(app_client, name="Bo", team="anywhere").json()["key"] == "ccworkshop_athens"
 
 
-def test_team_key_reads_and_edits_its_own_team(app_client):
+def test_everyone_on_a_team_reads_the_same_team(app_client):
     key = join(app_client).json()["key"]
+    join(app_client, name="Bo")
     mine = app_client.get("/api/team", headers={"X-Team-Key": key}).json()
-    assert mine["team"]["name"] == "Red Wolves" and mine["records"] == []
-    edited = app_client.patch("/api/team", headers={"X-Team-Key": key}, json={"members": "Ana, Bo, Cy"})
-    assert edited.status_code == 200 and edited.json()["team"]["members"] == ["Ana", "Bo", "Cy"]
-    assert app_client.put("/api/team", headers={"X-Team-Key": key}, json={"members": ["x@y.zz"]}).status_code == 400
+    assert mine["people"] == ["Ana", "Bo"] and mine["team"]["name"] == "Rome" and mine["slack_channel"] == "#rome"
+    assert app_client.patch("/api/team", headers={"X-Team-Key": key}, json={"members": ["x"]}).status_code in (404, 405)
 
 
 def test_team_endpoints_need_a_team_key(app_client, settings):
@@ -85,10 +85,9 @@ def test_team_endpoints_need_a_team_key(app_client, settings):
     assert app_client.get("/api/scrimmages").status_code == 403
 
 
-def test_a_nation_nobody_joined_cannot_edit_members(app_client):
-    reply = app_client.patch("/api/team", headers={"X-Team-Key": "ccworkshop_britain"}, json={"members": ["Ana"]})
-    assert reply.status_code == 404
-    assert app_client.get("/api/team", headers={"X-Team-Key": "ccworkshop_britain"}).json()["team"] is None
+def test_a_team_nobody_joined_has_no_people(app_client):
+    mine = app_client.get("/api/team", headers={"X-Team-Key": "ccworkshop_britain"}).json()
+    assert mine["team"] is None and mine["people"] == []
 
 
 def add_match(connection: sqlite3.Connection, match_id: str, kind: str, ended_at: str, rows) -> None:
@@ -106,13 +105,13 @@ def add_match(connection: sqlite3.Connection, match_id: str, kind: str, ended_at
 
 def test_scrimmages_show_own_games_and_own_rejects_only(app_client, settings):
     first = join(app_client).json()
-    join(app_client, name="Blue Herons")
-    slot = first["team"]["slot"]
+    join(app_client, name="Bo", team="gaul")
+    team_id = app_client.app.state.director.registry.slot_teams()["rome"].id
     connection = connect(settings.history_db)
     migrate(connection)
-    add_match(connection, "s1", "scrimmage", "2026-12-18T15:10:00Z", [(slot, first["team"]["id"], "aaa", 1, "win", 1.0), ("gaul", 2, "bbb", 2, "eliminated", 0.0)])
-    add_match(connection, "live1", "live", "2026-12-18T15:20:00Z", [(slot, first["team"]["id"], "aaa", 2, "loss", 0.0), ("gaul", 2, "bbb", 1, "win", 1.0)])
-    connection.execute("INSERT INTO events (match, t_game, t_wall, team, kind, text) VALUES ('s1', 12.5, 'x', ?, 'bot', 'order rejected: entity 9 is not yours')", (slot,))
+    add_match(connection, "s1", "scrimmage", "2026-12-18T15:10:00Z", [("rome", team_id, "aaa", 1, "win", 1.0), ("gaul", None, "bbb", 2, "eliminated", 0.0)])
+    add_match(connection, "live1", "live", "2026-12-18T15:20:00Z", [("rome", team_id, "aaa", 2, "loss", 0.0), ("gaul", None, "bbb", 1, "win", 1.0)])
+    connection.execute("INSERT INTO events (match, t_game, t_wall, team, kind, text) VALUES ('s1', 12.5, 'x', 'rome', 'bot', 'order rejected: entity 9 is not yours')")
     connection.execute("INSERT INTO events (match, t_game, t_wall, team, kind, text) VALUES ('s1', 13.0, 'x', 'gaul', 'bot', 'order rejected: secret of gaul')")
     connection.commit()
     connection.close()
@@ -121,40 +120,50 @@ def test_scrimmages_show_own_games_and_own_rejects_only(app_client, settings):
     game = body["scrimmages"][0]
     assert game["result"] == "win" and game["version_no"] == 1 and game["teams_in_match"] == 2
     assert game["reject_count"] == 1 and "secret of gaul" not in str(body)
-    assert body["record"]["games"] == 1 and body["record"]["kind"] == "scrimmage"
     records = app_client.get("/api/team", headers={"X-Team-Key": first["key"]}).json()["records"]
     assert {(record["kind"], record["wins"], record["losses"]) for record in records} == {("scrimmage", 1, 0), ("live", 0, 1)}
 
 
-def test_admin_lists_teams_without_keys_and_shows_a_key_on_request(app_client, settings):
-    joined = join(app_client).json()
+def test_admin_lists_teams_and_people_without_keys_and_shows_a_key_on_request(app_client, settings):
+    join(app_client)
     teams = app_client.get("/api/admin/teams", headers=admin_headers(settings)).json()
-    assert teams["teams"][0]["name"] == "Red Wolves" and teams["empty_slot_mode"] == "starter"
+    assert teams["teams"][0]["people"][0]["name"] == "Ana" and teams["team_count"] == 8 and "rome" not in teams["empty_teams"]
     assert "ccworkshop" not in str(teams["teams"])
-    shown = app_client.post(f"/api/admin/teams/{joined['team']['id']}/show-key", headers=admin_headers(settings)).json()
-    assert shown["key"] == joined["key"] and shown["team_page"] == "/t/" + joined["key"]
+    shown = app_client.post("/api/admin/teams/athens/show-key", headers=admin_headers(settings)).json()
+    assert shown["key"] == "ccworkshop_athens" and shown["team_page"] == "/t/ccworkshop_athens"
+    assert app_client.post("/api/admin/teams/atlantis/show-key", headers=admin_headers(settings)).status_code == 404
 
 
-def test_admin_team_actions_need_the_admin_key(app_client):
-    joined = join(app_client).json()
-    assert app_client.get("/api/admin/teams", headers={"X-Team-Key": joined["key"]}).status_code == 403
-    assert app_client.post(f"/api/admin/teams/{joined['team']['id']}/show-key", headers={"X-Team-Key": joined["key"]}).status_code == 403
+def test_admin_actions_need_the_admin_key(app_client):
+    key = join(app_client).json()["key"]
+    assert app_client.get("/api/admin/teams", headers={"X-Team-Key": key}).status_code == 403
+    assert app_client.post("/api/admin/teams/rome/show-key", headers={"X-Team-Key": key}).status_code == 403
+    assert app_client.post("/api/admin/people/1/remove", headers={"X-Team-Key": key}).status_code == 403
+    assert app_client.post("/api/admin/team-count", headers={"X-Team-Key": key}, json={"count": 2}).status_code == 403
 
 
-def test_admin_rename_free_assign_remove(app_client, settings):
-    team_id = join(app_client).json()["team"]["id"]
+def test_admin_moves_and_removes_a_person(app_client, settings):
+    person_id = join(app_client).json()["person"]["id"]
     headers = admin_headers(settings)
-    renamed = app_client.post(f"/api/admin/teams/{team_id}/rename", headers=headers, json={"name": "Crimson"}).json()
-    assert renamed["ok"] and renamed["team"]["name"] == "Crimson"
-    freed = app_client.post(f"/api/admin/teams/{team_id}/free", headers=headers).json()
-    assert freed["team"]["slot"] is None and not freed["team"]["holds_key"]
-    assert app_client.post(f"/api/admin/teams/{team_id}/show-key", headers=headers).json()["key"] is None
-    assigned = app_client.post(f"/api/admin/teams/{team_id}/assign", headers=headers, json={"slot": "gaul"}).json()
-    assert assigned["team"]["slot"] == "gaul"
-    removed = app_client.post(f"/api/admin/teams/{team_id}/remove", headers=headers).json()
-    assert removed["team"]["removed"] and removed["team"]["slot"] is None
-    assert app_client.post(f"/api/admin/teams/{team_id}/explode", headers=headers).status_code == 404
-    assert app_client.post("/api/admin/teams/999/rename", headers=headers, json={"name": "Nobody"}).status_code == 404
+    moved = app_client.post(f"/api/admin/people/{person_id}/move", headers=headers, json={"team": "gaul"}).json()
+    assert moved["ok"] and moved["person"]["team"] == "gaul"
+    assert app_client.get("/api/team", headers={"X-Team-Key": "ccworkshop_gaul"}).json()["people"] == ["Ana"]
+    removed = app_client.post(f"/api/admin/people/{person_id}/remove", headers=headers).json()
+    assert removed["person"]["removed"]
+    assert app_client.post(f"/api/admin/people/{person_id}/explode", headers=headers).status_code == 404
+    assert app_client.post("/api/admin/people/999/remove", headers=headers).status_code == 404
+
+
+def test_admin_sets_the_team_count_before_the_tournament_only(app_client, settings):
+    headers = admin_headers(settings)
+    reply = app_client.post("/api/admin/team-count", headers=headers, json={"count": 4}).json()
+    assert reply["teams"] == ["rome", "athens", "sparta", "gaul"]
+    assert len(app_client.get("/api/join").json()["teams"]) == 4
+    assert [slug for slug, _ in app_client.app.state.director.teams()] == ["rome", "athens", "sparta", "gaul"]
+    assert app_client.post("/api/admin/team-count", headers=headers, json={"count": 0}).status_code == 400
+    director = app_client.app.state.director
+    director.set_tournament(director.tournament.__class__(id="T1", stage="match", round=1))
+    assert app_client.post("/api/admin/team-count", headers=headers, json={"count": 6}).status_code == 409
 
 
 def test_admin_empty_slot_mode_is_saved_and_read_by_the_director(app_client, settings):
@@ -165,9 +174,8 @@ def test_admin_empty_slot_mode_is_saved_and_read_by_the_director(app_client, set
 
 
 def test_director_registry_exposes_slot_teams(app_client):
-    joined = join(app_client).json()
-    slot_teams = app_client.app.state.director.registry.slot_teams()
-    assert slot_teams[joined["team"]["slot"]].id == joined["team"]["id"]
+    join(app_client)
+    assert app_client.app.state.director.registry.slot_teams()["rome"].name == "Rome"
 
 
 def test_admin_scrimmage_pause_forwards_in_stub_mode(app_client, settings):
@@ -184,13 +192,12 @@ def test_scrimmage_status_is_read_from_the_runner_status():
 
 
 def test_cross_site_join_is_refused(app_client):
-    """Security pass, Dec 17: a page on another site could fill every nation through visitors' browsers."""
-    body = {"name": "Evil Origin", "members": ["Mallory"]}
+    """Security pass, Dec 17: a page on another site could fill every team through visitors' browsers."""
+    body = {"name": "Mallory", "team": "rome"}
     refused = app_client.post("/api/join", json=body, headers={"Origin": "https://evil.example"})
     assert refused.status_code == 403 and "cross-site" in refused.json()["error"]
-    assert app_client.post("/api/join", content=b'{"name": "Plain Text", "members": ["x"]}',
+    assert app_client.post("/api/join", content=b'{"name": "Plain", "team": "rome"}',
                            headers={"Content-Type": "text/plain", "Sec-Fetch-Site": "cross-site"}).status_code == 403
-    assert app_client.get("/api/join").json()["teams"] == []
+    assert app_client.get("/api/join").json()["teams"][0]["people"] == []
     same_site = app_client.post("/api/join", json=body, headers={"Origin": "http://testserver", "Sec-Fetch-Site": "same-origin"})
     assert same_site.status_code == 200
-    assert app_client.post("/api/join", json={"name": "Script Team", "members": ["Cy"]}).status_code == 200

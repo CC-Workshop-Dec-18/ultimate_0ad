@@ -63,8 +63,11 @@ DEFAULT_ROUND_LIMIT_MIN = 5.0  # ARENA_MATCH_MIN: tournament matches are ~5 wall
 def teams_for_pins(config: MatchConfig, pins: tuple[match_control.Pin, ...], starter: Path = STARTER_DIR) -> tuple[TeamConfig, ...]:
     """Each team's faction_dir: its pinned upload dir, the idle bot for a slot that sits out, else the starter bot."""
     by_team = {p.team: p for p in pins}
+    playing = [team for team in config.teams if team.slug in by_team] if pins else list(config.teams)
+    # Fewer teams than the config (ARENA_TEAM_COUNT): only the pinned teams play, as players 1..N.
+    renumbered = {team.slug: number for number, team in enumerate(sorted(playing, key=lambda t: t.player_id), start=1)}
     out = []
-    for team in config.teams:
+    for team in (replace(team, player_id=renumbered[team.slug]) for team in playing):
         pin = by_team.get(team.slug)
         if pin is not None and pin.source == "idle":
             out.append(replace(team, faction_dir=str(IDLE_DIR)))

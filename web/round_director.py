@@ -113,9 +113,12 @@ class RoundDirector:
         return self.state.locked
 
     def teams(self) -> list[tuple[str, str]]:
+        names = {td.slug: td.name for td in TEAM_DEFS}
         if self.settings.round_teams:
-            names = {td.slug: td.name for td in TEAM_DEFS}
             return [(slug, names.get(slug, slug)) for slug in self.settings.round_teams]
+        registry = getattr(self, "registry", None)
+        if registry is not None:  # pre-named teams: the first N of the fixed order play
+            return [(slug, names.get(slug, slug)) for slug in registry.playing_teams()]
         full = self.store.full or {}
         rows = [(str(t.get("slug") or t.get("team")), str(t.get("name") or t.get("slug"))) for t in full.get("teams") or [] if t.get("slug") or t.get("team")]
         return rows or [(td.slug, td.name) for td in TEAM_DEFS]
