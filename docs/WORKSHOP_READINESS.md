@@ -246,3 +246,30 @@ The SQL endpoint is **SQLite**, not DuckDB. DuckDB is used client-side: `noteboo
 
 **Known, open.** Team keys `ccworkshop_<slug>` are guessable by anyone who knows the slug list: fine only if the tunnel is up only during the session and keys are never used for anything else. Crash bench triggers after 4 consecutive failures (spec says 3). Displayed bot sha is a sha1 of `general.py`, not the upload's sha256.
 
+
+## 8. Dress rehearsal (Dec 17, final code: integrate + fixes below)
+
+Re-run any time: `python tools/rehearse.py` (engine :6020 headless via `ops/bin/run-game.sh U`, runner :8140/:8240 via `run-runner.sh`, web :8050 via `run-web.sh`, all with the `ops/env.example` commands under a private HOME in `~/.cache/arena-rehearsal`; it stops everything it started). Report in `~/.cache/arena-rehearsal/report.json`.
+
+| Step | Result |
+|---|---|
+| 1 stack from env.example commands, workshop keys (8 × `ccworkshop_<slug>`) | PASS |
+| 2 eight uploads (`X-Team-Key`, starter + 3 starter_* bots) → open → start, all 8 pinned to uploads | PASS |
+| 4a fog: carthage + gaul `/api/state` sampled every minute all match; enemies only within line of sight | PASS (0 leaks, 23 samples) |
+| 4b `/api/orders`: bad diplomacy target → 400 at web; mixed batch → 200, runner rejects only the bad gather, shown in `/api/errors` | PASS |
+| 4c `/api/submit` mid-match → 423 | PASS |
+| 3 real win under conquest_units | **FAIL: stalemate with the starter bots** (below) |
+| 5 history row, `/api/data/sql` (`matches_public`), replay zip, `ops/archive.sh --list/--verify`, nothing deleted | PASS |
+| 6 round 2: one changed upload is pinned (hash = pin) | PASS |
+| 7 `ops/status.sh` against the stack (via its env) | PASS |
+
+**Timing.** Stack up in seconds; 8-player mainland generates in ~1 s. At `speed-16x` the engine sustains **~8.7× real time** (CPU-bound, 8 players): ~525 game-seconds per wall minute. Three teams were wiped out by ~74 game-min (~8.5 wall min); after that the five survivors stalemated (~190 game-min, 22 wall min, no change). So a war does **not** finish in 20 min wall with the starter bots at any speed, and at 1× a 20-minute session is only 20 game-minutes (barely past the ceasefire and economy phase).
+
+**Why it stalls (factions/, not runner).** No starter bot builds houses, so everyone is capped at the civic centre's 20 pop. The rush bot only attacks enemies it can see right now and otherwise parks at a fixed offset from home; nobody scouts or marches on remembered enemy buildings, so remaining civic centres are never attacked. Fix in the starters: march on the nearest fogged/last-seen enemy structure when nothing is in sight, and build houses.
+
+**Bugs found and fixed in this rehearsal** (branch `docs/workshop-readiness-audit`):
+1. `match/eight.json` (random map) crashed the real engine on every reset: RL `/reset` needs `attribs.script`, `Biome`, `PlayerPlacement` that the game-setup GUI normally fills (runner/config.py).
+2. Web `/api/orders` only spoke to the deprecated `server_three` runner; every sidecar order was 503 with `runner.service` (web/orders.py `ServiceRunnerSink`).
+3. Team pages and `/api/state` never showed enemies with `runner.service`: the runner now publishes its per-team engine visibility (`visibility`, shared LOS applied) and the web filters with it. A first attempt that used the spectator envelope's per-player lists would have leaked (they are omniscient); the rehearsal's fog check caught it before commit.
+4. `ops/env.example` had empty `ARENA_WEB_CMD`/`ARENA_RUNNER_CMD` (the wrappers refused to start); now filled and quoted.
+5. Nothing installed the vendored `user` mod that `-mod=user` needs; `install-0ad.sh` now copies it when missing (never overwrites).
