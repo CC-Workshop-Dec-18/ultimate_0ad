@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from web.config import Settings
@@ -27,12 +27,16 @@ from web.round_director import CONTROL_ACTIONS, Reply, RoundDirector, RunnerClie
 from web.rejects import all_rejects, team_rejects, team_rejects_to_json
 from web.store import Store
 from web.submissions import (
+    RUNNER_ENTRY,
     Submission,
     accept_text,
+    looks_like_zip,
     rate_decision,
     reject_text,
     submission_to_json,
+    validate_bot_py,
     validate_bot_zip,
+    wrap_bot_py,
     visible_submissions,
 )
 from web.submit_store import SubmitVault
@@ -41,6 +45,27 @@ log = logging.getLogger("arena.web")
 WEB_DIR = Path(__file__).resolve().parent
 STATIC = WEB_DIR / "static"
 TEMPLATES = WEB_DIR / "templates"
+
+
+PARTICIPANT_RULES = WEB_DIR / "participant" / "AGENTS.md"
+STARTER_BOT = WEB_DIR.parent / "factions" / "_template" / "general.py"
+SUBMIT_TOOL = WEB_DIR.parent / "tools" / "submit.py"
+
+
+def public_origin(request: Request) -> str:
+    """Scheme and host the participant used, for copy-paste commands. Trusts the proxy's
+    X-Forwarded-Proto (the Cloudflare tunnel terminates TLS) and the Host header."""
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme).split(",")[0].strip()
+    host = request.headers.get("host") or request.url.netloc
+    return f"{proto}://{host}"
+
+
+def bot_version_json(row: Submission) -> dict[str, Any]:
+    return {"id": row.id, "hash": row.hash, "time": row.time, "files": list(row.files), "entry": row.entry}
+
+
+def bot_history_json(row: Submission) -> dict[str, Any]:
+    return {"id": row.id, "hash": row.hash or None, "status": row.status, "errors": list(row.errors), "time": row.time}
 
 
 def _submit_json(row: Submission) -> dict[str, Any]:
@@ -399,6 +424,37 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
     def submit_key(header_key: str | None, query_key: str):
         return lookup(settings, (header_key or query_key or "").strip())
 
+    def bad_request(text: str) -> JSONResponse:
+        return JSONResponse({"id": None, "hash": None, "status": "rejected", "errors": [text]}, status_code=400)
+
+    async def read_upload(request: Request) -> tuple[bytes, str | None] | JSONResponse:
+        """Multipart field "bot" (a .zip or a .py), or the raw body (general.py text, or zip bytes).
+
+        Any non-multipart body is taken raw, so `curl --data-binary @general.py` works whatever
+        Content-Type curl picks. Reads at most cap + 1 bytes so the caller can say 413.
+        """
+        cap = policy.max_zip_bytes + 1
+        ctype = request.headers.get("content-type", "").lower()
+        if not ctype.startswith("multipart/form-data"):
+            chunks: list[bytes] = []
+            size = 0
+            async for chunk in request.stream():
+                chunks.append(chunk)
+                size += len(chunk)
+                if size >= cap:
+                    break
+            return b"".join(chunks)[:cap], None
+        try:
+            form = await request.form(max_files=1, max_fields=4)
+        except Exception:
+            return bad_request('send multipart field "bot" with general.py or a .zip, or post general.py as the raw body')
+        upload = form.get("bot")
+        if upload is None:
+            return bad_request('missing multipart file field "bot"')
+        if isinstance(upload, str):
+            return upload.encode()[:cap], None
+        return await upload.read(cap), upload.filename
+
     @app.post("/api/submit")
     async def api_submit(request: Request, x_team_key: str | None = Header(None)):
         rec = lookup(settings, (x_team_key or "").strip())
@@ -426,27 +482,21 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
             row = vault.record_oversize(rec.slug, int(declared), (f"upload too large (cap {policy.max_zip_bytes} bytes)",))
             await post_submission_event(rec, row)
             return JSONResponse(_submit_json(row), status_code=413)
-        try:
-            form = await request.form(max_files=1, max_fields=4)
-        except Exception:
-            return JSONResponse(
-                {"id": None, "hash": None, "status": "rejected", "errors": ['send multipart form field "bot" with a .zip']},
-                status_code=400,
-            )
-        upload = form.get("bot")
-        if upload is None or not hasattr(upload, "read"):
-            return JSONResponse(
-                {"id": None, "hash": None, "status": "rejected", "errors": ['missing multipart file field "bot"']},
-                status_code=400,
-            )
-        raw = await upload.read(policy.max_zip_bytes + 1)
+        upload = await read_upload(request)
+        if isinstance(upload, JSONResponse):
+            return upload
+        raw, filename = upload
         if len(raw) > policy.max_zip_bytes:
-            row = vault.record_oversize(rec.slug, len(raw), (f"zip too large (cap {policy.max_zip_bytes} bytes)",))
+            row = vault.record_oversize(rec.slug, len(raw), (f"upload too large (cap {policy.max_zip_bytes} bytes)",))
             await post_submission_event(rec, row)
             return JSONResponse(_submit_json(row), status_code=413)
+        if looks_like_zip(raw, filename):
+            verdict = validate_bot_zip(raw, policy)
+        else:
+            verdict = validate_bot_py(raw, policy)
+            raw = wrap_bot_py(raw)
         director.mark_building(rec.slug, True)
         try:
-            verdict = validate_bot_zip(raw, policy)
             row = await asyncio.to_thread(vault.record, rec.slug, raw, verdict)
         finally:
             director.mark_building(rec.slug, False)
@@ -467,6 +517,53 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
             "scope": "own" if rec.role == "team" else "all",
             "submissions": [submission_to_json(r) for r in rows],
         }
+
+    def team_rec(header_key: str | None, query_key: str):
+        rec = submit_key(header_key, query_key)
+        return rec if rec is not None and rec.role == "team" else None
+
+    @app.get("/api/bot")
+    async def api_bot(key: str = Query(""), limit: int = Query(10, ge=1, le=50), x_team_key: str | None = Header(None)):
+        """Your team's live (newest accepted) bot plus recent uploads, newest first."""
+        rec = team_rec(x_team_key, key)
+        if rec is None:
+            return JSONResponse({"error": "team key required in X-Team-Key"}, status_code=403)
+        rows = visible_submissions(vault.rows(), role="team", slug=rec.slug)
+        current = next((r for r in rows if r.status == "accepted"), None)
+        return {
+            "team": rec.slug,
+            "uploads_open": not director.locked,
+            "round": director.state.round_no,
+            "current": bot_version_json(current) if current else None,
+            "history": [bot_history_json(r) for r in rows[:limit]],
+        }
+
+    @app.get("/api/bot/source")
+    async def api_bot_source(key: str = Query(""), x_team_key: str | None = Header(None)):
+        """The general.py of your team's live bot, as text."""
+        rec = team_rec(x_team_key, key)
+        if rec is None:
+            return JSONResponse({"error": "team key required in X-Team-Key"}, status_code=403)
+        rows = visible_submissions(vault.rows(), role="team", slug=rec.slug)
+        current = next((r for r in rows if r.status == "accepted"), None)
+        path = vault.dirs.team_dir(rec.slug) / current.id / "bot" / RUNNER_ENTRY if current else None
+        if path is None or not path.is_file():
+            return JSONResponse({"error": "no accepted bot yet"}, status_code=404)
+        return PlainTextResponse(path.read_text("utf-8", errors="replace"), media_type="text/x-python; charset=utf-8")
+
+    @app.get("/bot/AGENTS.md")
+    async def bot_rules(request: Request):
+        origin = public_origin(request)
+        text = PARTICIPANT_RULES.read_text("utf-8").replace("{{ARENA_URL}}", origin)
+        return PlainTextResponse(text, media_type="text/markdown; charset=utf-8")
+
+    @app.get("/bot/starter/general.py")
+    async def bot_starter():
+        return PlainTextResponse(STARTER_BOT.read_text("utf-8"), media_type="text/x-python; charset=utf-8")
+
+    @app.get("/bot/submit.py")
+    async def bot_submit_tool():
+        return PlainTextResponse(SUBMIT_TOOL.read_text("utf-8"), media_type="text/x-python; charset=utf-8")
 
     @app.websocket("/ws")
     async def ws(w: WebSocket, key: str = ""):
