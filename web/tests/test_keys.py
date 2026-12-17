@@ -126,3 +126,42 @@ def test_key_from_prefers_headers():
     assert key_from({"authorization": "Bearer b"}, {"key": "q"}) == "b"
     assert key_from({"authorization": "Basic b"}, {"key": "q"}) == "q"
     assert key_from({}, {}) == ""
+
+
+def test_roster_slugs_match_eight_json():
+    from web.config import TEAM_DEFS
+
+    root = Path(__file__).resolve().parents[2]
+    eight = json.loads((root / "match" / "eight.json").read_text())
+    slugs = {t["slug"] for t in eight.get("teams") or eight.get("factions") or eight.get("players")}
+    assert slugs == {td.slug for td in TEAM_DEFS}
+
+
+def test_fixed_workshop_keys_accepted_only_for_roster_slugs(client):
+    """ccworkshop_<slug> (15+ chars, under the 20-char rule) opens that team only."""
+    from web.config import TEAM_DEFS
+
+    for td in TEAM_DEFS:
+        k = f"ccworkshop_{td.slug}"
+        assert client.get(f"/t/{k}").status_code == 200
+        r = client.get("/api/whoami", headers={"X-Team-Key": k})
+        assert r.status_code == 200 and r.json()["slug"] == td.slug
+    for bad in ("ccworkshop_admin", "ccworkshop_spectator", "ccworkshop_unknown", "ccworkshop_", "ccworkshop_Rome", "CCWORKSHOP_rome"):
+        assert client.get(f"/t/{bad}").status_code == 403, bad
+        assert client.get("/api/whoami", headers={"X-Team-Key": bad}).status_code == 403, bad
+        assert client.get(f"/admin/{bad}").status_code == 403, bad
+        assert client.get(f"/spectator/{bad}").status_code == 403, bad
+    # The pattern never grants admin or spectator.
+    assert client.get("/admin/ccworkshop_rome").status_code == 403
+    assert client.get("/api/admin/round", headers={"X-Team-Key": "ccworkshop_rome"}).status_code == 403
+
+
+def test_random_mode_keeps_20_char_rule(monkeypatch):
+    from web.config import team_key_ok
+
+    monkeypatch.setenv("ARENA_KEY_MODE", "random")
+    keys = mint_keys()
+    assert all(len(r.key) >= 20 for r in keys.values())
+    assert not team_key_ok("ccworkshop_rome", "rome", "random")
+    assert team_key_ok("ccworkshop_rome", "rome", "workshop")
+    assert not team_key_ok("ccworkshop_rome", "gaul", "workshop")
