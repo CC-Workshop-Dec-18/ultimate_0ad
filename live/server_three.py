@@ -1,4 +1,9 @@
-"""Two-team 0 A.D. runner + dashboard (Sparta vs Gaul on Arcadia/R28). Agents poll state and POST orders."""
+"""Two-team 0 A.D. runner + dashboard (Sparta vs Gaul on Arcadia/R28). Agents poll state and POST orders.
+
+DEPRECATED for the workshop: the Dec 18 runner is `python -m runner.service` behind the web app
+(see docs/WORKSHOP_READINESS.md). Kept for local poking only. Keys come from the web app's key file
+(ARENA_KEYS_FILE, team keys `ccworkshop_<slug>`), so nothing here mints its own team keys.
+"""
 from __future__ import annotations
 
 import asyncio
@@ -55,7 +60,7 @@ WEB = HERE / "web" / "index.html"
 LOGS_WWW = HERE / "logs-www"
 MEDIA_DIR = HERE.parent.parent / "media" / "three-team-play"
 CFG_PATH = HERE / "match_duel.json"
-KEYS_PATH = Path("/tmp/arena-duel-keys.json")
+KEYS_PATH = Path(os.environ.get("ARENA_DUEL_KEYS_OUT") or Path.home() / ".cache" / "arena" / "duel-keys.json")  # convenience copy, 0600
 
 FACTIONS = {
     1: {"name": "Sparta", "color": "#D9561F", "civ": "spart", "slug": "sparta"},
@@ -89,6 +94,8 @@ node_spec_sent: dict = {}
 
 
 def _write_keys(teams: dict[int, str], spectator: str) -> None:
+    KEYS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    KEYS_PATH.touch(mode=0o600, exist_ok=True)
     KEYS_PATH.write_text(json.dumps({
         "teams": teams,
         "spectator": spectator,
@@ -104,15 +111,21 @@ def _write_keys(teams: dict[int, str], spectator: str) -> None:
     }, indent=2))
 
 
-if KEYS_PATH.exists():
-    saved = json.loads(KEYS_PATH.read_text())
-    KEYS = {int(k): v for k, v in saved["teams"].items() if int(k) in FACTIONS}
-    SPECTATOR = saved["spectator"]
-    _write_keys(KEYS, SPECTATOR)
-else:
-    KEYS = {p: secrets.token_urlsafe(8) for p in FACTIONS}
-    SPECTATOR = secrets.token_urlsafe(8)
-    _write_keys(KEYS, SPECTATOR)
+def _shared_keys() -> tuple[dict[int, str], str]:
+    """Same key source and format as the web app (web.config.load_or_mint_keys on ARENA_KEYS_FILE)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from web.config import load_or_mint_keys
+
+    env = os.environ.get("ARENA_KEYS_FILE", "").strip()
+    recs = load_or_mint_keys(Path(env) if env else Path(__file__).resolve().parent.parent / "data" / "keys.json")
+    by_slug = {r.slug: r.key for r in recs.values() if r.role == "team"}
+    teams = {p: by_slug[f["slug"]] for p, f in FACTIONS.items() if f["slug"] in by_slug}
+    spectator = next((r.key for r in recs.values() if r.role == "spectator"), secrets.token_urlsafe(16))
+    return teams, spectator
+
+
+KEYS, SPECTATOR = _shared_keys()
+_write_keys(KEYS, SPECTATOR)
 
 
 def say(player: int, kind: str, text: str, t: float) -> None:
