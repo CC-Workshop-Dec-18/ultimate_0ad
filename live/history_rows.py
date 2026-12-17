@@ -45,6 +45,7 @@ class Track:
     last_res: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
     seeded: bool = False
     kills_logged: Mapping[str, int] = field(default_factory=dict)
+    centres_destroyed: Mapping[str, int] = field(default_factory=dict)  # engine CivCentre kills seen so far
 
 
 @dataclass(frozen=True)
@@ -113,6 +114,22 @@ def _killer(slug: str, slugs: Sequence[str]) -> str | None:
     return others[0] if len(others) == 1 else None
 
 
+def centre_killers(previous: Mapping[str, int], views: Sequence[TeamView]) -> tuple[dict[str, int], list[str]]:
+    """Each team's engine count of enemy civic centres destroyed, and one entry per new destruction
+    since `previous` (a team that destroyed two appears twice). Pure."""
+    counts = dict(previous)
+    killers: list[str] = []
+    for v in views:
+        count = (v.engine_stats or {}).get("civicCentresDestroyed")
+        if count is None:
+            continue
+        new = int(count) - counts.get(v.slug, 0)
+        if new > 0:
+            killers.extend([v.slug] * new)
+            counts[v.slug] = int(count)
+    return counts, killers
+
+
 def _ids(rows: Sequence[Mapping[str, Any]]) -> frozenset[int]:
     return frozenset(int(r["id"]) for r in rows if "id" in r)
 
@@ -129,6 +146,7 @@ def advance_track(prev: Track, views: Sequence[TeamView]) -> tuple[Track, tuple[
     gathered = {s: dict(prev.gathered.get(s, {})) for s in slugs}
     last_res = {v.slug: {k: float(v.res.get(k, 0) or 0) for k in RESOURCES} for v in views}
     events: list[LossEvent] = []
+    centres, centre_credit = centre_killers(prev.centres_destroyed, views)
     if prev.seeded:
         for v in views:
             slug = v.slug
@@ -139,7 +157,13 @@ def advance_track(prev: Track, views: Sequence[TeamView]) -> tuple[Track, tuple[
                 if by:
                     kills[by] = kills.get(by, 0) + len(gone)
             for cc in prev.cc_ids.get(slug, frozenset()) - cc_ids[slug]:
-                by = _killer(slug, slugs)
+                # The team whose engine counter rose this sample destroyed it; a centre handed to Gaia
+                # (its team defeated) or with no counter that rose is credited to nobody.
+                by = next((killer for killer in centre_credit if killer != slug), None)
+                if by is not None:
+                    centre_credit.remove(by)
+                elif not any(v.engine_stats for v in views):
+                    by = _killer(slug, slugs)
                 events.append(LossEvent(slug, "game", f"{v.name} lost a civic centre", {"building": CIVIC_CENTRE, "by": by, "id": cc}))
             before = prev.last_res.get(slug, {})
             for k in RESOURCES:
@@ -156,7 +180,7 @@ def advance_track(prev: Track, views: Sequence[TeamView]) -> tuple[Track, tuple[
             kills_logged[v.slug] = int(total)
             events.append(LossEvent(v.slug, "game", f"{v.name} killed {new}", {"kills": new, "units": new, "by": v.slug}))
     return (
-        Track(unit_ids, cc_ids, kills, losses, gathered, last_res, True, kills_logged),
+        Track(unit_ids, cc_ids, kills, losses, gathered, last_res, True, kills_logged, centres),
         tuple(events),
     )
 

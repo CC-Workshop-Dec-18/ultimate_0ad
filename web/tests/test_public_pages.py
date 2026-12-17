@@ -65,9 +65,12 @@ def test_the_standings_script_reads_the_public_api_when_the_page_has_no_key():
 # ---- 5. one scoring rule ----------------------------------------------------------------------
 
 
-def test_one_scoring_rule_placement_points_then_tiebreaks():
+def test_one_scoring_rule_the_four_main_metrics_then_placement_points():
     script = text(STATIC / "tourney.js")
-    assert "8 for first of 8 down to 1 for last" in script and "more wins" in script
+    assert "infantry killed, then civilians killed, then civic centres destroyed, then rounds won" in script
+    assert "Points break ties" in script and "8 for first of 8 down to 1 for last" in script
+    projector = text(STATIC / "spectate.js")
+    assert projector.index("Infantry kills") < projector.index("Civilian kills") < projector.index("CCs destroyed") < projector.index("Rounds won")
     old = text(STATIC / "tournament.js")
     for gone in ("average win rate against every rival", "games per pair", "does not count toward the standings", "demo match"):
         assert gone not in old, gone

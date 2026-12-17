@@ -58,13 +58,17 @@
       <td>${t.placement == null ? "—" : t.placement}</td>
       <td><span class="sw" style="background:${esc(colors[t.slot])}"></span> <b>${esc(teamName(t))}</b>
         <span class="members">${esc(t.team ? t.team.members.join(", ") : "")} · ${esc(t.nation || t.slot)}${t.civ ? " (" + esc(t.civ) + ")" : ""}</span></td>
-      <td>${esc(t.result || "—")}</td><td><b>${num(t.points)}</b></td>
+      <td>${esc(t.result || "—")}</td>
+      <td><b>${num(t.infantry_killed)}</b></td><td><b>${num(t.civilians_killed)}</b></td><td><b>${num(t.civic_centres_destroyed)}</b></td>
+      <td><b>${num(t.round_won)}</b></td><td>${num(t.points)}</td>
       <td>${num(t.units_killed)}/${num(t.units_lost)}</td><td>${num(t.buildings_destroyed)}/${num(t.buildings_lost)}</td>
       <td>${num(t.food_gathered)}</td><td>${num(t.wood_gathered)}</td><td>${num(t.stone_gathered)}</td><td>${num(t.metal_gathered)}</td>
       <td>${num([t.food_spent, t.wood_spent, t.stone_spent, t.metal_spent].some((v) => v != null) ? [t.food_spent, t.wood_spent, t.stone_spent, t.metal_spent].reduce((a, v) => a + (v || 0), 0) : null)}</td>
       <td>${num(t.units_trained)}</td><td>${num(t.buildings_built)}</td><td>${num(t.peak_population != null ? t.peak_population : t.pop_peak)}</td>
       <td>${t.eliminated_t == null ? "—" : clock(t.eliminated_t)}</td><td>${t.version_no ? "v" + t.version_no : "starter"}</td></tr>`).join("");
-    return `<div class="standings-wrap"><table class="standings-table"><tr><th>#</th><th>Team</th><th>Result</th><th>Pts</th>
+    return `<div class="standings-wrap"><table class="standings-table"><tr><th>#</th><th>Team</th><th>Result</th>
+      <th title="enemy infantry killed">Infantry kills</th><th title="enemy civilians killed">Civilian kills</th>
+      <th title="enemy civic centres destroyed">CCs destroyed</th><th title="round won">Won</th><th title="placement points">Pts</th>
       <th title="units killed / lost">Units K/L</th><th title="buildings destroyed / lost">Bldg K/L</th><th>Food</th><th>Wood</th><th>Stone</th><th>Metal</th>
       <th>Spent</th><th>Trained</th><th>Built</th><th>Peak pop</th><th>Out at</th><th>Bot</th></tr>${rows}</table></div>`;
   }

@@ -230,7 +230,10 @@ def _unit_entry(
 def _pick_stats(raw: Mapping[str, Any] | None) -> dict[str, Any]:
     if not raw:
         return {}
-    keys = ("enemyUnitsKilled", "unitsLost", "percentMapControlled")
+    keys = (
+        "enemyUnitsKilled", "unitsLost", "percentMapControlled", "enemyBuildingsDestroyed", "buildingsLost",
+        "infantryKilled", "civiliansKilled", "civicCentresDestroyed",
+    )
     out = {k: raw[k] for k in keys if k in raw}
     return out
 

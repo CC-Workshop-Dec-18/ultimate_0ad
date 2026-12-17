@@ -3,8 +3,9 @@
     python tools/backfill_deaths.py data/arena.db            # every ended match
     python tools/backfill_deaths.py data/arena.db R1-M1 R2-M1
 
-Only `team_match_results` kill and loss columns that are 0 or empty change; a real engine count, the
-resources, trained and built columns, and every other table are left alone. Safe to run twice, and while
+Only kill and loss columns that are 0 or empty change: `team_match_results` (with the main metrics:
+infantry and civilians killed, civic centres destroyed) and the Past matches kills series and totals
+(`history_series`, `history_results`). A real engine count and every other column are left alone. Safe to run twice, and while
 the web app runs (one short write per match). The standings view follows at once.
 """
 
@@ -17,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "live"))
 
-from team_results import backfill_deaths  # noqa: E402
+from team_results import backfill_deaths, backfill_series_kills  # noqa: E402
 
 
 def ended_matches(connection: sqlite3.Connection) -> list[str]:
@@ -39,8 +40,9 @@ def main(argv: list[str] | None = None) -> int:
         total = 0
         for match_id in matches:
             changed = backfill_deaths(connection, match_id)
+            series = backfill_series_kills(connection, match_id)
             total += changed
-            print(f"{match_id}: {changed} team rows filled")
+            print(f"{match_id}: {changed} team rows filled, {series} teams' kills series filled")
         print(f"done: {total} team rows in {len(matches)} matches")
     finally:
         connection.close()

@@ -55,8 +55,9 @@ def test_match_deaths_reads_snapshot_json_rows():
         (5.0, "gaul", json.dumps({"units": [unit(9, 10)], "buildings": []})),
     ]
     deaths = match_deaths(rows)
-    assert deaths.columns("rome") == {"units_killed": 0, "units_lost": 1, "buildings_destroyed": 0, "buildings_lost": 1}
-    assert deaths.columns("gaul") == {"units_killed": 1, "units_lost": 0, "buildings_destroyed": 1, "buildings_lost": 0}
+    four = ("units_killed", "units_lost", "buildings_destroyed", "buildings_lost")
+    assert {name: deaths.columns("rome")[name] for name in four} == {"units_killed": 0, "units_lost": 1, "buildings_destroyed": 0, "buildings_lost": 1}
+    assert {name: deaths.columns("gaul")[name] for name in four} == {"units_killed": 1, "units_lost": 0, "buildings_destroyed": 1, "buildings_lost": 0}
 
 
 @pytest.mark.skipif(not REAL_MATCH.is_file(), reason="needs the Dec 17 rehearsal recording")
@@ -72,7 +73,9 @@ def test_a_real_recorded_match_gets_its_kills_and_losses_back(tmp_path):
     assert len(rows) == 8
     killed, lost = sum(row[0] for row in rows.values()), sum(row[1] for row in rows.values())
     assert 500 <= lost <= 700 and 0.9 * lost <= killed <= lost
-    assert sum(row[2] for row in rows.values()) == sum(row[3] for row in rows.values()) > 0
+    # Under the stock ConquestUnits a team's buildings went to Gaia when its last unit died: lost, but
+    # destroyed by nobody (they used to be credited to whoever stood near).
+    assert 0 < sum(row[2] for row in rows.values()) < sum(row[3] for row in rows.values())
     assert rows["gaul"][0] > rows["gaul"][1]  # the winner killed more than it lost
 
 
@@ -102,3 +105,48 @@ def test_backfill_leaves_a_real_engine_count_and_unsampled_matches_alone(tmp_pat
     connection.execute("INSERT INTO team_match_results VALUES ('M', 'rome', 5, 2, NULL, NULL)")
     assert backfill_deaths(connection, "M") == 0  # no snapshots: nothing measured, nothing written
     assert connection.execute("SELECT units_killed, units_lost, buildings_lost FROM team_match_results").fetchone() == (5, 2, None)
+
+
+def test_a_defeated_teams_handover_to_gaia_is_lost_but_credited_to_nobody():
+    """Live R1-M1: Gaul's civic centre went to Gaia ("by": null) with Sparta's army standing at it."""
+    def row(t, slot, units, buildings):
+        return (t, slot, json.dumps({"units": units, "buildings": buildings}))
+
+    def unit(uid, x, cls=("worker",)):
+        return {"id": uid, "kind": "unit", "cls": list(cls), "x": x, "z": 0, "hp": 1.0}
+
+    def house(bid, x, kind="house"):
+        return {"id": bid, "kind": kind, "x": x, "z": 0, "hp": 1.0}
+
+    sparta = [unit(90, 12, ("infantry", "melee")), unit(91, 14, ("infantry", "melee"))]
+    rows = [
+        row(0.0, "gaul", [unit(1, 10), unit(2, 11)], [house(50, 5, "civic_centre"), house(51, 20)]),
+        row(0.0, "sparta", sparta, []),
+        row(5.0, "gaul", [], []),  # all at once: defeated, handed over
+        row(5.0, "sparta", sparta, []),
+        row(10.0, "gaul", [], []),
+        row(10.0, "sparta", sparta, []),
+    ]
+    deaths = match_deaths(rows)
+    assert deaths.columns("gaul")["units_lost"] == 2 and deaths.columns("gaul")["buildings_lost"] == 2
+    assert deaths.columns("sparta")["units_killed"] == 0 and deaths.columns("sparta")["civic_centres_destroyed"] == 0
+
+
+def test_kills_count_by_what_was_killed():
+    def row(t, slot, units, buildings=()):
+        return (t, slot, json.dumps({"units": list(units), "buildings": list(buildings)}))
+
+    def unit(uid, x, cls):
+        return {"id": uid, "kind": "unit", "cls": list(cls), "x": x, "z": 0, "hp": 1.0}
+
+    rome = [unit(90, 12, ("infantry", "ranged"))]
+    gaul_then = [unit(1, 10, ("infantry", "melee")), unit(2, 11, ("worker",)), unit(3, 13, ("cavalry", "ranged")), unit(4, 15, ("worker",))]
+    cc = {"id": 50, "kind": "civic_centre", "x": 5, "z": 0, "hp": 0.2}
+    rows = [
+        row(0.0, "gaul", gaul_then, [cc]), row(0.0, "rome", rome),
+        row(5.0, "gaul", gaul_then[3:]), row(5.0, "rome", rome),
+        row(10.0, "gaul", gaul_then[3:]), row(10.0, "rome", rome),
+    ]
+    rome_columns = match_deaths(rows).columns("rome")
+    assert (rome_columns["infantry_killed"], rome_columns["civilians_killed"], rome_columns["civic_centres_destroyed"]) == (1, 1, 1)
+    assert rome_columns["units_killed"] == 3

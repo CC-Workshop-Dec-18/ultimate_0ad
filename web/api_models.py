@@ -584,12 +584,17 @@ class RoundBotsResponse(BaseModel):
 class StandingRowDoc(BaseModel):
     model_config = {"extra": "allow"}
     rank: int = Field(description="Place in the standings.")
-    team_id: int = Field(description="Stable id of the team of people.")
-    name: str = Field(description="Team name.")
-    members: list[str] = Field(description="Team members.")
+    slot: str = Field(description="The team: its nation slot (`rome`, `gaul`, ...). Every slot that plays is a team, people on it or not.")
+    team_id: int | None = Field(description="The team of people on this nation now; null if nobody joined it (the house bot plays).")
+    name: str = Field(description="The nation (`Rome`).")
+    members: list[str] = Field(description="The people on the team now (extra information; empty if nobody joined).")
+    infantry_killed: int | None = Field(description="Main metric 1: enemy infantry killed, summed over the matches (null = not measured).")
+    civilians_killed: int | None = Field(description="Main metric 2: enemy civilians killed (women, traders: any unit that is not infantry, cavalry, siege or a ship).")
+    civic_centres_destroyed: int | None = Field(description="Main metric 3: enemy civic centres destroyed. One a defeated team hands to Gaia counts for nobody.")
+    rounds_won: int = Field(description="Main metric 4: rounds won.")
     matches: int = Field(description="Matches played.")
     wins: int = Field(description="Matches won.")
-    points: int = Field(description="Placement points summed (8 for first of 8 ... 1 for last).")
+    points: int = Field(description="Placement points summed (8 for first of 8 ... 1 for last): the tiebreak after the main metrics.")
     versions: list[int] = Field(description="Bot versions that played (0 = house starter bot).")
     rounds: list[dict[str, Any]] = Field(description="Per match: round, placement, points, result, ended_by, version_no.")
 
@@ -598,7 +603,7 @@ class StandingsResponse(BaseModel):
     tournament_id: str | None = Field(description="The tournament shown.")
     tournament: TournamentStatus = Field(description="Where the tournament is now.")
     kind: str = Field(description="`live`: the main matches.")
-    standings: list[StandingRowDoc] = Field(description="Ranked by points, then wins, then average score, then units killed. Also: losses and kills of units and buildings, resources gathered by type and spent, units trained, buildings built, peak population, eliminations, average elimination time.")
+    standings: list[StandingRowDoc] = Field(description="One row per nation slot, ranked by infantry killed, civilians killed, civic centres destroyed, rounds won, then points. Also: losses and kills of units and buildings, resources gathered by type and spent, units trained, buildings built, peak population, eliminations, average elimination time.")
     scrimmage: list[StandingRowDoc] = Field(description="The practice lane, kept apart (usually empty: the lane is off).")
 
 

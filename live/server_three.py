@@ -32,6 +32,9 @@ if PYAD not in sys.path:
     sys.path.insert(0, PYAD)
 import zero_ad  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from team_results import engine_kill_counts  # noqa: E402
+
 _REPO = str(Path(__file__).resolve().parent.parent)
 if _REPO not in sys.path:
     sys.path.insert(0, _REPO)
@@ -384,14 +387,18 @@ def engine_stats(g) -> dict[str, dict]:
     js = (
         "(function(){let o={};for (let p of " + json.dumps(list(FACTIONS)) + "){"
         "let st=QueryPlayerIDInterface(p, IID_StatisticsTracker); if(!st) continue;"
-        "o[p]={enemyUnitsKilled:st.enemyUnitsKilled&&st.enemyUnitsKilled.total,"
-        "unitsLost:st.unitsLost&&st.unitsLost.total,"
+        "o[p]={enemyUnitsKilled:st.enemyUnitsKilled,unitsLost:st.unitsLost,"
+        "enemyBuildingsDestroyed:st.enemyBuildingsDestroyed,buildingsLost:st.buildingsLost,"
         "percentMapControlled:st.GetPercentMapControlled?st.GetPercentMapControlled():null,"
         "resourcesGathered:st.resourcesGathered};}return o;})()"
     )
     try:
         raw = g.evaluate(js) or {}
-        return {FACTIONS[int(p)]["slug"]: v for p, v in raw.items() if int(p) in FACTIONS and isinstance(v, dict)}
+        # R28 leaves the counters' `total` at 0: count by class (team_results.engine_kill_counts).
+        return {
+            FACTIONS[int(p)]["slug"]: {**v, **{k: n for k, n in engine_kill_counts(v).items() if n is not None}}
+            for p, v in raw.items() if int(p) in FACTIONS and isinstance(v, dict)
+        }
     except Exception as e:  # noqa: BLE001
         log.warning("engine statistics unavailable: %s", e)
         return {}

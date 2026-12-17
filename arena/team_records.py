@@ -54,6 +54,10 @@ class ResultRow:
     stone_spent: int | None = None
     metal_spent: int | None = None
     peak_population: int | None = None
+    # Migration 008: the main standings metrics (NULL = not measured).
+    infantry_killed: int | None = None
+    civilians_killed: int | None = None
+    civic_centres_destroyed: int | None = None
 
 
 BASE_COLUMNS = (
@@ -69,7 +73,9 @@ SUMMED_STATS = (
     *(f"{resource}_spent" for resource in RESOURCES),
 )
 STAT_COLUMNS = (*SUMMED_STATS, "peak_population")
-RESULT_COLUMNS = (*BASE_COLUMNS, *TOURNAMENT_COLUMNS, *STAT_COLUMNS)
+# The main standings metrics, in display order (Mason, Dec 17); rounds won is the count of wins.
+MAIN_METRICS = ("infantry_killed", "civilians_killed", "civic_centres_destroyed")
+RESULT_COLUMNS = (*BASE_COLUMNS, *TOURNAMENT_COLUMNS, *STAT_COLUMNS, *MAIN_METRICS)
 
 
 @dataclass(frozen=True)
@@ -246,10 +252,13 @@ class RoundResult:
 
 @dataclass(frozen=True)
 class StandingRow:
-    """One team of people's cumulative line in a tournament. Stats are None until measured."""
+    """One team's (nation slot's) cumulative line in a tournament. Stats are None until measured.
+
+    The team is the slot (rome, athens, ...) whether or not anyone has joined it; `members` are the
+    people on it now, as extra information."""
 
     rank: int
-    workshop_team_id: int
+    workshop_team_id: int | None
     name: str
     members: tuple[str, ...]
     tournament_id: str | None
@@ -281,6 +290,11 @@ class StandingRow:
     versions: tuple[int, ...]
     nations: tuple[str, ...]
     rounds: tuple[RoundResult, ...]
+    slot: str = ""
+    infantry_killed: int | None = None
+    civilians_killed: int | None = None
+    civic_centres_destroyed: int | None = None
+    rounds_won: int = 0
 
 
 def placement_points(placement: int, teams_in_match: int) -> int:
@@ -310,8 +324,17 @@ def latest_tournament_id(rows: Iterable[ResultRow], kind: str = "live") -> str |
 
 
 def standing_sort_key(row: StandingRow) -> tuple:
-    """Points, then wins, then average score, then units killed (migration 006's display order)."""
-    return (-row.points, -row.wins, -(row.average_score or 0.0), -(row.units_killed or 0), row.name.casefold())
+    """The main metrics in order (infantry killed, civilians killed, civic centres destroyed, rounds won),
+    then points as the tiebreak, then the name."""
+    return (
+        -(row.infantry_killed or 0), -(row.civilians_killed or 0), -(row.civic_centres_destroyed or 0),
+        -row.rounds_won, -row.points, row.name.casefold(),
+    )
+
+
+def slot_members(teams: Mapping[int, TeamIdentity]) -> dict[str, tuple[int, tuple[str, ...]]]:
+    """slot -> (workshop team id, people) for the team holding each slot now. Pure."""
+    return {identity.slot: (team_id, identity.members) for team_id, identity in teams.items() if identity.slot and not identity.is_removed}
 
 
 def tournament_standings(
@@ -320,11 +343,14 @@ def tournament_standings(
     tournament_id: str | None,
     kind: str = "live",
     include_team_ids: Iterable[int] = (),
+    include_slots: Iterable[str] = (),
+    slot_names: Mapping[str, str] | None = None,
 ) -> tuple[StandingRow, ...]:
-    """Cumulative standings of one tournament and kind, ranked. Pure.
+    """Cumulative standings of one tournament and kind, per team (nation slot), ranked. Pure.
 
-    Only rows with a team of people count (house bots are not ranked). `include_team_ids` lists teams
-    shown with an empty line before their first match (every joined team appears from the start).
+    Every slot that played counts, with people on it or not (the house starter plays an empty one).
+    `include_slots` (and the slots of `include_team_ids`) are shown with an empty line before their
+    first match. `slot_names` gives each slot's nation name (default: the team's name, else the slot).
     """
     all_rows = chronological(rows)
     numbers = version_numbers(all_rows)
@@ -332,26 +358,31 @@ def tournament_standings(
     teams_in_match: dict[str, int] = {}
     for row in in_scope:
         teams_in_match[row.match_id] = teams_in_match.get(row.match_id, 0) + 1
-    grouped: dict[int, list[ResultRow]] = {team_id: [] for team_id in include_team_ids if team_id in teams}
+    holders = slot_members(teams)
+    extra_slots = [*include_slots, *(teams[team_id].slot for team_id in include_team_ids if team_id in teams and teams[team_id].slot)]
+    grouped: dict[str, list[ResultRow]] = {slot: [] for slot in extra_slots if slot}
     for row in in_scope:
-        if row.workshop_team_id is not None and row.workshop_team_id in teams:
-            grouped.setdefault(row.workshop_team_id, []).append(row)
+        grouped.setdefault(row.slot, []).append(row)
+    names = dict(slot_names or {})
     unranked = []
-    for team_id, team_rows in grouped.items():
-        identity = teams[team_id]
+    for slot, team_rows in grouped.items():
+        team_id, members = holders.get(slot, (None, ()))
+        name = names.get(slot) or (teams[team_id].name if team_id in teams else slot.title())
         eliminated = [row.eliminated_t for row in team_rows if row.eliminated_t is not None]
-        stats = {name: sum_measured(getattr(row, name) for row in team_rows) for name in SUMMED_STATS}
+        stats = {column: sum_measured(getattr(row, column) for row in team_rows) for column in SUMMED_STATS}
+        main = {column: sum_measured(getattr(row, column) for row in team_rows) for column in MAIN_METRICS}
         spent = sum_measured(stats[f"{resource}_spent"] for resource in RESOURCES)
+        wins = sum(1 for row in team_rows if is_win(row))
         unranked.append(
             StandingRow(
                 rank=0,
                 workshop_team_id=team_id,
-                name=identity.name,
-                members=identity.members,
+                name=name,
+                members=members,
                 tournament_id=tournament_id,
                 kind=kind,
                 matches=len(team_rows),
-                wins=sum(1 for row in team_rows if is_win(row)),
+                wins=wins,
                 points=sum(points_of(row, teams_in_match[row.match_id]) for row in team_rows),
                 average_placement=_mean([float(row.placement) for row in team_rows]) if team_rows else None,
                 best_placement=min((row.placement for row in team_rows), default=None),
@@ -362,7 +393,7 @@ def tournament_standings(
                 eliminations=sum(1 for row in team_rows if row.result == "eliminated"),
                 average_eliminated_t=round(sum(eliminated) / len(eliminated), 1) if eliminated else None,
                 versions=tuple(dict.fromkeys(version_of(row, numbers) for row in team_rows)),
-                nations=tuple(dict.fromkeys(row.slot for row in team_rows)),
+                nations=(slot,),
                 rounds=tuple(
                     RoundResult(
                         round=row.round, match_id=row.match_id, slot=row.slot, placement=row.placement,
@@ -372,10 +403,20 @@ def tournament_standings(
                     )
                     for row in team_rows
                 ),
+                slot=slot,
+                **main,
+                rounds_won=wins,
             )
         )
     ordered = sorted(unranked, key=standing_sort_key)
     return tuple(replace(row, rank=position) for position, row in enumerate(ordered, start=1))
+
+
+def load_slot_names(connection: sqlite3.Connection) -> dict[str, str]:
+    """slot -> nation name, from the match rosters (the newest name wins)."""
+    if not has_table(connection, "teams"):
+        return {}
+    return {str(slug): str(name) for slug, name in connection.execute("SELECT slug, name FROM teams ORDER BY rowid") if slug and name}
 
 
 def standing_to_json(row: StandingRow) -> dict:
