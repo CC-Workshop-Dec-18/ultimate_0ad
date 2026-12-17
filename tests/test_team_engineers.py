@@ -102,3 +102,27 @@ def test_the_tester_passes_the_starter_and_names_a_bad_unit_kind(tmp_path):
     bad = run_tester(tmp_path, "import arena\n\ndef act(view):\n    cc = view.capital()\n"
                                "    return [arena.orders.train(cc.id, 'dragon', 1)] if cc else []\n")
     assert bad.returncode != 0 and "dragon" in bad.stdout
+
+
+def test_each_round_costs_from_the_end_of_the_last_and_a_finished_session_is_compacted():
+    assert tw.cost_window_start({"cost_since": "2026-12-18T15:10:00Z", "sent_iso": "2026-12-18T15:12:00Z"}) == "2026-12-18T15:10:00Z"
+    assert tw.cost_window_start({"sent_iso": "2026-12-18T15:12:00Z"}) == "2026-12-18T15:12:00Z"  # the first round
+    assert tw.should_compact(37_000) and not tw.should_compact(5_000)
+    rows = [{"type": "assistant", "message": {"usage": {"input_tokens": 10, "cache_read_input_tokens": 90_000}}},
+            {"type": "system", "subtype": "compact_boundary"}]
+    assert tw.context_tokens(rows) == 0  # compacted: the next reply measures the summary
+
+
+def test_a_finished_round_sends_compact_and_logs_it(monkeypatch, tmp_path):
+    sent, notes = [], tmp_path / "notes.log"
+    monkeypatch.setattr(tw, "NOTES_LOG", notes)
+    monkeypatch.setattr(tw, "herdr", lambda *args, **kwargs: (sent.append(args), (0, {}))[1])
+    state = {"round": 3}
+    tw.compact("rome", state, 60_000)
+    assert sent == [("agent", "prompt", "rome", "/compact")] and state["compacting_since"]
+    assert "rome R3 /compact sent (context 60k)" in notes.read_text()
+    monkeypatch.setattr(tw, "agent_status", lambda team: "working")
+    monkeypatch.setattr(tw, "transcript_rows", lambda folder: [])
+    assert tw.still_compacting("rome", state, tmp_path)  # the next prompt waits
+    monkeypatch.setattr(tw, "agent_status", lambda team: "done")
+    assert not tw.still_compacting("rome", state, tmp_path) and "/compact done" in notes.read_text()
