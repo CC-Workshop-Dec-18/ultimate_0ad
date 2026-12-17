@@ -168,7 +168,8 @@
 
   function table(s) {
     const teams = s.teams || [];
-    $("lobby").innerHTML = teams.map((t) => {
+    table._teams = teams;  // the click handlers read the latest teams
+    const html = teams.map((t) => {
       const members = esc((t.members || []).map((m) => m.name + (m.github_login ? " @" + m.github_login : "")).join(", ") || "—");
       const bot = t.bot ? esc(`${t.bot.status} ${t.bot.sha || ""}`) : "—";
       return `<tr>
@@ -184,17 +185,22 @@
         </td>
       </tr>`;
     }).join("");
+    // Rebuild only on change: rebuilding every snapshot flickered and swapped buttons out mid-tap.
+    if ($("lobby")._html === html) return;
+    setHtml($("lobby"), html);
     $("lobby").querySelectorAll(".bench").forEach((b) => {
       b.addEventListener("click", () => {
         const pid = b.getAttribute("data-pid");
-        const t = teams.find((x) => String(x.player) === pid);
+        const t = (table._teams || teams).find((x) => String(x.player) === pid);
         act((t && t.benched ? "restore-" : "bench-") + pid);
       });
     });
     $("lobby").querySelectorAll(".starter").forEach((b) => {
       b.addEventListener("click", () => act("starter-" + b.getAttribute("data-pid")));
     });
-    $("player-select").innerHTML = teams.map((t) => `<option value="${esc(t.player)}">${esc(t.name)}</option>`).join("");
+    const select = $("player-select"), chosen = select.value;
+    setHtml(select, teams.map((t) => `<option value="${esc(t.player)}">${esc(t.name)}</option>`).join(""));
+    if (chosen) select.value = chosen;
   }
 
   function qrs(s) {
@@ -218,19 +224,33 @@
         note: "private URL = password · do not share"
       });
     });
-    $("qrs").innerHTML = cards.map((c) =>
-      `<div class="qr">
-        <img alt="QR ${esc(c.label)}" data-qr="${encodeURIComponent(c.href)}">
-        <div><b>${c.label}</b></div>
-        <div class="note">${c.note}</div>
-        <code>${c.sub}</code>
-      </div>`
-    ).join("");
+    // This runs on every snapshot: rebuild the cards only when they change (rebuilding made the
+    // page flicker), and fetch each QR once; a failed fetch is retried at most every 10 s.
+    const signature = cards.map((c) => c.href).join("|");
+    if (signature !== qrs._signature) {
+      qrs._signature = signature;
+      $("qrs").innerHTML = cards.map((c) =>
+        `<div class="qr">
+          <img alt="QR ${esc(c.label)}" data-qr="${encodeURIComponent(c.href)}">
+          <div><b>${c.label}</b></div>
+          <div class="note">${c.note}</div>
+          <code>${c.sub}</code>
+        </div>`
+      ).join("");
+    }
+    qrs._cache = qrs._cache || {};
+    qrs._tried = qrs._tried || {};
     // QR SVGs are admin-only: fetch with the key in a header, never in the img URL.
-    $("qrs").querySelectorAll("img[data-qr]").forEach(async (img) => {
+    $("qrs").querySelectorAll("img[data-qr]:not([src])").forEach(async (img) => {
+      const data = img.dataset.qr;
+      if (qrs._cache[data]) { img.src = qrs._cache[data]; return; }
+      if (Date.now() - (qrs._tried[data] || 0) < 10000) return;
+      qrs._tried[data] = Date.now();
       try {
-        const r = await fetch("/api/qr?data=" + img.dataset.qr, { headers: { "Authorization": "Bearer " + ARENA_KEY } });
-        if (r.ok) img.src = URL.createObjectURL(await r.blob());
+        const r = await fetch("/api/qr?data=" + data, { headers: { "Authorization": "Bearer " + ARENA_KEY } });
+        if (!r.ok) return;
+        qrs._cache[data] = URL.createObjectURL(await r.blob());
+        img.src = qrs._cache[data];
       } catch (_) { /* card still shows the URL */ }
     });
   }
