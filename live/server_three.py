@@ -21,11 +21,16 @@ import uvicorn
 
 import sys
 
-PYAD = "/tmp/0adsrc/source/tools/rlclient/python"
+# zero_ad RL client: vendored in live/vendor (MIT); ARENA_ZERO_AD_PATH overrides.
+PYAD = os.environ.get("ARENA_ZERO_AD_PATH") or str(Path(__file__).resolve().parent / "vendor")
 if PYAD not in sys.path:
     sys.path.insert(0, PYAD)
 import zero_ad  # noqa: E402
-from resources import (  # noqa: E402
+
+_REPO = str(Path(__file__).resolve().parent.parent)
+if _REPO not in sys.path:
+    sys.path.insert(0, _REPO)
+from runner.resources import (  # noqa: E402
     diff_nodes,
     full_delta,
     gather_target_problem,
