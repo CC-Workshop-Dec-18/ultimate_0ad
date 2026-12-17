@@ -229,7 +229,8 @@ def teams_router(context: AppContext) -> APIRouter:
 
     def is_before_tournament() -> bool:
         tournament_json = getattr(director, "tournament_json", None)
-        return tournament_json is None or tournament_json().get("stage") == "idle"
+        # Between tournaments too: once one has finished, the next one's team count is open again.
+        return tournament_json is None or tournament_json().get("stage") in ("idle", "finished")
 
     def admin_teams_json() -> dict[str, Any]:
         records, versions = read_records(settings.history_db)
