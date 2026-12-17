@@ -99,3 +99,18 @@ def test_no_data_yet(tmp_path: Path) -> None:
     with TestClient(create_app(s, ingest=False)) as c:
         k = key_of(s, "team", "rome")
         assert c.post("/api/data/sql", json={"sql": "SELECT 1"}, headers=bearer(k)).status_code == 503
+
+
+def test_data_guards_are_pure() -> None:
+    from web.config import KeyRecord
+    from web.data import ExportRequest, data_access_refusal, parse_export_name
+
+    gaul = KeyRecord("k", "team", "gaul", "Gaul", "#fff", "gaul", 2)
+    assert data_access_refusal(None, True).http_status == 403
+    assert data_access_refusal(gaul, False).http_status == 503
+    assert data_access_refusal(gaul, True) is None
+    is_public = {"team_series", "leaderboard"}.__contains__
+    assert parse_export_name("team_series.parquet", is_public) == ExportRequest("team_series", "parquet")
+    assert parse_export_name("leaderboard.csv", is_public) == ExportRequest("leaderboard", "csv")
+    assert parse_export_name("secrets.csv", is_public) is None
+    assert parse_export_name("team_series.json", is_public) is None

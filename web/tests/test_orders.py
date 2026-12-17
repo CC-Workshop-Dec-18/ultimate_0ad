@@ -18,8 +18,8 @@ PLAYERS = frozenset(range(1, 9))
 
 def _key(client, slug: str | None = None, role: str = "team") -> str:
     s = client.app.state.settings
-    rec = by_slug(s, slug) if slug else by_role(s, role)
-    return rec.key
+    key_record = by_slug(s, slug) if slug else by_role(s, role)
+    return key_record.key
 
 
 @pytest.fixture
@@ -68,19 +68,19 @@ def test_allowed_types_match_runner():
 
 
 def test_schema_checks():
-    assert validate_orders_body({"orders": [WALK]}, 1, PLAYERS).ok
-    assert not validate_orders_body([WALK], 1, PLAYERS).ok
+    assert validate_orders_body({"orders": [WALK]}, 1, PLAYERS).is_ok
+    assert not validate_orders_body([WALK], 1, PLAYERS).is_ok
     assert "too many orders" in validate_orders_body({"orders": [WALK] * 51}, 1, PLAYERS).problems[0]
     big = {**WALK, "entities": list(range(201))}
     assert "too many entities" in validate_orders_body({"orders": [big]}, 1, PLAYERS).problems[0]
     assert "not allowed" in validate_orders_body({"orders": [{"type": "evaluate", "code": "x"}]}, 1, PLAYERS).problems[0]
     assert "unknown field" in validate_orders_body({"orders": [{**WALK, "cheat": 1}]}, 1, PLAYERS).problems[0]
-    assert not validate_orders_body({"orders": [{**WALK, "entities": ["11"]}]}, 1, PLAYERS).ok
-    assert not validate_orders_body({"orders": [{**WALK, "x": float("nan")}]}, 1, PLAYERS).ok
-    assert not validate_orders_body({"orders": [{"type": "train", "entities": [1], "template": "spearman", "count": 999}]}, 1, PLAYERS).ok
-    assert validate_orders_body({"orders": [{"type": "diplomacy", "player": 2, "status": "ally"}]}, 1, PLAYERS).ok
-    assert not validate_orders_body({"orders": [{"type": "diplomacy", "player": 9, "status": "ally"}]}, 1, PLAYERS).ok
-    assert not validate_orders_body({"orders": [{"type": "tribute", "player": 1, "amounts": {}}]}, 1, PLAYERS).ok
+    assert not validate_orders_body({"orders": [{**WALK, "entities": ["11"]}]}, 1, PLAYERS).is_ok
+    assert not validate_orders_body({"orders": [{**WALK, "x": float("nan")}]}, 1, PLAYERS).is_ok
+    assert not validate_orders_body({"orders": [{"type": "train", "entities": [1], "template": "spearman", "count": 999}]}, 1, PLAYERS).is_ok
+    assert validate_orders_body({"orders": [{"type": "diplomacy", "player": 2, "status": "ally"}]}, 1, PLAYERS).is_ok
+    assert not validate_orders_body({"orders": [{"type": "diplomacy", "player": 9, "status": "ally"}]}, 1, PLAYERS).is_ok
+    assert not validate_orders_body({"orders": [{"type": "tribute", "player": 1, "amounts": {}}]}, 1, PLAYERS).is_ok
 
 
 def test_loopback_only():
@@ -164,3 +164,26 @@ def test_orders_body_cap(client):
     k = _key(client, "gaul")
     r = client.post("/api/orders", content=b"x" * (300 * 1024), headers={"X-Team-Key": k, "Content-Type": "application/json"})
     assert r.status_code == 413
+
+
+def test_resolve_order_player():
+    from web.config import KeyRecord
+    from web.orders import resolve_order_player
+
+    snapshot = {"teams": [{"player": 2, "team": "gaul"}, {"player": 3, "team": "rome"}]}
+    gaul = KeyRecord("k", "team", "gaul", "Gaul", "#fff", "gaul", 2)
+    assert resolve_order_player(gaul, snapshot).player == 2
+    assert resolve_order_player(None, snapshot).http_status == 403
+    assert resolve_order_player(KeyRecord("k", "admin", "admin", "Admin", "#fff"), snapshot).http_status == 403
+    assert resolve_order_player(gaul, None).http_status == 503
+    assert resolve_order_player(gaul, {"teams": []}).http_status == 409
+    wrong_seat = KeyRecord("k", "team", "gaul", "Gaul", "#fff", "gaul", 3)
+    assert "mismatch" in resolve_order_player(wrong_seat, snapshot).error
+
+
+def test_order_policy_is_an_argument():
+    from web.orders import OrderPolicy
+
+    tight = OrderPolicy(max_orders=1)
+    assert not validate_orders_body({"orders": [WALK, WALK]}, 1, PLAYERS, tight).is_ok
+    assert validate_orders_body({"orders": [WALK, WALK]}, 1, PLAYERS).is_ok

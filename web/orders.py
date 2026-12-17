@@ -13,7 +13,7 @@ The forward is behind `OrderSink`. Today's implementations:
 - `NoSink`: no runner intake configured → 503 with a clear message. The
   sandboxed runner (`python -m runner`) has no HTTP order intake yet.
 
-Pure parts (`validate_orders_body`, `match_player`) are frozen-dataclass in/out.
+Pure parts (`validate_orders_body`, `resolve_order_player`, `OrderPolicy`) are frozen-dataclass in/out.
 """
 
 from __future__ import annotations
@@ -29,6 +29,8 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import quote, urlparse
 
+from web.config import KeyRecord
+
 # SPEC §4.3. Kept in step with runner/orders.py ALLOWED_TYPES (a test checks it).
 ALLOWED_TYPES = frozenset(
     {
@@ -36,11 +38,22 @@ ALLOWED_TYPES = frozenset(
         "formation", "diplomacy", "tribute", "stop", "garrison", "ungarrison",
     }
 )
-MAX_ORDERS = 50
-MAX_ENTITIES = 200
-MAX_NOTE = 200
-MAX_STR = 128
-_ID_MAX = 2**31 - 1
+# Largest entity id the engine hands out (32-bit signed).
+MAX_ENTITY_ID = 2**31 - 1
+
+
+@dataclass(frozen=True)
+class OrderPolicy:
+    """SPEC §4.3 limits for one sidecar POST."""
+
+    max_orders: int = 50
+    max_entities_per_order: int = 200
+    max_note_chars: int = 200
+    max_text_chars: int = 128
+    max_train_count: int = 50
+
+
+DEFAULT_ORDER_POLICY = OrderPolicy()
 
 # Fields each type may carry (mirrors runner/orders.py); anything else is refused.
 TYPE_FIELDS: Mapping[str, frozenset[str]] = {
@@ -58,7 +71,9 @@ TYPE_FIELDS: Mapping[str, frozenset[str]] = {
     "garrison": frozenset({"type", "entities", "target", "queued"}),
     "ungarrison": frozenset({"type", "entities"}),
 }
-_NEEDS_ENTITIES = frozenset(TYPE_FIELDS) - {"diplomacy", "tribute"}
+TYPES_WITHOUT_ENTITIES = frozenset({"diplomacy", "tribute"})
+NUMBER_FIELDS = ("x", "z", "angle")
+TEXT_FIELDS = ("template", "name", "stance", "formation", "status")
 
 
 @dataclass(frozen=True)
@@ -68,58 +83,64 @@ class OrdersCheck:
     problems: tuple[str, ...]
 
     @property
-    def ok(self) -> bool:
+    def is_ok(self) -> bool:
         return not self.problems
 
 
-def _is_id(v: Any) -> bool:
-    return isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= _ID_MAX
+def is_entity_id(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= MAX_ENTITY_ID
 
 
-def _is_num(v: Any) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+def is_finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def _order_problem(i: int, o: Any, player: int, players: frozenset[int]) -> str | None:
-    at = f"order {i}"
-    if not isinstance(o, dict):
-        return f"{at}: must be an object"
-    typ = o.get("type")
-    if typ not in ALLOWED_TYPES:
-        return f"{at}: type {typ!r} not allowed (use one of {', '.join(sorted(ALLOWED_TYPES))})"
-    extra = set(o) - TYPE_FIELDS[typ]
-    if extra:
-        return f"{at}: unknown field(s) {', '.join(sorted(map(str, extra)))} for {typ}"
-    if typ in _NEEDS_ENTITIES:
-        ents = o.get("entities")
-        if not isinstance(ents, list) or not ents:
-            return f"{at}: entities must be a non-empty list of your unit ids"
-        if len(ents) > MAX_ENTITIES:
-            return f"{at}: too many entities ({len(ents)} > {MAX_ENTITIES})"
-        if not all(_is_id(e) for e in ents):
-            return f"{at}: entities must be integer ids"
-    for k in ("x", "z", "angle"):
-        if k in o and not _is_num(o[k]):
-            return f"{at}: {k} must be a number"
-    if "target" in o and not _is_id(o["target"]):
-        return f"{at}: target must be an integer entity id"
-    for k in ("template", "name", "stance", "formation", "status"):
-        if k in o and not (isinstance(o[k], str) and 0 < len(o[k]) <= MAX_STR):
-            return f"{at}: {k} must be a short string"
-    if typ == "train":
-        if not isinstance(o.get("template"), str):
-            return f"{at}: train needs template"
-        c = o.get("count", 1)
-        if not (isinstance(c, int) and not isinstance(c, bool) and 1 <= c <= 50):
-            return f"{at}: count must be 1..50"
-    if typ in ("diplomacy", "tribute"):
-        other = o.get("player", o.get("player_id", o.get("to")))
-        if not _is_id(other) or other not in players or other == player:
-            return f"{at}: {typ} needs another player id in this match"
+def order_problem(
+    index: int, order: Any, player: int, players_in_match: frozenset[int], policy: OrderPolicy = DEFAULT_ORDER_POLICY
+) -> str | None:
+    """Why one order is refused, or None if its shape is fine."""
+    where = f"order {index}"
+    if not isinstance(order, dict):
+        return f"{where}: must be an object"
+    order_type = order.get("type")
+    if order_type not in ALLOWED_TYPES:
+        return f"{where}: type {order_type!r} not allowed (use one of {', '.join(sorted(ALLOWED_TYPES))})"
+    unknown_fields = set(order) - TYPE_FIELDS[order_type]
+    if unknown_fields:
+        return f"{where}: unknown field(s) {', '.join(sorted(map(str, unknown_fields)))} for {order_type}"
+    if order_type not in TYPES_WITHOUT_ENTITIES:
+        entity_ids = order.get("entities")
+        if not isinstance(entity_ids, list) or not entity_ids:
+            return f"{where}: entities must be a non-empty list of your unit ids"
+        if len(entity_ids) > policy.max_entities_per_order:
+            return f"{where}: too many entities ({len(entity_ids)} > {policy.max_entities_per_order})"
+        if not all(is_entity_id(entity_id) for entity_id in entity_ids):
+            return f"{where}: entities must be integer ids"
+    for field_name in NUMBER_FIELDS:
+        if field_name in order and not is_finite_number(order[field_name]):
+            return f"{where}: {field_name} must be a number"
+    if "target" in order and not is_entity_id(order["target"]):
+        return f"{where}: target must be an integer entity id"
+    for field_name in TEXT_FIELDS:
+        value = order.get(field_name)
+        if field_name in order and not (isinstance(value, str) and 0 < len(value) <= policy.max_text_chars):
+            return f"{where}: {field_name} must be a short string"
+    if order_type == "train":
+        if not isinstance(order.get("template"), str):
+            return f"{where}: train needs template"
+        count = order.get("count", 1)
+        if not (isinstance(count, int) and not isinstance(count, bool) and 1 <= count <= policy.max_train_count):
+            return f"{where}: count must be 1..{policy.max_train_count}"
+    if order_type in TYPES_WITHOUT_ENTITIES:
+        other_player = order.get("player", order.get("player_id", order.get("to")))
+        if not is_entity_id(other_player) or other_player not in players_in_match or other_player == player:
+            return f"{where}: {order_type} needs another player id in this match"
     return None
 
 
-def validate_orders_body(body: Any, player: int, players: frozenset[int]) -> OrdersCheck:
+def validate_orders_body(
+    body: Any, player: int, players_in_match: frozenset[int], policy: OrderPolicy = DEFAULT_ORDER_POLICY
+) -> OrdersCheck:
     """Schema-check a sidecar body `{"orders": [...], "note"?: str}`. All or nothing."""
     if not isinstance(body, dict):
         return OrdersCheck((), None, ('body must be a JSON object: {"orders": [...]}',))
@@ -129,25 +150,57 @@ def validate_orders_body(body: Any, player: int, players: frozenset[int]) -> Ord
     note = body.get("note")
     if note is not None and not isinstance(note, str):
         return OrdersCheck((), None, ('"note" must be a string',))
-    note = (note or "")[:MAX_NOTE] or None
-    if len(orders) > MAX_ORDERS:
-        return OrdersCheck((), note, (f"too many orders ({len(orders)} > {MAX_ORDERS})",))
-    problems = tuple(p for i, o in enumerate(orders) if (p := _order_problem(i, o, player, players)))
+    note = (note or "")[: policy.max_note_chars] or None
+    if len(orders) > policy.max_orders:
+        return OrdersCheck((), note, (f"too many orders ({len(orders)} > {policy.max_orders})",))
+    problems = tuple(
+        problem
+        for index, order in enumerate(orders)
+        if (problem := order_problem(index, order, player, players_in_match, policy))
+    )
     if problems:
         return OrdersCheck((), note, problems)
-    return OrdersCheck(tuple(dict(o) for o in orders), note, ())
+    return OrdersCheck(tuple(dict(order) for order in orders), note, ())
 
 
-def match_player(full: Mapping[str, Any] | None, slug: str) -> int | None:
+def find_match_player(snapshot: Mapping[str, Any] | None, slug: str) -> int | None:
     """This team's player id in the live snapshot (by slug), or None if not playing."""
-    for t in (full or {}).get("teams") or ():
-        if isinstance(t, dict) and (t.get("team") or t.get("slug")) == slug and _is_id(t.get("player")):
-            return int(t["player"])
+    for team in (snapshot or {}).get("teams") or ():
+        if isinstance(team, dict) and (team.get("team") or team.get("slug")) == slug and is_entity_id(team.get("player")):
+            return int(team["player"])
     return None
 
 
-def match_players(full: Mapping[str, Any] | None) -> frozenset[int]:
-    return frozenset(int(t["player"]) for t in (full or {}).get("teams") or () if isinstance(t, dict) and _is_id(t.get("player")))
+def players_in_match(snapshot: Mapping[str, Any] | None) -> frozenset[int]:
+    return frozenset(
+        int(team["player"])
+        for team in (snapshot or {}).get("teams") or ()
+        if isinstance(team, dict) and is_entity_id(team.get("player"))
+    )
+
+
+@dataclass(frozen=True)
+class PlayerResolution:
+    """Who an order POST acts for, or why it is refused (`http_status` + `error`)."""
+
+    player: int | None
+    http_status: int = 200
+    error: str = ""
+
+
+def resolve_order_player(key_record: KeyRecord | None, snapshot: Mapping[str, Any] | None) -> PlayerResolution:
+    """Key → this team's player id in the live match. Refuse rather than guess."""
+    if key_record is None or key_record.role != "team" or key_record.player is None:
+        return PlayerResolution(None, 403, "team key required (X-Team-Key header)")
+    if snapshot is None:
+        return PlayerResolution(None, 503, "no match running yet")
+    player = find_match_player(snapshot, key_record.slug)
+    if player is None:
+        return PlayerResolution(None, 409, f"team {key_record.slug} is not in the current match")
+    if player != key_record.player:
+        # Roster and runner disagree about who is who: never move someone else's units.
+        return PlayerResolution(None, 409, "arena roster mismatch; tell the organiser")
+    return PlayerResolution(player)
 
 
 # ---- forwarding ----------------------------------------------------------------
@@ -155,7 +208,7 @@ def match_players(full: Mapping[str, Any] | None) -> frozenset[int]:
 
 @dataclass(frozen=True)
 class SinkReply:
-    status: int
+    http_status: int
     payload: Mapping[str, Any]
 
 
@@ -179,12 +232,17 @@ class NoSink:
         )
 
 
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+# Runner statuses passed through as-is; anything else (its own 403/404 key trouble) is a 502.
+PASSED_THROUGH_STATUSES = frozenset({400, 409, 422, 429})
+
+
 def is_loopback_url(url: str) -> bool:
     try:
-        u = urlparse(url)
+        parsed = urlparse(url)
     except ValueError:
         return False
-    return u.scheme == "http" and (u.hostname or "") in ("127.0.0.1", "localhost", "::1")
+    return parsed.scheme == "http" and (parsed.hostname or "") in LOOPBACK_HOSTS
 
 
 @dataclass(frozen=True)
@@ -196,48 +254,47 @@ class LiveRunnerSink:
     timeout_s: float = 2.0
     name: str = "live"
 
-    def runner_key(self, player: int) -> str | None:
+    def find_runner_key(self, player: int) -> str | None:
         try:
-            data = json.loads(self.keys_file.read_text())
+            stored = json.loads(self.keys_file.read_text())
         except (OSError, ValueError):
             return None
-        teams = data.get("teams") if isinstance(data, dict) else None
-        key = (teams or {}).get(str(player))
-        return key if isinstance(key, str) and key else None
+        team_keys = stored.get("teams") if isinstance(stored, dict) else None
+        runner_key = (team_keys or {}).get(str(player))
+        return runner_key if isinstance(runner_key, str) and runner_key else None
 
     def submit(self, player: int, orders: tuple[dict[str, Any], ...], note: str | None) -> SinkReply:
-        key = self.runner_key(player)
-        if key is None:
+        runner_key = self.find_runner_key(player)
+        if runner_key is None:
             return SinkReply(503, {"error": "runner is not ready for orders (no runner key for your player yet)", "accepted": 0})
-        url = f"{self.base_url.rstrip('/')}/api/orders?key={quote(key, safe='')}"
+        url = f"{self.base_url.rstrip('/')}/api/orders?key={quote(runner_key, safe='')}"
         body = json.dumps({"orders": list(orders), "note": note}).encode()
-        req = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": "application/json"})
+        request = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
-                return SinkReply(resp.status, _json_or(resp.read()))
-        except urllib.error.HTTPError as exc:
-            payload = _json_or(exc.read())
-            # Never pass a runner 403/404 (its own key problem) through as "your key is wrong".
-            status = exc.code if exc.code in (400, 409, 422, 429) else 502
-            return SinkReply(status, {"error": str(payload.get("error") or f"runner returned {exc.code}"), "accepted": 0})
+            with urllib.request.urlopen(request, timeout=self.timeout_s) as response:
+                return SinkReply(response.status, _json_object_or_empty(response.read()))
+        except urllib.error.HTTPError as error:
+            payload = _json_object_or_empty(error.read())
+            http_status = error.code if error.code in PASSED_THROUGH_STATUSES else 502
+            return SinkReply(http_status, {"error": str(payload.get("error") or f"runner returned {error.code}"), "accepted": 0})
         except (urllib.error.URLError, TimeoutError, OSError):
             return SinkReply(503, {"error": "runner is not reachable; try again in a few seconds", "accepted": 0})
 
 
-def _json_or(raw: bytes) -> dict[str, Any]:
+def _json_object_or_empty(raw: bytes) -> dict[str, Any]:
     try:
-        out = json.loads(raw or b"{}")
+        parsed = json.loads(raw or b"{}")
     except ValueError:
         return {}
-    return out if isinstance(out, dict) else {"result": out}
+    return parsed if isinstance(parsed, dict) else {"result": parsed}
 
 
-def sink_from_env() -> OrderSink:
+def sink_from_env(environ: Mapping[str, str] = os.environ) -> OrderSink:
     """`ARENA_ORDERS_URL=http://127.0.0.1:<runner port>` turns on forwarding (loopback only)."""
-    url = os.environ.get("ARENA_ORDERS_URL", "").strip()
+    url = environ.get("ARENA_ORDERS_URL", "").strip()
     if not url:
         return NoSink()
     if not is_loopback_url(url):
         raise ValueError("ARENA_ORDERS_URL must be http://127.0.0.1:<port> (the runner stays on loopback)")
-    keys = Path(os.environ.get("ARENA_RUNNER_KEYS_FILE", "/tmp/arena-duel-keys.json"))
-    return LiveRunnerSink(url, keys)
+    runner_keys_file = Path(environ.get("ARENA_RUNNER_KEYS_FILE", "/tmp/arena-duel-keys.json"))
+    return LiveRunnerSink(url, runner_keys_file)

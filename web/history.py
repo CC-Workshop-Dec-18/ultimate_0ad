@@ -94,83 +94,92 @@ class TeamHistory:
     rounds: tuple[RoundRow, ...]
 
 
-def viewer_of(rec: KeyRecord) -> Viewer:
-    return Viewer(rec.role, rec.slug if rec.role == "team" else "")
+def viewer_for(key_record: KeyRecord) -> Viewer:
+    return Viewer(key_record.role, key_record.slug if key_record.role == "team" else "")
 
 
-def match_card(rec: MatchRecord) -> MatchCard:
+def card_from_record(match_record: MatchRecord) -> MatchCard:
     return MatchCard(
-        id=rec.id,
-        round=rec.round,
-        map=rec.map,
-        status=rec.status,
-        ended_at=rec.ended_at,
-        duration_s=rec.duration_s,
-        winner=rec.winner,
+        id=match_record.id,
+        round=match_record.round,
+        map=match_record.map,
+        status=match_record.status,
+        ended_at=match_record.ended_at,
+        duration_s=match_record.duration_s,
+        winner=match_record.winner,
         standings=tuple(
-            StandingChip(r.slug, r.name, r.color, r.placement, r.result, r.kills, r.losses, r.gathered, r.pop_peak, r.army_peak) for r in rec.results
+            StandingChip(
+                result.slug, result.name, result.color, result.placement, result.result,
+                result.kills, result.losses, result.gathered, result.pop_peak, result.army_peak,
+            )
+            for result in match_record.results
         ),
-        teams=tuple(r.slug for r in rec.results),
+        teams=tuple(result.slug for result in match_record.results),
     )
 
 
-def summary_card(s: MatchSummary) -> MatchCard:
-    return MatchCard(s.id, s.round, s.map, s.status, s.ended_at, s.duration_s, s.winner, (), s.teams)
+def card_from_summary(summary: MatchSummary) -> MatchCard:
+    return MatchCard(
+        summary.id, summary.round, summary.map, summary.status, summary.ended_at,
+        summary.duration_s, summary.winner, (), summary.teams,
+    )
 
 
 def team_history(
-    slug: str, records: Sequence[MatchRecord], viewer: Viewer, revealed: bool
+    slug: str, records: Sequence[MatchRecord], viewer: Viewer, is_revealed: bool
 ) -> TeamHistory | None:
-    rows: list[TeamMatchRow] = []
-    ident: TeamResult | None = None
-    for rec in records:
-        if not can_see_match(viewer, rec.status):
+    """One team across every ended match the viewer may see; bot hashes only once revealed."""
+    match_rows: list[TeamMatchRow] = []
+    identity: TeamResult | None = None
+    for match_record in records:
+        if not can_see_match(viewer, match_record.status):
             continue
-        mine = next((r for r in rec.results if r.slug == slug), None)
-        if mine is None:
+        own_result = next((result for result in match_record.results if result.slug == slug), None)
+        if own_result is None:
             continue
-        ident = ident or mine
-        rows.append(
+        identity = identity or own_result
+        match_rows.append(
             TeamMatchRow(
-                match_id=rec.id, round=rec.round, map=rec.map, ended_at=rec.ended_at,
-                placement=mine.placement, of=len(rec.results), result=mine.result,
-                kills=mine.kills, losses=mine.losses, gathered=mine.gathered,
-                pop_peak=mine.pop_peak, army_peak=mine.army_peak,
-                cc_destroyed=mine.cc_destroyed,
-                bot_sha=mine.bot_sha if can_see_bot_sha(viewer, slug, revealed) else None,
+                match_id=match_record.id, round=match_record.round, map=match_record.map, ended_at=match_record.ended_at,
+                placement=own_result.placement, of=len(match_record.results), result=own_result.result,
+                kills=own_result.kills, losses=own_result.losses, gathered=own_result.gathered,
+                pop_peak=own_result.pop_peak, army_peak=own_result.army_peak,
+                cc_destroyed=own_result.cc_destroyed,
+                bot_sha=own_result.bot_sha if can_see_bot_sha(viewer, slug, is_revealed) else None,
             )
         )
-    if ident is None:
+    if identity is None:
         return None
-    rounds: list[RoundRow] = []
-    for n in sorted({r.round for r in records if r.round is not None and r.status == "ended"}):
-        field = br.collect_round(records, n)
-        mine_round = next((t for t in field if t.slug == slug), None)
-        if mine_round is None:
+    round_rows: list[RoundRow] = []
+    ended_round_numbers = sorted({record.round for record in records if record.round is not None and record.status == "ended"})
+    for round_number in ended_round_numbers:
+        round_field = br.collect_round(records, round_number)
+        own_round = next((team for team in round_field if team.slug == slug), None)
+        if own_round is None:
             continue
-        metrics = br.metric_rows(slug, field)
-        place = next(m for m in metrics if m.metric == "placement")
-        rounds.append(
+        metric_rows = br.metric_rows(slug, round_field)
+        placement_metric = next(metric_row for metric_row in metric_rows if metric_row.metric == "placement")
+        round_rows.append(
             RoundRow(
-                round=n,
-                matches=len(mine_round.results),
-                wins=sum(1 for r in mine_round.results if r.result == "win"),
-                rank=place.rank,
-                of=place.of,
-                metrics={m.metric: m for m in metrics},
+                round=round_number,
+                matches=len(own_round.results),
+                wins=sum(1 for result in own_round.results if result.result == "win"),
+                rank=placement_metric.rank,
+                of=placement_metric.of,
+                metrics={metric_row.metric: metric_row for metric_row in metric_rows},
             )
         )
     return TeamHistory(
-        slug=slug, name=ident.name, color=ident.color, civ=ident.civ,
-        matches=tuple(rows), rounds=tuple(rounds),
+        slug=slug, name=identity.name, color=identity.color, civ=identity.civ,
+        matches=tuple(match_rows), rounds=tuple(round_rows),
     )
 
 
-def briefing_target(rec: KeyRecord, requested: str) -> str | None:
+def choose_briefing_slug(key_record: KeyRecord, requested_slug: str) -> str | None:
     """A team key only ever gets its own briefing; spectator/admin name a team."""
-    if rec.role == "team":
-        return rec.slug
-    return requested or None
+    if key_record.role == "team":
+        return key_record.slug
+    return requested_slug or None
 
 
 @contextmanager
@@ -181,11 +190,11 @@ def open_history(settings: Settings) -> Iterator[sqlite3.Connection | None]:
         return
     from arena.db import connect
 
-    conn = connect(path)
+    connection = connect(path)
     try:
-        yield conn
+        yield connection
     finally:
-        conn.close()
+        connection.close()
 
 
 def history_router(settings: Settings) -> APIRouter:
@@ -195,8 +204,8 @@ def history_router(settings: Settings) -> APIRouter:
         return JSONResponse({"error": "unknown key"}, status_code=403)
 
     def page(key: str) -> FileResponse:
-        rec = lookup(settings, key)
-        if rec is None:
+        key_record = lookup(settings, key)
+        if key_record is None:
             return FileResponse(TEMPLATES / "denied.html", status_code=403, media_type="text/html")
         return FileResponse(TEMPLATES / "history.html", media_type="text/html")
 
@@ -218,87 +227,87 @@ def history_router(settings: Settings) -> APIRouter:
 
     @router.get("/api/whoami")
     async def api_whoami(key: str = Depends(request_key)):
-        rec = lookup(settings, key)
-        if rec is None:
+        key_record = lookup(settings, key)
+        if key_record is None:
             return denied()
-        return {"role": rec.role, "slug": rec.slug if rec.role == "team" else "", "name": rec.name}
+        return {"role": key_record.role, "slug": key_record.slug if key_record.role == "team" else "", "name": key_record.name}
 
     @router.get("/api/history/season")
     async def api_season(key: str = Depends(request_key)):
         """All ended matches, aggregated. Team keys see every team's stats (comparison view)."""
-        rec = lookup(settings, key)
-        if rec is None:
+        key_record = lookup(settings, key)
+        if key_record is None:
             return denied()
-        viewer = viewer_of(rec)
-        with open_history(settings) as conn:
-            records = hdb.load_ended_records(conn) if conn else ()
-            revealed = hdb.is_revealed(conn) if conn else False
+        viewer = viewer_for(key_record)
+        with open_history(settings) as connection:
+            records = hdb.load_ended_records(connection) if connection else ()
+            is_revealed = hdb.is_revealed(connection) if connection else False
         records = tuple(r for r in records if can_see_match(viewer, r.status))
-        return hdb.to_json({"revealed": revealed, "me": viewer.slug, "viewer": rec.role, "season": build_season(records)})
+        return hdb.to_json({"revealed": is_revealed, "me": viewer.slug, "viewer": key_record.role, "season": build_season(records)})
 
     @router.get("/api/history/matches")
     async def api_matches(key: str = Depends(request_key)):
-        rec = lookup(settings, key)
-        if rec is None:
+        key_record = lookup(settings, key)
+        if key_record is None:
             return denied()
-        viewer = viewer_of(rec)
-        with open_history(settings) as conn:
-            if conn is None:
-                return {"revealed": False, "viewer": rec.role, "me": viewer.slug, "matches": []}
-            revealed = hdb.is_revealed(conn)
+        viewer = viewer_for(key_record)
+        with open_history(settings) as connection:
+            if connection is None:
+                return {"revealed": False, "viewer": key_record.role, "me": viewer.slug, "matches": []}
+            is_revealed = hdb.is_revealed(connection)
             cards = []
-            for s in hdb.list_summaries(conn):
-                if not can_see_match(viewer, s.status):
+            for summary in hdb.list_summaries(connection):
+                if not can_see_match(viewer, summary.status):
                     continue
-                full = hdb.load_record(conn, s.id)
-                cards.append(match_card(full) if full and full.results else summary_card(s))
-        return hdb.to_json({"revealed": revealed, "viewer": rec.role, "me": viewer.slug, "matches": cards})
+                full_record = hdb.load_record(connection, summary.id)
+                cards.append(card_from_record(full_record) if full_record and full_record.results else card_from_summary(summary))
+        return hdb.to_json({"revealed": is_revealed, "viewer": key_record.role, "me": viewer.slug, "matches": cards})
 
     @router.get("/api/history/match/{match_id}")
     async def api_match(match_id: str, key: str = Depends(request_key)):
-        rec = lookup(settings, key)
-        if rec is None:
+        key_record = lookup(settings, key)
+        if key_record is None:
             return denied()
-        viewer = viewer_of(rec)
-        with open_history(settings) as conn:
-            record = hdb.load_record(conn, match_id) if conn else None
-            revealed = hdb.is_revealed(conn) if conn else False
-        shown = visible_record(viewer, record, revealed) if record else None
+        viewer = viewer_for(key_record)
+        with open_history(settings) as connection:
+            record = hdb.load_record(connection, match_id) if connection else None
+            is_revealed = hdb.is_revealed(connection) if connection else False
+        shown = visible_record(viewer, record, is_revealed) if record else None
         if shown is None:
             return JSONResponse({"error": "no such match"}, status_code=404)
-        return hdb.to_json({"revealed": revealed, "me": viewer.slug, "viewer": rec.role, "match": shown, "highlights": match_highlights(shown)})
+        return hdb.to_json({"revealed": is_revealed, "me": viewer.slug, "viewer": key_record.role, "match": shown, "highlights": match_highlights(shown)})
 
     @router.get("/api/history/team/{slug}")
     async def api_team(slug: str, key: str = Depends(request_key)):
-        rec = lookup(settings, key)
-        if rec is None:
+        key_record = lookup(settings, key)
+        if key_record is None:
             return denied()
-        viewer = viewer_of(rec)
-        with open_history(settings) as conn:
-            records = hdb.load_ended_records(conn) if conn else ()
-            revealed = hdb.is_revealed(conn) if conn else False
-        th = team_history(slug, records, viewer, revealed)
-        if th is None:
+        viewer = viewer_for(key_record)
+        with open_history(settings) as connection:
+            records = hdb.load_ended_records(connection) if connection else ()
+            is_revealed = hdb.is_revealed(connection) if connection else False
+        history = team_history(slug, records, viewer, is_revealed)
+        if history is None:
             return JSONResponse({"error": "no such team"}, status_code=404)
-        return hdb.to_json({"revealed": revealed, "me": viewer.slug, "viewer": rec.role, "team": th})
+        return hdb.to_json({"revealed": is_revealed, "me": viewer.slug, "viewer": key_record.role, "team": history})
 
     @router.get("/api/history/briefing")
     async def api_briefing(
         key: str = Depends(request_key), round: int | None = Query(None), team: str = Query("")
     ):
         """Round briefing JSON for a team's agent. Stats only; own team only for team keys."""
-        rec = lookup(settings, key)
-        if rec is None:
+        key_record = lookup(settings, key)
+        if key_record is None:
             return denied()
-        slug = briefing_target(rec, team)
+        slug = choose_briefing_slug(key_record, team)
         if slug is None:
             return JSONResponse({"error": "team required"}, status_code=400)
-        with open_history(settings) as conn:
-            records = hdb.load_ended_records(conn) if conn else ()
-        n = round if round is not None else br.latest_round(records)
-        brief = br.build_briefing(slug, records, n) if n is not None else None
+        with open_history(settings) as connection:
+            records = hdb.load_ended_records(connection) if connection else ()
+        round_number = round if round is not None else br.latest_round(records)
+        brief = br.build_briefing(slug, records, round_number) if round_number is not None else None
         if brief is None:
-            return JSONResponse({"error": "no briefing yet", "round": n, "team": slug}, status_code=404)
+            return JSONResponse({"error": "no briefing yet", "round": round_number, "team": slug}, status_code=404)
         return hdb.to_json(brief)
 
     return router

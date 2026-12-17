@@ -6,9 +6,10 @@ import json
 import os
 import re
 import secrets
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from web.submissions import DEFAULT_POLICY, SubmitPolicy
 
@@ -21,8 +22,8 @@ RUNNER_PORT = int(os.environ.get("ARENA_RUNNER_PORT", "8100"))
 FAKE_MODE = os.environ.get("ARENA_FAKE", "auto")
 
 # 18 bytes → 24 url-safe chars (~144 bits). Guessable names like demo-sparta are rejected.
-KEY_BYTES = 18
-MIN_KEY_LEN = 20
+SECRET_BYTES = 18
+MIN_SECRET_CHARS = 20
 
 Role = Literal["team", "spectator", "admin"]
 
@@ -75,23 +76,26 @@ DEMO_TEAMS = TEAM_DEFS
 KeyMode = Literal["workshop", "random"]
 KEY_MODES: tuple[str, ...] = ("workshop", "random")
 DEFAULT_KEY_PREFIX = "ccworkshop"
-_PREFIX_OK = re.compile(r"^[a-z][a-z0-9]{2,31}$")
+_VALID_PREFIX = re.compile(r"^[a-z][a-z0-9]{2,31}$")
 
 
-def key_mode() -> KeyMode:
-    """`ARENA_KEY_MODE`: `workshop` (default, Mason's Dec 18 decision) or `random`."""
-    raw = os.environ.get("ARENA_KEY_MODE", "workshop").strip().lower() or "workshop"
-    if raw not in KEY_MODES:
-        raise ValueError(f"ARENA_KEY_MODE must be one of {', '.join(KEY_MODES)} (got {raw!r})")
-    return raw  # type: ignore[return-value]
+@dataclass(frozen=True)
+class KeyPolicy:
+    """How team keys are made. Spectator and admin are always strong random secrets."""
+
+    mode: KeyMode = "workshop"
+    prefix: str = DEFAULT_KEY_PREFIX
 
 
-def key_prefix() -> str:
-    """`ARENA_KEY_PREFIX` for workshop team keys (default `ccworkshop`)."""
-    raw = os.environ.get("ARENA_KEY_PREFIX", DEFAULT_KEY_PREFIX).strip().lower() or DEFAULT_KEY_PREFIX
-    if not _PREFIX_OK.match(raw):
+def key_policy_from_env(environ: Mapping[str, str] = os.environ) -> KeyPolicy:
+    """`ARENA_KEY_MODE` (`workshop`, the Dec 18 default, or `random`) and `ARENA_KEY_PREFIX`."""
+    mode = environ.get("ARENA_KEY_MODE", "workshop").strip().lower() or "workshop"
+    if mode not in KEY_MODES:
+        raise ValueError(f"ARENA_KEY_MODE must be one of {', '.join(KEY_MODES)} (got {mode!r})")
+    prefix = environ.get("ARENA_KEY_PREFIX", DEFAULT_KEY_PREFIX).strip().lower() or DEFAULT_KEY_PREFIX
+    if not _VALID_PREFIX.match(prefix):
         raise ValueError("ARENA_KEY_PREFIX must be 3-32 lowercase letters/digits, starting with a letter")
-    return raw
+    return KeyPolicy(mode=mode, prefix=prefix)  # type: ignore[arg-type]
 
 
 def workshop_key(slug: str, prefix: str = DEFAULT_KEY_PREFIX) -> str:
@@ -99,131 +103,135 @@ def workshop_key(slug: str, prefix: str = DEFAULT_KEY_PREFIX) -> str:
     return f"{prefix}_{slug}"
 
 
-def looks_like_workshop_key(key: str, prefix: str = DEFAULT_KEY_PREFIX) -> bool:
-    low = (key or "").lower()
-    return any(low.startswith(p + "_") for p in {prefix, DEFAULT_KEY_PREFIX})
+def follows_workshop_pattern(key: str, prefix: str = DEFAULT_KEY_PREFIX) -> bool:
+    lowered = (key or "").lower()
+    return any(lowered.startswith(known_prefix + "_") for known_prefix in {prefix, DEFAULT_KEY_PREFIX})
 
 
 def mint_secret() -> str:
-    return secrets.token_urlsafe(KEY_BYTES)
+    return secrets.token_urlsafe(SECRET_BYTES)
 
 
-def secret_ok(key: str) -> bool:
+def is_strong_secret(key: str) -> bool:
     """A strong random secret: long, not demo-*, not a slug, not the workshop pattern."""
-    if not key or len(key) < MIN_KEY_LEN:
+    if not key or len(key) < MIN_SECRET_CHARS:
         return False
     if key.lower().startswith("demo-"):
         return False
-    if key.lower() in {d.slug for d in TEAM_DEFS} | {"spectator", "admin"}:
+    if key.lower() in {team_def.slug for team_def in TEAM_DEFS} | {"spectator", "admin"}:
         return False
-    if looks_like_workshop_key(key):
+    if follows_workshop_pattern(key):
         return False
     return True
 
 
-def privileged_ok(key: str, prefix: str = DEFAULT_KEY_PREFIX) -> bool:
+def is_valid_privileged_key(key: str, prefix: str = DEFAULT_KEY_PREFIX) -> bool:
     """Spectator/admin keys stay random and strong in every mode."""
-    return secret_ok(key) and not looks_like_workshop_key(key, prefix)
+    return is_strong_secret(key) and not follows_workshop_pattern(key, prefix)
 
 
-def team_key_ok(key: str, slug: str, mode: KeyMode, prefix: str = DEFAULT_KEY_PREFIX) -> bool:
-    if mode == "workshop":
-        return key == workshop_key(slug, prefix)
-    return secret_ok(key)
+def is_valid_team_key(key: str, slug: str, policy: KeyPolicy) -> bool:
+    if policy.mode == "workshop":
+        return key == workshop_key(slug, policy.prefix)
+    return is_strong_secret(key)
 
 
-def _team_key(slug: str, mode: KeyMode, prefix: str) -> str:
-    return workshop_key(slug, prefix) if mode == "workshop" else mint_secret()
+def _new_team_key(slug: str, policy: KeyPolicy) -> str:
+    return workshop_key(slug, policy.prefix) if policy.mode == "workshop" else mint_secret()
 
 
-def _privileged_secret(prefix: str) -> str:
+def _new_privileged_key(prefix: str) -> str:
     while True:
         key = mint_secret()
-        if privileged_ok(key, prefix):
+        if is_valid_privileged_key(key, prefix):
             return key
 
 
-def build_records(teams: dict[str, str], spectator: str, admin: str) -> dict[str, KeyRecord]:
-    records: list[KeyRecord] = [
-        KeyRecord(teams[td.slug], "team", td.slug, td.name, td.color, td.civ, td.player) for td in TEAM_DEFS
+def build_key_records(team_keys: Mapping[str, str], spectator_key: str, admin_key: str) -> dict[str, KeyRecord]:
+    key_records: list[KeyRecord] = [
+        KeyRecord(team_keys[team_def.slug], "team", team_def.slug, team_def.name, team_def.color, team_def.civ, team_def.player)
+        for team_def in TEAM_DEFS
     ]
-    records.append(KeyRecord(spectator, "spectator", "spectator", "Spectator", "#F5F5F5"))
-    records.append(KeyRecord(admin, "admin", "admin", "Admin", "#D9561F"))
-    out = {r.key: r for r in records}
-    if len(out) != len(records):
+    key_records.append(KeyRecord(spectator_key, "spectator", "spectator", "Spectator", "#F5F5F5"))
+    key_records.append(KeyRecord(admin_key, "admin", "admin", "Admin", "#D9561F"))
+    records_by_key = {key_record.key: key_record for key_record in key_records}
+    if len(records_by_key) != len(key_records):
         raise ValueError("duplicate key in roster")
-    return out
+    return records_by_key
 
 
-def mint_keys(mode: KeyMode | None = None, prefix: str | None = None) -> dict[str, KeyRecord]:
-    mode = mode or key_mode()
-    prefix = prefix or key_prefix()
-    teams = {td.slug: _team_key(td.slug, mode, prefix) for td in TEAM_DEFS}
-    return build_records(teams, _privileged_secret(prefix), _privileged_secret(prefix))
+def mint_keys(policy: KeyPolicy | None = None) -> dict[str, KeyRecord]:
+    policy = policy or key_policy_from_env()
+    team_keys = {team_def.slug: _new_team_key(team_def.slug, policy) for team_def in TEAM_DEFS}
+    return build_key_records(team_keys, _new_privileged_key(policy.prefix), _new_privileged_key(policy.prefix))
 
 
-def reconcile_keys(data: dict, mode: KeyMode, prefix: str) -> tuple[dict[str, KeyRecord], bool]:
-    """Keep every valid key from the file; replace the rest. Returns (records, changed).
+def reconcile_keys(stored: Mapping[str, Any], policy: KeyPolicy) -> tuple[dict[str, KeyRecord], bool]:
+    """Keep every valid key from the file; replace the rest. Returns (records, is_changed).
 
     Workshop mode always derives team keys from the prefix. Random mode re-mints any
     team key that is weak or follows the workshop pattern. Spectator/admin are kept only
     if they are strong random secrets that never follow the pattern.
     """
-    stored_teams = data.get("teams") if isinstance(data.get("teams"), dict) else {}
-    changed = data.get("mode") != mode or (mode == "workshop" and data.get("prefix") != prefix)
-    teams: dict[str, str] = {}
-    for td in TEAM_DEFS:
-        old = str(stored_teams.get(td.slug) or "")
-        if team_key_ok(old, td.slug, mode, prefix):
-            teams[td.slug] = old
+    stored_teams = stored.get("teams") if isinstance(stored.get("teams"), dict) else {}
+    is_changed = stored.get("mode") != policy.mode or (policy.mode == "workshop" and stored.get("prefix") != policy.prefix)
+    team_keys: dict[str, str] = {}
+    for team_def in TEAM_DEFS:
+        stored_key = str(stored_teams.get(team_def.slug) or "")
+        if is_valid_team_key(stored_key, team_def.slug, policy):
+            team_keys[team_def.slug] = stored_key
         else:
-            teams[td.slug] = _team_key(td.slug, mode, prefix)
-            changed = True
-    privileged: dict[str, str] = {}
+            team_keys[team_def.slug] = _new_team_key(team_def.slug, policy)
+            is_changed = True
+    privileged_keys: dict[str, str] = {}
     for role in ("spectator", "admin"):
-        old = str(data.get(role) or "")
-        if privileged_ok(old, prefix):
-            privileged[role] = old
+        stored_key = str(stored.get(role) or "")
+        if is_valid_privileged_key(stored_key, policy.prefix):
+            privileged_keys[role] = stored_key
         else:
-            privileged[role] = _privileged_secret(prefix)
-            changed = True
-    return build_records(teams, privileged["spectator"], privileged["admin"]), changed
+            privileged_keys[role] = _new_privileged_key(policy.prefix)
+            is_changed = True
+    key_records = build_key_records(team_keys, privileged_keys["spectator"], privileged_keys["admin"])
+    return key_records, is_changed
 
 
-def dump_keys(keys: dict[str, KeyRecord], mode: KeyMode | None = None, prefix: str | None = None) -> dict:
-    teams = {r.slug: r.key for r in keys.values() if r.role == "team"}
-    spec = next(r.key for r in keys.values() if r.role == "spectator")
-    admin = next(r.key for r in keys.values() if r.role == "admin")
-    out: dict = {"mode": mode or key_mode(), "teams": teams, "spectator": spec, "admin": admin}
-    if out["mode"] == "workshop":
-        out["prefix"] = prefix or key_prefix()
-    return out
+def keys_file_payload(keys: Mapping[str, KeyRecord], policy: KeyPolicy | None = None) -> dict[str, Any]:
+    """The JSON written to the keys file (the runner and tools/qr_cards.py read it)."""
+    policy = policy or key_policy_from_env()
+    team_keys = {key_record.slug: key_record.key for key_record in keys.values() if key_record.role == "team"}
+    spectator_key = next(key_record.key for key_record in keys.values() if key_record.role == "spectator")
+    admin_key = next(key_record.key for key_record in keys.values() if key_record.role == "admin")
+    payload: dict[str, Any] = {"mode": policy.mode, "teams": team_keys, "spectator": spectator_key, "admin": admin_key}
+    if policy.mode == "workshop":
+        payload["prefix"] = policy.prefix
+    return payload
 
 
 def _write_private(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as fh:
-        fh.write(text)
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    temporary_path = path.with_name(path.name + ".tmp")
+    descriptor = os.open(temporary_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w") as handle:
+        handle.write(text)
+    os.chmod(temporary_path, 0o600)
+    os.replace(temporary_path, path)
 
 
-def load_or_mint_keys(path: Path | None, mode: KeyMode | None = None, prefix: str | None = None) -> dict[str, KeyRecord]:
+def _read_keys_file(path: Path) -> dict[str, Any]:
+    try:
+        loaded = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError, TypeError):
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def load_or_mint_keys(path: Path | None, policy: KeyPolicy | None = None) -> dict[str, KeyRecord]:
     """Load secrets from a gitignored file (mode 600), fill or fix what is missing, persist."""
-    mode = mode or key_mode()
-    prefix = prefix or key_prefix()
-    data: dict = {}
-    if path and path.exists():
-        try:
-            loaded = json.loads(path.read_text())
-            data = loaded if isinstance(loaded, dict) else {}
-        except (OSError, json.JSONDecodeError, TypeError):
-            data = {}
-    keys, changed = reconcile_keys(data, mode, prefix)
-    if path and (changed or not path.exists()):
-        _write_private(path, json.dumps(dump_keys(keys, mode, prefix), indent=2) + "\n")
+    policy = policy or key_policy_from_env()
+    stored = _read_keys_file(path) if path and path.exists() else {}
+    keys, is_changed = reconcile_keys(stored, policy)
+    if path and (is_changed or not path.exists()):
+        _write_private(path, json.dumps(keys_file_payload(keys, policy), indent=2) + "\n")
     return keys
 
 
@@ -257,8 +265,7 @@ class Settings:
     runner_port: int = RUNNER_PORT
     fake_mode: str = FAKE_MODE
     keys: dict[str, KeyRecord] = field(default_factory=mint_keys)
-    key_mode: str = field(default_factory=key_mode)
-    key_prefix: str = field(default_factory=key_prefix)
+    key_policy: KeyPolicy = field(default_factory=key_policy_from_env)
     match_id: str = os.environ.get("ARENA_MATCH", "A")
     league_dir: Path = field(default_factory=default_league_dir)
     submit_policy: SubmitPolicy = DEFAULT_POLICY

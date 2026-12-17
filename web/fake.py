@@ -118,7 +118,7 @@ class FakeMatch:
 
     def _boot_teams(self) -> None:
         n = len(TEAM_DEFS)
-        for i, rec in enumerate(TEAM_DEFS):
+        for i, team_def in enumerate(TEAM_DEFS):
             ang = (i / n) * math.tau - math.pi / 2
             cx = self.size * 0.5 + math.cos(ang) * self.size * 0.32
             cz = self.size * 0.5 + math.sin(ang) * self.size * 0.32
@@ -159,7 +159,7 @@ class FakeMatch:
             ally = TEAM_DEFS[(i + 1) % n].player if i % 4 == 0 else None
             diplomacy = {}
             for other in TEAM_DEFS:
-                if other.player == rec.player:
+                if other.player == team_def.player:
                     continue
                 if ally and other.player == ally:
                     diplomacy[str(other.player)] = "ally"
@@ -169,11 +169,11 @@ class FakeMatch:
                     diplomacy[str(other.player)] = "enemy"
             self.teams.append(
                 {
-                    "player": rec.player,
-                    "team": rec.slug,
-                    "name": rec.name,
-                    "civ": rec.civ,
-                    "color": rec.color,
+                    "player": team_def.player,
+                    "team": team_def.slug,
+                    "name": team_def.name,
+                    "civ": team_def.civ,
+                    "color": team_def.color,
                     "res": {
                         "food": 180 + i * 40,
                         "wood": 420 + i * 25,
@@ -194,7 +194,7 @@ class FakeMatch:
                     "state": "active",
                     "sharedLos": False,
                     "bot": {
-                        "sha": f"{rec.slug[:3]}{self.rng.randrange(16**6):06x}"[:7],
+                        "sha": f"{team_def.slug[:3]}{self.rng.randrange(16**6):06x}"[:7],
                         "status": "live",
                         "loaded_at": self.t - 40 - i,
                         "error": None,

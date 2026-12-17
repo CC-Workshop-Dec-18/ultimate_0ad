@@ -57,3 +57,18 @@ def test_fake_match_teams_see_fewer_nodes_than_spectator(full_snap):
     for player in (1, 2, 3):
         mine = team_state(full_snap, player).map.scenery
         assert 0 < len(mine) < total
+
+
+def test_rival_enemies_for_never_serves_live_values_under_fog():
+    from web.filter import rival_enemies_for
+    from web.fog import LastSeen
+
+    rival = {"player": 2, "units": [{"id": 7, "kind": "spearman", "x": 99.0, "z": 99.0, "hp": 5}]}
+    memory = {7: LastSeen(7, 2, "spearman", 10.0, 20.0, 50.0, ("infantry",), 3.0)}
+    visible = rival_enemies_for(rival, {"7": "visible"}, memory, 9.0)
+    assert (visible[0].x, visible[0].fogged, visible[0].last_seen_t) == (99.0, False, 9.0)
+    fogged = rival_enemies_for(rival, {"7": "fogged"}, memory, 9.0)
+    assert (fogged[0].x, fogged[0].fogged, fogged[0].last_seen_t) == (10.0, True, 3.0)
+    assert rival_enemies_for(rival, {"7": "fogged"}, {}, 9.0) == []
+    died_unseen = rival_enemies_for({"player": 2, "units": []}, {}, memory, 9.0)
+    assert died_unseen[0].x == 10.0 and died_unseen[0].fogged
