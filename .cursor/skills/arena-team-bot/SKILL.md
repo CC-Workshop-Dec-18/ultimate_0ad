@@ -22,7 +22,7 @@ Matches run **`conquest_units`**: eliminate every enemy’s **military units** a
 - Strategy state: pure functions + `view.memory` (or frozen dataclass serialized to memory).
 - ≤ 50 orders per tick; allowed command types per SPEC §4.3.
 - Strategy should pursue **conquest_units** (destroy enemy army + civic centres).
-- Ship it by zip upload (`factions/README.md`): `curl -H "X-Team-Key: $TEAM_KEY" -F bot=@bot.zip $ARENA_URL/api/submit`.
+- Ship it from your team's prompt on the team page `/team/<slug>` (details coming; `factions/README.md`). No team keys.
 
 ## Choosing resource nodes
 
@@ -31,16 +31,14 @@ Matches run **`conquest_units`**: eliminate every enemy’s **military units** a
 - `arena.orders.gather(workers, node_or_id)`; unexplored, unknown, or depleted ids are rejected (that order only) onto your rejects feed. Re-pick when your target leaves `view.nodes()`.
 - Full example: [AGENTS.md](../../AGENTS.md) § Choosing which tree, berry bush, or mine to gather.
 
-## HTTP agent checklist
+## Watching (read-only, no key)
 
 ```text
-header on every call: X-Team-Key: {TEAM_KEY}   (?key={TEAM_KEY} still works)
-GET  {BASE}/api/state
-POST {BASE}/api/orders  body: {"orders":[...], "note":"..."}
-GET  {BASE}/api/errors?since={last_id}
+GET  {BASE}/api/state?team={slug}
+GET  {BASE}/api/errors?team={slug}&since={last_id}
 ```
 
-On HTTP 400 or silent failures, **poll errors** — do not guess.
+Bots play only by upload: `POST /api/orders` answers 410. On silent failures, **poll errors** — do not guess.
 
 ## Gotchas (do not reintroduce)
 
@@ -49,7 +47,6 @@ On HTTP 400 or silent failures, **poll errors** — do not guess.
 | R28 Gaul wrong templates (`support_civilian`, etc.) | Use `arena/catalog.json` |
 | `GetPlayerByID` for missing player | Only ids in match / `view.diplomacy` |
 | Assuming full enemy positions | Fog — `view.enemies()` only |
-| Leaked team key | Env var only, never git |
 
 ## CI
 
