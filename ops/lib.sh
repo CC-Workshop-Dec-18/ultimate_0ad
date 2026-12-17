@@ -113,7 +113,7 @@ arena_warn_git_ssh() {
   if [[ "$url" == git@* || "$url" == ssh://* ]]; then
     echo "arena: origin is SSH ($url)." >&2
     echo "arena: room network is git-over-HTTPS only. Switch with:" >&2
-    echo "  git -C $root remote set-url origin https://github.com/mjveilleux/ultimate_0ad.git" >&2
+    echo "  git -C $root remote set-url origin https://github.com/CC-Workshop-Dec-18/ultimate_0ad.git" >&2
   fi
 }
 
