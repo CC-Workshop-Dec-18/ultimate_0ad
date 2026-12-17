@@ -21,10 +21,7 @@
     return path.replace(/^\/api\/rounds\/(\d+)$/, "/api/public/rounds/$1");
   }
 
-  // The key box (used only if a key is refused) starts filled with the key from the URL or this tab.
-
   async function get(path) {
-    if (!key && /\/bots$/.test(path)) return { status: 403, body: {} };
     const r = await fetch(key ? path : publicPath(path), { headers: key ? { "X-Team-Key": key } : {}, cache: "no-store" });
     const d = await r.json().catch(() => ({}));
     return { status: r.status, body: d };
