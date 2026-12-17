@@ -14,6 +14,13 @@
     ).join("");
   }
 
+  // The runner shows the team-of-people name; the nation it plays is secondary detail.
+  function nationLabel(r, t) {
+    const nation = String(t.slug || t.team || "");
+    if (!nation || String(r.name || "").toLowerCase() === nation.toLowerCase()) return "";
+    return ` <span class="secondary">${esc(nation.charAt(0).toUpperCase() + nation.slice(1))}</span>`;
+  }
+
   function standings(s) {
     const byP = {};
     (s.teams || []).forEach((t) => { byP[t.player] = t; });
@@ -25,7 +32,7 @@
         <div class="st-top">
           <span class="rank">${r.rank}</span>
           <span class="sw" style="background:${r.color}"></span>
-          <b>${esc(r.name)}</b>
+          <b>${esc(r.name)}</b>${nationLabel(r, t)}
           <small>${esc(r.phase || "")}${st ? " · " + st : ""}</small>
           <span class="pct">${Math.round(r.percentMapControlled)}% map</span>
         </div>

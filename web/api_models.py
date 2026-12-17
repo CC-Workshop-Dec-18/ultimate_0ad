@@ -16,6 +16,7 @@ from web.models import Building, FeedItem, Me, ScoreboardRow, Unit, VisibleEnemy
 
 # ---- tags -------------------------------------------------------------------
 
+TEAMS = "Teams"
 TEAM_VIEW = "Team view"
 BOT_UPLOAD = "Bot upload"
 ORDERS = "Orders"
@@ -23,17 +24,25 @@ DATA_SQL = "Data & SQL"
 HISTORY = "History"
 PUBLIC = "Public"
 
-PUBLIC_TAGS: tuple[str, ...] = (TEAM_VIEW, BOT_UPLOAD, ORDERS, DATA_SQL, HISTORY, PUBLIC)
+PUBLIC_TAGS: tuple[str, ...] = (TEAMS, TEAM_VIEW, BOT_UPLOAD, ORDERS, DATA_SQL, HISTORY, PUBLIC)
 
 TAG_DESCRIPTIONS: dict[str, str] = {
+    TEAMS: (
+        "Teams of **people**. A group joins once on `/join` with a team name and its members; the game "
+        "assigns it a free nation (Rome, Carthage, ...) and shows its key `ccworkshop_<nation>`. Stats count "
+        "per team (stable `team_id`), whatever nation it plays. Your team key reads your team, edits your "
+        "member list and lists your practice-lane games (`GET /api/scrimmages`)."
+    ),
     TEAM_VIEW: (
         "What your team can see **right now** in the live match: your units and buildings, "
         "enemies you can see (fog applied on the server), your feed and your rejected orders. "
         "You only ever get your own team's view."
     ),
     BOT_UPLOAD: (
-        "Upload `general.py` (or a .zip) and check which version is live. While a round is "
-        "running, bots are pinned and uploads answer **423**; they reopen with the next round."
+        "Upload `general.py` (or a .zip) and check which version is live. Uploads are always "
+        "accepted: during a live round your bot is stored as your newest version and plays from the "
+        "**next** round (`queued_for_round`). Meanwhile the fast practice lane (scrimmages) plays your "
+        "newest upload within minutes: see `GET /api/scrimmages`."
     ),
     ORDERS: (
         "Optional HTTP sidecar: send orders yourself instead of (or as well as) your uploaded bot. "
@@ -93,7 +102,6 @@ _ERRORS: dict[int, tuple[str, type[BaseModel], dict[str, Any]]] = {
     409: ("Conflict with the match state (your team is not in this match).", ErrorResponse, {"error": "team gaul is not in the current match"}),
     413: ("Request body too large.", ErrorResponse, {"error": "request body too large (cap 65536 bytes)"}),
     422: ("The upload was stored but did not pass the checks.", RejectedUpload, {"id": "u7", "hash": "3f2a…", "status": "rejected", "errors": ["general.py: no act(view) function"]}),
-    423: ("A round is live: bots are pinned and uploads are closed.", RejectedUpload, {"id": None, "hash": None, "status": "rejected", "errors": ["round 2 is live and bots are pinned; uploads reopen when the admin opens the next round"]}),
     429: ("Too many requests for this key. Wait `Retry-After` seconds.", RateLimitedResponse, {"error": "rate limit: try again in 2s", "retry_after": 2}),
     503: ("Not ready yet (no match running, or no data until a game ends).", ErrorResponse, {"error": "no snapshot yet"}),
 }
@@ -179,6 +187,131 @@ class WhoAmI(BaseModel):
     name: str = Field(description="Display name.")
 
 
+# ---- teams of people -----------------------------------------------------------------
+
+
+class PublicTeam(BaseModel):
+    id: int = Field(description="Stable team id: stats follow it.")
+    name: str = Field(description="Team name chosen on /join (unique, case-insensitive).")
+    members: list[str] = Field(description="First names or handles.")
+    slot: str | None = Field(description="Nation slot it plays now (`carthage`); null once freed.")
+    nation: str | None = Field(description="Nation display name (`Carthage`).")
+    civ: str | None = Field(description="0 A.D. civ code of that nation (`cart`).")
+    color: str | None = Field(description="Nation colour on the map.")
+    created_at: str = Field(description="When the team joined.", json_schema_extra={"unit": "ISO 8601 UTC"})
+    removed: bool = Field(description="True if the organiser removed the team.")
+
+
+class JoinRequest(BaseModel):
+    name: str = Field(description="Team name, 2-32 characters: letters, digits, spaces and . , ' ! & + -")
+    members: list[str] | str = Field(description="1-8 first names or handles (24 characters each), as a list or one comma-separated string. No emails.")
+
+
+class JoinResult(BaseModel):
+    ok: bool = Field(description="True: you joined.")
+    team: PublicTeam = Field(description="Your team.")
+    nation: str = Field(description="The nation the game assigned you (`Carthage`).")
+    key: str = Field(description="Your team key (`ccworkshop_carthage`). Keep it in your team; it is shown only now and on your team page.")
+    team_page: str = Field(description="Path of your team page (`/t/<key>`).")
+    team_url: str = Field(description="Full URL of your team page.")
+    prompt: str = Field(description="Copy-paste prompt for Claude Code, with your key filled in.")
+
+
+class JoinRefusal(BaseModel):
+    ok: bool = Field(description="Always false.")
+    code: Literal["invalid", "name_taken", "arena_full", "rate_limited"] = Field(description="Why.")
+    error: str = Field(description="The first problem, in plain words.")
+    problems: list[str] = Field(default_factory=list, description="Every problem (invalid name or members).")
+    teams: list[PublicTeam] | None = Field(None, description="When the arena is full: the teams you could join instead.")
+
+
+class JoinStatus(BaseModel):
+    slots_total: int = Field(description="Nations in the arena (8).")
+    slots_free: int = Field(description="Nations still free.")
+    is_full: bool = Field(description="True when every nation is taken.")
+    teams: list[PublicTeam] = Field(description="Teams that joined, with members and nation.")
+
+
+class TeamRecordRow(BaseModel):
+    workshop_team_id: int = Field(description="Team id.")
+    name: str = Field(description="Team name.")
+    members: list[str] = Field(description="Members.")
+    kind: str = Field(description="`live` (main game) or `scrimmage` (practice lane).")
+    games: int = Field(description="Games counted.")
+    wins: int = Field(description="Games won.")
+    losses: int = Field(description="Games not won.")
+    average_score: float = Field(description="Mean share of rivals outlasted.", json_schema_extra={"unit": "fraction 0..1"})
+    average_placement: float = Field(description="Mean finishing place.")
+    best_placement: int = Field(description="Best finishing place.")
+    nations: list[str] = Field(description="Nations played.")
+    last_played_at: str | None = Field(description="When the latest counted game ended.")
+
+
+class VersionRecordRow(BaseModel):
+    workshop_team_id: int = Field(description="Team id.")
+    name: str = Field(description="Team name.")
+    kind: str = Field(description="`live` or `scrimmage`.")
+    version_no: int = Field(description="Bot version: 1, 2, ... by first appearance; 0 = house starter bot.")
+    games: int = Field(description="Games counted.")
+    wins: int = Field(description="Games won.")
+    losses: int = Field(description="Games not won.")
+    average_score: float = Field(description="Mean share of rivals outlasted.", json_schema_extra={"unit": "fraction 0..1"})
+    first_played_at: str | None = Field(description="First counted game end.")
+    last_played_at: str | None = Field(description="Latest counted game end.")
+
+
+class OwnTeamResponse(BaseModel):
+    slot: str = Field(description="The nation slot your key plays (`carthage`).")
+    nation: str = Field(description="Nation display name.")
+    civ: str = Field(description="0 A.D. civ code.")
+    color: str = Field(description="Nation colour.")
+    team: PublicTeam | None = Field(description="The team of people holding this key; null if nobody joined as this nation yet.")
+    join_url: str = Field(description="Where a group joins (`/join`).")
+    records: list[TeamRecordRow] = Field(description="Your record, main game and practice lane separately.")
+    versions: list[VersionRecordRow] = Field(description="Your record per bot version and kind.")
+
+
+class MembersRequest(BaseModel):
+    members: list[str] | str = Field(description="The new member list (replaces the old one).")
+
+
+class MembersResult(BaseModel):
+    ok: bool = Field(description="True when saved.")
+    team: PublicTeam = Field(description="Your team after the change.")
+
+
+class ScrimmageError(BaseModel):
+    t: float = Field(description="Game time.", json_schema_extra={"unit": "game seconds"})
+    text: str = Field(description="The reject or bot error.")
+    is_reject: bool = Field(description="True for a rejected order, false for a bot error.")
+
+
+class ScrimmageGameRow(BaseModel):
+    match_id: str = Field(description="Match id (also in `/api/history` and the replays).")
+    ended_at: str | None = Field(description="When it ended.")
+    slot: str = Field(description="Nation you played.")
+    civ: str | None = Field(description="0 A.D. civ code.")
+    version_no: int = Field(description="Your bot version that played (0 = house starter bot).")
+    placement: int = Field(description="Finishing place, 1 = winner.")
+    teams_in_match: int = Field(description="Teams in that game.")
+    result: str = Field(description="`win`, `loss` or `eliminated`.")
+    score: float = Field(description="Share of rivals outlasted.", json_schema_extra={"unit": "fraction 0..1"})
+    eliminated_t: float | None = Field(description="When you were eliminated.", json_schema_extra={"unit": "game seconds"})
+    duration_s: float | None = Field(description="Game length.", json_schema_extra={"unit": "game seconds"})
+    ended_by: str | None = Field(description="`win` or `cap` (time limit).")
+    reject_count: int = Field(description="Your rejected orders in that game.")
+    error_count: int = Field(description="Your other bot errors in that game.")
+    errors: list[ScrimmageError] = Field(description="Your first 20 rejects and errors, oldest first.")
+
+
+class ScrimmagesResponse(BaseModel):
+    slot: str = Field(description="Your nation slot.")
+    team_id: int | None = Field(description="Your team id (null if nobody joined as this nation).")
+    team_name: str | None = Field(description="Your team name.")
+    record: TeamRecordRow | None = Field(description="Your practice-lane record so far.")
+    scrimmages: list[ScrimmageGameRow] = Field(description="Your latest practice games, newest first.")
+
+
 # ---- bot upload -----------------------------------------------------------------
 
 
@@ -188,6 +321,8 @@ class UploadResult(BaseModel):
     status: Literal["accepted", "rejected"] = Field(description="`accepted`: it passed the checks and is your newest bot.")
     errors: list[str] = Field(description="Why it was rejected (empty when accepted).")
     files: list[str] = Field(description="Files stored for this upload.")
+    queued_for_round: int | None = Field(None, description="The main-game round this bot will first play in (the next round while one is live).")
+    note: str | None = Field(None, description="Plain words for humans, e.g. `queued for round 3`.")
 
 
 class SubmissionRow(BaseModel):
@@ -225,8 +360,9 @@ class BotHistoryRow(BaseModel):
 
 class BotResponse(BaseModel):
     team: str = Field(description="Your team slug.")
-    uploads_open: bool = Field(description="False while a round is live (bots pinned).")
+    uploads_open: bool = Field(description="Always true: uploads during a live round are queued for the next round.")
     round: int = Field(description="Current round number.")
+    queued_for_round: int | None = Field(None, description="The round your newest accepted upload will first play in.")
     current: BotVersion | None = Field(description="Your live bot: the newest accepted upload. Null before your first accepted upload.")
     history: list[BotHistoryRow] = Field(description="Recent uploads, newest first.")
 

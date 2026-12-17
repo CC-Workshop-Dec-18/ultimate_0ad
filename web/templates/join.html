@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Arena — join</title>
+  <link rel="icon" href="/favicon.ico" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/arena.css?v=ui37">
+  <link rel="stylesheet" href="/static/css/teams.css?v=t1">
+</head>
+<body>
+  <main class="join">
+    <section class="card join-form" id="join-step">
+      <h1>Join the Arena</h1>
+      <p class="lede">Make your team: pick a name and list who is in it. The game then assigns you a nation and gives you your key.</p>
+      <form id="join-form" autocomplete="off">
+        <label for="join-name">Team name</label>
+        <input id="join-name" name="name" maxlength="32" required placeholder="e.g. Red Wolves" spellcheck="false">
+        <label for="join-members">Members <span class="k">(first names or handles, one per line or separated by commas; no emails)</span></label>
+        <textarea id="join-members" name="members" rows="4" required placeholder="Ana&#10;Bo&#10;@chen"></textarea>
+        <div class="btnrow"><button type="submit" class="acc big-button" id="join-send">Create our team</button></div>
+        <div class="join-error" id="join-error" role="alert" hidden></div>
+      </form>
+      <p class="k" id="join-room"></p>
+    </section>
+
+    <section class="card reveal" id="reveal" hidden>
+      <p class="reveal-kicker">The game has spoken</p>
+      <h1 class="reveal-nation" id="reveal-nation">You are …</h1>
+      <p class="reveal-team" id="reveal-team"></p>
+      <div class="reveal-key">
+        <div class="k">Your team key: save it now, it is not shown here again</div>
+        <code id="reveal-key"></code>
+        <button type="button" data-copy="reveal-key">Copy key</button>
+      </div>
+      <p><a class="btn acc" id="reveal-page" href="#">Open our team page →</a></p>
+      <h2>Tell Claude Code</h2>
+      <p class="k">Copy this into Claude Code. It reads the rules, writes your <code>general.py</code> and uploads it.</p>
+      <pre class="prompt" id="reveal-prompt"></pre>
+      <div class="btnrow"><button type="button" data-copy="reveal-prompt">Copy prompt</button></div>
+    </section>
+
+    <section class="card" id="full" hidden>
+      <h1>The arena is full</h1>
+      <p>Every nation has a team. Join one of these teams instead: find them in the room.</p>
+      <ul class="team-list" id="full-teams"></ul>
+    </section>
+
+    <section class="card" id="joined">
+      <h2>Teams so far</h2>
+      <ul class="team-list" id="joined-teams"><li class="k">no teams yet</li></ul>
+    </section>
+  </main>
+  <script src="/static/js/join.js?v=j1"></script>
+</body>
+</html>

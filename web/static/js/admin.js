@@ -109,6 +109,7 @@
     if (document.activeElement !== $("cfg-auto")) $("cfg-auto").checked = round.auto_start;
     if (round.error && $("errbar").hidden) showError(round.error);
     const r = round.runner || {};
+    paintScrimmage(r.scrimmage, round.stub);
     const el = $("rn-status");
     if (round.stub) { el.className = "rn-status bad"; el.textContent = "STUB MODE: no runner admin configured (ARENA_RUNNER_ADMIN). Buttons do not reach the game."; }
     else if (r.ok === false) { el.className = "rn-status bad"; el.textContent = "runner unreachable: " + (r.error || ""); }
@@ -121,6 +122,21 @@
     setHtml($("rd-log"), (round.actions || []).map((a) =>
       `<li class="${a.ok ? "" : "bad"}"><time>${new Date(a.at).toLocaleTimeString()}</time>${esc(a.text)}</li>`).join(""));
   }
+
+  function paintScrimmage(lane, stub) {
+    const box = $("sc-status");
+    if (!box) return;
+    if (stub) { box.className = "rn-status bad"; box.textContent = "STUB MODE: no runner admin configured."; return; }
+    if (!lane) { box.className = "rn-status"; box.textContent = "practice lane: the runner does not report it (off or older runner)"; return; }
+    const last = lane.last ? ` · last ${lane.last.match || lane.last.id || ""}${lane.last.winner ? " won by " + lane.last.winner : ""}` : "";
+    box.className = "rn-status" + (lane.enabled && !lane.paused ? "" : " bad");
+    box.textContent = `practice lane ${lane.enabled ? (lane.paused ? "PAUSED" : "running") : "OFF"} · ${lane.played || 0} played` +
+      (lane.match ? ` · now ${lane.match}` : "") + last;
+  }
+
+  document.querySelectorAll("[data-scrim]").forEach((btn) => {
+    btn.addEventListener("click", () => run("practice lane " + btn.getAttribute("data-scrim"), "/api/admin/scrimmage/" + btn.getAttribute("data-scrim")));
+  });
 
   async function refreshRound() {
     try {
@@ -181,6 +197,11 @@
   function qrs(s) {
     const origin = location.origin;
     const cards = [{
+      label: "Join (the door)",
+      href: origin + "/join",
+      sub: "/join",
+      note: "public · one QR at the door: groups make their team here"
+    }, {
       label: "Spectator",
       href: origin + "/spectator/" + s.spectator_key,
       sub: "/spectator/" + s.spectator_key,
@@ -188,7 +209,7 @@
     }];
     (s.teams || []).forEach((t) => {
       cards.push({
-        label: t.name,
+        label: t.name + (t.slug && t.name !== t.slug ? " · " + t.slug : ""),
         href: origin + "/t/" + t.key,
         sub: "/t/" + t.key,
         note: "private URL = password · do not share"

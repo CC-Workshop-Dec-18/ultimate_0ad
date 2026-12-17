@@ -1,4 +1,8 @@
-"""Admin-only routes: match control, round panel, member stubs, QR cards."""
+"""Admin-only routes: match control, round panel, scrimmage lane pause/resume, member stubs, QR cards.
+
+Team-of-people admin actions (show key, rename, free, remove, empty-slot setting) are in
+`web.routes_teams`.
+"""
 
 from __future__ import annotations
 
@@ -22,6 +26,7 @@ from web.store import ControlBus
 MAX_MEMBER_TEXT_CHARS = 64
 MAX_PLAYER_ID = 8
 SEAT_ACTIONS = ("bench", "restore", "starter")
+SCRIMMAGE_ACTIONS = ("pause", "resume")
 
 ActionKind = Literal["control", "speed", "bench", "restore", "starter", "invalid"]
 
@@ -92,6 +97,12 @@ def apply_stub_action(control: ControlBus, parsed: AdminAction) -> None:
         control.paused, control.status = True, "ended"
     elif parsed.speed_x is not None:
         control.speed = parsed.speed_x
+
+
+def scrimmage_status(runner_status: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The fast practice lane's status from the runner's GET /status, or None if it does not report one."""
+    lane = (runner_status or {}).get("scrimmage")
+    return dict(lane) if isinstance(lane, Mapping) else None
 
 
 def seat_action_text(parsed: AdminAction) -> str:
@@ -216,5 +227,26 @@ def admin_router(context: AppContext) -> APIRouter:
         if not reply.ok:
             return runner_failure("config", reply)
         return {"ok": True, "action": "config", "text": director.actions[0]["text"]}
+
+    @router.post("/api/admin/scrimmage/{action}")
+    async def admin_scrimmage(action: str, key: str = Depends(request_key)):
+        """Pause or resume the fast practice lane on the runner (it must never slow the main game)."""
+        await require_admin(key)
+        if action not in SCRIMMAGE_ACTIONS:
+            raise HTTPException(404, "action must be pause or resume")
+        reply = await asyncio.to_thread(director.client.call, "POST", f"/scrimmage/{action}", {})
+        if reply.stub:
+            text = f"scrimmage {action} (stub: no runner admin configured)"
+        elif reply.ok:
+            text = f"scrimmage lane {'paused' if action == 'pause' else 'resumed'}"
+        else:
+            text = f"scrimmage {action} failed: {reply.error or 'runner error'}"
+        director.log_action(f"scrimmage-{action}", reply.ok, text)
+        status_code = 200 if reply.ok else 502
+        return JSONResponse(
+            {"ok": reply.ok, "action": action, "stub": reply.stub, "text": text, "error": None if reply.ok else text,
+             "scrimmage": scrimmage_status(reply.payload), "runner": reply.payload},
+            status_code=status_code,
+        )
 
     return router

@@ -1,13 +1,15 @@
 # Arena: rules for your team's bot
 
 You write one Python file, `general.py`, and send it to the Arena server with
-your team key. The server checks it and, if it passes, your bot plays the next
-round. You do not need 0 A.D., GitHub or any install beyond `curl` (or Python).
+your team key. The server checks it and, if it passes, it is your newest bot:
+the fast practice games (scrimmages) play it within minutes, and the main game
+on the projector picks it up at the **next round**. You do not need 0 A.D., GitHub or any install beyond `curl` (or Python).
 
 - Server: `{{ARENA_URL}}`
 - These rules: `{{ARENA_URL}}/bot/AGENTS.md`
 - Starter bot: `{{ARENA_URL}}/bot/starter/general.py`
-- Your team key: the secret on your QR card (the part after `/t/` in your team page URL). Keep it secret. Never paste it into a file you share.
+- Your team: create it once at `{{ARENA_URL}}/join` (team name + members). The game assigns your nation and shows your key.
+- Your team key: shown when you join (the part after `/t/` in your team page URL). Keep it secret. Never paste it into a file you share.
 
 ---
 
@@ -26,8 +28,12 @@ Do NOT write the key into any file; keep it in the TEAM_KEY shell variable.
    only the arena helpers, stdlib and numpy, fast: under 150 ms per tick).
 5. Submit it: curl -sS -H "X-Team-Key: $TEAM_KEY" --data-binary @general.py $ARENA_URL/api/submit
 6. Read the JSON verdict. If "status" is "rejected", fix every line in "errors" and submit again.
-   If HTTP 429, wait the Retry-After seconds. If HTTP 423, the round is live: wait for the next one.
+   If HTTP 429, wait the Retry-After seconds. An accepted upload during a live round is
+   "queued_for_round": it joins the main game at the next round.
 7. Check what is live: curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/bot
+8. A few minutes later, read our practice games and our own rejected orders there:
+   curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/scrimmages
+   Fix what the errors say, improve, and submit again.
 ```
 
 ---
@@ -38,8 +44,12 @@ The objective is **conquest**: a team wins when every enemy has **no military
 units** and **no civic centres** left. Wipe their army, then destroy their
 capitals. The last team standing wins.
 
-Matches are sped up and last about **20 minutes**. Expect a short economy phase
-(gather, train) before the main fights. A good bot:
+Two kinds of games run at once. The **main game** on the projector plays in real
+time (one 8-team match per round); bots are pinned when a round starts, so an
+upload counts from the next round. The **practice lane** plays fast headless
+games back to back with every team's newest upload; read them with
+`GET /api/scrimmages`. Stats count for your team of people, main game and
+practice separately. Expect a short economy phase (gather, train) before the main fights. A good bot:
 
 - keeps idle workers gathering and keeps training units the whole game;
 - rebuilds (gather + train) if its army is wiped;

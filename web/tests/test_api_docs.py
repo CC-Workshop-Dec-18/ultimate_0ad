@@ -70,8 +70,13 @@ def test_keyed_routes_document_403_and_429_and_send_the_key(spec):
 
 def test_upload_documents_its_refusals_with_examples(spec):
     responses = spec["paths"]["/api/submit"]["post"]["responses"]
-    for status in ("403", "422", "423", "429"):
+    for status in ("403", "422", "429"):
         assert responses[status]["content"]["application/json"]["example"], status
+    assert "423" not in responses  # uploads during a live round are queued, not refused
+    accepted = responses["200"]["content"]["application/json"]["example"]
+    assert accepted["queued_for_round"] == 3 and "queued for round" in accepted["note"]
+    upload_fields = spec["components"]["schemas"]["UploadResult"]["properties"]
+    assert {"queued_for_round", "note"} <= set(upload_fields)
     assert "Retry-After" in responses["429"]["headers"]
     assert "multipart/form-data" in spec["paths"]["/api/submit"]["post"]["requestBody"]["content"]
 

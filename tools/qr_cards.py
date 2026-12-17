@@ -1,7 +1,11 @@
-"""Printable QR key cards for the workshop: one per team, plus admin and spectator.
+"""Printable QR cards for the workshop: one JOIN card for the door, plus admin and spectator.
 
     python3 tools/qr_cards.py [--keys web/.local-keys.json] [--base https://arena.gameplan-science.com]
-                              [--out ~/.cache/arena-ops/cards.html]
+                              [--out ~/.cache/arena-ops/cards.html] [--per-slot]
+
+Teams of people make their own team on `/join` (name + members); the game assigns the nation and
+shows the key there, so one public JOIN card replaces the 8 team cards. `--per-slot` adds the old
+per-nation team cards (key `ccworkshop_<slug>` + team page QR) after the JOIN card.
 
 Reads the web key file ({"teams": {slug: key}, "spectator": key, "admin": key}; default
 $ARENA_KEYS_FILE, else web/.local-keys.json) and writes one self-contained HTML page (inline SVG
@@ -29,7 +33,7 @@ REPO = Path(__file__).resolve().parent.parent
 
 @dataclass(frozen=True)
 class Card:
-    role: str  # "team" | "spectator" | "admin"
+    role: str  # "join" | "team" | "spectator" | "admin"
     title: str
     color: str
     key: str
@@ -53,7 +57,21 @@ def team_roster() -> dict[str, tuple[str, str]]:
     return {team.slug: (team.name, team.color) for team in TEAM_DEFS}
 
 
+def join_card(base: str) -> Card:
+    """The public card for the door: no key on it, only the /join URL."""
+    return Card("join", "Join the Arena", "#D9561F", "", f"{base.rstrip('/')}/join")
+
+
+def build_join_cards(data: dict, base: str, roster: dict[str, tuple[str, str]], per_slot: bool = False) -> list[Card]:
+    """JOIN card, then (with `per_slot`) one card per nation, then spectator and admin."""
+    cards = build_cards(data, base, roster)
+    team_cards = [card for card in cards if card.role == "team"] if per_slot else []
+    secret_cards = [card for card in cards if card.role != "team"]
+    return [join_card(base), *team_cards, *secret_cards]
+
+
 def build_cards(data: dict, base: str, roster: dict[str, tuple[str, str]]) -> list[Card]:
+    """The old per-slot set: one card per nation key, then spectator and admin."""
     base = base.rstrip("/")
     teams = data.get("teams") or {}
     if not isinstance(teams, dict) or not teams:
@@ -83,6 +101,20 @@ def escape_html(text: str) -> str:
 
 def card_html(card: Card, base: str) -> str:
     host = base.split("://", 1)[-1].rstrip("/")
+    if card.role == "join":
+        return f"""
+  <section class="card join" style="--c:{escape_html(card.color)}">
+    <header><h2>{escape_html(card.title)}</h2><span class="host">{escape_html(host)}</span></header>
+    <div class="body">
+      {qr_svg(card.url)}
+      <div class="key big">{escape_html(host)}/join</div>
+      <ol class="steps">
+        <li><b>Scan</b> the code (one phone per team).</li>
+        <li><b>Make your team:</b> a team name and your first names. The game assigns your nation.</li>
+        <li><b>Save your key</b> and paste the prompt it shows into Claude Code. Watch the projector!</li>
+      </ol>
+    </div>
+  </section>"""
     if card.role == "team":
         steps = f"""
       <ol class="steps">
@@ -159,7 +191,7 @@ def render(cards: list[Card], base: str) -> str:
 <style>{CSS}</style></head>
 <body>
 <p class="note">{len(cards)} cards. Print on US Letter at 100% scale (4 per sheet), cut on the dashed lines.
-The last cards (red, DO NOT SHARE) are for Mason only.</p>
+The JOIN card goes at the door. The last cards (red, DO NOT SHARE) are for Mason only.</p>
 <main class="sheet">{body}
 </main>
 </body></html>
@@ -183,6 +215,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--keys", type=Path, default=default_keys_file())
     parser.add_argument("--base", default=os.environ.get("ARENA_PUBLIC_URL", DEFAULT_BASE))
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--per-slot", action="store_true",
+                        help="also print the old per-nation team cards (key + team page QR) after the JOIN card")
     args = parser.parse_args(argv)
 
     if not args.keys.exists():
@@ -193,10 +227,11 @@ def main(argv: list[str] | None = None) -> int:
     if out.is_relative_to(REPO):
         print(f"qr_cards: refusing to write keys inside the repo ({out}).", file=sys.stderr)
         return 1
-    cards = build_cards(json.loads(args.keys.read_text()), args.base, team_roster())
+    cards = build_join_cards(json.loads(args.keys.read_text()), args.base, team_roster(), per_slot=args.per_slot)
     write_private(out, render(cards, args.base))
     teams = sum(c.role == "team" for c in cards)
-    print(f"qr_cards: wrote {out} ({teams} team cards + {len(cards) - teams} DO NOT SHARE cards)")
+    secrets = sum(c.role in ("spectator", "admin") for c in cards)
+    print(f"qr_cards: wrote {out} (1 JOIN card + {teams} team cards + {secrets} DO NOT SHARE cards)")
     return 0
 
 

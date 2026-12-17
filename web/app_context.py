@@ -1,4 +1,5 @@
-"""What every router shares: settings, the live store, the round director, the bot vault."""
+"""What every router shares: settings, the live store, the round director, the bot vault,
+and the registry of teams of people (`web.team_registry`)."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ from web.config import Settings
 from web.round_director import RoundDirector
 from web.store import Store
 from web.submit_store import SubmitVault
+from web.team_registry import TeamRegistry
 
 WEB_DIR = Path(__file__).resolve().parent
 STATIC = WEB_DIR / "static"
@@ -23,6 +25,7 @@ class AppContext:
     store: Store
     director: RoundDirector
     vault: SubmitVault
+    registry: TeamRegistry | None = None
 
 
 def page(name: str, status_code: int = 200) -> FileResponse:

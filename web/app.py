@@ -1,7 +1,8 @@
 """FastAPI app factory: wires settings, the live store, background tasks and the routers.
 
 Routes live in `routes_pages` (HTML), `routes_team` (live state, errors, orders, /ws),
-`routes_bot` (uploads and participant files), `routes_admin` (match control) and the
+`routes_bot` (uploads and participant files), `routes_admin` (match control),
+`routes_teams` (/join, a team's name, members and scrimmages, admin team actions) and the
 history/data/tournament/replays routers. Each route reads input, calls a pure core
 function and writes the response.
 """
@@ -11,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI
@@ -18,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 
 from web.api_docs import install_api_docs
 from web.app_context import STATIC, AppContext
-from web.config import Settings
+from web.config import TEAM_DEFS, Settings
 from web.data import data_router
 from web.fake import FakePublisher, port_open
 from web.history import history_router
@@ -31,9 +33,11 @@ from web.routes_admin import admin_router
 from web.routes_bot import bot_router
 from web.routes_pages import pages_router
 from web.routes_team import team_router
+from web.routes_teams import teams_router
 from web.security import EdgeGuard, RateLimiter
 from web.store import Store
 from web.submit_store import SubmitVault
+from web.team_registry import Nation, TeamRegistry
 from web.tournament import tournament_router
 
 log = logging.getLogger("arena.web")
@@ -49,12 +53,19 @@ def should_start_fake(fake_mode: str, is_runner_port_busy: bool) -> bool:
     return mode == "auto" and not is_runner_port_busy
 
 
+def roster_nations() -> tuple[Nation, ...]:
+    """The nation slots a team can be assigned, in roster order."""
+    return tuple(Nation(team_def.slug, team_def.name, team_def.civ, team_def.color) for team_def in TEAM_DEFS)
+
+
 def create_app(settings: Settings | None = None, *, ingest: bool = True) -> FastAPI:
     settings = settings or Settings()
     store = Store(settings)
     vault = SubmitVault(settings.league_dir)
     director = RoundDirector(settings, vault, store, RunnerClient(settings.runner_admin))
-    context = AppContext(settings=settings, store=store, director=director, vault=vault)
+    registry = TeamRegistry(Path(settings.history_db), roster_nations())
+    director.registry = registry  # round_director pins joined teams and reads the empty-slot setting
+    context = AppContext(settings=settings, store=store, director=director, vault=vault, registry=registry)
     stop = asyncio.Event()
     tasks: list[asyncio.Task[Any]] = []
 
@@ -125,6 +136,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     app.include_router(pages_router(context))
     app.include_router(team_router(context))
+    app.include_router(teams_router(context))
     app.include_router(admin_router(context))
     app.include_router(bot_router(context))
     install_api_docs(app)

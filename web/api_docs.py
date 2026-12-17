@@ -25,7 +25,7 @@ from pydantic.json_schema import models_json_schema
 from starlette.responses import HTMLResponse
 
 from web import api_models as models
-from web.api_models import BOT_UPLOAD, DATA_SQL, HISTORY, ORDERS, PUBLIC, TEAM_VIEW, documented, error_responses
+from web.api_models import BOT_UPLOAD, DATA_SQL, HISTORY, ORDERS, PUBLIC, TEAM_VIEW, TEAMS, documented, error_responses
 
 DOCS_PATH = "/docs"
 REDOC_PATH = "/redoc"
@@ -99,7 +99,7 @@ HIDDEN_PREFIXES = (
     "/enter",
     "/favicon.ico",
 )
-HIDDEN_EXACT = frozenset({"/"})
+HIDDEN_EXACT = frozenset({"/", "/join", "/join/"})
 
 
 def is_hidden_path(path: str) -> bool:
@@ -152,7 +152,68 @@ STATE_EXAMPLE = {
     "visible_enemies": [{"id": 5120, "owner": 3, "kind": "cavalry", "x": 512.0, "z": 300.0, "fogged": True, "last_seen_t": 298.0}],
 }
 
+JOIN_EXAMPLE = {
+    "ok": True,
+    "team": {"id": 4, "name": "Red Wolves", "members": ["Ana", "Bo", "@chen"], "slot": "carthage", "nation": "Carthage", "civ": "cart", "color": "#7B3FA0", "created_at": "2026-12-18T15:02:11Z", "removed": False},
+    "nation": "Carthage", "key": "ccworkshop_carthage", "team_page": "/t/ccworkshop_carthage",
+    "team_url": "https://arena.gameplan-science.com/t/ccworkshop_carthage",
+    "prompt": "We are playing the Arena bot game. Our team key is ccworkshop_carthage.\n...",
+}
+JOIN_REFUSALS = {
+    400: {"model": models.JoinRefusal, "description": "The name or members are not valid.",
+          "content": {"application/json": {"example": {"ok": False, "code": "invalid", "error": "list at least 1 member", "problems": ["list at least 1 member"]}}}},
+    409: {"model": models.JoinRefusal, "description": "The name is taken (`name_taken`) or every nation is taken (`arena_full`, with the teams you could join).",
+          "content": {"application/json": {"example": {"ok": False, "code": "arena_full", "error": "the arena is full: all nations are taken; join an existing team", "problems": [], "teams": []}}}},
+    429: {"model": models.JoinRefusal, "description": "Too many tries from this address; wait `Retry-After` seconds.",
+          "headers": {"Retry-After": {"description": "Seconds to wait.", "schema": {"type": "integer"}}},
+          "content": {"application/json": {"example": {"ok": False, "code": "rate_limited", "error": "too many tries; wait 5s", "retry_after": 5}}}},
+}
+
 ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
+    # ---- Teams of people
+    ("GET", "/api/join"): RouteDoc(
+        TEAMS, "Who has joined, and is there room?",
+        "No key needed. The teams that joined (name, members, nation) and how many nations are still free. "
+        "Keys are never listed.",
+        models.ok(models.JoinStatus, "Join status.", {"slots_total": 8, "slots_free": 7, "is_full": False, "teams": [JOIN_EXAMPLE["team"]]}),
+        needs_key=False,
+    ),
+    ("POST", "/api/join"): RouteDoc(
+        TEAMS, "Create your team; the game assigns your nation",
+        "No key needed: this is how a group gets its key. Send a team name and the members (first names or "
+        "handles, no emails). The game picks a free nation at random and answers with your **key**, your team page "
+        "and the copy-paste prompt for Claude Code. Save the key: it is not shown on /join again (the organiser "
+        "can show it on the admin page if you lose it).",
+        {**models.ok(models.JoinResult, "You joined.", JOIN_EXAMPLE), **JOIN_REFUSALS},
+        request_body=_json_body(models.JoinRequest, {"name": "Red Wolves", "members": ["Ana", "Bo", "@chen"]}, "Your team."),
+        needs_key=False,
+    ),
+    ("GET", "/api/team"): RouteDoc(
+        TEAMS, "Your team: name, members, nation and record",
+        "The team of people holding your key, with its record in the main game (`kind: live`) and the practice "
+        "lane (`kind: scrimmage`) kept apart, and per bot version.",
+        documented(models.OwnTeamResponse, "Your team.", 403, 429),
+    ),
+    ("PATCH", "/api/team"): RouteDoc(
+        TEAMS, "Change your member list",
+        "Replaces your members (1-8 first names or handles, 24 characters each, no emails). Your team name is "
+        "set at join; ask the organiser to rename it. **404** if nobody joined as your nation yet.",
+        {**models.ok(models.MembersResult, "Saved.", {"ok": True, "team": JOIN_EXAMPLE["team"]}), **error_responses(400, 403, 404, 429)},
+        request_body=_json_body(models.MembersRequest, {"members": ["Ana", "Bo", "@chen", "Dee"]}, "The new member list."),
+    ),
+    ("PUT", "/api/team"): RouteDoc(
+        TEAMS, "Change your member list (PUT)",
+        "Same as `PATCH /api/team`.",
+        {**models.ok(models.MembersResult, "Saved."), **error_responses(400, 403, 404, 429)},
+        request_body=_json_body(models.MembersRequest, {"members": ["Ana", "Bo"]}, "The new member list."),
+    ),
+    ("GET", "/api/scrimmages"): RouteDoc(
+        TEAMS, "Your latest practice games (fast lane)",
+        "The fast practice lane plays headless games back to back with every team's **newest** upload, so you see "
+        "the effect of a change within minutes. This lists your latest ones (newest first, `limit` 1-50) with your "
+        "placement, score, bot version, and **your own** rejected orders and bot errors in each game.",
+        documented(models.ScrimmagesResponse, "Your practice games.", 403, 429),
+    ),
     # ---- Team view
     ("GET", "/api/state"): RouteDoc(
         TEAM_VIEW, "Your team's live view of the match",
@@ -188,13 +249,15 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
     ("POST", "/api/submit"): RouteDoc(
         BOT_UPLOAD, "Upload your bot (general.py or .zip)",
         "Uploads a new bot. It is checked (it parses, defines `act(view)`, fits the size and file limits) and, if accepted, "
-        "becomes your team's bot from the **next** round.\n\n"
+        "becomes your team's newest bot. The **main game** pins bots at round start, so an upload during a live round "
+        "is queued: `queued_for_round` says which round it first plays in and `note` says it in words "
+        "(e.g. `queued for round 3`). The fast **practice lane** (scrimmages) picks up your newest upload within minutes.\n\n"
         "```bash\ncurl -sS -H \"X-Team-Key: $TEAM_KEY\" --data-binary @general.py \"$ARENA_URL/api/submit\"\n```\n\n"
-        "**200** accepted, **422** stored but rejected (read `errors`), **423** a round is live (bots pinned), "
+        "**200** accepted, **422** stored but rejected (read `errors`), "
         "**429** more than 6 uploads a minute. The key must be in the header here, never `?key=`.",
         {
-            **models.ok(models.UploadResult, "Accepted.", {"id": "u7", "hash": "3f2a9c…", "status": "accepted", "errors": [], "files": ["general.py"]}),
-            **error_responses(400, 403, 413, 422, 423, 429),
+            **models.ok(models.UploadResult, "Accepted.", {"id": "u7", "hash": "3f2a9c…", "status": "accepted", "errors": [], "files": ["general.py"], "queued_for_round": 3, "note": "queued for round 3"}),
+            **error_responses(400, 403, 413, 422, 429),
         },
         request_body=UPLOAD_BODY,
     ),
@@ -346,6 +409,8 @@ WEBSOCKET_NOTE = (
 
 def documented_models() -> tuple[type[BaseModel], ...]:
     return (
+        models.JoinRequest, models.JoinResult, models.JoinRefusal, models.JoinStatus, models.OwnTeamResponse,
+        models.MembersRequest, models.MembersResult, models.ScrimmagesResponse,
         models.ErrorResponse, models.RateLimitedResponse, models.RejectedUpload, models.TeamStateDoc,
         models.RejectsResponse, models.LogsResponse, models.WhoAmI, models.UploadResult, models.SubmissionsResponse,
         models.BotResponse, models.OrdersRequest, models.OrdersAccepted, models.OrdersRejected, models.SqlResult,
