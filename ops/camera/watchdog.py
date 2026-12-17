@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import socket
 import subprocess
 import time
@@ -20,8 +21,10 @@ from pathlib import Path
 RL_HOST = "127.0.0.1"
 RL_PORT = 6000
 ADMIN = "http://127.0.0.1:8200"
-SQUASH = Path("/tmp/0ad-squash/squashfs-root")
-BIN = SQUASH / "usr/bin/pyrogenesis"
+# Persistent install from ops/install-0ad.sh; PYROGENESIS overrides (same var as ops/env).
+_DEFAULT_BIN = Path.home() / ".local/opt/0ad-r28/squashfs-root/usr/bin/pyrogenesis"
+BIN = Path(shutil.which(os.environ.get("PYROGENESIS", "")) or _DEFAULT_BIN).resolve()
+SQUASH = BIN.parents[2] if len(BIN.parents) > 2 else BIN.parent
 CHECK_EVERY = 10.0
 
 PYRO_ARGS = [
