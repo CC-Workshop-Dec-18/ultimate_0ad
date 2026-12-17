@@ -12,9 +12,9 @@ import asyncio
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -200,6 +200,51 @@ def people_by_match(connection: sqlite3.Connection | None, match_ids: Sequence[s
     return out
 
 
+# Kills and losses per team: the same columns the standings and the round reveal read
+# (team_match_results, filled from the engine or from snapshots), not the death ledger.
+KILL_COLUMNS = ("units_killed", "units_lost")
+
+
+def kill_counts_by_match(
+    connection: sqlite3.Connection | None, match_ids: Sequence[str]
+) -> dict[str, dict[str, tuple[int | None, int | None]]]:
+    """match id -> slot -> (units killed, units lost); None where it was not measured."""
+    from arena import team_records as tr
+
+    if connection is None or not match_ids or not tr.has_table(connection, "team_match_results"):
+        return {}
+    out: dict[str, dict[str, tuple[int | None, int | None]]] = {}
+    for chunk_start in range(0, len(match_ids), 500):
+        chunk = list(match_ids[chunk_start:chunk_start + 500])
+        marks = ",".join("?" * len(chunk))
+        for match_id, slot, killed, lost in connection.execute(
+            f"SELECT match_id, slot, {', '.join(KILL_COLUMNS)} FROM team_match_results WHERE match_id IN ({marks})", chunk,
+        ):
+            out.setdefault(match_id, {})[slot] = (killed, lost)
+    return out
+
+
+def with_kill_counts(record: MatchRecord, counts: Mapping[str, tuple[int | None, int | None]]) -> MatchRecord:
+    """The record with each team's kills and losses from `counts` where they were measured."""
+    if not counts:
+        return record
+
+    def counted(result: TeamResult) -> TeamResult:
+        killed, lost = counts.get(result.slug, (None, None))
+        return replace(
+            result,
+            kills=result.kills if killed is None else int(killed),
+            losses=result.losses if lost is None else int(lost),
+        )
+
+    return replace(record, results=tuple(counted(result) for result in record.results))
+
+
+def with_kills_from_results(connection: sqlite3.Connection | None, records: Sequence[MatchRecord]) -> list[MatchRecord]:
+    counts = kill_counts_by_match(connection, [record.id for record in records])
+    return [with_kill_counts(record, counts.get(record.id, {})) for record in records]
+
+
 def choose_briefing_slug(key_record: KeyRecord, requested_slug: str) -> str | None:
     """A team key only ever gets its own briefing; spectator/admin name a team."""
     if key_record.role == "team":
@@ -293,6 +338,8 @@ def build_match_listing(connection: sqlite3.Connection) -> MatchListing:
     cards = []
     for summary in hdb.list_summaries(connection):
         full_record = hdb.load_record(connection, summary.id)
+        if full_record is not None:
+            full_record = with_kills_from_results(connection, [full_record])[0]
         cards.append(card_from_record(full_record) if full_record and full_record.results else card_from_summary(summary))
     people = people_by_match(connection, [card.id for card in cards if card.status == "ended"])
     entries = []
@@ -303,7 +350,7 @@ def build_match_listing(connection: sqlite3.Connection) -> MatchListing:
 
 
 def build_ended_records(connection: sqlite3.Connection) -> EndedRecords:
-    return EndedRecords(hdb.is_revealed(connection), hdb.load_ended_records(connection))
+    return EndedRecords(hdb.is_revealed(connection), tuple(with_kills_from_results(connection, hdb.load_ended_records(connection))))
 
 
 @dataclass
@@ -399,6 +446,7 @@ def history_router(settings: Settings, cache: HistoryCache | None = None) -> API
         viewer = viewer_for(key_record)
         with open_history(settings) as connection:
             record = hdb.load_record(connection, match_id) if connection else None
+            record = with_kills_from_results(connection, [record])[0] if record else None
             is_revealed = hdb.is_revealed(connection) if connection else False
             people = people_by_match(connection, [match_id]).get(match_id, {}) if record and record.status == "ended" else {}
         shown = visible_record(viewer, record, is_revealed) if record else None
