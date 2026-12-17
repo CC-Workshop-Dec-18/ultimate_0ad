@@ -103,6 +103,7 @@ def validate_orders(
     visible_ids: Iterable[int] | None = None,
     player_id: int | None = None,
     nodes: Mapping[int, NodeSeen] | None = None,
+    players: Iterable[int] | None = None,
 ) -> tuple[list[dict[str, Any]], list[DroppedOrder]]:
     """Return (accepted engine commands, drops).
 
@@ -131,7 +132,8 @@ def validate_orders(
     accepted: list[dict[str, Any]] = []
     for order in orders:
         ok, reason, cleaned = _validate_one(
-            order, owned=owned, visible=visible, player_id=player_id, nodes=nodes
+            order, owned=owned, visible=visible, player_id=player_id, nodes=nodes,
+            players=None if players is None else {int(p) for p in players},
         )
         if ok and cleaned is not None:
             accepted.append(cleaned)
@@ -140,6 +142,38 @@ def validate_orders(
                 DroppedOrder(reason or "invalid", order, soft=reason.startswith("gather target"))
             )
     return accepted, drops
+
+
+_DIPLOMACY_STATUSES = frozenset({"ally", "neutral", "enemy"})
+_TRIBUTE_RESOURCES = frozenset({"food", "wood", "stone", "metal"})
+
+
+def _diplomacy_problem(
+    order: Mapping[str, Any], cmd_type: str, player_id: int | None, players: set[int] | None
+) -> str:
+    """Target must be another player in this match; status/amounts must be sane."""
+    target = order.get("player", order.get("player_id", order.get("to")))
+    try:
+        target_id = int(target)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return f"{cmd_type} needs a target player id"
+    if player_id is not None and target_id == player_id:
+        return f"{cmd_type} target is yourself"
+    if players is not None and target_id not in players:
+        return f"{cmd_type} target player {target_id} is not in this match"
+    if cmd_type == "diplomacy":
+        if str(order.get("status") or "") not in _DIPLOMACY_STATUSES:
+            return "diplomacy status must be ally, neutral or enemy"
+        return ""
+    amounts = order.get("amounts", order.get("resources"))
+    if not isinstance(amounts, Mapping) or not amounts:
+        return "tribute needs amounts like {\"food\": 100}"
+    for k, v in amounts.items():
+        if k not in _TRIBUTE_RESOURCES:
+            return f"tribute resource {k!r} is not food/wood/stone/metal"
+        if not isinstance(v, (int, float)) or v < 0:
+            return f"tribute amount for {k} must be a non-negative number"
+    return ""
 
 
 def _to_dict(order: Any) -> dict[str, Any]:
@@ -161,6 +195,7 @@ def _validate_one(
     visible: set[int],
     player_id: int | None,
     nodes: Mapping[int, NodeSeen] | None = None,
+    players: set[int] | None = None,
 ) -> tuple[bool, str, dict[str, Any] | None]:
     cmd_type = str(order.get("type") or "")
     if not cmd_type:
@@ -201,6 +236,11 @@ def _validate_one(
             return False, "attack target is not an id", None
         if target_id not in visible:
             return False, f"attack target {target_id} is not visible", None
+
+    if cmd_type in {"diplomacy", "tribute"}:
+        problem = _diplomacy_problem(order, cmd_type, player_id, players)
+        if problem:
+            return False, problem, None
 
     if cmd_type == "gather" and nodes is not None:
         target = order.get("target")

@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 from runner.config import MatchConfig, TeamConfig
 from runner.game import GameEngine, open_engine
-from runner.orders import validate_orders
+from runner.orders import MAX_ORDERS_PER_TICK, validate_orders
 from runner.pacing import Clock, Pacer
 from runner.publish import SnapshotHub
 from runner.resources import (
@@ -85,6 +85,8 @@ class MatchRunner:
         self._node_published: dict[int | None, dict[int, NodeSeen]] = {}
         self._rejects: dict[str, list[dict[str, Any]]] = {}
         self._publication: tuple[dict[str, Any], dict[int | None, dict[int, NodeSeen]]] | None = None
+        # Orders from HTTP sidecars (web POST /api/orders -> runner admin /orders), per team slug.
+        self._external: dict[str, list[Any]] = {}
         self.hub.full_provider = self._full_publication
 
     # --- admin (thread-safe) -------------------------------------------------
@@ -114,6 +116,20 @@ class MatchRunner:
 
     def request_reload(self, slug: str, sha: str | None = None) -> None:
         self._commands.put(("reload", (slug, sha)))
+
+    def submit_external(self, slug: str, orders: list[Any]) -> int:
+        """Queue sidecar orders for `slug`; validated with the bot's at the next decision tick."""
+        if slug not in {t.slug for t in self.config.teams}:
+            raise KeyError(slug)
+        with self._lock:
+            queue_ = self._external.setdefault(slug, [])
+            room = max(0, MAX_ORDERS_PER_TICK - len(queue_))
+            queue_.extend(list(orders)[:room])
+            return min(room, len(orders))
+
+    def _take_external(self, slug: str) -> list[Any]:
+        with self._lock:
+            return self._external.pop(slug, [])
 
     def status(self) -> dict[str, Any]:
         with self._lock:
@@ -411,7 +427,10 @@ class MatchRunner:
                 view = team_state(raw, team, self.config, self.step, vis=vis)
             nodes = self._node_memory.get(team.player_id, {})
             view = {**view, "nodes": node_rows(nodes)}
+            external = self._take_external(team.slug)
             result = slot.sandbox.act(view, budget_ms=self.config.bot_budget_ms)
+            if result.failed and external:
+                commands.extend(self._accept(team, external, raw, view, nodes))
             if result.failed:
                 slot.crash_streak += 1
                 slot.last_error = result.error
@@ -434,52 +453,41 @@ class MatchRunner:
                     )
                 continue
 
-            owned = owned_entity_ids(raw, team.player_id)
-            visible = visible_target_ids(view) | owned
-            accepted, drops = validate_orders(
-                result.orders,
-                owned_ids=owned,
-                visible_ids=visible,
-                player_id=team.player_id,
-                nodes=nodes,
-            )
-            for soft in (d for d in drops if d.soft):
-                self._note_reject(team, soft.reason, self._t())
-            drops = [d for d in drops if not d.soft]
-            if drops:
-                # SPEC 4.1: invalid orders drop the whole call; last orders stand.
-                slot.crash_streak += 1
-                slot.last_error = drops[0].reason
-                self.store.write_event(
-                    self.config.id,
-                    self._t(),
-                    "bot",
-                    f"{team.slug} dropped {len(drops)} invalid order(s): {drops[0].reason}",
-                    team=team.slug,
-                )
-                if slot.crash_streak >= self.config.crash_limit:
-                    slot.benched_until = now + self.config.bench_seconds
-                    self.store.write_event(
-                        self.config.id,
-                        self._t(),
-                        "runner",
-                        f"{team.slug} benched {self.config.bench_seconds}s after {slot.crash_streak} failures",
-                        team=team.slug,
-                    )
-                continue
-
+            # A bad order rejects only itself (rejects feed); the rest of the batch still runs.
+            # Only crashes/timeouts count toward benching.
+            accepted = self._accept(team, list(result.orders or []) + external, raw, view, nodes)
             slot.crash_streak = 0
             slot.last_error = None
-            slot.last_orders = accepted
-            if accepted:
-                self.store.write_orders(self.config.id, self.step, team.slug, accepted)
-            for cmd in accepted:
-                commands.append((team.player_id, cmd))
+            slot.last_orders = [cmd for _, cmd in accepted]
+            commands.extend(accepted)
             for line in result.log:
                 self.store.write_event(
                     self.config.id, self._t(), "bot", str(line)[:240], team=team.slug
                 )
         return commands
+
+    def _accept(
+        self,
+        team: TeamConfig,
+        orders: list[Any],
+        raw: dict[str, Any],
+        view: dict[str, Any],
+        nodes: dict[int, NodeSeen],
+    ) -> list[tuple[int, dict[str, Any]]]:
+        owned = owned_entity_ids(raw, team.player_id)
+        accepted, drops = validate_orders(
+            orders,
+            owned_ids=owned,
+            visible_ids=visible_target_ids(view) | owned,
+            player_id=team.player_id,
+            nodes=nodes,
+            players={t.player_id for t in self.config.teams},
+        )
+        for drop in drops:
+            self._note_reject(team, drop.reason, self._t())
+        if accepted:
+            self.store.write_orders(self.config.id, self.step, team.slug, accepted)
+        return [(team.player_id, cmd) for cmd in accepted]
 
     def _maybe_record(self, raw: dict[str, Any], t_game: float) -> None:
         interval = max(1, self.config.snapshot_interval_steps)

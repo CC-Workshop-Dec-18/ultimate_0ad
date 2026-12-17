@@ -93,3 +93,40 @@ class OrderValidationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_diplomacy_target_must_be_another_player_in_match():
+    from runner.orders import validate_orders
+
+    ok, drops = validate_orders(
+        [{"type": "diplomacy", "to": 2, "status": "ally"}], owned_ids=[], player_id=1, players={1, 2}
+    )
+    assert len(ok) == 1 and not drops
+    for bad, why in (
+        ({"type": "diplomacy", "to": 4, "status": "ally"}, "not in this match"),
+        ({"type": "diplomacy", "to": 1, "status": "ally"}, "yourself"),
+        ({"type": "diplomacy", "to": 2, "status": "friends"}, "status"),
+        ({"type": "tribute", "player": 2, "amounts": {"gold": 5}}, "resource"),
+        ({"type": "tribute", "player": 2, "amounts": {"food": -5}}, "non-negative"),
+    ):
+        ok, drops = validate_orders([bad], owned_ids=[], player_id=1, players={1, 2})
+        assert not ok and why in drops[0].reason, (bad, drops)
+
+
+def test_tribute_accepted():
+    from runner.orders import validate_orders
+
+    ok, drops = validate_orders(
+        [{"type": "tribute", "player": 2, "amounts": {"food": 100}}], owned_ids=[], player_id=1, players={1, 2}
+    )
+    assert len(ok) == 1 and not drops
+
+
+def test_one_bad_order_does_not_drop_the_batch():
+    from runner.orders import validate_orders
+
+    ok, drops = validate_orders(
+        [{"type": "walk", "entities": [5], "x": 1, "z": 2}, {"type": "diplomacy", "to": 9, "status": "ally"}],
+        owned_ids=[5], player_id=1, players={1, 2},
+    )
+    assert len(ok) == 1 and len(drops) == 1
