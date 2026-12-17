@@ -68,7 +68,7 @@ Check it: `cloudflared tunnel --config ~/.config/arena/cloudflared.yml info aren
 1. **Open round.** Uploads unlock, and each team row shows *no upload → building → test passed/failed*.
 2. Teams submit. When every team has a passing bot, the **countdown** starts (`ARENA_ROUND_COUNTDOWN`, default 15 s). **Cancel countdown** holds it. **Start now** starts at once; a team with no passing bot gets the starter bot.
 3. Start **pins** each team's newest accepted bot (`league/rounds/<N>/pins.json`) and locks uploads (HTTP 423).
-4. After a win, **auto-next** starts the next match in `ARENA_AUTO_NEXT` seconds (default 10). **Open next round** unlocks uploads again.
+4. After a win, **auto-next** starts the next match in `ARENA_AUTO_NEXT` seconds (default 10; `0` turns it off). **Open next round** unlocks uploads again.
 
 **Pause, restart, swap.** Use the admin page buttons first; every action shows on the feed. Loopback fallbacks:
 

@@ -190,12 +190,17 @@ def note_failed(controller: Control, generation: int, error: str, now: float) ->
     return replace(controller, phase="idle", error=error, last_action_at=now)
 
 
+def is_auto_next_on(controller: Control) -> bool:
+    """ARENA_AUTO_NEXT=0 (or negative) means off: the admin starts the next match."""
+    return controller.auto_next_s > 0
+
+
 def is_auto_next_due(controller: Control, now: float) -> bool:
     return (
         controller.phase == "ended"
         and controller.winner is not None
         and not controller.auto_hold
-        and controller.auto_next_s >= 0
+        and is_auto_next_on(controller)
         and controller.ended_at is not None
         and now - controller.ended_at >= controller.auto_next_s
     )
@@ -204,6 +209,8 @@ def is_auto_next_due(controller: Control, now: float) -> bool:
 def auto_next_in(controller: Control, now: float) -> float | None:
     """Seconds until auto-next fires, for the admin page. None when it will not."""
     if controller.phase != "ended" or controller.winner is None or controller.auto_hold or controller.ended_at is None:
+        return None
+    if not is_auto_next_on(controller):
         return None
     return max(0.0, controller.auto_next_s - (now - controller.ended_at))
 
@@ -263,3 +270,21 @@ def status_json(controller: Control, now: float, *, sim_t: float | None, rate: f
         "measured_speed": None if rate is None else round(rate, 2),
         "generation": controller.generation,
     }
+
+
+@dataclass(frozen=True)
+class PaceTally:
+    """Unpaused wall time of one match, for its measured speed (game seconds / unpaused wall seconds)."""
+
+    unpaused_wall_s: float = 0.0
+    last_wall_s: float | None = None
+
+
+def tally_after(previous: PaceTally, now_wall_s: float, is_paused: bool) -> PaceTally:
+    elapsed_s = 0.0 if previous.last_wall_s is None or is_paused else max(0.0, now_wall_s - previous.last_wall_s)
+    return PaceTally(previous.unpaused_wall_s + elapsed_s, now_wall_s)
+
+
+def measured_speed(tally: PaceTally, game_s: float) -> float | None:
+    return None if tally.unpaused_wall_s <= 0 else game_s / tally.unpaused_wall_s
+

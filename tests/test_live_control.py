@@ -73,6 +73,21 @@ class RulesTests(unittest.TestCase):
         won = mc.note_win(running(auto_next_s=-1), "Gaul", 0.0)
         self.assertIsNone(mc.tick(won, 1e9).effect)
 
+    def test_auto_next_zero_means_off_after_a_win(self) -> None:
+        """ARENA_AUTO_NEXT=0 must not start the next match (dress rehearsal follow-up)."""
+        won = mc.note_win(running(auto_next_s=0), "Gaul", 0.0)
+        self.assertIsNone(mc.tick(won, 1e9).effect)
+        self.assertIsNone(mc.auto_next_in(won, 1e9))
+
+    def test_measured_speed_counts_only_unpaused_wall_time(self) -> None:
+        tally = mc.tally_after(mc.PaceTally(), 100.0, False)
+        tally = mc.tally_after(tally, 110.0, False)  # 10 s running
+        tally = mc.tally_after(tally, 130.0, True)  # 20 s paused: not counted
+        tally = mc.tally_after(tally, 140.0, False)  # 10 s running
+        self.assertEqual(tally.unpaused_wall_s, 20.0)
+        self.assertEqual(mc.measured_speed(tally, 160.0), 8.0)
+        self.assertIsNone(mc.measured_speed(mc.PaceTally(), 5.0))
+
     def test_stale_generation_cannot_mark_running_or_failed(self) -> None:
         starting = mc.apply_command(mc.Control(), mc.Command("start", {}), 0).control
         newer = mc.apply_command(starting, mc.Command("restart", {}), 1).control
