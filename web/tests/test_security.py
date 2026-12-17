@@ -273,3 +273,22 @@ def test_admin_member_fields_bounded(client, clock):
     assert client.post("/api/admin/member", params={"player": 1, "name": "x" * 65}, headers=h).status_code == 400
     assert client.post("/api/admin/member", params={"player": 99, "name": "x"}, headers=h).status_code == 400
     assert client.post("/api/admin/member", params={"player": 1, "name": "Ada"}, headers=h).status_code == 200
+
+
+def test_cross_site_write_refusal():
+    from web.security import cross_site_write_refusal
+
+    evil = {"origin": "https://evil.example", "host": "arena.example"}
+    assert cross_site_write_refusal("POST", evil)
+    assert cross_site_write_refusal("PATCH", {"sec-fetch-site": "cross-site", "host": "arena.example"})
+    assert cross_site_write_refusal("POST", {"origin": "null", "host": "arena.example"})
+    assert cross_site_write_refusal("GET", evil) is None
+    assert cross_site_write_refusal("POST", {"origin": "https://arena.example", "host": "arena.example"}) is None
+    assert cross_site_write_refusal("POST", {"host": "arena.example"}) is None  # curl, agents
+    assert cross_site_write_refusal("POST", {"origin": "https://arena.example", "host": "127.0.0.1:8000", "x-forwarded-host": "arena.example"}) is None
+
+
+def test_cross_site_post_with_a_query_key_is_refused(client):
+    response = client.post("/api/orders?key=ccworkshop_gaul", content=b"{}", headers={"Content-Type": "text/plain", "Origin": "https://evil.example"})
+    assert response.status_code == 403
+

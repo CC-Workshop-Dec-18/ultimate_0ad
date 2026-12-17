@@ -181,3 +181,16 @@ def test_scrimmage_status_is_read_from_the_runner_status():
 
     assert scrimmage_status({"scrimmage": {"enabled": True, "paused": False, "played": 3}})["played"] == 3
     assert scrimmage_status({"phase": "running"}) is None
+
+
+def test_cross_site_join_is_refused(app_client):
+    """Security pass, Dec 17: a page on another site could fill every nation through visitors' browsers."""
+    body = {"name": "Evil Origin", "members": ["Mallory"]}
+    refused = app_client.post("/api/join", json=body, headers={"Origin": "https://evil.example"})
+    assert refused.status_code == 403 and "cross-site" in refused.json()["error"]
+    assert app_client.post("/api/join", content=b'{"name": "Plain Text", "members": ["x"]}',
+                           headers={"Content-Type": "text/plain", "Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert app_client.get("/api/join").json()["teams"] == []
+    same_site = app_client.post("/api/join", json=body, headers={"Origin": "http://testserver", "Sec-Fetch-Site": "same-origin"})
+    assert same_site.status_code == 200
+    assert app_client.post("/api/join", json={"name": "Script Team", "members": ["Cy"]}).status_code == 200
