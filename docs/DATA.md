@@ -235,6 +235,25 @@ One row per nation slot per ended match (main and scrimmage), tied to the team o
 | `score` | REAL | fraction 0..1 | Share of rivals outlasted: 1.0 for the winner down to 0.0 for the first out. |
 | `eliminated_t` | REAL | game seconds | When the team was eliminated (empty if it was not). |
 | `ended_at` | TEXT | ISO 8601 UTC | When the match ended. |
+| `tournament_id` | TEXT | — | Tournament of rounds this match belongs to; empty for games outside a tournament. |
+| `round` | INTEGER | — | Round number in the tournament (1, 2, ...). |
+| `points` | INTEGER | points | Placement points: teams in the match - placement + 1 (8 for first of 8, 1 for last). |
+| `ended_by` | TEXT | — | `win` (conquest) or `cap` (time cap: placement by the score tiebreak). |
+| `units_killed` | INTEGER | units | Enemy units killed (engine statistics). Empty when not measured (games from before the tournament statistics). |
+| `units_lost` | INTEGER | units | Own units lost. Empty when not measured (games from before the tournament statistics). |
+| `buildings_destroyed` | INTEGER | buildings | Enemy buildings destroyed. Empty when not measured (games from before the tournament statistics). |
+| `buildings_lost` | INTEGER | buildings | Own buildings lost. Empty when not measured (games from before the tournament statistics). |
+| `units_trained` | INTEGER | units | Units trained. Empty when not measured (games from before the tournament statistics). |
+| `buildings_built` | INTEGER | buildings | Buildings constructed. Empty when not measured (games from before the tournament statistics). |
+| `food_gathered` | INTEGER | resource units | Food gathered. Empty when not measured (games from before the tournament statistics). |
+| `wood_gathered` | INTEGER | resource units | Wood gathered. Empty when not measured (games from before the tournament statistics). |
+| `stone_gathered` | INTEGER | resource units | Stone gathered. Empty when not measured (games from before the tournament statistics). |
+| `metal_gathered` | INTEGER | resource units | Metal gathered. Empty when not measured (games from before the tournament statistics). |
+| `food_spent` | INTEGER | resource units | Food spent (training, building, research). Empty when not measured (games from before the tournament statistics). |
+| `wood_spent` | INTEGER | resource units | Wood spent. Empty when not measured (games from before the tournament statistics). |
+| `stone_spent` | INTEGER | resource units | Stone spent. Empty when not measured (games from before the tournament statistics). |
+| `metal_spent` | INTEGER | resource units | Metal spent. Empty when not measured (games from before the tournament statistics). |
+| `peak_population` | INTEGER | units | Highest population reached. Empty when not measured (games from before the tournament statistics). |
 
 ### `team_records`
 
@@ -271,6 +290,45 @@ Each team's record per bot version and kind: did the new upload do better?
 | `average_score` | REAL | fraction 0..1 | Mean share of rivals outlasted. |
 | `first_played_at` | TEXT | ISO 8601 UTC | When this version's first counted match ended. |
 | `last_played_at` | TEXT | ISO 8601 UTC | When its latest counted match ended. |
+
+### `tournament_standings`
+
+Cumulative standings of each tournament of rounds, one row per team of people and kind (`live` main matches; `scrimmage` kept apart). Ranked by points, then wins, then average score, then units killed. House bots are not ranked. The same table as `GET /api/tournament/standings`.
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `tournament_id` (key) | TEXT | — | Tournament id (`team_match_results_public.tournament_id`). |
+| `kind` (key) | TEXT | — | `live` (main game) or `scrimmage` (practice lane); records are kept apart per kind. |
+| `rank` | INTEGER | rank | Place in the standings, 1 = leader. |
+| `team_id` (key) | INTEGER | — | Stable id of the team of people (`workshop_teams_public.team_id`). Stats follow it, whatever nation the team played. |
+| `name` | TEXT | — | The name the team chose on /join. |
+| `members` | TEXT | — | Team members, comma separated (first names or handles). |
+| `matches` | INTEGER | games | Matches played in this tournament. |
+| `wins` | INTEGER | games | Games won. |
+| `points` | INTEGER | points | Placement points summed over the matches. |
+| `average_placement` | REAL | rank | Mean finishing place. |
+| `best_placement` | INTEGER | rank | Best finishing place. |
+| `average_score` | REAL | fraction 0..1 | Mean share of rivals outlasted. |
+| `units_killed` | INTEGER | units | Summed over the matches: enemy units killed (engine statistics). Empty when not measured (games from before the tournament statistics). |
+| `units_lost` | INTEGER | units | Summed over the matches: own units lost. Empty when not measured (games from before the tournament statistics). |
+| `buildings_destroyed` | INTEGER | buildings | Summed over the matches: enemy buildings destroyed. Empty when not measured (games from before the tournament statistics). |
+| `buildings_lost` | INTEGER | buildings | Summed over the matches: own buildings lost. Empty when not measured (games from before the tournament statistics). |
+| `units_trained` | INTEGER | units | Summed over the matches: units trained. Empty when not measured (games from before the tournament statistics). |
+| `buildings_built` | INTEGER | buildings | Summed over the matches: buildings constructed. Empty when not measured (games from before the tournament statistics). |
+| `food_gathered` | INTEGER | resource units | Summed over the matches: food gathered. Empty when not measured (games from before the tournament statistics). |
+| `wood_gathered` | INTEGER | resource units | Summed over the matches: wood gathered. Empty when not measured (games from before the tournament statistics). |
+| `stone_gathered` | INTEGER | resource units | Summed over the matches: stone gathered. Empty when not measured (games from before the tournament statistics). |
+| `metal_gathered` | INTEGER | resource units | Summed over the matches: metal gathered. Empty when not measured (games from before the tournament statistics). |
+| `food_spent` | INTEGER | resource units | Summed over the matches: food spent (training, building, research). Empty when not measured (games from before the tournament statistics). |
+| `wood_spent` | INTEGER | resource units | Summed over the matches: wood spent. Empty when not measured (games from before the tournament statistics). |
+| `stone_spent` | INTEGER | resource units | Summed over the matches: stone spent. Empty when not measured (games from before the tournament statistics). |
+| `metal_spent` | INTEGER | resource units | Summed over the matches: metal spent. Empty when not measured (games from before the tournament statistics). |
+| `resources_spent` | INTEGER | resource units | Food + wood + stone + metal spent, summed. Empty when not measured (games from before the tournament statistics). |
+| `peak_population` | INTEGER | units | Highest population reached in any match. Empty when not measured (games from before the tournament statistics). |
+| `eliminations` | INTEGER | games | Matches in which the team was eliminated. |
+| `average_eliminated_t` | REAL | game seconds | Mean game time of elimination, over the matches it was eliminated in. |
+| `versions` | TEXT | — | Bot versions that played, comma separated (1, 2, ...; 0 = house starter bot). |
+| `nations` | TEXT | — | Nations played, comma separated, in order of first play. |
 
 ## Example queries
 
@@ -338,7 +396,29 @@ ORDER BY version_no
 ```
 Replace `'Red Wolves'` with your team name.
 
-**7. Leaderboard with my rank highlighted**
+**7. Tournament standings (main matches)**
+
+```sql
+SELECT rank, name, members, matches, wins, points, units_killed, units_lost,
+       food_gathered + wood_gathered + stone_gathered + metal_gathered AS gathered, versions
+FROM tournament_standings
+WHERE kind = 'live'
+  AND tournament_id = (SELECT tournament_id FROM team_match_results_public
+                       WHERE tournament_id IS NOT NULL ORDER BY ended_at DESC LIMIT 1)
+ORDER BY rank
+```
+
+**8. Round by round: our placement, points and kills**
+
+```sql
+SELECT round, slot, placement, points, ended_by, units_killed, units_lost, peak_population, version_no
+FROM team_match_results_public
+WHERE team_name = 'Red Wolves' AND kind = 'live' AND tournament_id IS NOT NULL
+ORDER BY ended_at
+```
+Replace `'Red Wolves'` with your team name. `ended_by = 'cap'` means the time cap decided it.
+
+**9. Leaderboard with my rank highlighted**
 
 ```sql
 SELECT rank, slug, score, wins, losses, draws, provisional,
@@ -356,6 +436,8 @@ Rejected orders are live, per-team data, so they are **not** in this database
 curl -sS -H "X-Team-Key: $TEAM_KEY" "$ARENA_URL/api/errors" \
   | python3 -c 'import json,sys; [print(e.get("t"), e.get("source"), e.get("error")) for e in json.load(sys.stdin).get("rejects", [])]'
 ```
+
+Once a round's match has ended, every team's rejects for that match are on `GET /api/rounds/<n>` (`rejects`).
 
 ## Build a dashboard with DuckDB
 
@@ -379,3 +461,32 @@ army.pivot(index="minute", columns="match_id", values="army").plot(title="My arm
 
 Refresh only when `GET /api/data/revision` changes. For live numbers during a match use `GET /api/state`
 (or the `/ws` stream) instead: the database only fills in when a match ends.
+
+## Tournament of rounds: reveal routes and the full database
+
+Every round is a match (fog on) then a review. When a round's match ends, everything
+about it opens to every key, forever: these JSON routes (any team, spectator or admin key) and the page
+`/rounds/<n>` (or `/t/<key>/rounds/<n>`). Before its match has ended a round answers **409**.
+
+- `GET /api/rounds`: stage (`idle`, `match`, `review`, `finished`), round x of total, the review countdown,
+  and one row per round so far.
+- `GET /api/rounds/<n>`: the omniscient post-match view: each team's stats, the timeline, army positions
+  over time and the fights (where units fell), every team's rejected orders, and the replay link.
+- `GET /api/rounds/<n>/bots`: the source of every bot pinned for round n (team name, members, nation, civ,
+  upload hash, `general.py` and any other files). Uploads made later play the next match, not this one.
+- `GET /api/tournament/standings`: the cumulative standings (same numbers as `tournament_standings`).
+
+The organiser's full database (`ARENA_DB`, default `data/arena.db`) holds the same per-match rows with the
+upload hashes, for dashboards: `team_match_results` (one row per slot per ended match, migration 005 + 006
+columns) and the view `tournament_standings` (per tournament, kind and team of people). For example:
+
+```sql
+SELECT s.tournament_id, w.name, s.matches, s.wins, s.points, s.units_killed, s.resources_spent
+FROM tournament_standings AS s JOIN workshop_teams AS w ON w.id = s.workshop_team_id
+WHERE s.kind = 'live'
+ORDER BY s.tournament_id, s.points DESC, s.wins DESC, s.average_score DESC;
+```
+
+The timeline is `history_events`, the time series `history_series`, army positions `snapshots` (one row per
+team every few game seconds), and rejected orders `events` with `kind = 'bot'` and text `order rejected: ...`.
+Nothing is ever deleted.

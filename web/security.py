@@ -119,6 +119,7 @@ ROUTE_CLASSES: tuple[tuple[str, str], ...] = (
     ("data", "/api/data/"),
     ("history", "/api/history"),
     ("history", "/api/tournament"),
+    ("history", "/api/rounds"),
     ("history", "/api/submissions"),
     ("bot", "/api/bot"),
     ("public", "/bot/"),

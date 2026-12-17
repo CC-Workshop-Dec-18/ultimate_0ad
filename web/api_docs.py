@@ -25,7 +25,7 @@ from pydantic.json_schema import models_json_schema
 from starlette.responses import HTMLResponse
 
 from web import api_models as models
-from web.api_models import BOT_UPLOAD, DATA_SQL, HISTORY, ORDERS, PUBLIC, TEAM_VIEW, TEAMS, documented, error_responses
+from web.api_models import BOT_UPLOAD, DATA_SQL, HISTORY, ORDERS, PUBLIC, TEAM_VIEW, TEAMS, TOURNAMENT, documented, error_responses
 
 DOCS_PATH = "/docs"
 REDOC_PATH = "/redoc"
@@ -98,8 +98,9 @@ HIDDEN_PREFIXES = (
     "/logs",
     "/enter",
     "/favicon.ico",
+    "/rounds/",
 )
-HIDDEN_EXACT = frozenset({"/", "/join", "/join/"})
+HIDDEN_EXACT = frozenset({"/", "/join", "/join/", "/rounds"})
 
 
 def is_hidden_path(path: str) -> bool:
@@ -150,6 +151,15 @@ STATE_EXAMPLE = {
     "me": {"player": 2, "team": "gaul", "civ": "gaul", "res": {"food": 340, "wood": 120, "stone": 0, "metal": 50}, "pop": 23, "popLimit": 40, "phase": "village"},
     "units": [{"id": 4211, "kind": "spearman", "cls": ["Infantry", "Melee"], "x": 401.0, "z": 377.5, "hp": 1.0}],
     "visible_enemies": [{"id": 5120, "owner": 3, "kind": "cavalry", "x": 512.0, "z": 300.0, "fogged": True, "last_seen_t": 298.0}],
+}
+
+TOURNAMENT_EXAMPLE = {
+    "id": "T-1218", "stage": "review", "round": 2, "rounds_total": 6, "review_left_s": 212.0, "is_paused": False,
+    "revealed_through": 2, "next_match_round": 3, "match_id": "R2-M1",
+}
+NOT_REVEALED = {
+    409: {"model": models.ErrorResponse, "description": "That round's match has not ended yet: everything stays hidden until it does.",
+          "content": {"application/json": {"example": {"error": "round 3 opens when its match ends; bots, rejects and the full view are hidden until then", "round": 3}}}},
 }
 
 JOIN_EXAMPLE = {
@@ -356,6 +366,43 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "Standings, head-to-head, bot versions and recent games of a tournament (default: the current one). "
         "`empty: true` before any game has finished.",
         documented(models.TournamentResponse, "Tournament.", 403, 429),
+    ),
+    # ---- Tournament of rounds
+    ("GET", "/api/rounds"): RouteDoc(
+        TOURNAMENT, "Where the tournament is: stage, round, countdown",
+        "`stage` is `match` while a match runs (fog on) and `review` once it ended (everything about it revealed; "
+        "`review_left_s` counts down to the next match). One row per round so far, with links to its reveal.",
+        models.ok(models.RoundsResponse, "Tournament status and rounds.", {
+            "tournament": TOURNAMENT_EXAMPLE, "revealed_through": 2,
+            "rounds": [{"round": 1, "is_revealed": True, "match_id": "R1-M1", "ended_at": "2026-12-18T15:12:00Z", "ended_by": "cap", "winner": "rome", "api": "/api/rounds/1", "bots_api": "/api/rounds/1/bots"}],
+            "practice_lane": {"enabled": False, "paused": None},
+        }) | error_responses(403, 429),
+    ),
+    ("GET", "/api/rounds/{round_no}"): RouteDoc(
+        TOURNAMENT, "Everything about a finished round's match",
+        "The omniscient post-match view: every team's stats (placement, points, kills and losses of units and buildings, "
+        "resources gathered and spent by type, units trained, buildings built, peak population, elimination time), the "
+        "timeline, a map of the armies over time and the fights, every team's rejected orders, and the replay link. "
+        "**409** until that round's match has ended.",
+        models.ok(models.RoundViewResponse, "The round.") | NOT_REVEALED | error_responses(403, 404, 429),
+    ),
+    ("GET", "/api/rounds/{round_no}/bots"): RouteDoc(
+        TOURNAMENT, "The source of every bot that played a finished round",
+        "For each nation: the team (name, members), nation and civ, the upload hash, `general.py` and any other files. "
+        "Only the bots pinned for that round: an upload made later plays the next match. **409** until the match has ended.",
+        models.ok(models.RoundBotsResponse, "The bots.", {
+            "round": 1, "match_id": "R1-M1", "tournament": TOURNAMENT_EXAMPLE,
+            "bots": [{"slot": "rome", "nation": "Rome", "civ": "rome", "color": "#c0392b", "team": {"id": 4, "name": "Red Wolves", "members": ["Ana", "Bo"]},
+                      "source": "bot", "sha": "3f2a…", "upload_id": "20261218T150201Z-3f2a…", "general_py": "import arena\n...",
+                      "files": [{"path": "general.py", "bytes": 2048, "text": "import arena\n...", "note": ""}]}],
+        }) | NOT_REVEALED | error_responses(403, 429),
+    ),
+    ("GET", "/api/tournament/standings"): RouteDoc(
+        TOURNAMENT, "Tournament standings, per team of people",
+        "Cumulative over the tournament's main matches: wins, placements, points, kills and losses (units and buildings), "
+        "resources gathered by type and spent, units trained, buildings built, peak population, elimination time, average "
+        "score and the bot versions that played. `tournament` picks another tournament id. Also in SQL as `tournament_standings`.",
+        documented(models.StandingsResponse, "Standings.", 403, 429),
     ),
     ("GET", "/api/replays"): RouteDoc(
         HISTORY, "List replays of ended matches",

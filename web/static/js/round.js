@@ -1,0 +1,209 @@
+/* The round page: everything about a finished round's match, revealed after it ends.
+ * /t/<key>/rounds/<n>, /spectator/<key>/rounds/<n>, /admin/<key>/rounds/<n>, or /rounds/<n> (asks for a key). */
+(function () {
+  const parts = location.pathname.split("/").filter(Boolean);
+  const keyed = ["t", "spectator", "admin"].includes(parts[0]);
+  const roundAt = keyed ? 3 : 1;
+  let key = keyed ? parts[1] : (new URLSearchParams(location.search).get("key") || sessionStorage.getItem("arena_key") || "");
+  let roundNo = Number(parts[roundAt]) || 0;
+  const base = keyed ? "/" + parts[0] + "/" + parts[1] + "/rounds/" : "/rounds/";
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const num = (v) => (v == null ? "—" : Number(v).toLocaleString());
+  const clock = (s) => { s = Math.max(0, Math.round(Number(s) || 0)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+  const PALETTE = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#42d4f4", "#f032e6", "#bfef45"];
+  let tournament = null, tournamentAt = 0, shownRound = null;
+
+  async function get(path) {
+    const r = await fetch(path, { headers: { "X-Team-Key": key }, cache: "no-store" });
+    const d = await r.json().catch(() => ({}));
+    return { status: r.status, body: d };
+  }
+
+  function paintCountdown() {
+    if (!tournament) return;
+    const left = tournament.review_left_s == null ? null : tournament.review_left_s - (Date.now() - tournamentAt) / 1000;
+    $("rp-stage").textContent = (tournament.stage || "idle") + (tournament.rounds_total ? ` · round ${tournament.round} of ${tournament.rounds_total}` : "");
+    $("rp-count").textContent = tournament.is_paused ? "paused"
+      : tournament.stage === "review" && left != null ? `next match in ${clock(left)}` + (tournament.next_match_round ? ` (round ${tournament.next_match_round})` : "")
+      : tournament.stage === "match" ? `match ${tournament.round} is playing` : "";
+  }
+
+  function paintRoundNav(rows) {
+    $("rp-rounds").innerHTML = rows.map((r) =>
+      `<a href="${base}${r.round}" class="${r.round === roundNo ? "on" : ""} ${r.is_revealed ? "" : "hidden"}">Round ${r.round}${r.is_revealed ? "" : " (playing)"}</a>`).join("");
+  }
+
+  function colorOf(teams) {
+    const out = {};
+    teams.forEach((t, i) => { out[t.slot] = t.color || PALETTE[i % PALETTE.length]; });
+    return out;
+  }
+
+  function teamName(t) { return t.team ? t.team.name : (t.nation || t.slot) + " (house bot)"; }
+
+  function resultsTable(teams, colors) {
+    const rows = teams.map((t) => `<tr>
+      <td>${t.placement == null ? "—" : t.placement}</td>
+      <td><span class="sw" style="background:${esc(colors[t.slot])}"></span> <b>${esc(teamName(t))}</b>
+        <span class="members">${esc(t.team ? t.team.members.join(", ") : "")} · ${esc(t.nation || t.slot)}${t.civ ? " (" + esc(t.civ) + ")" : ""}</span></td>
+      <td>${esc(t.result || "—")}</td><td><b>${num(t.points)}</b></td>
+      <td>${num(t.units_killed)}/${num(t.units_lost)}</td><td>${num(t.buildings_destroyed)}/${num(t.buildings_lost)}</td>
+      <td>${num(t.food_gathered)}</td><td>${num(t.wood_gathered)}</td><td>${num(t.stone_gathered)}</td><td>${num(t.metal_gathered)}</td>
+      <td>${num([t.food_spent, t.wood_spent, t.stone_spent, t.metal_spent].some((v) => v != null) ? [t.food_spent, t.wood_spent, t.stone_spent, t.metal_spent].reduce((a, v) => a + (v || 0), 0) : null)}</td>
+      <td>${num(t.units_trained)}</td><td>${num(t.buildings_built)}</td><td>${num(t.peak_population != null ? t.peak_population : t.pop_peak)}</td>
+      <td>${t.eliminated_t == null ? "—" : clock(t.eliminated_t)}</td><td>${t.version_no ? "v" + t.version_no : "starter"}</td></tr>`).join("");
+    return `<div class="standings-wrap"><table class="standings-table"><tr><th>#</th><th>Team</th><th>Result</th><th>Pts</th>
+      <th title="units killed / lost">Units K/L</th><th title="buildings destroyed / lost">Bldg K/L</th><th>Food</th><th>Wood</th><th>Stone</th><th>Metal</th>
+      <th>Spent</th><th>Trained</th><th>Built</th><th>Peak pop</th><th>Out at</th><th>Bot</th></tr>${rows}</table></div>`;
+  }
+
+  function armiesMap(view, colors) {
+    const map = view.map || {};
+    const size = Number(map.size) || 512;
+    const frames = map.frames || [];
+    const fights = map.fights || [];
+    const y = (z) => size - z;
+    const maxDeaths = Math.max(1, ...fights.map((f) => f.deaths));
+    const fightMarks = fights.map((f) => {
+      const r = 6 + 22 * Math.sqrt(f.deaths / maxDeaths);
+      const who = Object.entries(f.losses_by_team || {}).map(([s, n]) => `${s} ${n}`).join(", ");
+      return `<circle cx="${f.x}" cy="${y(f.z)}" r="${r}" fill="rgba(226,75,75,.18)" stroke="#E24B4B" stroke-width="1.5"><title>${f.deaths} fell at ${clock(f.t_first)}–${clock(f.t_last)}: ${esc(who)}</title></circle>`;
+    }).join("");
+    function frameMarks(frame) {
+      if (!frame) return "";
+      return Object.entries(frame.teams || {}).map(([slug, team]) => {
+        const color = colors[slug] || "#ccc";
+        const centres = (team.centres || []).map(([x, z]) => `<rect x="${x - 7}" y="${y(z) - 7}" width="14" height="14" fill="none" stroke="${color}" stroke-width="2.5"><title>${esc(slug)} civic centre</title></rect>`).join("");
+        const army = (team.army || []).map(([x, z]) => `<circle cx="${x}" cy="${y(z)}" r="3" fill="${color}"/>`).join("");
+        return centres + army;
+      }).join("");
+    }
+    const legend = Object.entries(colors).map(([slug, color]) => `<span><span class="sw" style="background:${esc(color)}"></span> ${esc(slug)}</span>`).join("");
+    return `<div class="card armies"><h2>Armies and fights <span class="secondary">dots: soldiers · squares: civic centres · red rings: where units fell</span></h2>
+      <svg viewBox="0 0 ${size} ${size}" id="rp-svg" role="img" aria-label="Map of the armies and fights">
+        <g id="rp-fights">${fightMarks}</g><g id="rp-frame">${frameMarks(frames[frames.length - 1])}</g></svg>
+      ${frames.length > 1 ? `<label class="k">Game time <b id="rp-frame-t">${clock(frames[frames.length - 1].t)}</b>
+        <input type="range" id="rp-slider" min="0" max="${frames.length - 1}" value="${frames.length - 1}"></label>` : ""}
+      <div class="legend-row">${legend}</div></div>`;
+  }
+
+  function wireSlider(view, colors) {
+    const slider = $("rp-slider");
+    if (!slider) return;
+    const frames = view.map.frames;
+    const size = Number(view.map.size) || 512;
+    slider.addEventListener("input", () => {
+      const frame = frames[Number(slider.value)];
+      $("rp-frame-t").textContent = clock(frame.t);
+      $("rp-frame").innerHTML = Object.entries(frame.teams || {}).map(([slug, team]) => {
+        const color = colors[slug] || "#ccc";
+        return (team.centres || []).map(([x, z]) => `<rect x="${x - 7}" y="${size - z - 7}" width="14" height="14" fill="none" stroke="${color}" stroke-width="2.5"/>`).join("") +
+          (team.army || []).map(([x, z]) => `<circle cx="${x}" cy="${size - z}" r="3" fill="${color}"/>`).join("");
+      }).join("");
+    });
+  }
+
+  function timeline(view) {
+    const events = view.timeline || [];
+    return `<div class="card"><h2>Timeline</h2><ul class="timeline">${events.map((e) =>
+      `<li><time>${clock(e.t)}</time>${esc(e.text)}</li>`).join("") || "<li class='k'>no key events</li>"}</ul></div>`;
+  }
+
+  function rejectsBlock(view, teams) {
+    const rejects = view.rejects || {};
+    const blocks = teams.map((t) => {
+      const entry = rejects[t.slot];
+      if (!entry) return `<details><summary>${esc(teamName(t))}: no rejected orders</summary></details>`;
+      return `<details><summary>${esc(teamName(t))}: ${entry.count} rejected orders</summary>${entry.rejects.map((r) =>
+        `<div class="reject">${clock(r.t)} ${esc(r.text)}</div>`).join("")}${entry.count > entry.rejects.length ? `<div class="k">… and ${entry.count - entry.rejects.length} more</div>` : ""}</details>`;
+    }).join("");
+    return `<div class="card rejects"><h2>Rejected orders, every team</h2>${blocks}</div>`;
+  }
+
+  function botsBlock(bots) {
+    if (!bots) return "";
+    const blocks = (bots.bots || []).map((b) => {
+      const who = b.team ? `${esc(b.team.name)} <span class="secondary">${esc(b.team.members.join(", "))}</span>` : `<span class="secondary">house bot</span>`;
+      const files = (b.files || []).map((f) => f.text == null
+        ? `<div class="k">${esc(f.path)} · ${f.bytes} bytes · ${esc(f.note)}</div>`
+        : `<div><b>${esc(f.path)}</b> <button type="button" data-copy="${esc(b.slot)}|${esc(f.path)}">Copy</button><pre>${esc(f.text)}</pre></div>`).join("");
+      const kind = b.source === "starter" ? "house starter bot" : b.source === "idle" ? "sat out" : "upload " + esc((b.sha || "").slice(0, 10));
+      return `<details><summary>${esc(b.nation || b.slot)} · ${who} · ${kind}</summary>${files || "<div class='k'>no files</div>"}</details>`;
+    }).join("");
+    return `<div class="card bots"><h2>Every bot that played this round</h2>${blocks}</div>`;
+  }
+
+  async function downloadReplay(path, matchId) {
+    const r = await fetch(path, { headers: { "X-Team-Key": key } });
+    if (!r.ok) { alert("replay: " + ((await r.json().catch(() => ({}))).error || "HTTP " + r.status)); return; }
+    const url = URL.createObjectURL(await r.blob());
+    const link = document.createElement("a");
+    link.href = url; link.download = `arena-${matchId}.zip`;
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  async function showRound() {
+    if (!roundNo) {
+      const done = ((tournament && tournament.revealed_through) || 0);
+      if (done) { roundNo = done; history.replaceState(null, "", base + done + location.search); }
+      else { $("rp-body").innerHTML = `<div class="card round-hidden"><h2>No round has finished yet</h2><p class="k">Everything about a match opens here when it ends.</p></div>`; return; }
+    }
+    $("rp-title").textContent = "Round " + roundNo;
+    const [view, bots] = await Promise.all([get(`/api/rounds/${roundNo}`), get(`/api/rounds/${roundNo}/bots`)]);
+    if (view.status === 409 || view.status === 404 && !view.body.match) {
+      shownRound = null;
+      $("rp-body").innerHTML = `<div class="card round-hidden"><h2>Round ${roundNo}</h2><p>${esc(view.body.error || "not available yet")}</p></div>` + (bots.status === 200 ? botsBlock(bots.body) : "");
+      return;
+    }
+    if (view.status !== 200) { $("rp-body").innerHTML = `<p class="k">${esc(view.body.error || "HTTP " + view.status)}</p>`; return; }
+    shownRound = roundNo;
+    const v = view.body;
+    const colors = colorOf(v.teams || []);
+    const match = v.match || {};
+    $("rp-body").innerHTML = `
+      <div class="card"><h2>Match ${esc(match.id)} <span class="secondary">${esc(match.map || "")} · ${match.duration_s ? clock(match.duration_s) + " game time" : ""} · ${match.ended_by === "cap" ? "time cap: decided by the score tiebreak" : "won by conquest"}</span></h2>
+        ${resultsTable(v.teams || [], colors)}
+        <p class="tourney-links"><a href="#" id="rp-replay">Download the replay (.zip)</a> <span class="k">open it in 0 A.D. 0.28.0</span></p></div>
+      <div class="round-grid">${armiesMap(v, colors)}${timeline(v)}</div>
+      ${botsBlock(bots.status === 200 ? bots.body : null)}
+      ${rejectsBlock(v, v.teams || [])}`;
+    wireSlider(v, colors);
+    $("rp-replay").addEventListener("click", (ev) => { ev.preventDefault(); downloadReplay(v.replay, match.id); });
+    document.querySelectorAll("[data-copy]").forEach((button) => button.addEventListener("click", () => {
+      const pre = button.parentElement.querySelector("pre");
+      if (pre && navigator.clipboard) navigator.clipboard.writeText(pre.textContent).then(() => { button.textContent = "Copied"; });
+    }));
+  }
+
+  async function refresh() {
+    const listing = await get("/api/rounds");
+    if (listing.status === 403) { $("rp-keyform").hidden = false; $("rp-body").innerHTML = "<p class='k'>Paste your team key to see the rounds.</p>"; return false; }
+    if (listing.status !== 200) return false;
+    tournament = listing.body.tournament;
+    tournamentAt = Date.now();
+    tournament.revealed_through = listing.body.revealed_through;
+    paintRoundNav(listing.body.rounds || []);
+    paintCountdown();
+    return true;
+  }
+
+  $("rp-keyform").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    key = $("rp-key").value.trim();
+    sessionStorage.setItem("arena_key", key);
+    $("rp-keyform").hidden = true;
+    if (await refresh()) showRound();
+  });
+
+  (async () => {
+    if (await refresh()) await showRound();
+    setInterval(paintCountdown, 500);
+    setInterval(async () => {
+      if (!(await refresh())) return;
+      // A round that was still playing opens by itself when its match ends.
+      if (shownRound !== roundNo && roundNo && roundNo <= (tournament.revealed_through || 0)) showRound();
+    }, 5000);
+  })();
+})();

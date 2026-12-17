@@ -1,4 +1,8 @@
-"""Admin-only routes: match control, round panel, scrimmage lane pause/resume, member stubs, QR cards.
+"""Admin-only routes: match control, round panel, the tournament of rounds, scrimmage lane
+pause/resume, member stubs, QR cards.
+
+Tournament controls (`POST /api/admin/tournament/{start|pause|resume|extend|next|end}`) call the
+round director's tournament methods; `GET /api/admin/tournament` reads its status.
 
 Team-of-people admin actions (show key, rename, free, remove, empty-slot setting) are in
 `web.routes_teams`.
@@ -20,6 +24,7 @@ from web.keys import lookup
 from web.models import Member
 from web.qr import svg_response
 from web.round_director import CONTROL_ACTIONS, Reply
+from web.routes_rounds import tournament_status
 from web.security import request_key
 from web.store import ControlBus
 
@@ -27,6 +32,18 @@ MAX_MEMBER_TEXT_CHARS = 64
 MAX_PLAYER_ID = 8
 SEAT_ACTIONS = ("bench", "restore", "starter")
 SCRIMMAGE_ACTIONS = ("pause", "resume")
+# Tournament button -> RoundDirector method (web/round_director.py).
+TOURNAMENT_ACTIONS: dict[str, str] = {
+    "start": "start_tournament",
+    "pause": "pause_tournament",
+    "resume": "resume_tournament",
+    "extend": "extend_review",
+    "next": "next_match_now",
+    "end": "end_tournament",
+}
+DEFAULT_EXTEND_S = 120.0
+MIN_EXTEND_S = 10.0
+MAX_EXTEND_S = 1800.0
 
 ActionKind = Literal["control", "speed", "bench", "restore", "starter", "invalid"]
 
@@ -70,6 +87,35 @@ def parse_admin_action(action: str, control_actions: frozenset[str] | set[str] |
             return AdminAction("invalid", action, http_status=400, error=f"player id must be 1..{MAX_PLAYER_ID}")
         return AdminAction(prefix, action, player=int(player_text))  # type: ignore[arg-type]
     return AdminAction("invalid", action, http_status=404, error="unknown action")
+
+
+@dataclass(frozen=True)
+class TournamentAction:
+    """A parsed `/api/admin/tournament/{action}`: the director method to call, or why not."""
+
+    action: str
+    method_name: str | None
+    extend_s: float | None = None
+    http_status: int = 200
+    error: str = ""
+
+
+def parse_tournament_action(action: str, seconds: float | None = None) -> TournamentAction:
+    """`start` ... `end` → the director method; `extend` takes seconds (default 120, 10..1800). Pure."""
+    method_name = TOURNAMENT_ACTIONS.get(action)
+    if method_name is None:
+        return TournamentAction(action, None, http_status=404, error=f"action must be one of {', '.join(TOURNAMENT_ACTIONS)}")
+    if action != "extend":
+        return TournamentAction(action, method_name)
+    extend_s = DEFAULT_EXTEND_S if seconds is None else float(seconds)
+    if not MIN_EXTEND_S <= extend_s <= MAX_EXTEND_S:
+        return TournamentAction(action, None, http_status=400, error=f"seconds must be {MIN_EXTEND_S:g}..{MAX_EXTEND_S:g}")
+    return TournamentAction(action, method_name, extend_s=extend_s)
+
+
+def tournament_failure_status(reply_status: int) -> int:
+    """A refusal the director answered itself (4xx) keeps its status; anything else is a 502."""
+    return reply_status if 400 <= reply_status < 500 else 502
 
 
 def apply_runner_control(control: ControlBus, runner_payload: Mapping[str, Any]) -> None:
@@ -189,7 +235,33 @@ def admin_router(context: AppContext) -> APIRouter:
         runner = round_panel.get("runner") or {}
         if runner.get("ok", True) and not runner.get("stub") and "phase" in runner:
             apply_runner_control(store.control, runner)
+        round_panel.setdefault("tournament", tournament_status(director))
         return round_panel
+
+    @router.get("/api/admin/tournament")
+    async def admin_tournament_status(key: str = Depends(request_key)):
+        await require_admin(key)
+        return {"ok": True, "tournament": tournament_status(director)}
+
+    @router.post("/api/admin/tournament/{action}")
+    async def admin_tournament(action: str, key: str = Depends(request_key), seconds: float | None = Query(None)):
+        """Start, pause, resume, extend the review, start the next match now, or end the tournament."""
+        await require_admin(key)
+        parsed = parse_tournament_action(action, seconds)
+        if parsed.method_name is None:
+            return JSONResponse({"ok": False, "action": action, "error": parsed.error}, status_code=parsed.http_status)
+        method = getattr(director, parsed.method_name, None)
+        if method is None:
+            return JSONResponse({"ok": False, "action": action, "error": f"this server's round director has no {parsed.method_name} yet"}, status_code=501)
+        reply = await asyncio.to_thread(method, parsed.extend_s) if parsed.extend_s is not None else await asyncio.to_thread(method)
+        await after_admin(reply if reply.ok else None)
+        text = str((reply.payload or {}).get("text") or (director.actions[0]["text"] if director.actions else f"tournament {action}"))
+        if not reply.ok:
+            return JSONResponse(
+                {"ok": False, "action": action, "error": reply.error or text, "tournament": tournament_status(director)},
+                status_code=tournament_failure_status(reply.status),
+            )
+        return {"ok": True, "action": action, "stub": reply.stub, "text": text, "tournament": tournament_status(director)}
 
     @router.post("/api/admin/round/start")
     async def admin_round_start(key: str = Depends(request_key)):

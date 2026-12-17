@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/css/arena.css?v=mc1">
   <link rel="stylesheet" href="/static/css/nav.css?v=n1">
   <link rel="stylesheet" href="/static/css/teams.css?v=t1">
+  <link rel="stylesheet" href="/static/css/rounds.css?v=r1">
 </head>
 <body>
   <header>
@@ -20,6 +21,7 @@
     <div style="display:flex;flex-direction:column;gap:12px;min-height:0">
       <canvas class="map" id="map" aria-label="overview"></canvas>
       <div id="errbar" class="errbar" role="alert" hidden></div>
+      <div class="card tourney" id="tourney"></div>
       <div class="card" id="round-card">
         <h2>Round <span id="rd-no">—</span> · <span id="rd-phase">—</span></h2>
         <div id="rd-banner" class="rd-banner"></div>
@@ -55,7 +57,7 @@
           <button data-act="end" class="acc" data-confirm="End the running match?">End match</button>
         </div>
       </div>
-      <div class="card">
+      <div class="card" id="sc-card" hidden>
         <h2>Practice lane (scrimmages)</h2>
         <div id="sc-status" class="rn-status">practice lane: …</div>
         <div class="btnrow big">
@@ -115,8 +117,9 @@
   <script src="/static/js/iso.js?v=ui37"></script>
   <script src="/static/js/sprites.js?v=ui37"></script>
   <script src="/static/js/minimap.js?v=ui37"></script>
-  <script src="/static/js/admin.js?v=mc4"></script>
+  <script src="/static/js/admin.js?v=mc5"></script>
+  <script src="/static/js/tourney.js?v=r1"></script>
   <script src="/static/js/adminteams.js?v=t1"></script>
-  <script src="/static/js/nav.js?v=n2"></script>
+  <script src="/static/js/nav.js?v=n3"></script>
 </body>
 </html>

@@ -2,7 +2,8 @@
 
 Routes live in `routes_pages` (HTML), `routes_team` (live state, errors, orders, /ws),
 `routes_bot` (uploads and participant files), `routes_admin` (match control),
-`routes_teams` (/join, a team's name, members and scrimmages, admin team actions) and the
+`routes_teams` (/join, a team's name, members and scrimmages, admin team actions),
+`routes_rounds` (the tournament of rounds: round status, the post-match reveal, standings) and the
 history/data/tournament/replays routers. Each route reads input, calls a pure core
 function and writes the response.
 """
@@ -32,6 +33,7 @@ from web.round_director import RoundDirector, RunnerClient
 from web.routes_admin import admin_router
 from web.routes_bot import bot_router
 from web.routes_pages import pages_router
+from web.routes_rounds import rounds_router
 from web.routes_team import team_router
 from web.routes_teams import teams_router
 from web.security import EdgeGuard, RateLimiter
@@ -137,6 +139,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
     app.include_router(pages_router(context))
     app.include_router(team_router(context))
     app.include_router(teams_router(context))
+    app.include_router(rounds_router(context))
     app.include_router(admin_router(context))
     app.include_router(bot_router(context))
     install_api_docs(app)
