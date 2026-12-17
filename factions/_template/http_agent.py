@@ -4,8 +4,9 @@
 The key goes in the X-Team-Key header, not the URL, so it stays out of proxy logs and
 browser history. `?key=` still works; servers that only read `?key=` (a runner that
 answers 403/422 to a header-only request) are retried that way once, then remembered.
+
+`decide` is pure (state in, orders out); `ArenaClient` and `main` are the thin HTTP edge.
 """
-from __future__ import annotations
 
 import json
 import os
@@ -13,7 +14,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlencode
 
@@ -24,99 +25,109 @@ class Config:
     team_key: str
 
 
-# Paths whose server only accepted ?key= (filled in at runtime).
-_QUERY_KEY_PATHS: set[str] = set()
+@dataclass(frozen=True)
+class SidecarPolicy:
+    order_every_ticks: int = 5
+    attack_group_size: int = 20
+    target_x: float = 400.0  # the target drifts east by one metre per game second
+    target_z: float = 380.0
 
 
-def _request(cfg: Config, path: str, body: dict[str, Any] | None = None, **params: Any) -> dict[str, Any]:
-    """GET (body None) or POST JSON to base_url + path, key in the X-Team-Key header."""
-    use_query = path in _QUERY_KEY_PATHS
-    query = dict(params, key=cfg.team_key) if use_query else dict(params)
-    url = cfg.base_url + path + ("?" + urlencode(query) if query else "")
-    headers = {"X-Team-Key": cfg.team_key}
-    data = None
-    if body is not None:
-        data = json.dumps(body).encode()
-        headers["Content-Type"] = "application/json"
-    req = urllib.request.Request(url, data=data, headers=headers, method="GET" if body is None else "POST")
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return json.loads(resp.read().decode())
-    except urllib.error.HTTPError as e:
-        if use_query or e.code not in (403, 422):
-            raise
-        _QUERY_KEY_PATHS.add(path)  # this server wants ?key=; retry once that way
-        return _request(cfg, path, body, **params)
+@dataclass
+class ArenaClient:
+    """HTTP edge. Remembers which paths only accepted `?key=`."""
 
+    config: Config
+    query_key_paths: set[str] = field(default_factory=set)
 
-def _get(cfg: Config, path: str, **params: Any) -> dict[str, Any]:
-    return _request(cfg, path, None, **params)
+    def get(self, path: str, **params: Any) -> dict[str, Any]:
+        return self.request(path, None, **params)
 
+    def post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        return self.request(path, body)
 
-def _post(cfg: Config, path: str, body: dict[str, Any]) -> dict[str, Any]:
-    return _request(cfg, path, body)
+    def request(self, path: str, body: dict[str, Any] | None = None, **params: Any) -> dict[str, Any]:
+        """GET (body None) or POST JSON to base_url + path, key in the X-Team-Key header."""
+        use_query_key = path in self.query_key_paths
+        query = dict(params, key=self.config.team_key) if use_query_key else dict(params)
+        url = self.config.base_url + path + ("?" + urlencode(query) if query else "")
+        headers = {"X-Team-Key": self.config.team_key}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        request = urllib.request.Request(url, data=data, headers=headers, method="GET" if body is None else "POST")
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return json.loads(response.read().decode())
+        except urllib.error.HTTPError as error:
+            if use_query_key or error.code not in (403, 422):
+                raise
+            self.query_key_paths.add(path)  # this server wants ?key=; retry once that way
+            return self.request(path, body, **params)
 
 
 def my_unit_ids(state: dict[str, Any]) -> list[int]:
-    rows = state.get("units")
-    if rows:
-        return [int(u["id"]) for u in rows if "infantry" in (u.get("cls") or [])]
-    me_player = state.get("me", {}).get("player")
+    """Our infantry ids, from the team view (`units`) or the older `factions` layout."""
+    units = state.get("units")
+    if units:
+        return [int(unit["id"]) for unit in units if "infantry" in (unit.get("cls") or [])]
+    my_player = state.get("me", {}).get("player")
     factions = state.get("factions", {})
-    fac = factions.get(str(me_player)) or factions.get(me_player) or {}
-    return [int(u["id"]) for u in fac.get("units", []) if u.get("c") in ("infantry", "cavalry")]
+    faction = factions.get(str(my_player)) or factions.get(my_player) or {}
+    return [int(unit["id"]) for unit in faction.get("units", []) if unit.get("c") in ("infantry", "cavalry")]
 
 
-def decide(state: dict[str, Any], tick: int) -> list[dict[str, Any]]:
-    if tick % 5:
+def decide(state: dict[str, Any], tick: int, policy: SidecarPolicy = SidecarPolicy()) -> list[dict[str, Any]]:
+    """Every few ticks, attack-walk the first infantry group toward a drifting point."""
+    if tick % policy.order_every_ticks:
         return []
-    ids = my_unit_ids(state)
-    if not ids:
+    unit_ids = my_unit_ids(state)
+    if not unit_ids:
         return []
-    t = float(state.get("t", 0))
+    game_s = float(state.get("t", 0))
     return [{
         "type": "attack-walk",
-        "entities": ids[:20],
-        "x": 400.0 + t,
-        "z": 380.0,
+        "entities": unit_ids[: policy.attack_group_size],
+        "x": policy.target_x + game_s,
+        "z": policy.target_z,
         "targetClasses": {"attack": ["Unit", "Structure"]},
         "queued": False,
     }]
 
 
 def main() -> None:
-    base = os.environ.get("ARENA_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
-    key = os.environ.get("ARENA_TEAM_KEY")
-    if not key:
+    base_url = os.environ.get("ARENA_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
+    team_key = os.environ.get("ARENA_TEAM_KEY")
+    if not team_key:
         print("set ARENA_TEAM_KEY", file=sys.stderr)
         sys.exit(2)
-    cfg = Config(base, key)
+    client = ArenaClient(Config(base_url, team_key))
     tick = 0
     last_error_id = 0
     while True:
         try:
-            state = _get(cfg, "/api/state")
+            state = client.get("/api/state")
             if state.get("error"):
                 time.sleep(0.5)
                 continue
-            for err in state.get("errors") or []:
-                if int(err.get("id", 0)) > last_error_id:
-                    print("arena error:", err.get("kind"), err.get("text"), file=sys.stderr)
-                    last_error_id = int(err["id"])
+            for arena_error in state.get("errors") or []:
+                if int(arena_error.get("id", 0)) > last_error_id:
+                    print("arena error:", arena_error.get("kind"), arena_error.get("text"), file=sys.stderr)
+                    last_error_id = int(arena_error["id"])
             orders = decide(state, tick)
             if orders:
                 try:
-                    _post(cfg, "/api/orders", {"orders": orders, "note": "http_agent"})
-                except urllib.error.HTTPError as e:
-                    body = e.read().decode()
-                    print("orders rejected:", e.code, body, file=sys.stderr)
-                    err_snap = _get(cfg, "/api/errors", since=last_error_id)
-                    for err in err_snap.get("errors") or []:
-                        print("  ", err.get("text"), file=sys.stderr)
-                        last_error_id = max(last_error_id, int(err.get("id", 0)))
+                    client.post("/api/orders", {"orders": orders, "note": "http_agent"})
+                except urllib.error.HTTPError as error:
+                    print("orders rejected:", error.code, error.read().decode(), file=sys.stderr)
+                    recent = client.get("/api/errors", since=last_error_id)
+                    for arena_error in recent.get("errors") or []:
+                        print("  ", arena_error.get("text"), file=sys.stderr)
+                        last_error_id = max(last_error_id, int(arena_error.get("id", 0)))
             tick += 1
-        except Exception as e:
-            print("loop:", e, file=sys.stderr)
+        except Exception as error:
+            print("loop:", error, file=sys.stderr)
         time.sleep(1.0)
 
 

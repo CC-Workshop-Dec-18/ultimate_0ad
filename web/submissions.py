@@ -90,19 +90,19 @@ def submission_id(stamp: str, digest: str) -> str:
 
 def rate_decision(history: Iterable[float], now: float, policy: SubmitPolicy = DEFAULT_POLICY) -> RateDecision:
     """Sliding window. Denied attempts are not recorded, so waiting always recovers."""
-    recent = tuple(t for t in history if now - t < policy.rate_window_s)
+    recent = tuple(moment for moment in history if now - moment < policy.rate_window_s)
     if len(recent) >= policy.rate_max:
-        retry = policy.rate_window_s - (now - min(recent))
-        return RateDecision(False, max(retry, 0.0), recent)
+        retry_after_s = policy.rate_window_s - (now - min(recent))
+        return RateDecision(False, max(retry_after_s, 0.0), recent)
     return RateDecision(True, 0.0, recent + (now,))
 
 
-def is_symlink(info: zipfile.ZipInfo) -> bool:
-    return stat.S_ISLNK(info.external_attr >> 16)
+def is_symlink(member: zipfile.ZipInfo) -> bool:
+    return stat.S_ISLNK(member.external_attr >> 16)
 
 
-def is_special_mode(info: zipfile.ZipInfo) -> bool:
-    mode = info.external_attr >> 16
+def is_special_mode(member: zipfile.ZipInfo) -> bool:
+    mode = member.external_attr >> 16
     kind = stat.S_IFMT(mode)
     return kind != 0 and kind not in (stat.S_IFREG, stat.S_IFDIR)
 
@@ -132,8 +132,8 @@ def stripped_root(paths: tuple[str, ...], entries: tuple[str, ...]) -> tuple[str
     unless an entry file already sits at the root."""
     if not paths or any(p in entries for p in paths):
         return paths
-    tops = {p.split("/", 1)[0] for p in paths}
-    if len(tops) == 1 and all("/" in p for p in paths):
+    top_folders = {p.split("/", 1)[0] for p in paths}
+    if len(top_folders) == 1 and all("/" in p for p in paths):
         return tuple(p.split("/", 1)[1] for p in paths)
     return paths
 
@@ -149,57 +149,57 @@ def syntax_error(path: str, data: bytes) -> str | None:
         ast.parse(data.decode("utf-8-sig"), filename=path)
     except UnicodeDecodeError:
         return f"{path}: not valid UTF-8"
-    except SyntaxError as exc:
-        return f"{path}:{exc.lineno}: {exc.msg}" if exc.lineno else f"{path}: {exc.msg}"
-    except ValueError as exc:
-        return f"{path}: cannot parse ({exc})"
-    except (RecursionError, MemoryError) as exc:
-        return f"{path}: cannot parse ({exc.__class__.__name__})"
+    except SyntaxError as error:
+        return f"{path}:{error.lineno}: {error.msg}" if error.lineno else f"{path}: {error.msg}"
+    except ValueError as error:
+        return f"{path}: cannot parse ({error})"
+    except (RecursionError, MemoryError) as error:
+        return f"{path}: cannot parse ({error.__class__.__name__})"
     return None
 
 
-def _member_errors(infos: list[zipfile.ZipInfo], policy: SubmitPolicy) -> tuple[str, ...]:
+def member_errors(members: list[zipfile.ZipInfo], policy: SubmitPolicy) -> tuple[str, ...]:
     errors: list[str] = []
-    seen: set[str] = set()
-    files = [i for i in infos if not i.is_dir()]
+    seen_paths: set[str] = set()
+    files = [m for m in members if not m.is_dir()]
     if len(files) > policy.max_files:
         errors.append(f"too many files ({len(files)} > {policy.max_files})")
-    if sum(i.file_size for i in files) > policy.max_unpacked_bytes:
+    if sum(m.file_size for m in files) > policy.max_unpacked_bytes:
         errors.append(f"unpacked size over {policy.max_unpacked_bytes} bytes")
-    for info in infos:
-        name = info.filename
-        if is_symlink(info):
+    for member in members:
+        name = member.filename
+        if is_symlink(member):
             errors.append(f"symlink not allowed: {name!r}")
             continue
-        if is_special_mode(info):
+        if is_special_mode(member):
             errors.append(f"special file not allowed: {name!r}")
             continue
         problem = path_problem(name, policy)
         if problem:
             errors.append(problem)
             continue
-        if info.flag_bits & 0x1:
+        if member.flag_bits & 0x1:
             errors.append(f"encrypted member: {name!r}")
             continue
-        if info.is_dir():
+        if member.is_dir():
             continue
         key = name.lower()
-        if key in seen:
+        if key in seen_paths:
             errors.append(f"duplicate path: {name!r}")
-        seen.add(key)
-        ext = posixpath.splitext(name)[1].lower()
-        if ext not in policy.extensions:
+        seen_paths.add(key)
+        extension = posixpath.splitext(name)[1].lower()
+        if extension not in policy.extensions:
             errors.append(f"file type not allowed: {name!r} (allowed: {', '.join(sorted(policy.extensions))})")
-        elif info.file_size > policy.max_file_bytes:
-            errors.append(f"file too large: {name!r} ({info.file_size} > {policy.max_file_bytes})")
+        elif member.file_size > policy.max_file_bytes:
+            errors.append(f"file too large: {name!r} ({member.file_size} > {policy.max_file_bytes})")
     return tuple(errors)
 
 
-def _read_member(zf: zipfile.ZipFile, info: zipfile.ZipInfo, limit: int) -> bytes | None:
-    """Read at most `limit` bytes; None if the real size exceeds it (lying header)."""
-    with zf.open(info) as handle:
-        data = handle.read(limit + 1)
-    return None if len(data) > limit else data
+def read_member(archive: zipfile.ZipFile, member: zipfile.ZipInfo, limit_bytes: int) -> bytes | None:
+    """Read at most `limit_bytes`; None if the real size exceeds it (lying header)."""
+    with archive.open(member) as handle:
+        data = handle.read(limit_bytes + 1)
+    return None if len(data) > limit_bytes else data
 
 
 def validate_bot_zip(raw: bytes, policy: SubmitPolicy = DEFAULT_POLICY) -> Verdict:
@@ -209,43 +209,47 @@ def validate_bot_zip(raw: bytes, policy: SubmitPolicy = DEFAULT_POLICY) -> Verdi
     if len(raw) > policy.max_zip_bytes:
         return Verdict(False, (f"zip too large ({len(raw)} > {policy.max_zip_bytes} bytes)",))
     try:
-        zf = zipfile.ZipFile(io.BytesIO(raw))
+        archive = zipfile.ZipFile(io.BytesIO(raw))
     except (zipfile.BadZipFile, ValueError, OSError):
         return Verdict(False, ("not a valid zip file",))
-    with zf:
-        infos = [i for i in zf.infolist() if not is_archive_junk(i.filename)]
-        if not any(not i.is_dir() for i in infos):
+    with archive:
+        members = [m for m in archive.infolist() if not is_archive_junk(m.filename)]
+        if not any(not m.is_dir() for m in members):
             return Verdict(False, ("zip has no files",))
-        errors = _member_errors(infos, policy)
+        errors = member_errors(members, policy)
         if errors:
             return Verdict(False, errors)
-        raw_paths = tuple(i.filename for i in infos if not i.is_dir())
-        final_paths = stripped_root(raw_paths, policy.entries)
-        rename = dict(zip(raw_paths, final_paths))
+        zip_paths = tuple(m.filename for m in members if not m.is_dir())
+        bot_paths = dict(zip(zip_paths, stripped_root(zip_paths, policy.entries)))
         files: list[BotFile] = []
-        budget = policy.max_unpacked_bytes
-        for info in infos:
-            if info.is_dir():
+        budget_bytes = policy.max_unpacked_bytes
+        for member in members:
+            if member.is_dir():
                 continue
             try:
-                data = _read_member(zf, info, min(policy.max_file_bytes, budget))
+                data = read_member(archive, member, min(policy.max_file_bytes, budget_bytes))
             except (zipfile.BadZipFile, RuntimeError, OSError, EOFError, NotImplementedError):
-                return Verdict(False, (f"corrupt or unsupported member: {info.filename!r}",))
+                return Verdict(False, (f"corrupt or unsupported member: {member.filename!r}",))
             if data is None:
-                return Verdict(False, (f"file larger than its header says: {info.filename!r}",))
-            budget -= len(data)
-            files.append(BotFile(rename[info.filename], data))
-    files.sort(key=lambda f: f.path)
-    entry = next((e for e in policy.entries if any(f.path == e for f in files)), None)
-    problems: list[str] = []
-    if entry is None:
-        problems.append(f"entry file missing: need {' or '.join(policy.entries)} at the top of the zip")
-    problems.extend(e for f in files if f.path.endswith(".py") for e in [syntax_error(f.path, f.data)] if e)
-    if entry is not None and not problems:
-        problems.extend(e for e in [missing_act(entry, next(f.data for f in files if f.path == entry))] if e)
+                return Verdict(False, (f"file larger than its header says: {member.filename!r}",))
+            budget_bytes -= len(data)
+            files.append(BotFile(bot_paths[member.filename], data))
+    files.sort(key=lambda bot_file: bot_file.path)
+    entry = next((name for name in policy.entries if any(f.path == name for f in files)), None)
+    problems = source_problems(tuple(files), entry, policy)
     if problems:
-        return Verdict(False, tuple(problems), tuple(files), entry)
+        return Verdict(False, problems, tuple(files), entry)
     return Verdict(True, (), with_runner_entry(tuple(files), entry), entry)
+
+
+def source_problems(files: tuple[BotFile, ...], entry: str | None, policy: SubmitPolicy) -> tuple[str, ...]:
+    """A missing entry file and every .py that does not parse; if those pass, a missing act()."""
+    missing_entry = () if entry is not None else (f"entry file missing: need {' or '.join(policy.entries)} at the top of the zip",)
+    syntax_errors = tuple(error for f in files if f.path.endswith(".py") for error in [syntax_error(f.path, f.data)] if error)
+    if missing_entry or syntax_errors or entry is None:
+        return missing_entry + syntax_errors
+    act_error = missing_act(entry, next(f.data for f in files if f.path == entry))
+    return (act_error,) if act_error else ()
 
 
 def missing_act(path: str, data: bytes) -> str | None:
@@ -255,9 +259,9 @@ def missing_act(path: str, data: bytes) -> str | None:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == "act":
             return None
         targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, (ast.AnnAssign, ast.AugAssign)) else []
-        if any(isinstance(t, ast.Name) and t.id == "act" for t in targets):
+        if any(isinstance(target, ast.Name) and target.id == "act" for target in targets):
             return None
-        if isinstance(node, (ast.Import, ast.ImportFrom)) and any((a.asname or a.name) == "act" for a in node.names):
+        if isinstance(node, (ast.Import, ast.ImportFrom)) and any((alias.asname or alias.name) == "act" for alias in node.names):
             return None
     return f"{path}: no top-level act(view) function; the runner calls act(view) every tick"
 
@@ -267,13 +271,13 @@ BOT_PY_STAMP = (1980, 1, 1, 0, 0, 0)
 
 def wrap_bot_py(source: bytes, name: str = RUNNER_ENTRY) -> bytes:
     """A one-file zip holding `source` as general.py. Deterministic: same source, same bytes, same hash."""
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        info = zipfile.ZipInfo(name, date_time=BOT_PY_STAMP)
-        info.external_attr = (stat.S_IFREG | 0o644) << 16
-        info.compress_type = zipfile.ZIP_DEFLATED
-        zf.writestr(info, source)
-    return buf.getvalue()
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        member = zipfile.ZipInfo(name, date_time=BOT_PY_STAMP)
+        member.external_attr = (stat.S_IFREG | 0o644) << 16
+        member.compress_type = zipfile.ZIP_DEFLATED
+        archive.writestr(member, source)
+    return buffer.getvalue()
 
 
 def validate_bot_py(source: bytes, policy: SubmitPolicy = DEFAULT_POLICY) -> Verdict:

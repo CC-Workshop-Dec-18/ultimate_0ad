@@ -459,3 +459,16 @@ def test_read_endpoints_take_header_key(web, settings):
         assert web.get(path, headers={"X-Team-Key": key}).status_code == 200, path
         assert web.get(path, params={"key": key}).status_code == 200, path
         assert web.get(path).status_code == 403, path
+
+
+def test_vault_uses_injected_clock(tmp_path):
+    from datetime import datetime, timezone
+
+    from web.submissions import validate_bot_py
+    from web.submit_store import SubmitVault
+
+    moment = datetime(2026, 12, 18, 9, 30, tzinfo=timezone.utc)
+    vault = SubmitVault(tmp_path / "league", clock=lambda: moment)
+    row = vault.record("rome", wrap_bot_py(GOOD), validate_bot_py(GOOD))
+    assert row.time == "2026-12-18T09:30:00.000+00:00" and row.id.startswith("20261218T093000000000Z-")
+    assert vault.record_oversize("rome", 10, ("too big",)).time == row.time
