@@ -1,11 +1,12 @@
 /* The round page: everything about a finished round's match, revealed after it ends.
- * /rounds/<n> (public, no key) or /admin/<key>/rounds/<n>. Without a key it reads /api/public/ and the
- * bots' source from /api/rounds/<n>/bots, which opens to everyone once the round's match has ended. */
+ * /t/<key>/rounds/<n>, /spectator/<key>/rounds/<n>, /admin/<key>/rounds/<n>, or /rounds/<n>.
+ * The key comes from the URL, else the one this browser tab already used (sessionStorage). With no key at
+ * all the page still shows the revealed round through /api/public/; only the bots' source needs a key. */
 (function () {
   const parts = location.pathname.split("/").filter(Boolean);
-  const keyed = parts[0] === "admin";
+  const keyed = ["t", "spectator", "admin"].includes(parts[0]);
   const roundAt = keyed ? 3 : 1;
-  const key = keyed ? parts[1] : "";
+  let key = keyed ? parts[1] : (new URLSearchParams(location.search).get("key") || sessionStorage.getItem("arena_key") || "");
   let roundNo = Number(parts[roundAt]) || 0;
   const base = keyed ? "/" + parts[0] + "/" + parts[1] + "/rounds/" : "/rounds/";
   const $ = (id) => document.getElementById(id);
@@ -21,7 +22,7 @@
   }
 
   async function get(path) {
-    const r = await fetch(key || /\/bots$/.test(path) ? path : publicPath(path), { headers: key ? { "X-Team-Key": key } : {}, cache: "no-store" });
+    const r = await fetch(key ? path : publicPath(path), { headers: key ? { "X-Team-Key": key } : {}, cache: "no-store" });
     const d = await r.json().catch(() => ({}));
     return { status: r.status, body: d };
   }
@@ -48,11 +49,31 @@
 
   function teamName(t) { return t.team ? t.team.name : (t.nation || t.slot) + " (house bot)"; }
 
+  function localTime(iso) {
+    const when = new Date(iso);
+    return isNaN(when) ? "" : when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
+
+  // One card per team: result and the four main numbers. Reads well on a phone; the full table is folded below.
+  function teamCards(teams, colors) {
+    const cards = teams.map((t) => {
+      const won = t.result === "win";
+      const who = t.team && t.team.members && t.team.members.length ? `<div class="tc-who">${esc(t.team.members.join(", "))}</div>` : "";
+      const metric = (label, value) => `<div class="tc-m"><b>${num(value)}</b><span>${label}</span></div>`;
+      return `<div class="team-card${won ? " won" : ""}" style="--team:${esc(colors[t.slot])}">
+        <div class="tc-head"><span class="sw" style="background:${esc(colors[t.slot])}"></span><b>${esc(t.nation || t.slot)}</b>
+          <span class="tc-result">${won ? "Won" : esc(t.result || "—")}${t.eliminated_t == null ? "" : " · out at " + clock(t.eliminated_t)}</span></div>${who}
+        <div class="tc-metrics">${metric("Infantry kills", t.infantry_killed)}${metric("Civilian kills", t.civilians_killed)}${metric("CCs destroyed", t.civic_centres_destroyed)}${metric("Peak pop", t.peak_population != null ? t.peak_population : t.pop_peak)}</div>
+      </div>`;
+    }).join("");
+    return `<div class="team-cards">${cards}</div>`;
+  }
+
   function resultsTable(teams, colors) {
     const rows = teams.map((t) => `<tr>
       <td>${t.placement == null ? "—" : t.placement}</td>
       <td><span class="sw" style="background:${esc(colors[t.slot])}"></span> <b>${esc(teamName(t))}</b>
-        <span class="members">${esc(t.team ? t.team.members.join(", ") : "")} · ${esc(t.nation || t.slot)}${t.civ ? " (" + esc(t.civ) + ")" : ""}</span></td>
+        <span class="members">${esc(t.team && t.team.members ? t.team.members.join(", ") : "")} · ${esc(t.nation || t.slot)}${t.civ ? " (" + esc(t.civ) + ")" : ""}</span></td>
       <td>${esc(t.result || "—")}</td>
       <td><b>${num(t.infantry_killed)}</b></td><td><b>${num(t.civilians_killed)}</b></td><td><b>${num(t.civic_centres_destroyed)}</b></td>
       <td><b>${num(t.round_won)}</b></td><td>${num(t.points)}</td>
@@ -68,24 +89,38 @@
       <th>Spent</th><th>Trained</th><th>Built</th><th>Peak pop</th><th>Out at</th><th>Bot</th></tr>${rows}</table></div>`;
   }
 
+  // map.size is in TILES (256); positions are world metres, 4 per tile. Use whichever extent the data fits.
+  function worldSize(map) {
+    const tiles = Number(map.size) || 512;
+    let most = 0;
+    for (const frame of map.frames || []) {
+      for (const team of Object.values(frame.teams || {})) {
+        for (const [x, z] of [...(team.army || []), ...(team.centres || [])]) most = Math.max(most, x, z);
+      }
+    }
+    for (const fight of map.fights || []) most = Math.max(most, fight.x || 0, fight.z || 0);
+    return most > tiles ? tiles * 4 : tiles;
+  }
+
   function armiesMap(view, colors) {
     const map = view.map || {};
-    const size = Number(map.size) || 512;
+    const size = worldSize(map);
     const frames = map.frames || [];
     const fights = map.fights || [];
     const y = (z) => size - z;
+    const k = size / 256;  // marker sizes grow with the map so they stay readable
     const maxDeaths = Math.max(1, ...fights.map((f) => f.deaths));
     const fightMarks = fights.map((f) => {
-      const r = 6 + 22 * Math.sqrt(f.deaths / maxDeaths);
+      const r = (6 + 22 * Math.sqrt(f.deaths / maxDeaths)) * k;
       const who = Object.entries(f.losses_by_team || {}).map(([s, n]) => `${s} ${n}`).join(", ");
-      return `<circle cx="${f.x}" cy="${y(f.z)}" r="${r}" fill="rgba(226,75,75,.18)" stroke="#E24B4B" stroke-width="1.5"><title>${f.deaths} fell at ${clock(f.t_first)}–${clock(f.t_last)}: ${esc(who)}</title></circle>`;
+      return `<circle cx="${f.x}" cy="${y(f.z)}" r="${r}" fill="rgba(226,75,75,.18)" stroke="#E24B4B" stroke-width="${1.5 * k}"><title>${f.deaths} fell at ${clock(f.t_first)}–${clock(f.t_last)}: ${esc(who)}</title></circle>`;
     }).join("");
     function frameMarks(frame) {
       if (!frame) return "";
       return Object.entries(frame.teams || {}).map(([slug, team]) => {
         const color = colors[slug] || "#ccc";
-        const centres = (team.centres || []).map(([x, z]) => `<rect x="${x - 7}" y="${y(z) - 7}" width="14" height="14" fill="none" stroke="${color}" stroke-width="2.5"><title>${esc(slug)} civic centre</title></rect>`).join("");
-        const army = (team.army || []).map(([x, z]) => `<circle cx="${x}" cy="${y(z)}" r="3" fill="${color}"/>`).join("");
+        const centres = (team.centres || []).map(([x, z]) => `<rect x="${x - 7 * k}" y="${y(z) - 7 * k}" width="${14 * k}" height="${14 * k}" fill="none" stroke="${color}" stroke-width="${2.5 * k}"><title>${esc(slug)} civic centre</title></rect>`).join("");
+        const army = (team.army || []).map(([x, z]) => `<circle cx="${x}" cy="${y(z)}" r="${3 * k}" fill="${color}"/>`).join("");
         return centres + army;
       }).join("");
     }
@@ -102,22 +137,22 @@
     const slider = $("rp-slider");
     if (!slider) return;
     const frames = view.map.frames;
-    const size = Number(view.map.size) || 512;
+    const size = worldSize(view.map);
     slider.addEventListener("input", () => {
       const frame = frames[Number(slider.value)];
       $("rp-frame-t").textContent = clock(frame.t);
       $("rp-frame").innerHTML = Object.entries(frame.teams || {}).map(([slug, team]) => {
         const color = colors[slug] || "#ccc";
-        return (team.centres || []).map(([x, z]) => `<rect x="${x - 7}" y="${size - z - 7}" width="14" height="14" fill="none" stroke="${color}" stroke-width="2.5"/>`).join("") +
-          (team.army || []).map(([x, z]) => `<circle cx="${x}" cy="${size - z}" r="3" fill="${color}"/>`).join("");
+        return (team.centres || []).map(([x, z]) => `<rect x="${x - 7 * size / 256}" y="${size - z - 7 * size / 256}" width="${14 * size / 256}" height="${14 * size / 256}" fill="none" stroke="${color}" stroke-width="${2.5 * size / 256}"/>`).join("") +
+          (team.army || []).map(([x, z]) => `<circle cx="${x}" cy="${size - z}" r="${3 * size / 256}" fill="${color}"/>`).join("");
       }).join("");
     });
   }
 
   function timeline(view) {
     const events = view.timeline || [];
-    return `<div class="card"><h2>Timeline</h2><ul class="timeline">${events.map((e) =>
-      `<li><time>${clock(e.t)}</time>${esc(e.text)}</li>`).join("") || "<li class='k'>no key events</li>"}</ul></div>`;
+    return `<div class="card"><details class="timeline-fold"><summary><h2>Timeline <span class="secondary">${events.length} events</span></h2></summary><ul class="timeline">${events.map((e) =>
+      `<li><time>${clock(e.t)}</time>${esc(e.text)}</li>`).join("") || "<li class='k'>no key events</li>"}</ul></details></div>`;
   }
 
   function rejectsBlock(view, teams) {
@@ -134,7 +169,7 @@
   function botsBlock(bots) {
     if (!bots) return "";
     const blocks = (bots.bots || []).map((b) => {
-      const who = b.team ? `${esc(b.team.name)} <span class="secondary">${esc(b.team.members.join(", "))}</span>` : `<span class="secondary">house bot</span>`;
+      const who = b.team ? `${esc(b.team.name)} <span class="secondary">${esc((b.team.members || []).join(", "))}</span>` : `<span class="secondary">house bot</span>`;
       const files = (b.files || []).map((f) => f.text == null
         ? `<div class="k">${esc(f.path)} · ${f.bytes} bytes · ${esc(f.note)}</div>`
         : `<div><b>${esc(f.path)}</b> <button type="button" data-copy="${esc(b.slot)}|${esc(f.path)}">Copy</button><pre>${esc(f.text)}</pre></div>`).join("");
@@ -149,11 +184,11 @@
     if (!prompts || !(prompts.teams || []).length) return "";
     const rows = prompts.teams.map((p) => {
       const made = p.played === "prompt" ? "its engineer wrote the bot from this prompt" : esc(p.played);
-      const sent = p.sent ? ` · ${esc(p.by || "someone")} at ${esc(String(p.sent).slice(11, 16))} UTC` : "";
-      const body = p.prompt == null ? `<div class="k">no prompt for this round</div>` : `<pre class="prompt-text">${esc(p.prompt)}</pre>`;
-      return `<details${p.prompt ? " open" : ""}><summary><b>${esc(p.team)}</b>${sent} · ${made} · <a href="#bot-${esc(p.team)}" data-bot="${esc(p.team)}">the code</a></summary>${body}</details>`;
+      const sent = p.sent ? ` · ${esc(p.by || "someone")} · ${esc(localTime(p.sent))}` : "";
+      const body = p.prompt == null ? `<div class="k">no prompt for this round</div>` : `<div class="prompt-text">${esc(p.prompt)}</div>`;
+      return `<details${p.prompt ? " open" : ""}><summary><b>${esc(p.team.charAt(0).toUpperCase() + p.team.slice(1))}</b><span class="secondary">${sent}</span> · <a href="#bot-${esc(p.team)}" data-bot="${esc(p.team)}">see the code</a></summary>${body}</details>`;
     }).join("");
-    return `<div class="card prompts"><h2>Prompts</h2><p class="k">What each team asked its engineer for this round.</p>${rows}</div>`;
+    return `<div class="card prompts"><h2>Prompts</h2><p class="k">What each team asked its engineer to build this round.</p>${rows}</div>`;
   }
 
   async function getPrompts(n) {
@@ -178,12 +213,6 @@
       else { $("rp-body").innerHTML = `<div class="card round-hidden"><h2>No round has finished yet</h2><p class="k">Everything about a match opens here when it ends.</p></div>`; return; }
     }
     $("rp-title").textContent = "Round " + roundNo;
-    // Not revealed yet (its match is playing or to come): say so without asking (a 409 is a console error).
-    if (tournament && roundNo > (tournament.revealed_through || 0)) {
-      shownRound = null;
-      $("rp-body").innerHTML = `<div class="card round-hidden"><h2>Round ${roundNo}</h2><p>Everything about this round opens here when its match ends.</p></div>`;
-      return;
-    }
     const [view, bots, prompts] = await Promise.all([get(`/api/rounds/${roundNo}`), get(`/api/rounds/${roundNo}/bots`), getPrompts(roundNo)]);
     const promptsHtml = prompts.status === 200 ? promptsBlock(prompts.body) : "";
     if (view.status === 409 || view.status === 404 && !view.body.match) {
@@ -197,15 +226,17 @@
     const colors = colorOf(v.teams || []);
     const match = v.match || {};
     $("rp-body").innerHTML = `
-      <div class="card"><h2>Match ${esc(match.id)} <span class="secondary">${esc(match.map || "")} · ${match.duration_s ? clock(match.duration_s) + " game time" : ""} · ${match.ended_by === "cap" ? "time cap: decided by the score tiebreak" : "won by conquest"}</span></h2>
-        ${resultsTable(v.teams || [], colors)}
-        <p class="tourney-links"><a href="#" id="rp-replay">Download the replay (.zip)</a> <span class="k">open it in 0 A.D. 0.28.0</span></p></div>
-      <div class="round-grid">${armiesMap(v, colors)}${timeline(v)}</div>
+      <div class="card"><h2>Round ${roundNo} <span class="secondary">${match.duration_s ? clock(match.duration_s) + " game time · " : ""}${match.ended_by === "cap" ? "time cap: decided by the score tiebreak" : "won by conquest"}</span></h2>
+        ${teamCards(v.teams || [], colors)}
+        <details class="all-stats"><summary>All stats</summary>${resultsTable(v.teams || [], colors)}</details>
+        <p class="tourney-links"><a href="${esc(v.replay || "#")}" id="rp-replay" download>Download the replay (.zip)</a> <span class="k">open it in 0 A.D. 0.28.0</span></p></div>
       ${promptsHtml}
+      ${armiesMap(v, colors)}
+      ${timeline(v)}
       ${botsBlock(bots.status === 200 ? bots.body : null)}
       ${rejectsBlock(v, v.teams || [])}`;
     wireSlider(v, colors);
-    $("rp-replay").addEventListener("click", (ev) => { ev.preventDefault(); downloadReplay(v.replay, match.id); });
+    if (key) $("rp-replay").addEventListener("click", (ev) => { ev.preventDefault(); downloadReplay(v.replay, match.id); });
     document.querySelectorAll("[data-bot]").forEach((link) => link.addEventListener("click", () => {
       const bot = document.getElementById("bot-" + link.dataset.bot);
       if (bot) bot.open = true;
@@ -218,6 +249,7 @@
 
   async function refresh() {
     const listing = await get("/api/rounds");
+    if (listing.status === 403 && key) { key = ""; sessionStorage.removeItem("arena_key"); return refresh(); }  // a stale key: show the public view
     if (listing.status !== 200) return false;
     tournament = listing.body.tournament;
     tournamentAt = Date.now();
