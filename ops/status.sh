@@ -128,6 +128,14 @@ else
   ok backups "dir not created ($ARENA_BACKUP_DIR)"
 fi
 
+archive_dir="${ARENA_ARCHIVE_DIR:-${HOME}/.local/share/arena/archive}"
+if [[ -d "$archive_dir" ]]; then
+  archived="$(find "$archive_dir" -mindepth 3 -maxdepth 3 -name manifest.json 2>/dev/null | wc -l | tr -d ' ')"
+  ok archive "${archived} matches in $archive_dir ($(du -sh "$archive_dir" 2>/dev/null | awk '{print $1}')); check: ./ops/archive.sh --verify"
+else
+  ok archive "none yet ($archive_dir); filled by arena-backup / ./ops/archive.sh"
+fi
+
 echo
 echo "git:"
 if command -v git >/dev/null 2>&1 && [[ -d "$ARENA_ROOT/.git" ]]; then
