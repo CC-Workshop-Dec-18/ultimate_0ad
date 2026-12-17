@@ -56,6 +56,32 @@ def test_team_names_are_unique_case_insensitively_among_teams_not_removed():
     assert not reg.is_name_taken("Red Wolves", teams, except_team_id=1)
 
 
+
+@pytest.mark.parametrize(
+    "look_alike",
+    [
+        "\uff32\uff45\uff44 Wolves",  # fullwidth Ｒｅｄ
+        "R\u0435d Wolves",  # Cyrillic е
+        "Red W\u03bflves",  # Greek ο
+        "R\u00e9d Wolves",  # accented é
+        "Red\u200b Wolves",  # zero-width space
+    ],
+)
+def test_look_alike_names_count_as_taken(look_alike):
+    """Security pass, Dec 17: homoglyphs of an existing name could join as a second team."""
+    assert reg.is_name_taken(look_alike, [team(1, "Red Wolves", "rome")])
+    assert reg.decide_join(look_alike, ["Bo"], [team(1, "Red Wolves", "rome")], SLOTS, first).outcome == "name_taken"
+
+
+def test_fullwidth_names_are_stored_as_plain_letters():
+    assert reg.validate_team_name("\uff32\uff45\uff44 Wolves") == ("Red Wolves", ())
+
+
+def test_a_look_alike_is_refused_by_the_database_too(registry):
+    registry.join("Red Wolves", "Ana")
+    assert registry.join("R\u0435d Wolves", "Bo")[0].outcome == "name_taken"
+
+
 # ---- members -----------------------------------------------------------------------
 
 

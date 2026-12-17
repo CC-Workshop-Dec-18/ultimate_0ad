@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import Request
 
@@ -295,6 +295,35 @@ def _json(status: int, payload: dict[str, Any], extra: tuple[tuple[bytes, bytes]
     return {"type": "http.response.start", "status": status, "headers": headers}, {"type": "http.response.body", "body": body}
 
 
+# ---- cross-site writes (CSRF) ------------------------------------------------------
+
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+CROSS_SITE_ERROR = "cross-site request refused: send it from this site's own pages, or from a script without an Origin header"
+
+
+def cross_site_write_refusal(method: str, headers: Mapping[str, str]) -> str | None:
+    """Why a state-changing request must be refused as cross-site, or None to let it through.
+
+    Browsers mark a request from another site's page with `Sec-Fetch-Site: cross-site` and an
+    `Origin` that differs from `Host`; a form or `text/plain` fetch from such a page can POST
+    to /api/join (keyless) or to any route with `?key=`. Scripts and agents (curl, Python) send
+    neither header, so they are unaffected. `headers` keys are lower-case.
+    """
+    if method.upper() in SAFE_METHODS:
+        return None
+    if headers.get("sec-fetch-site", "").lower() == "cross-site":
+        return CROSS_SITE_ERROR
+    origin = headers.get("origin")
+    if origin is None:
+        return None
+    origin_host = urlsplit(origin).netloc.lower() if origin.lower() != "null" else ""
+    # The tunnel keeps the public Host; X-Forwarded-Host covers a proxy that rewrites it.
+    own_hosts = {headers.get("host", "").lower(), headers.get("x-forwarded-host", "").split(",")[0].strip().lower()} - {""}
+    if origin_host not in own_hosts:
+        return CROSS_SITE_ERROR
+    return None
+
+
 class EdgeGuard:
     """ASGI middleware: rate limits, body caps, security headers, no-store.
 
@@ -339,6 +368,14 @@ class EdgeGuard:
             return
         if scope_type == "websocket":
             await self.app(scope, receive, send)
+            return
+        request_headers = {name.decode("latin-1").lower(): value.decode("latin-1") for name, value in scope.get("headers") or ()}
+        refusal = cross_site_write_refusal(str(scope.get("method") or "GET"), request_headers)
+        if refusal is not None:
+            start, body = _json(403, {"error": refusal})
+            start["headers"].extend(SECURITY_HEADERS)
+            await send(start)
+            await send(body)
             return
 
         body_limit_bytes = max_body_bytes(path, self.settings.submit_policy.max_zip_bytes)
