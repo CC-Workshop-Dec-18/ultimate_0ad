@@ -188,7 +188,7 @@ def match_from_dict(data: dict[str, Any], source_path: Path | None = None) -> Ma
     if interval < 1:
         raise ValueError("decision_interval_steps must be >= 1")
 
-    cfg = MatchConfig(
+    config = MatchConfig(
         id=str(data.get("id") or "match"),
         map=str(data.get("map") or "maps/scenarios/arcadia"),
         map_type=str(data.get("map_type") or data.get("mapType") or "scenario"),
@@ -214,8 +214,8 @@ def match_from_dict(data: dict[str, Any], source_path: Path | None = None) -> Ma
         teams=teams,
         source_path=source_path,
     )
-    cfg.starting_resources_value  # validate mapping
-    return cfg
+    config.starting_resources_value  # validate mapping
+    return config
 
 
 def _team_from_dict(raw: dict[str, Any]) -> TeamConfig:

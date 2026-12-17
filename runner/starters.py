@@ -26,9 +26,9 @@ def wander(view: View) -> OrderList:
     ids = [int(u["id"]) for u in units[:12] if "id" in u]
     if not ids:
         return []
-    t = float(view.get("t") or 0)
-    x = 200 + 80 * math.cos(t / 8.0)
-    z = 200 + 80 * math.sin(t / 8.0)
+    game_s = float(view.get("t") or 0)
+    x = 200 + 80 * math.cos(game_s / 8.0)
+    z = 200 + 80 * math.sin(game_s / 8.0)
     return [{"type": "walk", "entities": ids, "x": x, "z": z, "queued": False}]
 
 

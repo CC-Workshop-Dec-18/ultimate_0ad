@@ -12,22 +12,22 @@ from runner.manager import MatchManager, configs_from_dir, configs_from_paths
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="runner", description="Arena match runner (WS2)")
-    p.add_argument("--config", action="append", default=[], help="match JSON (repeatable)")
-    p.add_argument("--match-dir", default="", help="load every *.json in this directory")
-    p.add_argument("--fake", action="store_true", help="use FakeGame even if 0 A.D. is present")
-    p.add_argument("--steps", type=int, default=None, help="stop after N engine steps")
-    p.add_argument("--speed", type=float, default=None, help="override match speed")
-    p.add_argument("--port", type=int, default=6000, help="first game HTTP port")
-    p.add_argument("--publish-port", type=int, default=8100, help="first snapshot port")
-    p.add_argument("--admin-port", type=int, default=8200)
-    p.add_argument("--no-http", action="store_true", help="do not bind publish/admin sockets")
-    p.add_argument(
+    parser = argparse.ArgumentParser(prog="runner", description="Arena match runner (WS2)")
+    parser.add_argument("--config", action="append", default=[], help="match JSON (repeatable)")
+    parser.add_argument("--match-dir", default="", help="load every *.json in this directory")
+    parser.add_argument("--fake", action="store_true", help="use FakeGame even if 0 A.D. is present")
+    parser.add_argument("--steps", type=int, default=None, help="stop after N engine steps")
+    parser.add_argument("--speed", type=float, default=None, help="override match speed")
+    parser.add_argument("--port", type=int, default=6000, help="first game HTTP port")
+    parser.add_argument("--publish-port", type=int, default=8100, help="first snapshot port")
+    parser.add_argument("--admin-port", type=int, default=8200)
+    parser.add_argument("--no-http", action="store_true", help="do not bind publish/admin sockets")
+    parser.add_argument(
         "--keep-ports",
         action="store_true",
         help="do not reassign game/publish ports to 6000+N / 8100+N",
     )
-    return p
+    return parser
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -45,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
         configs = configs_from_paths([default])
 
     if args.speed is not None:
-        configs = [replace(cfg, speed=args.speed) for cfg in configs]
+        configs = [replace(config, speed=args.speed) for config in configs]
 
     http = not args.no_http
     manager = MatchManager(

@@ -109,9 +109,9 @@ def pins_to_json(pins: tuple[Pin, ...]) -> list[dict[str, str]]:
     return [{"team": p.team, "sha": p.sha, "path": p.path, "source": p.source} for p in pins]
 
 
-def _begin(ctl: Control, now: float, label: str, **changes: Any) -> Control:
+def _begin(controller: Control, now: float, label: str, **changes: Any) -> Control:
     return replace(
-        ctl,
+        controller,
         phase="starting",
         paused=False,
         winner=None,
@@ -120,110 +120,110 @@ def _begin(ctl: Control, now: float, label: str, **changes: Any) -> Control:
         error=None,
         last_action=label,
         last_action_at=now,
-        generation=ctl.generation + 1,
+        generation=controller.generation + 1,
         **changes,
     )
 
 
-def apply_command(ctl: Control, cmd: Command, now: float) -> Outcome:
-    kind = cmd.kind
-    args = cmd.args
+def apply_command(controller: Control, command: Command, now: float) -> Outcome:
+    kind = command.kind
+    args = command.args
     if kind == "start":
-        round_no = int(args.get("round") or ctl.round_no + 1)
-        nxt = _begin(ctl, now, f"start round {round_no}", round_no=round_no, match_no=1, pins=pins_from_json(args.get("pins")))
-        return Outcome(nxt, "reset", True, f"round {round_no} starting as {nxt.match_id}")
+        round_no = int(args.get("round") or controller.round_no + 1)
+        next_state = _begin(controller, now, f"start round {round_no}", round_no=round_no, match_no=1, pins=pins_from_json(args.get("pins")))
+        return Outcome(next_state, "reset", True, f"round {round_no} starting as {next_state.match_id}")
     if kind == "next":
-        nxt = _begin(ctl, now, "next match", match_no=max(ctl.match_no, 1) + 1)
-        return Outcome(nxt, "reset", True, f"next match {nxt.match_id} starting")
+        next_state = _begin(controller, now, "next match", match_no=max(controller.match_no, 1) + 1)
+        return Outcome(next_state, "reset", True, f"next match {next_state.match_id} starting")
     if kind == "restart":
-        nxt = _begin(ctl, now, "restart match", match_no=max(ctl.match_no, 1))
-        return Outcome(nxt, "reset", True, f"{nxt.match_id} restarting")
+        next_state = _begin(controller, now, "restart match", match_no=max(controller.match_no, 1))
+        return Outcome(next_state, "reset", True, f"{next_state.match_id} restarting")
     if kind == "end":
-        if ctl.phase in ("idle", "ended"):
-            return Outcome(ctl, None, False, f"no running match (phase {ctl.phase})")
+        if controller.phase in ("idle", "ended"):
+            return Outcome(controller, None, False, f"no running match (phase {controller.phase})")
         return Outcome(
-            replace(ctl, phase="ended", paused=False, ended_at=now, auto_hold=True, last_action="end match", last_action_at=now),
-            None, True, f"{ctl.match_id} ended by admin",
+            replace(controller, phase="ended", paused=False, ended_at=now, auto_hold=True, last_action="end match", last_action_at=now),
+            None, True, f"{controller.match_id} ended by admin",
         )
     if kind == "pause":
-        return Outcome(replace(ctl, paused=True, last_action="pause", last_action_at=now), None, True, "paused")
+        return Outcome(replace(controller, paused=True, last_action="pause", last_action_at=now), None, True, "paused")
     if kind == "resume":
-        return Outcome(replace(ctl, paused=False, last_action="resume", last_action_at=now), None, True, "resumed")
+        return Outcome(replace(controller, paused=False, last_action="resume", last_action_at=now), None, True, "resumed")
     if kind == "speed":
         if "step" in args:
             try:
-                speed = step_speed(ctl.speed, str(args["step"]))
+                speed = step_speed(controller.speed, str(args["step"]))
             except ValueError as exc:
-                return Outcome(ctl, None, False, str(exc))
+                return Outcome(controller, None, False, str(exc))
         else:
             try:
                 speed = clamp_speed(float(args["speed"]))
             except (KeyError, TypeError, ValueError):
-                return Outcome(ctl, None, False, "speed number required")
-        return Outcome(replace(ctl, speed=speed, last_action=f"speed {speed:g}x", last_action_at=now), None, True, f"speed {speed:g}x")
+                return Outcome(controller, None, False, "speed number required")
+        return Outcome(replace(controller, speed=speed, last_action=f"speed {speed:g}x", last_action_at=now), None, True, f"speed {speed:g}x")
     if kind == "config":
         try:
             delay = float(args["auto_next_s"])
         except (KeyError, TypeError, ValueError):
-            return Outcome(ctl, None, False, "auto_next_s number required")
+            return Outcome(controller, None, False, "auto_next_s number required")
         delay = max(0.0, delay)
-        return Outcome(replace(ctl, auto_next_s=delay, last_action=f"auto-next {delay:g}s", last_action_at=now), None, True, f"auto-next {delay:g}s")
-    return Outcome(ctl, None, False, f"unknown action {kind}")
+        return Outcome(replace(controller, auto_next_s=delay, last_action=f"auto-next {delay:g}s", last_action_at=now), None, True, f"auto-next {delay:g}s")
+    return Outcome(controller, None, False, f"unknown action {kind}")
 
 
-def note_win(ctl: Control, winner: str | None, now: float) -> Control:
-    if ctl.phase != "running":
-        return ctl
-    return replace(ctl, phase="ended", winner=winner, ended_at=now, auto_hold=False)
+def note_win(controller: Control, winner: str | None, now: float) -> Control:
+    if controller.phase != "running":
+        return controller
+    return replace(controller, phase="ended", winner=winner, ended_at=now, auto_hold=False)
 
 
-def note_started(ctl: Control, generation: int) -> Control:
+def note_started(controller: Control, generation: int) -> Control:
     """The reset for `generation` finished. A newer command can have superseded it."""
-    if ctl.generation != generation or ctl.phase != "starting":
-        return ctl
-    return replace(ctl, phase="running", error=None)
+    if controller.generation != generation or controller.phase != "starting":
+        return controller
+    return replace(controller, phase="running", error=None)
 
 
-def note_failed(ctl: Control, generation: int, error: str, now: float) -> Control:
-    if ctl.generation != generation:
-        return ctl
-    return replace(ctl, phase="idle", error=error, last_action_at=now)
+def note_failed(controller: Control, generation: int, error: str, now: float) -> Control:
+    if controller.generation != generation:
+        return controller
+    return replace(controller, phase="idle", error=error, last_action_at=now)
 
 
-def is_auto_next_due(ctl: Control, now: float) -> bool:
+def is_auto_next_due(controller: Control, now: float) -> bool:
     return (
-        ctl.phase == "ended"
-        and ctl.winner is not None
-        and not ctl.auto_hold
-        and ctl.auto_next_s >= 0
-        and ctl.ended_at is not None
-        and now - ctl.ended_at >= ctl.auto_next_s
+        controller.phase == "ended"
+        and controller.winner is not None
+        and not controller.auto_hold
+        and controller.auto_next_s >= 0
+        and controller.ended_at is not None
+        and now - controller.ended_at >= controller.auto_next_s
     )
 
 
-def auto_next_in(ctl: Control, now: float) -> float | None:
+def auto_next_in(controller: Control, now: float) -> float | None:
     """Seconds until auto-next fires, for the admin page. None when it will not."""
-    if ctl.phase != "ended" or ctl.winner is None or ctl.auto_hold or ctl.ended_at is None:
+    if controller.phase != "ended" or controller.winner is None or controller.auto_hold or controller.ended_at is None:
         return None
-    return max(0.0, ctl.auto_next_s - (now - ctl.ended_at))
+    return max(0.0, controller.auto_next_s - (now - controller.ended_at))
 
 
-def tick(ctl: Control, now: float) -> Outcome:
-    if is_auto_next_due(ctl, now):
-        out = apply_command(ctl, Command("next", {}), now)
+def tick(controller: Control, now: float) -> Outcome:
+    if is_auto_next_due(controller, now):
+        out = apply_command(controller, Command("next", {}), now)
         return Outcome(replace(out.control, last_action="auto next match"), out.effect, out.ok, f"auto: {out.message}")
-    return Outcome(ctl)
+    return Outcome(controller)
 
 
-def rebase_pace(wall: float, sim: float, speed: float) -> Pace:
-    return Pace(anchor_wall=wall, anchor_sim=sim, speed=speed)
+def rebase_pace(wall: float, simulation: float, speed: float) -> Pace:
+    return Pace(anchor_wall=wall, anchor_sim=simulation, speed=speed)
 
 
-def pace_sleep(pace: Pace, wall: float, sim: float) -> float:
+def pace_sleep(pace: Pace, wall: float, simulation: float) -> float:
     """Seconds to wait so sim time advances `pace.speed` sim-seconds per wall-second.
 
     0 when we are behind (step again at once). The engine bounds the top speed."""
-    due = (sim - pace.anchor_sim) / pace.speed
+    due = (simulation - pace.anchor_sim) / pace.speed
     ahead = due - (wall - pace.anchor_wall)
     return min(MAX_SLEEP_S, max(0.0, ahead))
 
@@ -238,28 +238,28 @@ def measured_rate(samples: tuple[tuple[float, float], ...]) -> float | None:
     return max(0.0, (s1 - s0) / (w1 - w0))
 
 
-def push_sample(samples: tuple[tuple[float, float], ...], wall: float, sim: float, window_s: float = 3.0) -> tuple[tuple[float, float], ...]:
-    if samples and sim < samples[-1][1]:
+def push_sample(samples: tuple[tuple[float, float], ...], wall: float, simulation: float, window_s: float = 3.0) -> tuple[tuple[float, float], ...]:
+    if samples and simulation < samples[-1][1]:
         samples = ()
     kept = tuple(s for s in samples if wall - s[0] <= window_s)
-    return kept + ((wall, sim),)
+    return kept + ((wall, simulation),)
 
 
-def status_json(ctl: Control, now: float, *, sim_t: float | None, rate: float | None) -> dict[str, Any]:
+def status_json(controller: Control, now: float, *, sim_t: float | None, rate: float | None) -> dict[str, Any]:
     return {
-        "phase": ctl.phase,
-        "paused": ctl.paused,
-        "speed": ctl.speed,
-        "round": ctl.round_no,
-        "match_no": ctl.match_no,
-        "match": ctl.match_id,
-        "pins": pins_to_json(ctl.pins),
-        "auto_next_s": ctl.auto_next_s,
-        "auto_next_in": auto_next_in(ctl, now),
-        "winner": ctl.winner,
-        "error": ctl.error,
-        "last_action": ctl.last_action,
+        "phase": controller.phase,
+        "paused": controller.paused,
+        "speed": controller.speed,
+        "round": controller.round_no,
+        "match_no": controller.match_no,
+        "match": controller.match_id,
+        "pins": pins_to_json(controller.pins),
+        "auto_next_s": controller.auto_next_s,
+        "auto_next_in": auto_next_in(controller, now),
+        "winner": controller.winner,
+        "error": controller.error,
+        "last_action": controller.last_action,
         "sim_t": sim_t,
         "measured_speed": None if rate is None else round(rate, 2),
-        "generation": ctl.generation,
+        "generation": controller.generation,
     }

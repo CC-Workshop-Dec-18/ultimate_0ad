@@ -15,7 +15,6 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Callable
 
 from web import rounds as rd
@@ -61,11 +60,11 @@ class RunnerClient:
         if self.is_stub:
             return Reply(True, 200, {"stub": True, "message": "stub: no runner admin configured"}, None, True)
         data = json.dumps(body or {}).encode() if method == "POST" else None
-        req = urllib.request.Request(self.base + path, data=data, method=method, headers={"Content-Type": "application/json"})
+        request = urllib.request.Request(self.base + path, data=data, method=method, headers={"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                payload = json.loads(resp.read() or b"{}")
-                return Reply(bool(payload.get("ok", True)), resp.status, payload)
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                payload = json.loads(response.read() or b"{}")
+                return Reply(bool(payload.get("ok", True)), response.status, payload)
         except urllib.error.HTTPError as exc:
             try:
                 payload = json.loads(exc.read() or b"{}")
@@ -129,8 +128,8 @@ class RoundDirector:
         entry = {"at": self.now_iso(), "action": action, "ok": ok, "text": text}
         self.actions.appendleft(entry)
         (log.info if ok else log.error)("admin action=%s ok=%s %s", action, ok, text)
-        t = float((self.store.full or {}).get("t") or 0)
-        self.store.control.note("admin" if ok else "reject", text if ok else f"ADMIN ERROR {action}: {text}", t)
+        game_s = float((self.store.full or {}).get("t") or 0)
+        self.store.control.note("admin" if ok else "reject", text if ok else f"ADMIN ERROR {action}: {text}", game_s)
         return entry
 
     def failure_text(self, action: str, reply: Reply) -> str:
@@ -207,18 +206,18 @@ class RoundDirector:
 
     def configure(self, *, auto_start: bool | None, countdown_s: float | None, auto_next_s: float | None) -> Reply:
         with self._lock:
-            st = self.state
+            state = self.state
             if auto_start is not None:
-                st = replace(st, auto_start=auto_start)
+                state = replace(state, auto_start=auto_start)
             if countdown_s is not None:
-                st = replace(st, countdown_s=max(1.0, min(600.0, countdown_s)))
+                state = replace(state, countdown_s=max(1.0, min(600.0, countdown_s)))
             if auto_next_s is not None:
-                st = replace(st, auto_next_s=max(0.0, min(600.0, auto_next_s)))
-            self.state = st
+                state = replace(state, auto_next_s=max(0.0, min(600.0, auto_next_s)))
+            self.state = state
         reply = Reply(True, 200, {})
         if auto_next_s is not None:
-            reply = self.client.call("POST", "/config", {"auto_next_s": st.auto_next_s})
-        text = f"auto-start {'on' if st.auto_start else 'off'}, countdown {st.countdown_s:g}s, auto-next {st.auto_next_s:g}s"
+            reply = self.client.call("POST", "/config", {"auto_next_s": state.auto_next_s})
+        text = f"auto-start {'on' if state.auto_start else 'off'}, countdown {state.countdown_s:g}s, auto-next {state.auto_next_s:g}s"
         if reply.ok:
             self.log_action("config", True, text)
         else:

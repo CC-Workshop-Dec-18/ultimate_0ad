@@ -87,8 +87,8 @@ def start_admin(
             length = int(self.headers.get("Content-Length") or 0)
             if length <= 0:
                 parsed = urlparse(self.path)
-                qs = parse_qs(parsed.query)
-                return {k: v[0] for k, v in qs.items() if v}
+                query = parse_qs(parsed.query)
+                return {k: v[0] for k, v in query.items() if v}
             raw = self.rfile.read(length)
             if not raw:
                 return {}

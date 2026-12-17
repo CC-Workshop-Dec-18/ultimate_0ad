@@ -76,18 +76,18 @@ RANGED_WORDS = ("archer", "slinger", "javelin", "skirmisher", "ranged", "crossbo
 
 def template_class_tokens(template: str) -> tuple[str, ...]:
     """Class tokens arena.history counts as army, from a unit template path. Workers get none."""
-    t = template.lower()
-    if "support_" in t or "female" in t or "civilian" in t:
+    lowered_template = template.lower()
+    if "support_" in lowered_template or "female" in lowered_template or "civilian" in lowered_template:
         return ()
     out: list[str] = []
     for word in ("hero", "champion", "siege"):
-        if word in t:
+        if word in lowered_template:
             out.append(word)
-    if any(w in t for w in RANGED_WORDS):
+    if any(w in lowered_template for w in RANGED_WORDS):
         out.append("ranged")
-    elif "infantry" in t or "cavalry" in t:
+    elif "infantry" in lowered_template or "cavalry" in lowered_template:
         out.append("melee")
-    if "cavalry" in t:
+    if "cavalry" in lowered_template:
         out.append("cavalry")
     return tuple(dict.fromkeys(out))
 

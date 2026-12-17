@@ -38,9 +38,9 @@ LIVE = ROOT / "live"
 if str(LIVE) not in sys.path:
     sys.path.insert(0, str(LIVE))
 
-import history_rows as hr  # noqa: E402
+import history_rows  # noqa: E402
 import live_admin  # noqa: E402
-import match_ctl as mc  # noqa: E402
+import match_ctl as match_control  # noqa: E402
 from history_sink import HistorySink  # noqa: E402
 
 from runner.config import MatchConfig, TeamConfig, load_match  # noqa: E402
@@ -57,7 +57,7 @@ ENGINE_VERSION = "0.28.0"
 
 # --- pure helpers -----------------------------------------------------------
 
-def teams_for_pins(config: MatchConfig, pins: tuple[mc.Pin, ...], starter: Path = STARTER_DIR) -> tuple[TeamConfig, ...]:
+def teams_for_pins(config: MatchConfig, pins: tuple[match_control.Pin, ...], starter: Path = STARTER_DIR) -> tuple[TeamConfig, ...]:
     """Each team's faction_dir: its pinned upload dir, else the starter bot."""
     by_team = {p.team: p for p in pins}
     out = []
@@ -76,9 +76,9 @@ def history_kind(kind: str) -> str:
     return "civic_centre" if kind == "civil_centre" else kind
 
 
-def team_view(slug: str, name: str, payload: dict[str, Any], engine_stats: dict[str, Any] | None) -> hr.TeamView:
+def team_view(slug: str, name: str, payload: dict[str, Any], engine_stats: dict[str, Any] | None) -> history_rows.TeamView:
     me = payload.get("me") or {}
-    return hr.TeamView(
+    return history_rows.TeamView(
         slug=slug,
         name=name,
         pop=int(me.get("pop") or 0),
@@ -117,7 +117,7 @@ class HistoryStore(MemoryStore):
         self.final_t = t_game
         if len(self._pending) < len(self.names):
             return
-        stats = self.stats_fn() if self.stats_fn and hr.needs_engine_stats(self.sink.last_t, t_game, self.sink.every_s, False) else {}
+        stats = self.stats_fn() if self.stats_fn and history_rows.needs_engine_stats(self.sink.last_t, t_game, self.sink.every_s, False) else {}
         views = [team_view(slug, self.names[slug], self._pending[slug], (stats or {}).get(slug)) for slug in self.names]
         self._pending = {}
         self.sink.sample(t_game, views)
@@ -162,25 +162,25 @@ class Service:
         return None
 
     def status_extra(self) -> dict[str, Any]:
-        r = self.runner
-        return {"runner": "sandbox", "bots": r.status()["bots"] if r else {}, "step": r.step if r else 0}
+        runner = self.runner
+        return {"runner": "sandbox", "bots": runner.status()["bots"] if runner else {}, "step": runner.step if runner else 0}
 
     def post_orders(self, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-        r = self.runner
-        if r is None or r.status_name not in {"running", "paused"}:
+        runner = self.runner
+        if runner is None or runner.status_name not in {"running", "paused"}:
             return 409, {"ok": False, "error": "no match running"}
         slug = body.get("team") or body.get("slug")
         if not slug and body.get("player") is not None:
-            slug = next((t.slug for t in r.config.teams if t.player_id == int(body["player"])), None)
+            slug = next((t.slug for t in runner.config.teams if t.player_id == int(body["player"])), None)
         orders = body.get("orders")
         if not slug or not isinstance(orders, list):
             return 400, {"ok": False, "error": "need team (or player) and an orders list"}
         try:
-            n = r.submit_external(str(slug), orders)
+            queued = runner.submit_external(str(slug), orders)
         except KeyError:
             return 404, {"ok": False, "error": f"team {slug} is not in this match"}
-        player = next(t.player_id for t in r.config.teams if t.slug == slug)
-        return 200, {"ok": True, "queued": n, "dropped": len(orders) - n, "player": player,
+        player = next(t.player_id for t in runner.config.teams if t.slug == slug)
+        return 200, {"ok": True, "queued": queued, "dropped": len(orders) - queued, "player": player,
                      "note": "validated at the next decision tick; rejects show in /api/errors"}
 
     def _on_event(self, kind: str, text: str) -> None:
@@ -196,18 +196,18 @@ class Service:
     def write_index(self, match_id: str, path: Path | None, ended: bool) -> None:
         if path is None:
             return
-        idx = self.read_index()
-        idx[match_id] = {"dir": str(path), "ended": ended, "engine": ENGINE_VERSION}
+        index = self.read_index()
+        index[match_id] = {"dir": str(path), "ended": ended, "engine": ENGINE_VERSION}
         self.replay_index.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.replay_index.with_suffix(".tmp")
-        tmp.write_text(json.dumps(idx, indent=1))
+        tmp.write_text(json.dumps(index, indent=1))
         tmp.replace(self.replay_index)
 
     def engine_stats(self) -> dict[str, dict]:
-        r = self.runner
-        if r is None:
+        runner = self.runner
+        if runner is None:
             return {}
-        ids = {t.player_id: t.slug for t in r.config.teams}
+        ids = {t.player_id: t.slug for t in runner.config.teams}
         js = (
             "(function(){let o={};for (let p of " + json.dumps(list(ids)) + "){"
             "let st=QueryPlayerIDInterface(p, IID_StatisticsTracker); if(!st) continue;"
@@ -226,28 +226,28 @@ class Service:
         while True:
             self.control.beat()
             self.control.tick()
-            ctl = self.control.take_reset()
-            if ctl is None:
+            controller = self.control.take_reset()
+            if controller is None:
                 time.sleep(0.1)
                 continue
             try:
-                self.play(ctl)
+                self.play(controller)
             except Exception as exc:  # noqa: BLE001 — the service must survive any match
                 log.exception("match crashed")
-                self.control.failed(ctl.generation, f"match crashed: {exc}")
+                self.control.failed(controller.generation, f"match crashed: {exc}")
                 if self.sink.active:
                     self.sink.end_match(None)
 
-    def play(self, ctl: mc.Control) -> None:
-        teams = teams_for_pins(self.base, ctl.pins)
-        config = replace(self.base, id=ctl.match_id, teams=teams, speed=ctl.speed)
+    def play(self, controller: match_control.Control) -> None:
+        teams = teams_for_pins(self.base, controller.pins)
+        config = replace(self.base, id=controller.match_id, teams=teams, speed=controller.speed)
         store = HistoryStore(self.sink, config, self.engine_stats)
         runner = MatchRunner(config, game=self.game, hub=self.hub, store=store)
         before = {p.name for p in self.replay_root.iterdir()} if self.replay_root.is_dir() else set()
         self.sink.start_match(
-            config.id, ctl.round_no, map_name=config.map, map_size=config.size, seed=config.seed,
+            config.id, controller.round_no, map_name=config.map, map_size=config.size, seed=config.seed,
             speed=config.speed, teams=[{"slug": t.slug, "name": t.name, "color": t.color, "civ": t.civ, "player": t.player_id} for t in teams],
-            pins={p.team: p.sha for p in ctl.pins},
+            pins={p.team: p.sha for p in controller.pins},
         )
         with self._runner_lock:
             self.runner = runner
@@ -262,29 +262,29 @@ class Service:
         th = threading.Thread(target=run_match, name=f"match-{config.id}", daemon=True)
         th.start()
         started = False
-        shown = (ctl.paused, ctl.speed)
+        shown = (controller.paused, controller.speed)
         while th.is_alive():
             self.control.beat()
             self.control.tick()
             if not started and runner.step > 0:
-                self.control.started(ctl.generation)
+                self.control.started(controller.generation)
                 self.write_index(config.id, new_replay_dir(before, self.replay_root), False)
                 started = True
             if started:
                 self.control.progress(runner._t())
-            cur = self.control.snapshot()
-            if self.control.has_pending_reset() or cur.phase == "ended":
+            cursor = self.control.snapshot()
+            if self.control.has_pending_reset() or cursor.phase == "ended":
                 runner.end_match()
-            elif (cur.paused, cur.speed) != shown:
-                runner.pause() if cur.paused else runner.resume()
-                if cur.speed != shown[1]:
-                    runner.set_speed(cur.speed)
-                shown = (cur.paused, cur.speed)
+            elif (cursor.paused, cursor.speed) != shown:
+                runner.pause() if cursor.paused else runner.resume()
+                if cursor.speed != shown[1]:
+                    runner.set_speed(cursor.speed)
+                shown = (cursor.paused, cursor.speed)
             time.sleep(0.1)
         th.join()
         winner = runner.winner
         if not started:
-            self.control.failed(ctl.generation, done.get("error") or "match ended before the first step")
+            self.control.failed(controller.generation, done.get("error") or "match ended before the first step")
         elif winner:
             name = next((t.name for t in teams if t.slug == winner), winner)
             self.control.won(name)
@@ -318,9 +318,9 @@ def close_stale_matches(db: str | None) -> int:
 
     conn = sqlite3.connect(db)
     try:
-        cur = conn.execute("UPDATE matches SET status = 'ended', winner_team = NULL, ended_at = COALESCE(ended_at, ?) WHERE status = 'running'", (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),))
+        cursor = conn.execute("UPDATE matches SET status = 'ended', winner_team = NULL, ended_at = COALESCE(ended_at, ?) WHERE status = 'running'", (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),))
         conn.commit()
-        return cur.rowcount
+        return cursor.rowcount
     except sqlite3.Error:
         return 0
     finally:
@@ -332,30 +332,30 @@ def roster_mismatch(config: MatchConfig) -> str | None:
     from web.config import load_roster
 
     roster = {d.slug: d.player for d in load_roster()}
-    for t in config.teams:
-        if roster.get(t.slug) != t.player_id:
-            return f"{config.id}: {t.slug} is player {t.player_id} here but {roster.get(t.slug)} in the web roster (ARENA_ROSTER)"
+    for team in config.teams:
+        if roster.get(team.slug) != team.player_id:
+            return f"{config.id}: {team.slug} is player {team.player_id} here but {roster.get(team.slug)} in the web roster (ARENA_ROSTER)"
     return None
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("--config", default=str(ROOT / "match" / "two.json"))
-    p.add_argument("--game-host", default="127.0.0.1")
-    p.add_argument("--game-port", type=int, default=None, help="default: from the match JSON")
-    p.add_argument("--publish-port", type=int, default=int(os.environ.get("ARENA_PUBLISH_PORT", "8100")))
-    p.add_argument("--admin-port", type=int, default=int(os.environ.get("ARENA_ADMIN_PORT", "8200")))
-    p.add_argument("--db", default=os.environ.get("ARENA_DB", str(ROOT / "data" / "arena.db")))
-    p.add_argument("--public-db", default=os.environ.get("ARENA_PUBLIC_DB", str(ROOT / "data" / "arena_public.db")))
-    p.add_argument("--replay-root", default=os.environ.get(
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--config", default=str(ROOT / "match" / "two.json"))
+    parser.add_argument("--game-host", default="127.0.0.1")
+    parser.add_argument("--game-port", type=int, default=None, help="default: from the match JSON")
+    parser.add_argument("--publish-port", type=int, default=int(os.environ.get("ARENA_PUBLISH_PORT", "8100")))
+    parser.add_argument("--admin-port", type=int, default=int(os.environ.get("ARENA_ADMIN_PORT", "8200")))
+    parser.add_argument("--db", default=os.environ.get("ARENA_DB", str(ROOT / "data" / "arena.db")))
+    parser.add_argument("--public-db", default=os.environ.get("ARENA_PUBLIC_DB", str(ROOT / "data" / "arena_public.db")))
+    parser.add_argument("--replay-root", default=os.environ.get(
         "ARENA_REPLAY_ROOT",
         str(Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share"))) / "0ad" / "replays" / ENGINE_VERSION),
     ), help="where pyrogenesis writes replays (its XDG_DATA_HOME/0ad/replays/<version>)")
-    p.add_argument("--replay-index", default=os.environ.get("ARENA_REPLAY_INDEX", str(ROOT / "data" / "replays" / "index.json")))
-    p.add_argument("--snapshot-every", type=int, default=5, help="engine steps between published snapshots")
-    p.add_argument("--autostart", action="store_true", help="start round 1 with starter bots at boot")
-    p.add_argument("--fake", action="store_true", help="FakeGame instead of 0 A.D. (tests/demo only)")
-    return p
+    parser.add_argument("--replay-index", default=os.environ.get("ARENA_REPLAY_INDEX", str(ROOT / "data" / "replays" / "index.json")))
+    parser.add_argument("--snapshot-every", type=int, default=5, help="engine steps between published snapshots")
+    parser.add_argument("--autostart", action="store_true", help="start round 1 with starter bots at boot")
+    parser.add_argument("--fake", action="store_true", help="FakeGame instead of 0 A.D. (tests/demo only)")
+    return parser
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -391,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
     log.info("runner service: engine %s:%s, publish 127.0.0.1:%s, admin 127.0.0.1:%s",
              base.game_host, base.game_port, args.publish_port, args.admin_port)
     if args.autostart:
-        svc.control.submit(mc.Command("start", {"round": 1}), wait_s=0)
+        svc.control.submit(match_control.Command("start", {"round": 1}), wait_s=0)
     svc.game_thread()
     return 0
 
