@@ -10,6 +10,14 @@ from typing import Any, Callable
 
 from runner.config import MatchConfig, TeamConfig
 from runner.game import GameEngine, open_engine
+from runner.bench import (
+    BenchPolicy,
+    BotHealth,
+    health_after_admin_bench,
+    health_after_failure,
+    health_after_reset,
+    health_after_success,
+)
 from runner.orders import MAX_ORDERS_PER_TICK, validate_orders
 from runner.pacing import Clock, Pacer
 from runner.publish import SnapshotHub
@@ -39,10 +47,8 @@ from runner.views import (
 class BotSlot:
     team: TeamConfig
     sandbox: Sandbox
-    crash_streak: int = 0
-    benched_until: float = 0.0
+    health: BotHealth = BotHealth()
     last_orders: list[dict[str, Any]] = field(default_factory=list)
-    last_error: str | None = None
     source_sha: str = ""
     rejected_sha: str | None = None
     last_ms: float = 0.0
@@ -62,6 +68,7 @@ class MatchRunner:
         sha_fn: Callable[[TeamConfig], str] | None = None,
     ):
         self.config = config
+        self.bench_policy = BenchPolicy(crash_limit=config.crash_limit, bench_s=config.bench_seconds)
         self.game = game
         self.store = store or open_store()
         self.clock = clock or Clock()
@@ -138,9 +145,9 @@ class MatchRunner:
                 slug: {
                     "sha": slot.sandbox.sha,
                     "kind": slot.sandbox.kind,
-                    "benched": slot.benched_until > self.clock.monotonic(),
-                    "crash_streak": slot.crash_streak,
-                    "last_error": slot.last_error,
+                    "benched": slot.health.is_benched(self.clock.monotonic()),
+                    "crash_streak": slot.health.crash_streak,
+                    "last_error": slot.health.last_error,
                 }
                 for slug, slot in self.slots.items()
             }
@@ -243,7 +250,7 @@ class MatchRunner:
         self.last_raw = raw
         self._load_nodes()
         for slot in self.slots.values():
-            slot.crash_streak = 0
+            slot.health = health_after_reset()
             slot.last_orders = []
             slot.sandbox.reset_memory()
         self.store.write_event(self.config.id, 0, "runner", "game reset")
@@ -266,7 +273,7 @@ class MatchRunner:
                 self.config.id, 0, "runner", f"resource node query failed: {exc}"
             )
 
-    def _refresh_nodes(self, t: float) -> None:
+    def _refresh_nodes(self, game_s: float) -> None:
         observe = getattr(self.game, "resource_observation", None)
         if observe is None or not self._node_statics:
             return
@@ -275,27 +282,27 @@ class MatchRunner:
             obs = observe(pids, self._node_statics)
         except Exception as exc:  # noqa: BLE001
             self.store.write_event(
-                self.config.id, t, "runner", f"resource observation failed: {exc}"
+                self.config.id, game_s, "runner", f"resource observation failed: {exc}"
             )
             return
         self._node_memory = {
-            pid: observe_team(
-                self._node_memory.get(pid, {}),
+            player_id: observe_team(
+                self._node_memory.get(player_id, {}),
                 self._node_statics,
                 obs.amounts,
-                obs.los.get(pid, {}),
-                t,
+                obs.los.get(player_id, {}),
+                game_s,
             )
-            for pid in pids
+            for player_id in pids
         }
-        self._node_spectator = observe_spectator(self._node_statics, obs.amounts, t)
+        self._node_spectator = observe_spectator(self._node_statics, obs.amounts, game_s)
 
-    def _note_reject(self, team: TeamConfig, reason: str, t: float) -> None:
+    def _note_reject(self, team: TeamConfig, reason: str, game_s: float) -> None:
         rows = self._rejects.setdefault(team.slug, [])
         rows.insert(
             0,
             {
-                "t": t,
+                "t": game_s,
                 "source": "order",
                 "error": reason,
                 "team": team.slug,
@@ -305,7 +312,7 @@ class MatchRunner:
         )
         del rows[20:]
         self.store.write_event(
-            self.config.id, t, "bot", f"order rejected: {reason}", team=team.slug
+            self.config.id, game_s, "bot", f"order rejected: {reason}", team=team.slug
         )
 
     def _drain(self, pacer: Pacer) -> None:
@@ -333,14 +340,13 @@ class MatchRunner:
             elif kind == "bench":
                 slug, seconds = arg
                 slot = self.slots[slug]
-                dur = float(seconds if seconds is not None else self.config.bench_seconds)
-                slot.benched_until = self.clock.monotonic() + dur
+                bench_s = float(seconds if seconds is not None else self.config.bench_seconds)
+                slot.health = health_after_admin_bench(slot.health, self.clock.monotonic(), bench_s)
                 self.store.write_event(
-                    self.config.id, self._t(), "admin", f"benched {slug} for {dur}s", team=slug
+                    self.config.id, self._t(), "admin", f"benched {slug} for {bench_s}s", team=slug
                 )
             elif kind == "unbench":
-                self.slots[arg].benched_until = 0.0
-                self.slots[arg].crash_streak = 0
+                self.slots[arg].health = health_after_reset()
                 self.store.write_event(self.config.id, self._t(), "admin", f"unbenched {arg}", team=arg)
             elif kind == "starter":
                 self._swap_starter(arg)
@@ -379,7 +385,7 @@ class MatchRunner:
         )
         slot.sandbox = new_box
         if outcome.swapped:
-            slot.crash_streak = 0
+            slot.health = health_after_reset()
             slot.source_sha = outcome.sha
             slot.rejected_sha = None
             slot.sandbox.reset_memory()
@@ -419,13 +425,13 @@ class MatchRunner:
         for slot in self.slots.values():
             team = slot.team
             now = self.clock.monotonic()
-            if slot.benched_until > now:
+            if slot.health.is_benched(now):
                 continue
-            vis = vis_by_player.get(team.player_id)
+            visibility = vis_by_player.get(team.player_id)
             if fog is not None and hasattr(fog, "team_state"):
-                view = fog.team_state(raw, team.player_id, self.config, vis)
+                view = fog.team_state(raw, team.player_id, self.config, visibility)
             else:
-                view = team_state(raw, team, self.config, self.step, vis=vis)
+                view = team_state(raw, team, self.config, self.step, vis=visibility)
             nodes = self._node_memory.get(team.player_id, {})
             view = {**view, "nodes": node_rows(nodes)}
             external = self._take_external(team.slug)
@@ -434,8 +440,8 @@ class MatchRunner:
             if result.failed and external:
                 commands.extend(self._accept(team, external, raw, view, nodes))
             if result.failed:
-                slot.crash_streak += 1
-                slot.last_error = result.error
+                failure = health_after_failure(slot.health, result.error, now, self.bench_policy)
+                slot.health = failure.health
                 reason = "timeout" if result.timed_out else "crash"
                 self.store.write_event(
                     self.config.id,
@@ -444,13 +450,12 @@ class MatchRunner:
                     f"{team.slug} {reason}: {result.error}",
                     team=team.slug,
                 )
-                if slot.crash_streak >= self.config.crash_limit:
-                    slot.benched_until = now + self.config.bench_seconds
+                if failure.is_newly_benched:
                     self.store.write_event(
                         self.config.id,
                         self._t(),
                         "runner",
-                        f"{team.slug} benched {self.config.bench_seconds}s after {slot.crash_streak} failures",
+                        f"{team.slug} benched {self.config.bench_seconds}s after {failure.failures_in_a_row} failures",
                         team=team.slug,
                     )
                 continue
@@ -458,9 +463,8 @@ class MatchRunner:
             # A bad order rejects only itself (rejects feed); the rest of the batch still runs.
             # Only crashes/timeouts count toward benching.
             accepted = self._accept(team, list(result.orders or []) + external, raw, view, nodes)
-            slot.crash_streak = 0
-            slot.last_error = None
-            slot.last_orders = [cmd for _, cmd in accepted]
+            slot.health = health_after_success(slot.health)
+            slot.last_orders = [command for _, command in accepted]
             commands.extend(accepted)
             for line in result.log:
                 self.store.write_event(
@@ -489,7 +493,7 @@ class MatchRunner:
             self._note_reject(team, drop.reason, self._t())
         if accepted:
             self.store.write_orders(self.config.id, self.step, team.slug, accepted)
-        return [(team.player_id, cmd) for cmd in accepted]
+        return [(team.player_id, command) for command in accepted]
 
     def _maybe_record(self, raw: dict[str, Any], t_game: float) -> None:
         interval = max(1, self.config.snapshot_interval_steps)
@@ -560,11 +564,11 @@ class MatchRunner:
                 if key in views:
                     views[key]["bot"] = {
                         "sha": slot.sandbox.sha,
-                        "status": "benched" if slot.benched_until > now else "live",
-                        "error": slot.last_error,
+                        "status": "benched" if slot.health.is_benched(now) else "live",
+                        "error": slot.health.last_error,
                         "budget_ms": round(slot.last_ms, 1),
                         "budget_limit_ms": self.config.bot_budget_ms,
-                        "crashes": slot.crash_streak,
+                        "crashes": slot.health.crash_streak,
                     }
             out["players"] = views
         return out

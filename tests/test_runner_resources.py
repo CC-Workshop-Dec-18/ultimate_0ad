@@ -255,7 +255,7 @@ class MatchFogTests(unittest.TestCase):
         self.assertIn("not an explored", rejects[0]["error"])
         removed = {i for p in published for i in p.get("map", {}).get("nodes", {}).get("removed", [])}
         self.assertIn(state["near"], removed)
-        self.assertEqual(runner.slots["sparta"].crash_streak, 0)
+        self.assertEqual(runner.slots["sparta"].health.crash_streak, 0)
 
     def test_connect_snapshot_is_full(self) -> None:
         runner, game, _, published = self._run({"sparta": lambda v: [], "gaul": lambda v: []})
