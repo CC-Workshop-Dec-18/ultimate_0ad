@@ -436,7 +436,7 @@ def play_match(g, ctl: mc.Control) -> None:
     reset_match_state()
     cfg = CFG_PATH.read_text()
     try:
-        s = g.reset(cfg)
+        s = g.reset(cfg, save_replay=os.environ.get("ARENA_SAVE_REPLAY", "1") == "1")
     except Exception as e:
         record_error(0, "engine", f"reset failed: {e}", {"exc": str(e)}, 0)
         CONTROL.failed(ctl.generation, f"reset failed: {e}")
@@ -787,12 +787,6 @@ async def health():
     }
 
 
-@app.get("/api/keys")
-async def keys_debug():
-    """Local proof helper — keys also in /tmp/arena-three-keys.json."""
-    return JSONResponse(KEYS_PATH.read_text() if KEYS_PATH.exists() else "{}")
-
-
 @app.websocket("/ws")
 async def ws(w: WebSocket, key: str = ""):
     team = team_for_key(key)
@@ -824,4 +818,4 @@ if __name__ == "__main__":
     print("spectator:", f"/?key={SPECTATOR}")
     for p, k in KEYS.items():
         print(FACTIONS[p]["name"], f"/team/{p}?key={k}", f"state /api/state?key={k}")
-    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8000")), log_level="warning")
+    uvicorn.run(app, host=os.environ.get("ARENA_RUNNER_BIND", "127.0.0.1"), port=int(os.environ.get("PORT", "8000")), log_level="warning")

@@ -7,7 +7,7 @@
   "speed": 1.0,
   "decision_interval_steps": 5,
   "teams_locked": true,
-  "victory": ["conquest"],
+  "victory": ["conquest_units"],
   "starting_resources": "medium",
   "ceasefire": 2,
   "save_replay": true,
@@ -22,7 +22,7 @@
     {"slug": "gaul", "name": "Gaul", "civ": "gaul", "player_id": 4, "color": "#27AE60", "team": 4, "bot": "idle"},
     {"slug": "carthage", "name": "Carthage", "civ": "cart", "player_id": 5, "color": "#8E44AD", "team": 5, "bot": "idle"},
     {"slug": "persia", "name": "Persia", "civ": "pers", "player_id": 6, "color": "#F1C40F", "team": 6, "bot": "idle"},
-    {"slug": "maurya", "name": "Maurya", "civ": "maur", "player_id": 7, "color": "#E67E22", "team": 7, "bot": "idle"},
-    {"slug": "briton", "name": "Briton", "civ": "brit", "player_id": 8, "color": "#1ABC9C", "team": 8, "bot": "idle"}
+    {"slug": "mauryas", "name": "Mauryas", "civ": "maur", "player_id": 7, "color": "#E67E22", "team": 7, "bot": "idle"},
+    {"slug": "britons", "name": "Britons", "civ": "brit", "player_id": 8, "color": "#1ABC9C", "team": 8, "bot": "idle"}
   ]
 }

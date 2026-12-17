@@ -26,7 +26,7 @@ class MatchConfigTests(unittest.TestCase):
         cfg = load_match(ROOT / "match" / "eight.json")
         self.assertEqual(len(cfg.teams), cfg.engine_player_cap)
         self.assertEqual(cfg.ceasefire, 2)
-        self.assertEqual(cfg.victory, ["conquest"])
+        self.assertEqual(cfg.victory, ["conquest_units"])
         scenario = json.loads(cfg.to_scenario_json())
         self.assertEqual(scenario["settings"]["StartingResources"], 300)
 
