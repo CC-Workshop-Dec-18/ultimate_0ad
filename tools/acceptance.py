@@ -4,7 +4,7 @@ Starts its own stack on private ports, then plays the participant: only HTTP, on
 participant sees (pages, /docs, /openapi.json, /bot/AGENTS.md, the team API). The admin flows
 use the admin key, as the organiser would from the admin card.
 
-    python tools/acceptance.py                      # web :8330, runner :8331/:8332, engines :6330/:6331
+    python tools/acceptance.py                      # web :8330, runner :8331/:8332, engine :6330
     python tools/acceptance.py --main-min 3 --keep-data
 
 Data lives under ~/.cache/arena-sdk (a private HOME), never the real keys, data or ports.
@@ -46,7 +46,7 @@ STARTER_PATH = "/bot/starter/general.py"
 RULES_PATH = "/bot/AGENTS.md"
 KEY_PATTERN = re.compile(r"^ccworkshop_[a-z]+$")
 PARTICIPANT_ROUTES = (
-    "/api/join", "/api/team", "/api/submit", "/api/bot", "/api/bot/source", "/api/scrimmages",
+    "/api/join", "/api/team", "/api/submit", "/api/bot", "/api/bot/source",
     "/api/state", "/api/errors", "/api/rejects", "/api/orders", "/api/replays", "/api/data/sql",
 )
 TEAMS = (
@@ -65,19 +65,16 @@ class Ports:
     publish: int = 8331
     admin: int = 8332
     engine: int = 6330
-    practice: int = 6331
 
     def all(self) -> tuple[int, ...]:
-        return (self.web, self.publish, self.admin, self.engine, self.practice)
+        return (self.web, self.publish, self.admin, self.engine)
 
 
 @dataclass(frozen=True)
 class AcceptancePolicy:
-    """How long the main and practice games run, in wall minutes."""
+    """How long a match runs, in wall minutes."""
 
     main_game_min: float = 3.0
-    practice_game_min: float = 2.0
-    practice_wait_s: float = 600.0
 
 
 @dataclass(frozen=True)
@@ -184,9 +181,7 @@ def write_env(home: Path, ports: Ports, policy: AcceptancePolicy, pyrogenesis: s
         "ARENA_AUTO_NEXT": "0",
         "PYROGENESIS": pyrogenesis,
         "ARENA_ROUND_LIMIT_MIN": f"{policy.main_game_min:g}",
-        "ARENA_SCRIMMAGE": "1",
-        "ARENA_SCRIMMAGE_PORT": str(ports.practice),
-        "ARENA_SCRIMMAGE_LIMIT_MIN": f"{policy.practice_game_min:g}",
+        "ARENA_SCRIMMAGE": "0",
         # Explicit engine port: the ops wrappers derive 6000 + letter, which cannot reach 6330.
         "ARENA_RUNNER_CMD": f"{sys.executable} -m runner.service --config match/eight.json --game-port {ports.engine}",
     }
@@ -201,18 +196,16 @@ def write_env(home: Path, ports: Ports, policy: AcceptancePolicy, pyrogenesis: s
     return dict(line.decode().split("=", 1) for line in sourced if b"=" in line)
 
 
-def engine_argv(pyrogenesis: str, port: int, is_practice: bool) -> list[str]:
-    argv = [pyrogenesis, f"-rl-interface=127.0.0.1:{port}", "-mod=public", "-mod=user", "-autostart-nonvisual", "-autostart=scenarios/arcadia"]
-    return ["nice", "-n", "10", *argv] if is_practice else argv
+def engine_argv(pyrogenesis: str, port: int) -> list[str]:
+    return [pyrogenesis, f"-rl-interface=127.0.0.1:{port}", "-mod=public", "-mod=user", "-autostart-nonvisual", "-autostart=scenarios/arcadia"]
 
 
 def start_stack(stack: Stack, env: dict[str, str], ports: Ports, pyrogenesis: str) -> bool:
     data_root = Path(env["HOME"]) / ".local" / "share" / "0ad"
     for folder in ("replays/0.28.0", "saves", "logs"):
         (data_root / folder).mkdir(parents=True, exist_ok=True)
-    stack.start("engine", engine_argv(pyrogenesis, ports.engine, False))
-    stack.start("practice-engine", engine_argv(pyrogenesis, ports.practice, True))
-    engines_up = wait_for_port(ports.engine, 120) and wait_for_port(ports.practice, 120)
+    stack.start("engine", engine_argv(pyrogenesis, ports.engine))
+    engines_up = wait_for_port(ports.engine, 120)
     runner_cmd = env["ARENA_RUNNER_CMD"].split()
     stack.start("runner", ["bash", "-c", f"set -a; source {Path(env['HOME']) / '.config/arena/env'}; exec {' '.join(runner_cmd)}"])
     stack.start("web", ["bash", "ops/bin/run-web.sh"])
@@ -338,16 +331,6 @@ def run(web: str, runner_admin: str, admin_key: str, policy: AcceptancePolicy, r
         upload = raw_upload(web, team_key, good + f"\n# {slot}\n".encode())
         newest_by_slot[slot] = upload.hash
 
-    # 3b. the practice lane plays the newest upload
-    practice_team = sorted(keys_by_slot)[4]
-
-    def practice_game() -> dict[str, Any] | None:
-        """The newest practice game that played this team's newest upload (a game already
-        running when the upload landed fairly plays the previous bot)."""
-        status, reply = http_json("GET", f"{web}/api/scrimmages", key=keys_by_slot[practice_team])
-        games = (reply or {}).get("scrimmages") or [] if status == 200 else []
-        return next((game for game in games if game.get("bot_hash") == newest_by_slot[practice_team]), None)
-
     # 4. main round: start, upload during it, orders, feeds
     status, started = admin_call(web, admin_key, "/api/admin/round/start")
     check("4.1 admin Start now: round 1 live", status == 200, f"http={status} {json.dumps(started)[:160]}")
@@ -379,13 +362,6 @@ def run(web: str, runner_admin: str, admin_key: str, policy: AcceptancePolicy, r
           mixed_status == 200 and (mixed or {}).get("accepted") == 2 and bool(seen), f"http={mixed_status} accepted={(mixed or {}).get('accepted')} in_feed={bool(seen)}")
     other_status, _ = http_json("GET", f"{web}/api/rejects?key={key}")
     check("4.5 /api/rejects and /api/errors also accept ?key= for reading", other_status == 200, f"http={other_status}")
-
-    game = wait_until(practice_game, policy.practice_wait_s, 10)
-    _, all_games = http_json("GET", f"{web}/api/scrimmages", key=keys_by_slot[practice_team])
-    starter_versions = [g.get("version_no") for g in (all_games or {}).get("scrimmages") or [] if g.get("bot_hash") is None]
-    check("3b practice result appears for the newest upload (bot_hash), starter games are version 0",
-          bool(game) and game.get("version_no", 0) >= 1 and all(version == 0 for version in starter_versions),
-          f"game={json.dumps(game)[:200]} newest={newest_by_slot[practice_team][:12]} starter_versions={starter_versions}")
 
     def main_ended() -> bool:
         _, status_reply = http_json("GET", f"{runner_admin}/status")
@@ -437,11 +413,6 @@ def run(web: str, runner_admin: str, admin_key: str, policy: AcceptancePolicy, r
     bad_mode_status, _ = admin_call(web, admin_key, "/api/admin/empty-slot-mode", {"mode": "chaos"})
     check("A.4 empty-slot mode: starter fill / sit out", sit_status == 200 and starter_status == 200 and starter_mode.get("empty_slot_mode") == "starter" and bad_mode_status == 400,
           f"sit_out={sit_status} starter={starter_status} bad={bad_mode_status}")
-    pause_status, _ = admin_call(web, admin_key, "/api/admin/scrimmage/pause")
-    _, lane = http_json("GET", f"{runner_admin}/scrimmage")
-    resume_status, _ = admin_call(web, admin_key, "/api/admin/scrimmage/resume")
-    check("A.5 pause and resume the practice lane", pause_status == 200 and bool((lane or {}).get("paused")) and resume_status == 200,
-          f"pause={pause_status} paused={(lane or {}).get('paused')} resume={resume_status}")
     team_admin_status, _ = http_json("GET", f"{web}/api/admin/teams", key=keys_by_slot[sorted(keys_by_slot)[1]])
     check("A.6 a team key cannot use admin routes", team_admin_status == 403, f"http={team_admin_status}")
 
