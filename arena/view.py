@@ -1,36 +1,59 @@
-"""Team-view SDK. Built from the SPEC 4.4 team state (plus optional map resources)."""
+"""Team-view SDK. Built from the SPEC 4.4 team state (plus optional map resources).
+
+A ``View`` is what ``act(view)`` receives each decision tick. Every value type
+here is a frozen dataclass; the only mutable parts are ``view.memory`` (your
+JSON-serializable scratchpad, kept until reload) and the per-tick log buffer
+behind ``view.log``.
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Sequence
 
-from arena.nodes import ResourceNode, in_radius as _in_radius, nearest as _nearest, of_kind as _of_kind, richest as _richest
+from arena.nodes import (
+    ResourceNode,
+    distance_squared_xz,
+    in_radius as nodes_in_radius,
+    nearest as nearest_node,
+    of_kind as nodes_of_kind,
+    point_xz,
+    richest as richest_node,
+)
 
 LOG_MAX_PER_TICK = 8
 LOG_MAX_LEN = 200
 
+CAPITAL_KINDS = ("civic_centre", "civic", "civil_centre")
+WORKER_KINDS = frozenset({"worker", "civilian"})
+CIVIC_KINDS = frozenset({"civic", "civic_centre", "civil_centre"})
 
-def _as_tuple(value: Any) -> tuple[str, ...]:
+
+def as_class_tuple(value: Any) -> tuple[str, ...]:
+    """Normalize a class list from the wire (``None``, one string, or a list) to a tuple."""
     if not value:
         return ()
     if isinstance(value, str):
         return (value,)
-    return tuple(str(x) for x in value)
+    return tuple(str(item) for item in value)
 
 
-def _xy(point: Any) -> tuple[float, float]:
-    if isinstance(point, Entity):
-        return (point.x, point.z)
-    if isinstance(point, dict):
-        return (float(point["x"]), float(point["z"]))
-    if isinstance(point, (tuple, list)) and len(point) >= 2:
-        return (float(point[0]), float(point[1]))
-    raise TypeError(f"expected a point, got {type(point)!r}")
+def clean_log_line(message: Any, max_chars: int = LOG_MAX_LEN) -> str:
+    """One feed line: newlines flattened, trimmed, cut to ``max_chars`` with an ellipsis."""
+    text = str(message).replace("\n", " ").strip()
+    if len(text) > max_chars:
+        text = text[: max_chars - 1] + "…"
+    return text
 
 
 @dataclass(frozen=True)
 class Entity:
+    """One unit or building: yours, a visible enemy's, or a map resource.
+
+    ``cls`` holds the engine classes (``"Infantry"``, ``"Ranged"`` ...); ``classes`` is
+    the same tuple under a clearer name. ``hp`` is 0..1 of full health.
+    """
+
     id: int
     kind: str
     cls: tuple[str, ...] = ()
@@ -42,32 +65,37 @@ class Entity:
     idle: bool = False
     template: str = ""
 
+    @property
+    def classes(self) -> tuple[str, ...]:
+        """Alias of ``cls``: the engine classes this entity has."""
+        return self.cls
+
     def has_class(self, cls: str) -> bool:
+        """True if ``cls`` is this entity's kind, one of its classes, or an SDK alias
+        (``"worker"`` for civilians, ``"civic"`` for civic centres). ``None`` matches all."""
         if cls is None:
             return True
-        if self.kind == cls:
+        if self.kind == cls or cls in self.cls:
             return True
-        if cls in self.cls:
+        if cls == "worker" and self.kind in WORKER_KINDS:
             return True
-        # SDK aliases used by starter bots and SPEC 4.2.
-        if cls == "worker" and self.kind in {"worker", "civilian"}:
-            return True
-        if cls == "civic" and self.kind in {"civic", "civic_centre", "civil_centre"}:
+        if cls == "civic" and self.kind in CIVIC_KINDS:
             return True
         return False
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any], *, default_owner: int | None = None) -> Entity:
-        kind = str(raw.get("kind") or raw.get("type") or "")
-        classes = _as_tuple(raw.get("cls") or raw.get("classes"))
+        """Build from one wire entity; accepts ``kind``/``type`` and ``cls``/``classes``."""
+        raw_hp = raw.get("hp")
+        raw_owner = raw.get("owner")
         return cls(
             id=int(raw["id"]),
-            kind=kind,
-            cls=classes,
+            kind=str(raw.get("kind") or raw.get("type") or ""),
+            cls=as_class_tuple(raw.get("cls") or raw.get("classes")),
             x=float(raw.get("x") or 0.0),
             z=float(raw.get("z") or 0.0),
-            hp=float(raw.get("hp") if raw.get("hp") is not None else 1.0),
-            owner=int(raw["owner"]) if raw.get("owner") is not None else default_owner,
+            hp=float(raw_hp if raw_hp is not None else 1.0),
+            owner=int(raw_owner) if raw_owner is not None else default_owner,
             fogged=bool(raw.get("fogged", False)),
             idle=bool(raw.get("idle", False)),
             template=str(raw.get("template") or ""),
@@ -76,6 +104,9 @@ class Entity:
 
 @dataclass(frozen=True)
 class Me:
+    """Your player: id, civ, stockpile, population and phase. ``population`` and
+    ``population_limit`` are aliases of ``pop`` and ``pop_limit``."""
+
     id: int
     civ: str
     resources: dict[str, float]
@@ -84,10 +115,46 @@ class Me:
     phase: str
     team: str | None = None
 
+    @property
+    def population(self) -> int:
+        """Alias of ``pop``: units that count against the population cap."""
+        return self.pop
+
+    @property
+    def population_limit(self) -> int:
+        """Alias of ``pop_limit``: the current population cap."""
+        return self.pop_limit
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> Me:
+        """Build from the wire ``me`` object; accepts ``player``/``id``, ``res``/``resources``."""
+        resources = dict(raw.get("resources") or raw.get("res") or {})
+        return cls(
+            id=int(raw.get("player") or raw.get("id") or 1),
+            civ=str(raw.get("civ") or "rome"),
+            resources={str(name): float(amount) for name, amount in resources.items()},
+            pop=int(raw.get("pop") or 0),
+            pop_limit=int(raw.get("popLimit") or raw.get("pop_limit") or 0),
+            phase=str(raw.get("phase") or "village"),
+            team=raw.get("team"),
+        )
+
+
+def game_seconds_of(state: dict[str, Any]) -> float:
+    """Game time in seconds: ``t`` if present, else ``timeElapsed`` milliseconds."""
+    seconds = state.get("t")
+    if seconds is None:
+        seconds = (state.get("timeElapsed") or 0) / 1000.0
+    return float(seconds)
+
 
 @dataclass(frozen=True)
 class View:
-    """What a bot sees on a decision tick. Fog is already applied by the runner."""
+    """What a bot sees on a decision tick. Fog is already applied by the runner.
+
+    ``t`` is game seconds (``game_seconds`` is its alias); ``me`` is your player;
+    ``diplomacy`` maps player id to ``"ally"``/``"neutral"``/``"enemy"``.
+    """
 
     me: Me
     t: float
@@ -103,135 +170,118 @@ class View:
     _nodes: tuple[ResourceNode, ...] = ()
     _logs: list[str] = field(default_factory=list)
 
+    @property
+    def game_seconds(self) -> float:
+        """Alias of ``t``: seconds of game time since the match started."""
+        return self.t
+
     @classmethod
     def from_state(cls, state: dict[str, Any]) -> View:
-        me_raw = state.get("me") or {}
-        resources = dict(me_raw.get("resources") or me_raw.get("res") or {})
-        player_id = int(me_raw.get("player") or me_raw.get("id") or 1)
-        me = Me(
-            id=player_id,
-            civ=str(me_raw.get("civ") or "rome"),
-            resources={str(k): float(v) for k, v in resources.items()},
-            pop=int(me_raw.get("pop") or 0),
-            pop_limit=int(me_raw.get("popLimit") or me_raw.get("pop_limit") or 0),
-            phase=str(me_raw.get("phase") or "village"),
-            team=me_raw.get("team"),
-        )
-        diplo_raw = state.get("diplomacy") or {}
-        diplomacy = {int(k): str(v) for k, v in diplo_raw.items()}
-        units = tuple(Entity.from_dict(u, default_owner=player_id) for u in state.get("units") or [])
-        buildings = tuple(
-            Entity.from_dict(b, default_owner=player_id) for b in state.get("buildings") or []
-        )
-        enemies = tuple(
-            Entity.from_dict(e) for e in state.get("visible_enemies") or state.get("enemies") or []
-        )
-        resources_map = tuple(
-            Entity.from_dict(r)
-            for r in state.get("map_resources") or state.get("resources") or []
-        )
-        nodes = tuple(ResourceNode.from_dict(n) for n in state.get("nodes") or [])
-        t = state.get("t")
-        if t is None:
-            t = (state.get("timeElapsed") or 0) / 1000.0
+        """Parse one SPEC 4.4 team-state dict (what the runner sends each tick)."""
+        me = Me.from_dict(state.get("me") or {})
+        raw_diplomacy = state.get("diplomacy") or {}
+        raw_memory = state.get("memory")
+        raw_step = state.get("step")
         return cls(
             me=me,
-            t=float(t),
-            diplomacy=diplomacy,
+            t=game_seconds_of(state),
+            diplomacy={int(player): str(status) for player, status in raw_diplomacy.items()},
             stats=dict(state.get("stats") or {}),
-            memory=state.get("memory") if isinstance(state.get("memory"), dict) else {},
+            memory=raw_memory if isinstance(raw_memory, dict) else {},
             match=state.get("match"),
-            step=int(state["step"]) if state.get("step") is not None else None,
-            _units=units,
-            _buildings=buildings,
-            _enemies=enemies,
-            _resources=resources_map,
-            _nodes=nodes,
+            step=int(raw_step) if raw_step is not None else None,
+            _units=tuple(
+                Entity.from_dict(raw, default_owner=me.id) for raw in state.get("units") or []
+            ),
+            _buildings=tuple(
+                Entity.from_dict(raw, default_owner=me.id) for raw in state.get("buildings") or []
+            ),
+            _enemies=tuple(
+                Entity.from_dict(raw)
+                for raw in state.get("visible_enemies") or state.get("enemies") or []
+            ),
+            _resources=tuple(
+                Entity.from_dict(raw)
+                for raw in state.get("map_resources") or state.get("resources") or []
+            ),
+            _nodes=tuple(ResourceNode.from_dict(raw) for raw in state.get("nodes") or []),
         )
 
     def units(self, cls: str | None = None) -> list[Entity]:
-        if cls is None:
-            return list(self._units)
-        return [u for u in self._units if u.has_class(cls)]
+        """Your units, optionally only those matching ``Entity.has_class(cls)``."""
+        return [unit for unit in self._units if cls is None or unit.has_class(cls)]
 
     def buildings(self, cls: str | None = None) -> list[Entity]:
-        if cls is None:
-            return list(self._buildings)
-        return [b for b in self._buildings if b.has_class(cls)]
+        """Your buildings, optionally only those matching ``Entity.has_class(cls)``."""
+        return [building for building in self._buildings if cls is None or building.has_class(cls)]
 
     def capital(self) -> Entity | None:
-        for key in ("civic_centre", "civic", "civil_centre"):
-            found = self.buildings(key)
+        """Your first civic centre, or ``None`` once you have none."""
+        for kind in CAPITAL_KINDS:
+            found = self.buildings(kind)
             if found:
                 return found[0]
         return None
 
     def idle_workers(self) -> list[Entity]:
-        return [u for u in self.units("worker") if u.idle]
+        """Your workers with no current order."""
+        return [worker for worker in self.units("worker") if worker.idle]
 
     def enemies(self, cls: str | None = None) -> list[Entity]:
-        if cls is None:
-            return list(self._enemies)
-        return [e for e in self._enemies if e.has_class(cls)]
+        """Enemy entities your team can see (or last saw, when ``fogged``)."""
+        return [enemy for enemy in self._enemies if cls is None or enemy.has_class(cls)]
 
-    def resources_near(
-        self,
-        kind: str,
-        point: Any,
-        radius: float,
-    ) -> list[Entity]:
-        px, pz = _xy(point)
-        r2 = float(radius) * float(radius)
-        out: list[Entity] = []
-        for res in self._resources:
-            if kind and not res.has_class(kind) and res.kind != kind:
-                continue
-            dx = res.x - px
-            dz = res.z - pz
-            if dx * dx + dz * dz <= r2:
-                out.append(res)
-        return out
+    def resources_near(self, kind: str, point: Any, radius: float) -> list[Entity]:
+        """Map-resource entities of ``kind`` within ``radius`` of ``point`` (legacy; prefer
+        ``in_radius``, which works on fog-aware ``ResourceNode`` values)."""
+        center = point_xz(point)
+        radius_squared = float(radius) * float(radius)
+        return [
+            resource
+            for resource in self._resources
+            if (not kind or resource.has_class(kind) or resource.kind == kind)
+            and distance_squared_xz((resource.x, resource.z), center) <= radius_squared
+        ]
 
     def nodes(self, kind: str | None = None) -> list[ResourceNode]:
         """Explored, not-known-depleted resource nodes. Kinds: wood/tree, food, berry,
-        fish, game, stone, metal."""
-        return _of_kind(self._nodes, kind)
+        fish, game, stone/rock, metal; ``None`` for all."""
+        return nodes_of_kind(self._nodes, kind)
 
     def nearest(self, kind: str | None, point: Any) -> ResourceNode | None:
-        return _nearest(self._nodes, kind, point)
+        """Closest live node of ``kind`` to ``point`` (an entity, ``(x, z)`` or ``{"x", "z"}``)."""
+        return nearest_node(self._nodes, kind, point)
 
     def in_radius(self, kind: str | None, point: Any, radius: float) -> list[ResourceNode]:
-        return _in_radius(self._nodes, kind, point, radius)
+        """Live nodes of ``kind`` within ``radius`` of ``point``, nearest first."""
+        return nodes_in_radius(self._nodes, kind, point, radius)
 
     def richest(
         self, kind: str | None, point: Any | None = None, radius: float | None = None
     ) -> ResourceNode | None:
-        return _richest(self._nodes, kind, point, radius)
+        """Node with the most known amount left, optionally within ``radius`` of ``point``."""
+        return richest_node(self._nodes, kind, point, radius)
 
     def log(self, msg: str) -> None:
+        """Add one line to your team feed. At most 8 lines per tick, 200 chars each."""
         if len(self._logs) >= LOG_MAX_PER_TICK:
             return
-        text = str(msg).replace("\n", " ").strip()
-        if len(text) > LOG_MAX_LEN:
-            text = text[: LOG_MAX_LEN - 1] + "…"
+        text = clean_log_line(msg)
         if text:
             self._logs.append(text)
 
     def owned_ids(self) -> set[int]:
-        return {e.id for e in self._units} | {e.id for e in self._buildings}
+        """Ids of every unit and building you own; the only ids orders may command."""
+        return {entity.id for entity in self._units} | {entity.id for entity in self._buildings}
 
     def visible_enemy_ids(self) -> set[int]:
-        return {e.id for e in self._enemies if not e.fogged}
+        """Ids of enemies in sight right now; the only legal ``attack`` targets."""
+        return {enemy.id for enemy in self._enemies if not enemy.fogged}
 
 
 def entity_ids(units: Entity | int | Iterable[Entity | int] | None) -> list[int]:
+    """Ids from one entity or id, an iterable of them, or ``None`` (empty)."""
     if units is None:
         return []
-    if isinstance(units, (Entity, int)):
-        seq: Sequence[Entity | int] = (units,)
-    else:
-        seq = list(units)
-    out: list[int] = []
-    for item in seq:
-        out.append(int(item if isinstance(item, int) else item.id))
-    return out
+    items: Sequence[Entity | int] = (units,) if isinstance(units, (Entity, int)) else list(units)
+    return [int(item if isinstance(item, int) else item.id) for item in items]

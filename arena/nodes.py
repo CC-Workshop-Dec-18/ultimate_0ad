@@ -27,6 +27,12 @@ KIND_ALIASES: dict[str, frozenset[str]] = {
 
 @dataclass(frozen=True)
 class ResourceNode:
+    """One explored tree, berry bush, fish shoal, game animal or mine.
+
+    ``amount`` is the last value seen (``None``: explored, never seen); ``seen_t`` is
+    the game second it was last seen; ``visible`` says it is in sight right now.
+    """
+
     id: int
     kind: str
     x: float
@@ -37,24 +43,32 @@ class ResourceNode:
 
     @property
     def depleted(self) -> bool:
+        """True once you have seen it empty."""
         return self.amount is not None and self.amount <= 0
+
+    @property
+    def is_depleted(self) -> bool:
+        """Alias of ``depleted``."""
+        return self.depleted
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> ResourceNode:
+        """Build from one wire node; ``k`` is the compact spelling of ``kind``."""
         amount = raw.get("amount")
-        seen = raw.get("seen_t")
+        seen_seconds = raw.get("seen_t")
         return cls(
             id=int(raw["id"]),
             kind=str(raw.get("k") or raw.get("kind") or ""),
             x=float(raw.get("x") or 0.0),
             z=float(raw.get("z") or 0.0),
             amount=None if amount is None else float(amount),
-            seen_t=None if seen is None else float(seen),
+            seen_t=None if seen_seconds is None else float(seen_seconds),
             visible=bool(raw.get("visible", False)),
         )
 
 
-def _xy(point: Any) -> tuple[float, float]:
+def point_xz(point: Any) -> tuple[float, float]:
+    """``(x, z)`` from anything with ``.x``/``.z``, a ``{"x", "z"}`` dict, or a pair."""
     if hasattr(point, "x") and hasattr(point, "z"):
         return (float(point.x), float(point.z))
     if isinstance(point, dict):
@@ -64,29 +78,43 @@ def _xy(point: Any) -> tuple[float, float]:
     raise TypeError(f"expected a point, got {type(point)!r}")
 
 
+def distance_squared_xz(first: tuple[float, float], second: tuple[float, float]) -> float:
+    """Squared ground distance between two ``(x, z)`` pairs."""
+    return (first[0] - second[0]) ** 2 + (first[1] - second[1]) ** 2
+
+
 def of_kind(nodes: Iterable[ResourceNode], kind: str | None) -> list[ResourceNode]:
     """Live nodes of a kind (``None`` = any). Known-depleted nodes are skipped."""
     wanted = None if kind is None else KIND_ALIASES.get(kind, frozenset({kind}))
-    return [n for n in nodes if not n.depleted and (wanted is None or n.kind in wanted)]
+    return [
+        node for node in nodes if not node.depleted and (wanted is None or node.kind in wanted)
+    ]
 
 
-def dist2(node: ResourceNode, point: Any) -> float:
-    px, pz = _xy(point)
-    return (node.x - px) ** 2 + (node.z - pz) ** 2
+def distance_squared(node: ResourceNode, point: Any) -> float:
+    """Squared distance from ``node`` to ``point``. Cheaper than the distance; same order."""
+    return distance_squared_xz((node.x, node.z), point_xz(point))
+
+
+dist2 = distance_squared
+"""Alias of ``distance_squared``."""
 
 
 def nearest(nodes: Iterable[ResourceNode], kind: str | None, point: Any) -> ResourceNode | None:
+    """Closest live node of ``kind`` to ``point`` (ties: lowest id), or ``None``."""
     found = of_kind(nodes, kind)
-    return min(found, key=lambda n: (dist2(n, point), n.id)) if found else None
+    if not found:
+        return None
+    return min(found, key=lambda node: (distance_squared(node, point), node.id))
 
 
 def in_radius(
     nodes: Iterable[ResourceNode], kind: str | None, point: Any, radius: float
 ) -> list[ResourceNode]:
     """Nodes within ``radius`` of ``point``, nearest first."""
-    r2 = float(radius) ** 2
-    near = [n for n in of_kind(nodes, kind) if dist2(n, point) <= r2]
-    return sorted(near, key=lambda n: (dist2(n, point), n.id))
+    radius_squared = float(radius) ** 2
+    near = [node for node in of_kind(nodes, kind) if distance_squared(node, point) <= radius_squared]
+    return sorted(near, key=lambda node: (distance_squared(node, point), node.id))
 
 
 def richest(
@@ -102,9 +130,9 @@ def richest(
     if not found:
         return None
 
-    def key(n: ResourceNode) -> tuple[int, float, float, int]:
-        known = n.amount is not None
-        near = dist2(n, point) if point is not None else 0.0
-        return (0 if known else 1, -(n.amount or 0.0), near, n.id)
+    def rank(node: ResourceNode) -> tuple[int, float, float, int]:
+        is_known = node.amount is not None
+        nearness = distance_squared(node, point) if point is not None else 0.0
+        return (0 if is_known else 1, -(node.amount or 0.0), nearness, node.id)
 
-    return min(found, key=key)
+    return min(found, key=rank)
