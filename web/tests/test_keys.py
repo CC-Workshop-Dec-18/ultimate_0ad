@@ -174,10 +174,9 @@ def test_workshop_keys_with_their_pin_open_that_team_only(client):
     client.app.state.limiter.reset()
     for bad in ("ccworkshop_rome", "ccworkshop_admin", "ccworkshop_unknown", "ccworkshop_", "CCWORKSHOP_rome"):
         client.app.state.limiter.reset()
-        assert client.get(f"/t/{bad}").status_code == 403, bad
-        assert client.get("/api/whoami", headers={"X-Team-Key": bad}).status_code == 403, bad
+        assert client.get(f"/t/{bad}").status_code == 404, bad
+        assert client.get("/api/whoami", headers={"X-Team-Key": bad}).json()["role"] == "spectator", bad
         assert client.get(f"/admin/{bad}").status_code == 403, bad
-        assert client.get(f"/spectator/{bad}").status_code == 403, bad
     # The pattern never grants admin or spectator.
     client.app.state.limiter.reset()
     assert client.get("/admin/ccworkshop_rome").status_code == 403

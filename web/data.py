@@ -14,14 +14,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from arena import public_export, public_sql
 from web.config import KeyRecord, Settings
-from web.keys import bearer, lookup
-from web.security import request_key
+from web.keys import bearer, viewer_of
+from web.security import client_ip, request_key
 
 TEMPLATES = Path(__file__).resolve().parent / "templates"
 
@@ -44,6 +44,8 @@ class SqlBody(BaseModel):
     sql: str
     format: str = "json"
 
+MAX_QUOTAS = 10_000  # above this many callers, forget them all (bounds memory)
+
 
 def bearer_or_key(authorization: str | None, key: str) -> str:
     """Back-compat helper; routes use `web.security.request_key` (X-Team-Key, Bearer, ?key=)."""
@@ -57,12 +59,21 @@ class DataRefusal:
 
 
 def data_access_refusal(key_record: KeyRecord | None, has_database: bool) -> DataRefusal | None:
-    """Any valid key may read ended-match data; nothing to read before the first game ends."""
+    """Anyone may read ended-match data (no team secrets); nothing to read before the first game ends."""
     if key_record is None:
         return DataRefusal(403, "unknown key")
     if not has_database:
         return DataRefusal(503, "no data yet: no game has finished")
     return None
+
+
+def query_quota_id(viewer: KeyRecord, client_address: str) -> str:
+    """Whose SQL budget a query spends: a team's (`?team=` or its old key), the admin's, else the caller's IP. Pure."""
+    if viewer.role == "team":
+        return f"team:{viewer.slug}"
+    if viewer.role == "admin":
+        return "admin"
+    return f"ip:{client_address}"
 
 
 @dataclass(frozen=True)
@@ -92,18 +103,20 @@ def data_router(settings: Settings, policy: DataPolicy = DEFAULT_DATA_POLICY) ->
     def error_response(message: str, http_status: int) -> JSONResponse:
         return JSONResponse({"error": message}, status_code=http_status)
 
-    def check_access(key: str) -> tuple[KeyRecord | None, JSONResponse | None]:
-        key_record = lookup(settings, key)
+    def check_access(key: str, team: str = "") -> tuple[KeyRecord | None, JSONResponse | None]:
+        key_record = viewer_of(settings, key, team)
         refusal = data_access_refusal(key_record, database_path() is not None)
         if refusal is not None:
             return key_record, error_response(refusal.error, refusal.http_status)
         return key_record, None
 
-    async def execute(key_record: KeyRecord, sql: str, output_format: str) -> Response:
+    async def execute(quota_id: str, sql: str, output_format: str) -> Response:
         with registry_lock:
-            query_lock = running_query_locks.setdefault(key_record.key, threading.Lock())
-            is_allowed, query_times_by_key[key_record.key] = public_sql.allow_query(
-                query_times_by_key.get(key_record.key, ()),
+            if len(query_times_by_key) > MAX_QUOTAS:
+                query_times_by_key.clear()
+            query_lock = running_query_locks.setdefault(quota_id, threading.Lock())
+            is_allowed, query_times_by_key[quota_id] = public_sql.allow_query(
+                query_times_by_key.get(quota_id, ()),
                 time.monotonic(),
                 limit=policy.queries_per_window,
                 window_s=policy.window_s,
@@ -111,7 +124,7 @@ def data_router(settings: Settings, policy: DataPolicy = DEFAULT_DATA_POLICY) ->
         if not is_allowed:
             return error_response(f"rate limit: {policy.queries_per_window} queries per minute", 429)
         if not query_lock.acquire(blocking=False):
-            return error_response("another query from this key is still running", 429)
+            return error_response("another query from you is still running", 429)
         try:
             result = await asyncio.to_thread(public_sql.run_query, database_path(), sql)
         except public_sql.QueryRejected as rejection:
@@ -123,22 +136,24 @@ def data_router(settings: Settings, policy: DataPolicy = DEFAULT_DATA_POLICY) ->
         return JSONResponse(public_sql.to_json(result))
 
     @router.post("/api/data/sql")
-    async def sql_post(body: SqlBody, key: str = Depends(request_key)):
-        key_record, refusal = check_access(key)
+    async def sql_post(request: Request, body: SqlBody, key: str = Depends(request_key), team: str = Query("")):
+        key_record, refusal = check_access(key, team)
         if refusal:
             return refusal
-        return await execute(key_record, body.sql, body.format)
+        return await execute(query_quota_id(key_record, client_ip(request.scope)), body.sql, body.format)
 
     @router.get("/api/data/query")
     async def sql_get(
+        request: Request,
         q: str = Query(""),
         format: str = Query("json"),
         key: str = Depends(request_key),
+        team: str = Query(""),
     ):
-        key_record, refusal = check_access(key)
+        key_record, refusal = check_access(key, team)
         if refusal:
             return refusal
-        return await execute(key_record, q, format)
+        return await execute(query_quota_id(key_record, client_ip(request.scope)), q, format)
 
     @router.get("/api/data/schema")
     async def schema(key: str = Depends(request_key)):
@@ -177,8 +192,6 @@ def data_router(settings: Settings, policy: DataPolicy = DEFAULT_DATA_POLICY) ->
 
     @router.get("/data/{key}")
     async def data_page(key: str):
-        if lookup(settings, key) is None:
-            return FileResponse(TEMPLATES / "denied.html", status_code=403, media_type="text/html")
         return FileResponse(TEMPLATES / "data.html", media_type="text/html")
 
     return router

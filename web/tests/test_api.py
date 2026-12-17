@@ -58,18 +58,21 @@ def test_pages_ok(client):
     assert client.get(f"/t/{sparta}").status_code == 200
     assert client.get(f"/spectator/{spec}").status_code == 200
     assert client.get(f"/admin/{admin}").status_code == 200
-    assert client.get("/t/nope").status_code == 403
-    assert client.get("/spectator/nope").status_code == 403
+    assert client.get("/team/sparta").status_code == 200 and client.get("/live").status_code == 200
+    assert client.get("/team/atlantis").status_code == 404
+    assert client.get("/t/nope").status_code == 404
+    assert client.get("/spectator/nope", follow_redirects=False).headers["location"] == "/live"
     assert client.get("/admin/nope").status_code == 403
     assert client.get("/").status_code == 200
 
 
-def test_guessable_keys_rejected(client):
-    for guess in ("demo-sparta", "sparta", "demo-admin", "demo-spectator", "admin", "ccworkshop_sparta"):
-        client.app.state.limiter.reset()  # 2 wrong keys per guess; the wrong-key limit is tested in test_security.py
-        assert client.get(f"/t/{guess}").status_code == 403
-        assert client.get("/api/state", params={"key": guess}).status_code == 403
+def test_an_unknown_key_reads_as_the_public_view(client):
+    """No team secrets: a wrong key is not refused on a read, it just sees the public live map."""
+    for guess in ("demo-sparta", "demo-admin", "demo-spectator", "admin", "ccworkshop_sparta"):
+        assert client.get("/api/state", params={"key": guess}).json()["role"] == "spectator"
+        assert client.get(f"/admin/{guess}").status_code == 403
         assert not is_strong_secret(guess)
+    assert client.get("/api/state", params={"key": "sparta"}).json()["me"]["team"] == "sparta"
 
 
 def test_keys_follow_mode(client):
@@ -90,21 +93,24 @@ def test_enter_redirects_to_role_url(client):
     sparta = _key(client, "sparta")
     r = client.get("/enter", params={"key": sparta}, follow_redirects=False)
     assert r.status_code == 303
-    assert r.headers["location"] == f"/t/{sparta}"
+    assert r.headers["location"] == "/team/sparta"
     spec = _key(client, role="spectator")
     r = client.get("/enter", params={"key": spec}, follow_redirects=False)
-    assert r.headers["location"] == f"/spectator/{spec}"
-    assert client.get("/enter", params={"key": "demo-sparta"}).status_code == 403
+    assert r.headers["location"] == "/live"
+    assert client.get("/enter", params={"key": "demo-sparta"}, follow_redirects=False).headers["location"] == "/live"
+    admin = _key(client, role="admin")
+    assert client.get("/enter", params={"key": admin}, follow_redirects=False).headers["location"] == f"/admin/{admin}"
 
 
-def test_team_cannot_open_other_roles(client):
+def test_old_links_redirect_and_only_admin_needs_its_key(client):
     sparta = _key(client, "sparta")
     spec = _key(client, role="spectator")
     admin = _key(client, role="admin")
-    assert client.get(f"/spectator/{sparta}").status_code == 403
+    assert client.get(f"/t/{sparta}", follow_redirects=False).headers["location"] == "/team/sparta"
+    assert client.get(f"/spectator/{spec}", follow_redirects=False).headers["location"] == "/live"
     assert client.get(f"/admin/{sparta}").status_code == 403
-    assert client.get(f"/t/{spec}").status_code == 403
-    assert client.get(f"/t/{admin}").status_code == 403
+    assert client.get(f"/t/{spec}").status_code == 404
+    assert client.get(f"/t/{admin}").status_code == 404
 
 
 def test_api_state_team_is_filtered(client):
@@ -154,8 +160,11 @@ def test_spectator_state_has_no_team_keys(client):
             assert key_record.key not in body
 
 
-def test_api_state_unknown_key(client):
-    assert client.get("/api/state", params={"key": "nope"}).status_code == 403
+def test_api_state_reads_by_team_slug_or_public(client):
+    assert client.get("/api/state", params={"key": "nope"}).json()["role"] == "spectator"
+    assert client.get("/api/state").json()["role"] == "spectator"
+    body = client.get("/api/state", params={"team": "gaul"}).json()
+    assert (body["role"], body["me"]["team"]) == ("team", "gaul")
 
 
 def test_spectator_has_all_teams(client):
@@ -313,10 +322,11 @@ def test_websocket_sends_filtered_snap(client):
         assert _key(client, "gaul") not in json.dumps(msg)
 
 
-def test_websocket_rejects_bad_key(client):
+def test_websocket_without_a_key_is_the_public_view(client):
     with client.websocket_connect("/ws?key=nope") as ws:
-        msg = ws.receive_json()
-        assert msg["type"] == "error"
+        assert ws.receive_json()["role"] == "spectator"
+    with client.websocket_connect("/ws?team=sparta") as ws:
+        assert ws.receive_json()["me"]["team"] == "sparta"
 
 
 def test_api_rejects_team_sees_own_errors_only(client):
@@ -337,9 +347,10 @@ def test_api_rejects_team_sees_own_errors_only(client):
     assert not any("evaluate" in e for e in gaul_errors)
 
 
-def test_api_rejects_unknown_key(client):
-    assert client.get("/api/rejects", params={"key": "demo-sparta"}).status_code == 403
-    assert client.get("/api/rejects", params={"key": "nope"}).status_code == 403
+def test_api_rejects_by_team_or_everyone(client):
+    assert client.get("/api/rejects", params={"team": "sparta"}).json()["team"] == "sparta"
+    everyone = client.get("/api/rejects", params={"key": "nope"})
+    assert everyone.status_code == 200 and everyone.json()["team"] is None and len({row["team"] for row in everyone.json()["rejects"]}) > 1
 
 
 def test_api_state_feed_shows_reject_and_not_rival(client):

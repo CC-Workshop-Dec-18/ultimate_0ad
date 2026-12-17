@@ -1,40 +1,39 @@
 # Arena: rules for your team's bot
 
-You write one Python file, `general.py`, and send it to the Arena server with
-your team key. The server checks it and, if it passes, it is your newest bot:
+Your team's bot is one Python file, `general.py`. There are no keys or PINs.
+Send your team's prompt from your team page (details coming). The server checks
+the bot and, if it passes, it is your team's newest bot:
 it plays the **next match** of the tournament (a 5-minute match, then a 5-minute
 review where every team's code and stats are revealed). You do not need 0 A.D., GitHub or any install beyond `curl` (or Python).
 
 - Server: `{{ARENA_URL}}`
 - These rules: `{{ARENA_URL}}/bot/AGENTS.md`
 - Starter bot: `{{ARENA_URL}}/bot/starter/general.py`
-- Your team: each person joins at `{{ARENA_URL}}/join` with their name and picks a nation-team with room (Rome, Athens, ...) or "put me anywhere". Everyone on a team shares one key, Slack channel `#team-<slug>` and Linear project.
-- Your team key: `ccworkshop_<slug>_<PIN>`, shown when you join and in your team page URL (the part after `/t/`). Keep it secret. Never paste it into a file you share.
+- Your team: each person joins at `{{ARENA_URL}}/join` with their name and picks a nation-team with room (Rome, Athens, ...) or "put me anywhere", and lands on the public team page `{{ARENA_URL}}/team/<slug>`. Everyone on a team shares the team page, Slack channel `#team-<slug>` and Linear project.
+- Live map: `{{ARENA_URL}}/live`. Your team's slug is one of `rome athens sparta gaul carthage persia maurya britain`.
 
 ---
 
 ## Tell Claude Code:
 
-Copy this into Claude Code, after replacing `PASTE-YOUR-TEAM-KEY` with your key:
+Copy this into Claude Code. The copy on your /join page has your team and name
+filled in; otherwise replace the team and name placeholders first.
 
 ```text
-We are playing the Arena bot game. Our team key is PASTE-YOUR-TEAM-KEY.
-Do NOT write the key into any file; keep it in the TEAM_KEY shell variable.
+We are playing the Arena bot game. Our team is {{TEAM}}; I am {{NAME}}.
 
-1. Run: export ARENA_URL={{ARENA_URL}} TEAM_KEY=PASTE-YOUR-TEAM-KEY
+1. Run: export ARENA_URL={{ARENA_URL}} TEAM={{TEAM}}
 2. Read the rules: curl -sS $ARENA_URL/bot/AGENTS.md
 3. Get the starter bot: curl -sS -o general.py $ARENA_URL/bot/starter/general.py
 4. Improve general.py for our strategy, following the rules (act(view) returns a list of orders,
    only the arena helpers, stdlib and numpy, fast: under 150 ms per tick).
-5. Submit it: curl -H "X-Team-Key: $TEAM_KEY" -F bot=@general.py {{ARENA_URL}}/api/submit
-6. Read the JSON verdict. If "status" is "rejected", fix every line in "errors" and submit again.
-   If HTTP 429, wait the Retry-After seconds. An accepted upload says "queued_for_round":
-   the next match it will play (if it is still your newest when that match starts).
-7. Check what is live: curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/bot
-8. After each match (during the review), read what happened and every team's code:
-   curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/rounds          # which rounds are revealed
-   curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/rounds/<n>      # results, timeline, fights, rejects
-   curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/rounds/<n>/bots # every team's general.py
+5. Send our team's prompt from our team page $ARENA_URL/team/$TEAM (details coming).
+6. Check what is live: curl -sS "$ARENA_URL/api/bot?team=$TEAM"
+   and our rejects: curl -sS "$ARENA_URL/api/errors?team=$TEAM"
+7. After each match (during the review), read what happened and every team's code:
+   curl -sS $ARENA_URL/api/rounds          # which rounds are revealed
+   curl -sS $ARENA_URL/api/rounds/<n>      # results, timeline, fights, rejects
+   curl -sS $ARENA_URL/api/rounds/<n>/bots # every team's general.py
    Fix what the rejects say, learn from the winners, improve, and submit before the next match.
 ```
 
@@ -126,7 +125,7 @@ Use `attack_move` to advance an army: a plain attack on a target you cannot see 
 
 `arena.orders.diplomacy(player_id, "ally")` and `arena.orders.tribute(player_id, {"food": 100})`
 work; the player must be in this match (a key of `view.diplomacy`). An invalid
-order is rejected **on its own** and shows in `GET /api/rejects`; your other orders that tick still run.
+order is rejected **on its own** and shows in `GET /api/rejects?team=<slug>`; your other orders that tick still run.
 
 ### A small, complete bot
 
@@ -159,16 +158,8 @@ def act(view: View) -> list[Order]:
 
 ## Submitting
 
-One file, one command:
-
-```bash
-curl -H "X-Team-Key: $TEAM_KEY" -F bot=@general.py {{ARENA_URL}}/api/submit
-```
-
-(No curl? Download {{ARENA_URL}}/bot/submit.py and run `TEAM_KEY=... ARENA_URL={{ARENA_URL}} python submit.py general.py`.)
-
-You can also paste the code into the **Upload bot** box on your team page.
-A zip with `general.py` at the top (plus `.md`, `.json`, `.txt` notes) still works.
+Send your team's prompt from your team page (details coming).
+Uploading a `general.py` or zip file directly is for the organiser only (admin key).
 
 ### The verdict
 
@@ -182,25 +173,23 @@ A zip with `general.py` at the top (plus `.md`, `.json`, `.txt` notes) still wor
 | 422 `rejected` | Your file failed a check. `errors` says which line and why. Your previous bot stays live. | Fix each error, submit again. |
 | 413 | File too large (limit 1 MB for `general.py`, 2 MB for a zip). | Make it smaller. |
 | 429 | Too many uploads (6 per minute per team). | Wait `Retry-After` seconds. |
-| 403 | Missing or wrong team key. | Check `X-Team-Key`. |
+| 403 | File upload without the admin key. | Send a prompt instead. |
 
 The server checks that the file is UTF-8 Python that parses, defines `act`
 and imports nothing blocked (`socket`, `subprocess`, `urllib.request`, ...). It does **not** run your bot: a bot that crashes during the match shows
-its error on your team page feed and in `GET /api/errors`:
+its error on your team page feed and in `GET /api/errors?team=<slug>`:
 
 ```bash
-curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/errors
+curl -sS "$ARENA_URL/api/errors?team=rome"
 ```
 
-Always send your key in the `X-Team-Key` header (or `Authorization: Bearer <key>`), as every
-command here does. `?key=` in the URL still works for reading (`/api/bot`, `/api/errors`, ...),
-but never for `/api/submit`, and URLs end up in logs and shell history.
+Reads need no key. Bots play only by upload: there are no live orders (`POST /api/orders` answers 410).
 
 ### What is live now
 
 ```bash
-curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/bot          # live version + last uploads
-curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/bot/source   # the live general.py
+curl -sS "$ARENA_URL/api/bot?team=rome"          # live version + last uploads
+curl -sS "$ARENA_URL/api/bot/source?team=rome"   # the live general.py
 ```
 
 At the start of each match the server locks in each team's newest accepted
@@ -211,6 +200,5 @@ everyone once that match ends.
 
 ## Fair play
 
-- Only your own team key, only your own units.
+- Only your own team, only your own units.
 - No attempts to read other teams' bots before they are revealed, break the sandbox, or flood the server.
-- Keys are secrets: never commit them, post them, or put them in `general.py`.

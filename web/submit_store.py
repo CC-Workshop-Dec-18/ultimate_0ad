@@ -61,7 +61,7 @@ def iso_for(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).isoformat(timespec="milliseconds")
 
 
-def build_row(team: str, moment: datetime, raw: bytes, verdict: Verdict) -> Submission:
+def build_row(team: str, moment: datetime, raw: bytes, verdict: Verdict, uploaded_by: str = "") -> Submission:
     digest = sha256_hex(raw)
     return Submission(
         id=submission_id(stamp_for(moment), digest),
@@ -73,6 +73,7 @@ def build_row(team: str, moment: datetime, raw: bytes, verdict: Verdict) -> Subm
         status="accepted" if verdict.ok else "rejected",
         errors=verdict.errors,
         entry=verdict.entry,
+        uploaded_by=uploaded_by,
     )
 
 
@@ -160,17 +161,17 @@ class SubmitVault:
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self._lock = threading.Lock()
 
-    def record(self, team: str, raw: bytes, verdict: Verdict, moment: datetime | None = None) -> Submission:
+    def record(self, team: str, raw: bytes, verdict: Verdict, moment: datetime | None = None, uploaded_by: str = "") -> Submission:
         moment = moment or self.clock()
         with self._lock:
-            row = build_row(team, moment, raw, verdict)
+            row = build_row(team, moment, raw, verdict, uploaded_by)
             store_submission(self.dirs, row, raw, verdict)
             if row.status == "accepted":
                 point_active(self.dirs, team, row)
             append_row(self.dirs, row)
         return row
 
-    def record_oversize(self, team: str, size: int, errors: tuple[str, ...], moment: datetime | None = None) -> Submission:
+    def record_oversize(self, team: str, size: int, errors: tuple[str, ...], moment: datetime | None = None, uploaded_by: str = "") -> Submission:
         """Too big to keep: manifest row only, no bytes written."""
         moment = moment or self.clock()
         row = Submission(
@@ -182,6 +183,7 @@ class SubmitVault:
             files=(),
             status="rejected",
             errors=errors,
+            uploaded_by=uploaded_by,
         )
         with self._lock:
             append_row(self.dirs, row)

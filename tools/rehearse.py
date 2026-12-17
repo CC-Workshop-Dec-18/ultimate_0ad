@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import math
 import os
 import shutil
@@ -100,13 +99,15 @@ def http_json(method: str, url: str, **kwargs: Any) -> tuple[int, Any]:
         return status, {"raw": raw[:300].decode(errors="replace")}
 
 
-def upload_bot(web: str, key: str, source: bytes) -> tuple[int, Any]:
+def upload_bot(web: str, admin_key: str, team: str, source: bytes, name: str = "Rehearsal") -> tuple[int, Any]:
+    """A file upload for `team`, as the organiser: participants send prompts, so a file takes the admin key."""
     boundary = uuid.uuid4().hex
+    fields = "".join(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"\r\n\r\n{value}\r\n" for field, value in (("team", team), ("name", name)))
     body = (
-        f"--{boundary}\r\nContent-Disposition: form-data; name=\"bot\"; filename=\"general.py\"\r\n"
+        f"{fields}--{boundary}\r\nContent-Disposition: form-data; name=\"bot\"; filename=\"general.py\"\r\n"
         f"Content-Type: text/x-python\r\n\r\n"
     ).encode() + source + f"\r\n--{boundary}--\r\n".encode()
-    return http_json("POST", f"{web}/api/submit", key=key, data=body, content_type=f"multipart/form-data; boundary={boundary}")
+    return http_json("POST", f"{web}/api/submit", key=admin_key, data=body, content_type=f"multipart/form-data; boundary={boundary}")
 
 
 def wait_for(url: str, timeout_s: float) -> bool:
@@ -373,8 +374,8 @@ def main(argv: list[str] | None = None) -> int:
         for name, team in [(name, "rome") for name in ROME_PEOPLE] + [(name, "anywhere") for name in ANYWHERE_PEOPLE]:
             status, joined = http_json("POST", f"{web}/api/join", body={"name": name, "team": team})
             slug = ((joined or {}).get("person") or {}).get("team")
-            if status == 200 and slug:
-                team_keys[slug] = joined["key"]
+            if status == 200 and slug and joined.get("team_page") == f"/team/{slug}" and "key" not in joined:
+                team_keys[slug] = slug  # no team secrets: the slug is all a team needs to read its view
             join_notes.append(f"{name}->{slug}:{status}")
         full_status, full = http_json("POST", f"{web}/api/join", body={"name": "Fay", "team": "rome"})
         taken_status, _ = http_json("POST", f"{web}/api/join", body={"name": "ada", "team": "gaul"})
@@ -382,7 +383,7 @@ def main(argv: list[str] | None = None) -> int:
         rome = next((team for team in (join_status or {}).get("teams") or [] if team.get("slug") == "rome"), {})
         _, last_join = http_json("GET", f"{web}/api/team", key=team_keys.get("athens", ""))
         report.record("1b people join pre-named teams: pick, anywhere, full team and taken name refused",
-                      sorted(team_keys) == sorted(TEAM_ORDER) and all(re.fullmatch(rf"ccworkshop_{slug}_\d{{4}}", key) for slug, key in team_keys.items())
+                      sorted(team_keys) == sorted(TEAM_ORDER)
                       and full_status == 409 and (full or {}).get("code") == "team_full" and taken_status == 409
                       and rome.get("is_full") and rome.get("people") == list(ROME_PEOPLE) and (last_join or {}).get("slack_channel") == "#team-athens",
                       f"{' '.join(join_notes)}; full={full_status} taken={taken_status} rome={rome.get('people')} athens={json.dumps(last_join)[:120]}")
@@ -392,11 +393,11 @@ def main(argv: list[str] | None = None) -> int:
         # 2. eight uploads, then the admin starts the tournament
         uploaded_source: dict[str, bytes] = {}
         upload_results = {}
-        for index, (slug, key) in enumerate(sorted(team_keys.items())):
+        for index, slug in enumerate(sorted(team_keys)):
             source = (ROOT / "factions" / BOT_SOURCES[index % len(BOT_SOURCES)] / "general.py").read_bytes()
             source += f"\n# rehearsal bot for {slug}, round 1\n".encode()
             uploaded_source[slug] = source
-            status, reply = upload_bot(web, key, source)
+            status, reply = upload_bot(web, admin_key, slug, source, name=f"Uploader {index}")
             upload_results[slug] = (status, (reply or {}).get("status"), (reply or {}).get("queued_for_round"))
         report.record("2a eight uploads accepted, queued for round 1", all(s == 200 and v == "accepted" and q == 1 for s, v, q in upload_results.values()), json.dumps(upload_results))
         hidden_status, _ = http_json("GET", f"{web}/api/rounds/1/bots", key=team_keys["rome"])
@@ -440,7 +441,7 @@ def main(argv: list[str] | None = None) -> int:
                 fog_ok, fog_samples, most_enemies_seen, fog_notes = fog_ok and is_ok, fog_samples + 1, max(most_enemies_seen, seen), notes
                 during_match_hidden, _ = http_json("GET", f"{web}/api/rounds/1/bots", key=team_keys["rome"])
                 changed = uploaded_source["gaul"] + b"# rehearsal: changed during match 1\n"
-                queued_status, queued = upload_bot(web, team_keys["gaul"], changed)
+                queued_status, queued = upload_bot(web, admin_key, "gaul", changed)
                 queued_hash = (queued or {}).get("hash") or "?"
                 report.record("4c upload during match 1 is accepted and queued for round 2",
                               queued_status == 200 and (queued or {}).get("queued_for_round") == 2,

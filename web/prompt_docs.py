@@ -71,19 +71,21 @@ def prompt_route_docs(route_doc: Any, json_body: Any, text: Any, not_revealed: A
             "```bash\ncurl -F team=rome -F name=Ada -F prompt=@strategy.md https://arena.gameplan-science.com/api/submit\n```",
             {**models.ok(PromptAccepted, "Stored for that round.", ACCEPTED_EXAMPLE), **error_responses(400, 422, 429)},
             request_body=json_body(PromptRequest, {"team": "rome", "name": "Ada", "prompt": PROMPT_EXAMPLE}, "Team, your name, the prompt."),
-            needs_key=False,
         ),
         ("GET", "/api/prompts"): route_doc(
             BOT_UPLOAD, "Your team's prompts and what became of each",
             "Newest first: each prompt, who sent it and when, the round it is for, and its generation (`queued`, `writing`, "
             "`checking`, `ready` with the bot's hash, or `failed` with the reason; a failed prompt leaves your last good bot "
-            "playing). Other teams' prompts show on `/api/rounds/<n>/prompts` once that match ends.",
-            models.ok(TeamPromptsResponse, "Your prompts.") | error_responses(403, 429),
+            "playing). A prompt's **text** shows once its round's match has ended (`text` is null before: teams have no "
+            "secret, so this page cannot tell your team from another); the team page keeps the text you sent in your browser.",
+            models.ok(TeamPromptsResponse, "Your prompts.") | error_responses(404, 429),
+            takes_team=True,
         ),
         ("GET", "/api/prompts/code"): route_doc(
             BOT_UPLOAD, "The general.py one of your prompts became",
-            "`prompt_id` from `GET /api/prompts`. **404** until that prompt's bot is ready.",
-            {**text("text/x-python", "general.py", "# Strategy (from the team's prompt): ...\nimport arena\n..."), **error_responses(403, 404, 429)},
+            "`prompt_id` from `GET /api/prompts`. **404** until that prompt's bot is ready, **409** until its round's match has ended.",
+            {**text("text/x-python", "general.py", "# Strategy (from the team's prompt): ...\nimport arena\n..."), **error_responses(404, 409, 429)},
+            takes_team=True,
         ),
         ("GET", "/api/rounds/{round_no}/prompts"): route_doc(
             TOURNAMENT, "Every team's prompt for a finished round",
@@ -94,6 +96,5 @@ def prompt_route_docs(route_doc: Any, json_body: Any, text: Any, not_revealed: A
                 "team": "rome", "played": "prompt", "sha": "3f2a…", "prompt": PROMPT_EXAMPLE, "by": "Ada", "sent": "2026-12-18T15:02:01.123+00:00",
                 "prompt_id": "20261218T150201123456Z-rome-3f2a9c1b0d4e", "code": "/rounds/2#bot-rome", "code_api": "/api/rounds/2/bots"}]})
             | not_revealed | error_responses(404, 429),
-            needs_key=False,
         ),
     }

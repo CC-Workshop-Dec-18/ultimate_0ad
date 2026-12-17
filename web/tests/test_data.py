@@ -10,7 +10,7 @@ from arena.public_db import build_public_db
 from tests.headless_support import make_scratch
 from tests.support import migrated_db
 from web.app import create_app
-from web.config import Settings
+from web.config import KeyRecord, Settings
 
 
 @pytest.fixture()
@@ -40,14 +40,23 @@ def bearer(k: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {k}"}
 
 
-def test_needs_a_valid_key(dc, ds) -> None:
+def test_data_is_public(dc, ds) -> None:
     body = {"sql": "SELECT 1"}
-    assert dc.post("/api/data/sql", json=body).status_code == 403
-    assert dc.post("/api/data/sql", json=body, headers=bearer("nope")).status_code == 403
-    assert dc.get("/api/data/schema").status_code == 403
-    assert dc.get("/api/data/export/leaderboard.csv").status_code == 403
-    assert dc.get("/data/nope").status_code == 403
+    assert dc.post("/api/data/sql", json=body).status_code == 200
+    assert dc.post("/api/data/sql", json=body, headers=bearer("nope")).status_code == 200
+    assert dc.get("/api/data/schema").status_code == 200
+    assert dc.get("/api/data/export/leaderboard.csv").status_code == 200
+    assert dc.get("/data/rome").status_code == 200
     assert dc.get(f"/data/{key_of(ds, 'team', 'rome')}").status_code == 200
+
+
+def test_sql_budget_is_per_team_or_per_address() -> None:
+    from web.data import query_quota_id
+    from web.keys import PUBLIC_VIEWER
+
+    rome = KeyRecord("k", "team", "rome", "Rome", "#fff", "rome", 1)
+    assert query_quota_id(rome, "1.2.3.4") == "team:rome"
+    assert query_quota_id(PUBLIC_VIEWER, "1.2.3.4") == "ip:1.2.3.4"
 
 
 def test_team_spectator_and_admin_keys_can_query(dc, ds) -> None:

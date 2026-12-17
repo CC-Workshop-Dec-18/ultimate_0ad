@@ -40,7 +40,7 @@ from web.prompt_store import (
     team_panel,
     total_usd,
 )
-from web.round_reveal import reveal_refusal
+from web.round_reveal import is_round_revealed, reveal_refusal
 from web.security import request_key
 from web.submissions import RUNNER_ENTRY, rate_decision, visible_submissions
 
@@ -125,21 +125,19 @@ def prompts_router(context: AppContext) -> APIRouter:
             return JSONResponse({"status": "rejected", "errors": ["send team, name and prompt as form fields (curl -F) or JSON"]}, status_code=400)
         return await submit_prompt(fields.get("team", "").strip().lower(), clean_name(fields.get("name")), fields.get("prompt", ""))
 
-    def own_team(key: str, team: str | None) -> str | None:
-        """The team whose prompts this key may read: its own (a team key), any (the admin key)."""
-        record = lookup(settings, key)
-        if record is None:
-            return None
-        if record.role == "admin":
-            return team if team in team_slugs() else None
-        return record.slug if record.role == "team" and (team in (None, "", record.slug)) else None
+    def shown(prompt: Prompt, key: str) -> dict[str, Any]:
+        """A prompt as this viewer may see it: its text only once its round's match ended (or for the admin)."""
+        out = prompt_to_json(prompt)
+        if not is_admin(key) and not is_round_revealed(prompt.round, int(director.revealed_through())):
+            out["text"] = None
+            out["hidden"] = f"shown to everyone when match {prompt.round} ends"
+        return out
 
     @router.get("/api/prompts")
-    async def api_prompts(key: str = Depends(request_key), team: str | None = Query(None), limit: int = Query(20, ge=1, le=100)):
-        """Your team's prompts, newest first, and what became of each. Other teams' prompts open with their round."""
-        team = own_team(key, team)
-        if team is None:
-            return error_json("your team key is required (other teams' prompts show on /rounds/<n> once that match ends)", 403)
+    async def api_prompts(team: str = Query(...), key: str = Depends(request_key), limit: int = Query(20, ge=1, le=100)):
+        """A team's prompts, newest first, and what became of each. Texts open with their round."""
+        if team not in team_slugs():
+            return error_json("unknown team", 404)
         prompts = [p for p in store.prompts() if p.team == team][::-1][:limit]
         generations = latest_generations(store.generations())
         _, _, round_no, _, _ = tournament_now()
@@ -147,17 +145,18 @@ def prompts_router(context: AppContext) -> APIRouter:
         rows = []
         for prompt in prompts:
             generation = generations.get(prompt.id)
-            rows.append({**prompt_to_json(prompt), "generation": generation_json(generation)})
+            rows.append({**shown(prompt, key), "generation": generation_json(generation)})
         return {"team": team, "next_prompt_round": round_no, "upcoming_round": upcoming_round(),
-                "current": {**prompt_to_json(mine), "generation": generation_json(generations.get(mine.id))} if mine else None,
+                "current": {**shown(mine, key), "generation": generation_json(generations.get(mine.id))} if mine else None,
                 "prompts": rows}
 
     @router.get("/api/prompts/code")
-    async def api_prompt_code(prompt_id: str = Query(...), key: str = Depends(request_key), team: str | None = Query(None)):
-        """The general.py your prompt became (the team page shows it once it is made)."""
-        team = own_team(key, team)
+    async def api_prompt_code(prompt_id: str = Query(...), team: str = Query(...), key: str = Depends(request_key)):
+        """The general.py a prompt became: for everyone once its round's match ended, like the bots."""
         generation = latest_generations(store.generations()).get(prompt_id)
-        if team is None or generation is None or generation.team != team or generation.status != "ready" or not generation.upload_id:
+        if generation is not None and not is_admin(key) and not is_round_revealed(generation.round, int(director.revealed_through())):
+            return error_json(f"the code shows when match {generation.round} ends, like every bot", 409)
+        if team not in team_slugs() or generation is None or generation.team != team or generation.status != "ready" or not generation.upload_id:
             return error_json("no code for this prompt yet", 404)
         path = vault.dirs.team_dir(team) / generation.upload_id / "bot" / RUNNER_ENTRY
         if not path.is_file():

@@ -6,8 +6,8 @@ Real-time **0 A.D. Release 28** match run by team bots for the *Agents on the Te
 
 1. **[ONBOARDING.md](ONBOARDING.md)**: do this before the workshop (clone, Slack, Linear, Herdr, Claude Code).
 2. **Pick a team:** <https://arena.gameplan-science.com/join>.
-3. **Write a bot:** read [AGENTS.md](AGENTS.md), then start from [`factions/_template/general.py`](factions/_template/general.py) and upload it with your team key.
-4. **Watch:** [standings](https://arena.gameplan-science.com/standings) and [live](https://arena.gameplan-science.com/spectate). API docs are at [/docs](https://arena.gameplan-science.com/docs).
+3. **Write a bot:** read [AGENTS.md](AGENTS.md), then start from [`factions/_template/general.py`](factions/_template/general.py) then send your team's prompt from your team page `/team/<slug>` (details coming). No keys or PINs.
+4. **Watch:** [standings](https://arena.gameplan-science.com/standings) and [live](https://arena.gameplan-science.com/live). API docs are at [/docs](https://arena.gameplan-science.com/docs).
 
 ## For organisers
 
@@ -20,7 +20,7 @@ Cursor teams: `.cursor/rules/arena-team-bot.mdc` and `.cursor/skills/arena-team-
 
 ## How team bots get to the runner
 
-The **main workshop path** is a keyed upload (`POST /api/submit` with `X-Team-Key`) into `league/active/<team>/`.
+The **main workshop path** is the team's prompt, turned into a bot and stored by `POST /api/submit` (`team=<slug>`, `name=<who>`; a direct file upload needs the admin key) into `league/active/<team>/`.
 
 **Optional:** a private `arena-team-<slug>` per team (`ops/repos/setup.py`). Members push to their own repo; `setup.py pull` drops the same files into `league/active/<team>/` so the runner has one source. Attendees have no access to this platform repo. At the retro, `setup.py retro` copies `league/active/<team>/` into `factions/<slug>/`.
 

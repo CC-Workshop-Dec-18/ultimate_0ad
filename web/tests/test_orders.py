@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from web.keys import by_role, by_slug
-from web.orders import ALLOWED_TYPES, LiveRunnerSink, NoSink, is_loopback_url, validate_orders_body
+from web.orders import ALLOWED_TYPES, LiveRunnerSink, is_loopback_url, validate_orders_body
 
 PLAYERS = frozenset(range(1, 9))
 
@@ -89,75 +89,14 @@ def test_loopback_only():
     assert not is_loopback_url("https://arena.example.com")
 
 
-def test_orders_need_team_key(client):
-    for headers in ({}, {"X-Team-Key": "ccworkshop_nobody"}, {"X-Team-Key": _key(client, role="spectator")}, {"X-Team-Key": _key(client, role="admin")}):
-        assert client.post("/api/orders", json={"orders": [WALK]}, headers=headers).status_code == 403
-
-
-def test_orders_disabled_without_runner(client):
-    client.app.state.order_sink = NoSink()
-    r = client.post("/api/orders", json={"orders": [WALK]}, headers={"X-Team-Key": _key(client, "gaul")})
-    assert r.status_code == 503
-    assert "/api/submit" in r.json()["error"]
-
-
-def test_orders_forwarded_with_runner_key(client, runner):
+def test_live_orders_are_off_for_everyone(client, runner):
+    """Bots play only by upload: no key, team key, spectator or admin can send orders, and none reach the runner."""
     sink, got = runner
     client.app.state.order_sink = sink
-    r = client.post("/api/orders", json={"orders": [WALK], "note": "hi"}, headers={"X-Team-Key": _key(client, "gaul")})
-    assert r.status_code == 200, r.text
-    assert r.json()["accepted"] == 1 and r.json()["player"] == 2 and r.json()["team"] == "gaul"
-    assert got == [{"player": 2, "orders": [WALK], "note": "hi"}]
-    # The runner's key never comes back to the team.
-    assert "rk-" not in r.text
-
-
-def test_bad_schema_is_not_forwarded_and_shows_on_rejects(client, runner):
-    sink, got = runner
-    client.app.state.order_sink = sink
-    k = _key(client, "gaul")
-    r = client.post("/api/orders", json={"orders": [{"type": "reveal-map"}]}, headers={"X-Team-Key": k})
-    assert r.status_code == 400
+    for headers in ({}, {"X-Team-Key": _key(client, "gaul")}, {"X-Team-Key": _key(client, role="spectator")}, {"X-Team-Key": _key(client, role="admin")}):
+        reply = client.post("/api/orders", json={"orders": [WALK]}, headers=headers)
+        assert reply.status_code == 410 and "/api/submit" in reply.json()["error"]
     assert got == []
-    rejects = client.get("/api/rejects", headers={"X-Team-Key": k}).json()
-    assert any("reveal-map" in json.dumps(x) for x in rejects.get("rejects", []) + rejects.get("errors", []))
-    # Not on a rival's feed.
-    other = client.get("/api/rejects", headers={"X-Team-Key": _key(client, "rome")}).json()
-    assert not any("reveal-map" in json.dumps(x) for x in other.get("rejects", []) + other.get("errors", []))
-
-
-def test_runner_down_is_503(client, tmp_path):
-    keys = tmp_path / "k.json"
-    keys.write_text(json.dumps({"teams": {"2": "rk"}}))
-    client.app.state.order_sink = LiveRunnerSink("http://127.0.0.1:9", keys, timeout_s=0.5)
-    r = client.post("/api/orders", json={"orders": [WALK]}, headers={"X-Team-Key": _key(client, "gaul")})
-    assert r.status_code == 503
-
-
-def test_team_not_in_match_or_roster_mismatch(client, runner):
-    sink, got = runner
-    client.app.state.order_sink = sink
-    store = client.app.state.store
-    full = dict(store.full)
-    # Gaul missing from the match.
-    store.full = {**full, "teams": [t for t in full["teams"] if t.get("team") != "gaul"]}
-    r = client.post("/api/orders", json={"orders": [WALK]}, headers={"X-Team-Key": _key(client, "gaul")})
-    assert r.status_code == 409
-    # Gaul is player 3 in the match but player 2 in the web roster: refuse.
-    store.full = {**full, "teams": [{**t, "player": 3} if t.get("team") == "gaul" else t for t in full["teams"]]}
-    r = client.post("/api/orders", json={"orders": [WALK]}, headers={"X-Team-Key": _key(client, "gaul")})
-    assert r.status_code == 409
-    assert got == []
-
-
-def test_orders_rate_limited(client, runner):
-    sink, _ = runner
-    client.app.state.order_sink = sink
-    client.app.state.limiter.clock = lambda: 5.0
-    client.app.state.limiter.reset()
-    k = _key(client, "gaul")
-    codes = [client.post("/api/orders", json={"orders": [WALK]}, headers={"X-Team-Key": k}).status_code for _ in range(21)]
-    assert codes[:20] == [200] * 20 and codes[20] == 429
 
 
 def test_orders_body_cap(client):

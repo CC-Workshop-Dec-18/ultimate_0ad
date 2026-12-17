@@ -66,7 +66,7 @@
     el("reveal").style.setProperty("--nation", (reply.team && reply.team.color) || "#D9561F");
     el("reveal-nation").textContent = `${reply.person.name}, you are ${reply.nation}`;
     el("reveal-team").innerHTML = teamLine(reply.team);
-    el("reveal-key").textContent = reply.key;
+    try { localStorage.setItem("arena_name", reply.person.name); } catch (_) { /* private mode */ }
     el("reveal-page").href = reply.team_page;
     el("reveal-slack").textContent = reply.slack_channel;
     el("reveal-slack").href = reply.slack_url;

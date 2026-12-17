@@ -63,26 +63,23 @@ def test_anyone_can_send_a_prompt_for_a_team_without_a_key(tournament_app, setti
     assert tournament_app.post("/api/prompt", json={"team": "rome", "name": "x", "prompt": " "}).status_code == 422
 
 
-def test_prompts_are_hidden_from_other_teams_during_the_match_and_revealed_after(tournament_app, settings):
+def test_prompts_are_hidden_during_the_match_and_revealed_after(tournament_app, settings):
     store = store_of(settings)
     sent = store.record("rome", "Ada", ROME_PROMPT, "T1", 1, datetime(2026, 12, 18, 15, 2, tzinfo=timezone.utc))
     store.report(Generation(sent.id, "rome", 1, "ready", "", upload_id="u1", sha="ab12"))
 
-    # During round 1's match: hidden from everyone but Rome.
-    for headers in ({}, team_headers(settings, "gaul")):
+    # During round 1's match: no page shows the text or the code (teams have no secret, so not even Rome's page).
+    for headers in ({}, team_headers(settings, "gaul"), team_headers(settings, "rome")):
         reply = tournament_app.get("/api/rounds/1/prompts", headers=headers)
         assert reply.status_code == 409 and "secret plan" not in reply.text
-    for path in ("/api/prompts", "/api/prompts?team=rome"):
-        assert "secret plan" not in tournament_app.get(path, headers=team_headers(settings, "gaul")).text
-        assert tournament_app.get(path).status_code == 403
-    own = tournament_app.get("/api/prompts", headers=team_headers(settings, "rome"))
-    assert own.status_code == 200 and own.json()["prompts"][0]["text"] == ROME_PROMPT
-    assert own.json()["prompts"][0]["generation"]["status"] == "ready"
-    code = tournament_app.get(f"/api/prompts/code?prompt_id={sent.id}", headers=team_headers(settings, "rome"))
-    assert code.status_code == 200 and "red wolves secret plan" in code.text
-    assert tournament_app.get(f"/api/prompts/code?prompt_id={sent.id}", headers=team_headers(settings, "gaul")).status_code == 404
+        listed = tournament_app.get("/api/prompts?team=rome", headers=headers)
+        assert listed.status_code == 200 and "secret plan" not in listed.text
+        assert tournament_app.get(f"/api/prompts/code?team=rome&prompt_id={sent.id}", headers=headers).status_code == 409
+    own = tournament_app.get("/api/prompts?team=rome").json()["prompts"][0]
+    assert own["name"] == "Ada" and own["round"] == 1 and own["text"] is None and own["generation"]["status"] == "ready"
+    assert ROME_PROMPT in tournament_app.get("/api/prompts?team=rome", headers=admin_headers(settings)).text  # the organiser sees all
 
-    # The match ended: everyone, with no key, sees every team's prompt for round 1.
+    # The match ended: everyone, with no key, sees every team's prompt for round 1 and the code it became.
     tournament_app.stand_in.through, tournament_app.stand_in.stage = 1, "review"
     reply = tournament_app.get("/api/rounds/1/prompts")
     assert reply.status_code == 200
@@ -90,13 +87,15 @@ def test_prompts_are_hidden_from_other_teams_during_the_match_and_revealed_after
     assert teams["rome"]["prompt"] == ROME_PROMPT and teams["rome"]["by"] == "Ada" and teams["rome"]["sent"].startswith("2026-12-18T15:02")
     assert teams["rome"]["played"] == "prompt" and teams["rome"]["code"] == "/rounds/1#bot-rome"
     assert teams["gaul"]["prompt"] is None and teams["gaul"]["played"] == "starter"
-    assert "ccworkshop_" not in reply.text
+    assert tournament_app.get("/api/prompts?team=rome").json()["prompts"][0]["text"] == ROME_PROMPT
+    code = tournament_app.get(f"/api/prompts/code?team=rome&prompt_id={sent.id}")
+    assert code.status_code == 200 and "red wolves secret plan" in code.text
     assert tournament_app.get("/api/rounds/2/prompts").status_code == 409  # round 2 still to play
 
 
 def test_the_admin_uploads_as_a_team_and_reads_the_watchers_view(tournament_app, settings):
     admin = {"X-Team-Key": by_role(settings, "admin").key}
-    reply = tournament_app.post("/api/submit", headers=admin, data={"team": "gaul", "name": "engineer"},
+    reply = tournament_app.post("/api/submit", headers=admin, data={"team": "gaul", "name": "Engineer"},
                                 files={"bot": ("general.py", b"def act(view):\n    return []\n", "text/x-python")})
     assert reply.status_code == 200 and reply.json()["status"] == "accepted", reply.text
     assert tournament_app.get("/api/admin/bot/source?team=gaul", headers=admin).text.startswith("def act")

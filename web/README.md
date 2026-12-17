@@ -3,31 +3,23 @@
 Team page, projector spectator, and admin stubs. FastAPI + WebSocket.
 Fog and rival numbers are stripped **on the server** before `/api/state` or `/ws`.
 
-Each team has a **high-entropy secret**. The team key is the password (keep it to your team); the team page is `/t/<key>`.
-Rivals cannot guess it (`demo-sparta` and team slugs are rejected). A team key cannot
-open spectator/admin or another team's `/api/state`. Spectator and admin have their
-own secrets. The index does not list keys or team URLs.
+**No team secrets.** Every page and read is public: the team page is `/team/<slug>` (the
+team's fogged view), `/live` is the full live map, and the read APIs take `?team=<slug>`
+(`/api/state`, `/api/errors`, `/api/rejects`, `/api/bot`, ...). The **admin key** is the only
+secret: admin pages and routes, and bot *file* uploads (participants send prompts). Old team
+keys (`ccworkshop_<slug>_<PIN>`) still work where a slug goes, and `/t/<key>` redirects to
+`/team/<slug>`. `web/keys.py` `viewer_of` turns a key or slug into the viewer.
 
-**Key modes.** `ARENA_KEY_MODE=workshop` (default) gives fixed team keys `ccworkshop_<slug>_<PIN>`
-(`ARENA_KEY_PREFIX`), which are guessable by design: see docs/WORKSHOP_READINESS.md §2.
-`ARENA_KEY_MODE=random` mints 24-char team keys. Spectator and admin are always random.
+**Sending the admin key.** `Authorization: Bearer <key>` (or `X-Team-Key: <key>`) on `/api/*`;
+`/admin/<key>` for the page. `/api/submit` never reads `?key=`.
 
-**Sending the key.** Machine clients send `X-Team-Key: <key>` (or `Authorization: Bearer <key>`)
-on every `/api/*` route. `?key=` still works as a fallback for the human pages and `/ws`
-(browsers can't set WebSocket headers). `/api/submit` is header-only.
+**Edge hardening** (`web/security.py`): token buckets per key, else per client IP (a whole room
+shares one address, so the keyless bucket is room-sized), answering `429` with `Retry-After`;
+replay downloads are limited per IP. Wrong **admin** keys: 10 a minute per IP, then a 5-minute
+block on admin paths. `ARENA_RATE_LIMITS=off`, `ARENA_RATE_SCALE=2` to tune. Body cap 64 KiB.
+Security headers, `no-store` on live pages and APIs, no CORS, and Swagger UI off (`/openapi.json` stays).
 
-**Edge hardening** (`web/security.py`): per-key token buckets on `/api/state|logs|whoami`
-(5/s, burst 20), `/api/orders` (5/s, 20), `/api/errors|rejects` (2/s, 10), `/api/data/*` (1/s, 40),
-`/api/history*|tournament|submissions` (2/s, 30), `/ws` connects (0.5/s, 10), admin (5/s, 40), and
-bad keys per client IP (2/s, 20), answering `429` with `Retry-After`. `ARENA_RATE_LIMITS=off`,
-`ARENA_RATE_SCALE=2` to tune. Body cap 64 KiB (orders 256 KiB). Security headers, `no-store` on
-keyed responses, no CORS, and Swagger UI off (`/openapi.json` stays).
-
-**HTTP orders.** `POST /api/orders` (`X-Team-Key`, body `{"orders": [...]}`) checks the key, the
-team's player id in the live match, then SPEC §4.3 (≤50 orders, ≤200 ids, allowed types). It
-forwards to `live/server_three.py` on loopback when `ARENA_ORDERS_URL=http://127.0.0.1:<port>` is
-set (runner keys from `ARENA_RUNNER_KEYS_FILE`, default `/tmp/arena-duel-keys.json`). Without it
-the route returns 503 and tells the team to upload instead.
+**Orders are off.** `POST /api/orders` answers `410` (bots play only by upload) and `/ws` takes no orders.
 
 WS0 may not have landed yet; this folder is self-contained. The runner (WS2)
 publishes full snapshots on `ws://127.0.0.1:8100`. If nothing is listening there,
@@ -44,9 +36,8 @@ python3 -m pip install -r web/requirements.txt
 python3 -m web --fake
 ```
 
-Startup prints one private URL per team, plus spectator and admin. Keys are stored in
-`web/.local-keys.json` (gitignored) so QR cards stay valid across restarts. Scan the
-admin QR, or paste the key on http://127.0.0.1:8000/ (Open my view).
+Startup prints the admin URL. Keys are stored in `web/.local-keys.json` (gitignored) so the
+admin link stays valid across restarts. Team pages are `/team/<slug>`; the live map is `/live`.
 
 `--fake` always starts the publisher on `127.0.0.1:8100`. The default
 (`ARENA_FAKE=auto`) starts it only when that port is free. `--no-fake` waits
@@ -62,10 +53,13 @@ Env: `ARENA_WEB_HOST`, `ARENA_WEB_PORT`, `ARENA_RUNNER_WS` (default
 
 ## Bot upload
 
-`POST /api/submit` (team key in `X-Team-Key`) takes a zip or a single `general.py`: multipart field `bot` (a `.zip`, a `.py`,
-or plain text), or the raw body (any non-multipart body; zip if it starts with `PK`, else Python source). `GET /api/bot`
-(team key) returns the live bot and the last uploads; `GET /api/bot/source` returns its `general.py`. `GET /api/submissions`
-lists manifest rows. The team page has an **Upload bot** card (`static/js/upload.js`).
+`POST /api/submit` with a file needs the **admin key** (participants send prompts; anyone else gets 403 "send a prompt
+instead"), plus `team=<slug>` and an optional `name` (form fields or query). It takes a zip or a single `general.py`:
+multipart field `bot` (a `.zip`, a `.py`, or plain text), or the raw body (zip if it starts with `PK`, else Python source).
+No lock-in: the reply's `note` says "Submitted by Ada at 12:41. This is your team's bot for round N unless someone on your
+team submits again before it starts." `uploaded_by` is kept in the history and on the round reveal. Limits: 6 a minute per
+team, and per address. `GET /api/bot?team=<slug>` returns the live bot and the last uploads; `GET /api/bot/source?team=`
+returns its `general.py`. `GET /api/submissions` lists manifest rows.
 
 Public, no key: `/bot/AGENTS.md` (participant rules, `participant/AGENTS.md` with `{{ARENA_URL}}` filled from the request
 host), `/bot/starter/general.py` (`factions/_template/general.py`) and `/bot/submit.py` (`tools/submit.py`).
@@ -109,10 +103,9 @@ merged. WS2's spectator envelope (`factions` + `mapSize`) is normalized into
 `teams`. Browsers never receive `visibility` or rival `res` / pop / military.
 
 Rejected **bot code** and **orders** show on that team's feed (red) and at
-`GET /api/rejects?key=<team_key>` (frozen dataclass JSON: `source` is `bot` or
-`order`, plus `error`). They are also on `GET /api/state` as `rejects`. A team
-cannot read a rival's rejects. Spectator/admin keys see every team's. Linear
-notify is later.
+`GET /api/rejects?team=<slug>` (frozen dataclass JSON: `source` is `bot` or
+`order`, plus `error`). They are also on `GET /api/state` as `rejects`. With no
+`?team=` you get every team's.
 
 If a runner is already on `:8100` (WS2), start with `--no-fake` so this process
 only subscribes.
@@ -125,16 +118,14 @@ only subscribes.
 
 ## History and retros
 
-`ARENA_DB=/path/arena.db python3 -m web` serves `/history/<key>` (all ended games),
-`/history/<key>/match/<id>` (retro: resources by type, army, kills, population, key events,
-final standings) and `/history/<key>/team/<slug>` (a team across rounds). JSON:
-`/api/history/{matches,match/<id>,team/<slug>,briefing}?key=`.
+`ARENA_DB=/path/arena.db python3 -m web` serves `/history/<anything>` (all ended games),
+`/history/<anything>/match/<id>` (retro: resources by type, army, kills, population, key events,
+final standings) and `/history/<anything>/team/<slug>` (a team across rounds). JSON:
+`/api/history/{matches,match/<id>,team/<slug>,briefing}`. All public.
 
-- Team keys see every team's results and stats once a match has ended (comparison view),
-  never a live match, and never another team's bot hash/code/prompts/strategy until
-  `arena history reveal`. Spectator and admin keys see everything.
-- `/api/history/briefing?key=<team key>[&round=N]` is the stats-only round briefing for the
-  team's agent (own team only). It also shows on `/t/<key>`. Spectator/admin pass `&team=`.
+- Everyone sees every team's results and stats once a match has ended (comparison view),
+  never a live match.
+- `/api/history/briefing?team=<slug>[&round=N]` is the stats-only round briefing for a team's agent.
 - Seed fixture data with `python3 -m arena history seed-demo --db /tmp/arena.db`.
 - Screenshots: `docs`-free; see the Arena project store `media/history/`.
 

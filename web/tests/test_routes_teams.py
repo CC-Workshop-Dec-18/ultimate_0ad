@@ -35,16 +35,16 @@ def test_join_page_is_public_and_linked_from_home(app_client):
     assert 'href="/join"' in app_client.get("/").text
 
 
-def test_join_answers_team_key_page_slack_linear_and_prompt(app_client):
+def test_join_answers_the_public_team_page_slack_linear_and_prompt_without_a_key(app_client):
     body = join(app_client).json()
-    assert body["ok"] and body["key"] == "ccworkshop_rome_1234" and body["nation"] == "Rome"
+    assert body["ok"] and "key" not in body and body["nation"] == "Rome"
     assert body["person"]["name"] == "Ana" and body["team"]["people"] == ["Ana"]
     assert body["slack_channel"] == "#team-rome" and body["linear_project"] == "Rome"
     assert body["slack_url"] == "https://ccworkshopdec18.slack.com/app_redirect?channel=team-rome"
     assert body["linear_url"] == "https://linear.app/cc-workshop-dec-18/project/rome-15230f98d108"
-    assert "-F bot=@general.py" in body["prompt"] and "/api/submit" in body["prompt"]  # the one upload command
-    assert body["team_page"] == "/t/ccworkshop_rome_1234" and body["team_url"].endswith(body["team_page"])
-    assert body["key"] in body["prompt"] and "PASTE-YOUR-TEAM-KEY" not in body["prompt"]
+    assert body["team_page"] == "/team/rome" and body["team_url"].endswith("/team/rome")
+    assert "ccworkshop_" not in str(body) and "PASTE-YOUR-TEAM-KEY" not in body["prompt"] and "{{" not in body["prompt"]
+    assert app_client.get(body["team_page"]).status_code == 200
 
 
 def test_join_status_lists_every_team_its_people_and_room_without_keys(app_client):
@@ -71,21 +71,23 @@ def test_join_refusals_carry_a_code(app_client):
 
 def test_anywhere_fills_the_emptiest_team(app_client):
     join(app_client)
-    assert join(app_client, name="Bo", team="anywhere").json()["key"] == "ccworkshop_athens_1234"
+    assert join(app_client, name="Bo", team="anywhere").json()["team_page"] == "/team/athens"
 
 
 def test_everyone_on_a_team_reads_the_same_team(app_client):
-    key = join(app_client).json()["key"]
+    join(app_client)
     join(app_client, name="Bo")
-    mine = app_client.get("/api/team", headers={"X-Team-Key": key}).json()
+    mine = app_client.get("/api/team", params={"team": "rome"}).json()
     assert mine["people"] == ["Ana", "Bo"] and mine["team"]["name"] == "Rome" and mine["slack_channel"] == "#team-rome"
-    assert app_client.patch("/api/team", headers={"X-Team-Key": key}, json={"members": ["x"]}).status_code in (404, 405)
+    assert app_client.get("/api/team", headers={"X-Team-Key": "ccworkshop_rome_1234"}).json() == mine  # an old key still works
+    assert app_client.patch("/api/team", params={"team": "rome"}, json={"members": ["x"]}).status_code in (404, 405)
 
 
-def test_team_endpoints_need_a_team_key(app_client, settings):
-    assert app_client.get("/api/team").status_code == 403
-    assert app_client.get("/api/team", headers=admin_headers(settings)).status_code == 403
-    assert app_client.get("/api/scrimmages").status_code == 403
+def test_team_endpoints_ask_which_team(app_client, settings):
+    assert app_client.get("/api/team").status_code == 400
+    assert app_client.get("/api/team", headers=admin_headers(settings)).status_code == 400
+    assert app_client.get("/api/scrimmages").status_code == 400
+    assert app_client.get("/api/team", params={"team": "atlantis"}).status_code == 400
 
 
 def test_a_team_nobody_joined_has_no_people(app_client):
@@ -107,7 +109,7 @@ def add_match(connection: sqlite3.Connection, match_id: str, kind: str, ended_at
 
 
 def test_scrimmages_show_own_games_and_own_rejects_only(app_client, settings):
-    first = join(app_client).json()
+    join(app_client)
     join(app_client, name="Bo", team="gaul")
     team_id = app_client.app.state.director.registry.slot_teams()["rome"].id
     connection = connect(settings.history_db)
@@ -118,29 +120,28 @@ def test_scrimmages_show_own_games_and_own_rejects_only(app_client, settings):
     connection.execute("INSERT INTO events (match, t_game, t_wall, team, kind, text) VALUES ('s1', 13.0, 'x', 'gaul', 'bot', 'order rejected: secret of gaul')")
     connection.commit()
     connection.close()
-    body = app_client.get("/api/scrimmages", headers={"X-Team-Key": first["key"]}).json()
+    body = app_client.get("/api/scrimmages", params={"team": "rome"}).json()
     assert [game["match_id"] for game in body["scrimmages"]] == ["s1"]
     game = body["scrimmages"][0]
     assert game["result"] == "win" and game["version_no"] == 1 and game["teams_in_match"] == 2
     assert game["reject_count"] == 1 and "secret of gaul" not in str(body)
-    records = app_client.get("/api/team", headers={"X-Team-Key": first["key"]}).json()["records"]
+    records = app_client.get("/api/team", params={"team": "rome"}).json()["records"]
     assert {(record["kind"], record["wins"], record["losses"]) for record in records} == {("scrimmage", 1, 0), ("live", 0, 1)}
 
 
-def test_admin_lists_teams_and_people_without_keys_and_shows_a_key_on_request(app_client, settings):
+def test_admin_lists_teams_and_people_with_no_keys_or_pins(app_client, settings):
     join(app_client)
     teams = app_client.get("/api/admin/teams", headers=admin_headers(settings)).json()
     assert teams["teams"][0]["people"][0]["name"] == "Ana" and teams["team_count"] == 8 and "rome" not in teams["empty_teams"]
-    assert (teams["teams"][0]["pin"], teams["teams"][0]["key"]) == ("1234", "ccworkshop_rome_1234")  # the admin sees each PIN
-    shown = app_client.post("/api/admin/teams/athens/show-key", headers=admin_headers(settings)).json()
-    assert shown["key"] == "ccworkshop_athens_1234" and shown["team_page"] == "/t/ccworkshop_athens_1234"
-    assert app_client.post("/api/admin/teams/atlantis/show-key", headers=admin_headers(settings)).status_code == 404
+    assert "pin" not in teams["teams"][0] and "key" not in teams["teams"][0] and "ccworkshop_" not in str(teams)
+    for gone in ("/api/admin/teams/athens/show-key", "/api/admin/teams/athens/regenerate-pin"):
+        assert app_client.post(gone, headers=admin_headers(settings)).status_code in (404, 405)
 
 
 def test_admin_actions_need_the_admin_key(app_client):
-    key = join(app_client).json()["key"]
+    join(app_client)
+    key = "ccworkshop_rome_1234"
     assert app_client.get("/api/admin/teams", headers={"X-Team-Key": key}).status_code == 403
-    assert app_client.post("/api/admin/teams/rome/show-key", headers={"X-Team-Key": key}).status_code == 403
     assert app_client.post("/api/admin/people/1/remove", headers={"X-Team-Key": key}).status_code == 403
     assert app_client.post("/api/admin/team-count", headers={"X-Team-Key": key}, json={"count": 2}).status_code == 403
 
@@ -216,20 +217,3 @@ def test_admin_team_size_route_raises_the_cap_on_join(app_client, settings):
     assert app_client.get("/api/join").json()["size_max"] == 3
     assert join(app_client, name="Cy").json()["ok"]
     assert app_client.post("/api/admin/team-size", json={"size": 1}, headers=admin_headers(settings)).status_code == 409
-
-
-def test_admin_regenerates_a_pin_and_the_old_key_stops_working(app_client, settings, tmp_path):
-    import json
-
-    settings.keys_path = tmp_path / "keys.json"
-    headers = admin_headers(settings)
-    reply = app_client.post("/api/admin/teams/rome/regenerate-pin", headers=headers).json()
-    new_key = reply["key"]
-    assert reply["ok"] and new_key.startswith("ccworkshop_rome_") and new_key.endswith(reply["pin"]) and new_key != "ccworkshop_rome_1234"
-    assert app_client.get("/api/team", headers={"X-Team-Key": "ccworkshop_rome_1234"}).status_code == 403
-    assert app_client.get("/api/team", headers={"X-Team-Key": new_key}).json()["nation"] == "Rome"
-    assert app_client.get("/api/team", headers={"X-Team-Key": "ccworkshop_gaul_1234"}).status_code == 200  # others keep theirs
-    assert json.loads(settings.keys_path.read_text())["teams"]["rome"] == new_key  # survives a restart
-    assert join(app_client).json()["key"] == new_key  # the next joiner is shown the new key
-    assert app_client.post("/api/admin/teams/rome/regenerate-pin", headers={"X-Team-Key": new_key}).status_code == 403
-    assert app_client.post("/api/admin/teams/atlantis/regenerate-pin", headers=headers).status_code == 404

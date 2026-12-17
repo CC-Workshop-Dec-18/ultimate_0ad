@@ -105,6 +105,37 @@ def lookup(settings: Settings, key: str) -> KeyRecord | None:
     return found
 
 
+# No team secrets (Mason, Dec 17): every page and read API is public. A real key still acts as
+# itself (old /t/<key> links and X-Team-Key keep working); a team slug reads as that team.
+PUBLIC_VIEWER = KeyRecord("", "spectator", "spectator", "Spectator", "#F5F5F5")
+
+
+def team_by_slug(settings: Settings, slug: str) -> KeyRecord | None:
+    """The team record for a slug such as `rome` (any case), or None."""
+    wanted = (slug or "").strip().lower()
+    if not wanted:
+        return None
+    return next((key_record for key_record in settings.keys.values() if key_record.role == "team" and key_record.slug == wanted), None)
+
+
+def viewer_of(settings: Settings, key: str = "", team: str = "") -> KeyRecord:
+    """Who a request reads as. A real key: its own role. Else `?team=<slug>`, or a slug where a key
+    used to go (`X-Team-Key: rome`, `/team/rome`): that team's fogged view. Else the public view,
+    which is the full live map (nothing in a match is secret: uploads count from the next match)."""
+    found = lookup(settings, key)
+    if found is not None:
+        return found
+    team_record = team_by_slug(settings, team) or team_by_slug(settings, key)
+    if team_record is not None:
+        return team_record
+    return by_role(settings, "spectator") or PUBLIC_VIEWER
+
+
+def is_admin_key(settings: Settings, key: str) -> bool:
+    found = lookup(settings, key)
+    return found is not None and found.role == "admin"
+
+
 def by_slug(settings: Settings, slug: str) -> KeyRecord | None:
     for key_record in settings.keys.values():
         if key_record.slug == slug:

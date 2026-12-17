@@ -5,8 +5,8 @@ beginner description, request body and responses of every participant route, and
 `build_openapi` folds it into FastAPI's generated schema. No handler signature changes,
 so documenting a route can never change what it does.
 
-Admin and spectator routes, and the HTML pages that carry a key in their URL, are left
-out of the schema (`is_hidden_path`).
+Admin routes and the HTML pages are left out of the schema (`is_hidden_path`). No route here needs
+a key (no team secrets) except the file upload, which takes the admin key.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from typing import Any
 from fastapi import APIRouter, FastAPI
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.openapi.utils import get_openapi
-from fastapi.security import APIKeyHeader, HTTPBearer
+from fastapi.security import HTTPBearer
 from pydantic import BaseModel
 from pydantic.json_schema import models_json_schema
 from starlette.responses import HTMLResponse
@@ -64,30 +64,21 @@ SWAGGER_PARAMETERS = {
     "docExpansion": "list",
 }
 
-TEAM_KEY_SCHEME = "TeamKey"
-BEARER_SCHEME = "Bearer"
-KEY_SECURITY = [{TEAM_KEY_SCHEME: []}, {BEARER_SCHEME: []}]
+BEARER_SCHEME = "AdminKey"
+ADMIN_SECURITY = [{BEARER_SCHEME: []}]
 
 
 def security_schemes() -> dict[str, Any]:
-    """`X-Team-Key` header and `Authorization: Bearer`, as FastAPI's own security classes describe them."""
-    team_key = APIKeyHeader(
-        name="X-Team-Key",
-        scheme_name=TEAM_KEY_SCHEME,
-        description="Your team key, e.g. `ccworkshop_gaul_4821`. Paste it here and every **Try it out** sends it.",
-        auto_error=False,
-    )
-    bearer = HTTPBearer(scheme_name=BEARER_SCHEME, description="The same key as `Authorization: Bearer <key>`.", auto_error=False)
-    return {
-        TEAM_KEY_SCHEME: team_key.model.model_dump(mode="json", by_alias=True, exclude_none=True),
-        BEARER_SCHEME: bearer.model.model_dump(mode="json", by_alias=True, exclude_none=True),
-    }
+    """The organiser's admin key as `Authorization: Bearer`, for the file upload only."""
+    bearer = HTTPBearer(scheme_name=BEARER_SCHEME, description="The organiser's admin key. Only `POST /api/submit` with a file needs it.", auto_error=False)
+    return {BEARER_SCHEME: bearer.model.model_dump(mode="json", by_alias=True, exclude_none=True)}
 
 
 # ---- what is hidden -------------------------------------------------------------
 
-# Admin and spectator tooling, and HTML pages with a key in the URL.
+# Admin and spectator tooling, and the HTML pages.
 HIDDEN_PREFIXES = (
+    "/team/",
     "/api/admin/",
     "/api/tournament/admin",
     "/api/qr",
@@ -101,7 +92,7 @@ HIDDEN_PREFIXES = (
     "/favicon.ico",
     "/rounds/",
 )
-HIDDEN_EXACT = frozenset({"/", "/join", "/join/", "/rounds", "/standings", "/spectate"})
+HIDDEN_EXACT = frozenset({"/", "/join", "/join/", "/rounds", "/standings", "/spectate", "/live"})
 
 
 def is_hidden_path(path: str) -> bool:
@@ -118,7 +109,8 @@ class RouteDoc:
     description: str
     responses: Mapping[int | str, Mapping[str, Any]] = field(default_factory=dict)
     request_body: Mapping[str, Any] | None = None
-    needs_key: bool = True
+    needs_admin_key: bool = False
+    takes_team: bool = False  # reads one team with `?team=<slug>`
 
 
 def _json_body(model: type[BaseModel], example: Any, description: str) -> dict[str, Any]:
@@ -136,12 +128,16 @@ def _text(media_type: str, description: str, example: str) -> dict[int | str, di
 UPLOAD_BODY = {
     "required": True,
     "description": (
-        "Your bot. Either a multipart form with a file field **`bot`** (`general.py` or a `.zip` "
-        "with `general.py` at the top), or the raw `general.py` text as the whole body."
+        "A multipart form with **`team`** (the slug), **`name`** (who is uploading) and a file field **`bot`** "
+        "(`general.py` or a `.zip` with `general.py` at the top); or the raw `general.py` text as the whole body "
+        "with `?team=` and `?name=`."
     ),
     "content": {
         "multipart/form-data": {
-            "schema": {"type": "object", "required": ["bot"], "properties": {"bot": {"type": "string", "format": "binary", "description": "general.py or a .zip"}}},
+            "schema": {"type": "object", "required": ["team", "bot"], "properties": {
+                "team": {"type": "string", "description": "Team slug, e.g. `rome`."},
+                "name": {"type": "string", "description": "Who is uploading, e.g. `Ada` (shown on the team page and the reveal)."},
+                "bot": {"type": "string", "format": "binary", "description": "general.py or a .zip"}}},
         },
         "text/x-python": {"schema": {"type": "string"}, "example": "import arena\n\ndef act(view):\n    return []\n"},
     },
@@ -171,10 +167,10 @@ JOIN_EXAMPLE = {
     "ok": True,
     "person": {"id": 12, "name": "@chen", "team": "carthage", "joined_at": "2026-12-18T15:02:11Z", "moved_at": None, "removed": False},
     "team": JOIN_TEAM_EXAMPLE,
-    "nation": "Carthage", "key": "ccworkshop_carthage_4821", "team_page": "/t/ccworkshop_carthage_4821",
-    "team_url": "https://arena.gameplan-science.com/t/ccworkshop_carthage_4821",
+    "nation": "Carthage", "team_page": "/team/carthage",
+    "team_url": "https://arena.gameplan-science.com/team/carthage",
     "slack_channel": "#team-carthage", "slack_url": "https://ccworkshopdec18.slack.com/app_redirect?channel=team-carthage", "linear_project": "Carthage", "linear_url": "https://linear.app/cc-workshop-dec-18/project/carthage-ab2b3de00f89",
-    "prompt": "We are playing the Arena bot game. Our team key is ccworkshop_carthage_4821.\n...",
+    "prompt": "We are playing the Arena bot game. Our team is carthage; I am @chen.\n...",
 }
 JOIN_REFUSALS = {
     400: {"model": models.JoinRefusal, "description": "The name is not valid (`invalid`) or the team does not play (`unknown_team`).",
@@ -193,136 +189,139 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
     ("GET", "/api/join"): RouteDoc(
         TEAMS, "The teams, who is on each, and which have room",
         "No key needed. Every playing team in order (Rome, Athens, ...) with the people on it, its size and "
-        "whether it is full, its Slack channel and Linear project. Keys are never listed. `/join` polls this so "
+        "whether it is full, its Slack channel and Linear project. `/join` polls this so "
         "full teams grey out live.",
         models.ok(models.JoinStatus, "The teams.", {"team_count": 8, "size_max": 5, "is_all_full": False, "teams": [JOIN_TEAM_EXAMPLE]}),
-        needs_key=False,
     ),
     ("POST", "/api/join"): RouteDoc(
         TEAMS, "Join a team",
-        "No key needed: this is how a person gets their team's key. Send your name and a team slug that still "
-        "has room, or `anywhere` for the team with the fewest people. The answer has your team's **key** "
-        "(shared by everyone on the team), team page, Slack channel, Linear project and the copy-paste prompt "
-        "for Claude Code. Teammates see the same key on your team page; the organiser can also show it.",
+        "Send your name and a team slug that still has room, or `anywhere` for the team with the fewest people. "
+        "The answer has your team's public page `/team/<slug>`, Slack channel, Linear project and the copy-paste "
+        "prompt for Claude Code. There is no key or PIN.",
         {**models.ok(models.JoinResult, "You joined.", JOIN_EXAMPLE), **JOIN_REFUSALS},
         request_body=_json_body(models.JoinRequest, {"name": "@chen", "team": "carthage"}, "You and the team you pick."),
-        needs_key=False,
     ),
     ("GET", "/api/team"): RouteDoc(
-        TEAMS, "Your team: people, Slack, Linear and record",
-        "The people on your team, its Slack channel and Linear project, and its record in the tournament's "
+        TEAMS, "A team (`?team=<slug>`): people, Slack, Linear and record",
+        "The people on the team, its Slack channel and Linear project, and its record in the tournament's "
         "matches (`kind: live`), overall and per bot version. Only the organiser moves or removes people.",
-        documented(models.OwnTeamResponse, "Your team.", 403, 429),
+        documented(models.OwnTeamResponse, "The team.", 400, 429),
+        takes_team=True,
     ),
     ("GET", "/api/scrimmages"): RouteDoc(
         TEAMS, "Your latest practice games (practice lane; off in the workshop)",
         "**Off in the workshop's tournament format: the list stays empty.** When an organiser turns the practice "
         "lane on, it plays headless games back to back with every team's **newest** upload. This lists your latest ones (newest first, `limit` 1-50) with your "
         "placement, score, bot version, and **your own** rejected orders and bot errors in each game.",
-        documented(models.ScrimmagesResponse, "Your practice games.", 403, 429),
+        documented(models.ScrimmagesResponse, "The team's practice games.", 400, 429),
+        takes_team=True,
     ),
     # ---- Team view
     ("GET", "/api/state"): RouteDoc(
-        TEAM_VIEW, "Your team's live view of the match",
-        "Everything your team may see right now: resources, units, buildings, diplomacy, enemies in sight "
+        TEAM_VIEW, "A team's live view of the match (or the full map)",
+        "With `?team=<slug>`: everything that team may see right now: resources, units, buildings, diplomacy, enemies in sight "
         "(fogged ones show where you **last** saw them, with `fogged: true`), your feed and the scoreboard.\n\n"
         "This is the same data your bot's `view` is built from. Poll it at most a few times a second, or open the "
-        "`/ws` WebSocket for pushes. **503** means no match is running yet.",
-        {**models.ok(models.TeamStateDoc, "Your team's view (the full field list is in the schema).", STATE_EXAMPLE), **error_responses(403, 429, 503)},
+        "`/ws?team=<slug>` WebSocket for pushes. Without `team` you get the full live map (the `/live` page). "
+        "**503** means no match is running yet.",
+        {**models.ok(models.TeamStateDoc, "The team's view (the full field list is in the schema).", STATE_EXAMPLE), **error_responses(429, 503)},
+        takes_team=True,
     ),
     ("GET", "/api/errors"): RouteDoc(
         TEAM_VIEW, "Why your orders or bot were rejected",
-        "Your team's rejected orders and bot errors in the current match, oldest first. **Check this first** when "
-        "units do nothing: a bad order is refused alone (with a reason here); your other orders that tick still run.",
-        documented(models.RejectsResponse, "Your rejects.", 403, 429, 503,
+        "A team's (`?team=<slug>`) rejected orders and bot errors in the current match, oldest first; every team's "
+        "without `team`. **Check this first** when units do nothing: a bad order is refused alone (with a reason "
+        "here); the bot's other orders that tick still run.",
+        documented(models.RejectsResponse, "Your rejects.", 429, 503,
                    example={"match": "m-0042", "team": "gaul", "player": 2, "rejects": [{"t": 301.2, "source": "order", "error": "entity 999 is not yours", "team": "gaul", "player": 2}], "errors": []}),
+        takes_team=True,
     ),
     ("GET", "/api/rejects"): RouteDoc(
         TEAM_VIEW, "Same as /api/errors",
         "Another name for `GET /api/errors`, kept so older scripts work.",
-        documented(models.RejectsResponse, "Your rejects.", 403, 429, 503),
+        documented(models.RejectsResponse, "Rejects.", 429, 503),
+        takes_team=True,
     ),
     ("GET", "/api/logs"): RouteDoc(
         TEAM_VIEW, "Your match log: events, feed, rejects, kills",
-        "A compact log of the current match as your team sees it, for an agent that wants one read instead of the whole state.",
-        documented(models.LogsResponse, "Your match log.", 403, 429, 503),
+        "A compact log of the current match as a team (`?team=<slug>`) sees it, for an agent that wants one read instead of the whole state.",
+        documented(models.LogsResponse, "The match log.", 429, 503),
+        takes_team=True,
     ),
     ("GET", "/api/whoami"): RouteDoc(
-        TEAM_VIEW, "Check your key",
-        "Says which team (or role) a key belongs to. Use it to check your key before anything else.",
-        documented(models.WhoAmI, "Who this key is.", 403, 429, example={"role": "team", "slug": "gaul", "name": "Gaul"}),
+        TEAM_VIEW, "Who a request reads as",
+        "`team` with `?team=<slug>`, else `spectator` (public). Kept for older scripts.",
+        documented(models.WhoAmI, "Who this request is.", 429, example={"role": "team", "slug": "gaul", "name": "Gaul"}),
+        takes_team=True,
     ),
     # ---- Bot upload
     ("POST", "/api/submit"): RouteDoc(
-        BOT_UPLOAD, "Upload your bot (general.py or .zip)",
-        "Uploads a new bot. It is checked (it parses, defines `act(view)`, imports nothing blocked such as `socket` or "
+        BOT_UPLOAD, "Upload a bot file (organiser only)",
+        "**Participants send a prompt instead**; a Python or zip file needs the organiser's admin key (**403** "
+        "otherwise). Send `team` and `name` with the file. The bot is checked (it parses, defines `act(view)`, imports nothing blocked such as `socket` or "
         "`subprocess`, fits the size and file limits) and, if accepted, "
-        "becomes your team's newest bot. Each **match** pins every team's newest accepted bot when it starts, so an "
-        "upload during a match or a review plays in the **next match**: `queued_for_round` says which round and `note` "
-        "says it in words (e.g. `queued for round 3`). After that match, every team can read your code.\n\n"
-        "```bash\ncurl -H \"X-Team-Key: $TEAM_KEY\" -F bot=@general.py https://arena.gameplan-science.com/api/submit\n```\n\n"
-        "**200** accepted, **413** too large (1 MB for `general.py`, 2 MB for a zip), "
-        "**422** stored but rejected (read `errors`: `general.py:<line>: ...`), "
-        "**429** more than 6 uploads a minute. The key must be in the header here, never `?key=`.",
+        "becomes the team's newest bot. No lock-in or confirm step: each **match** pins every team's last accepted bot "
+        "when it starts, so an upload during a match or a review plays in the **next match** (`queued_for_round`; `note` "
+        "says it in words). After that match, every team can read the code.\n\n"
+        "```bash\ncurl -H \"Authorization: Bearer $ADMIN_KEY\" -F team=rome -F name=Ada -F bot=@general.py https://arena.gameplan-science.com/api/submit\n```\n\n"
+        "**200** accepted, **400** no or unknown `team`, **403** not the admin key, **413** too large (1 MB for "
+        "`general.py`, 2 MB for a zip), **422** stored but rejected (read `errors`: `general.py:<line>: ...`), "
+        "**429** more than 6 uploads a minute for the team.",
         {
-            **models.ok(models.UploadResult, "Accepted.", {"id": "u7", "hash": "3f2a9c…", "status": "accepted", "errors": [], "files": ["general.py"], "queued_for_round": 3, "note": "queued for round 3"}),
+            **models.ok(models.UploadResult, "Accepted.", {"id": "u7", "hash": "3f2a9c…", "status": "accepted", "errors": [], "files": ["general.py"], "team": "rome", "uploaded_by": "Ada", "queued_for_round": 3,
+                                                             "note": "Submitted by Ada at 12:41. This is your team's bot for round 3 unless someone on your team submits again before it starts."}),
             **error_responses(400, 403, 413, 422, 429),
         },
         request_body=UPLOAD_BODY,
+        needs_admin_key=True,
     ),
     ("GET", "/api/bot"): RouteDoc(
-        BOT_UPLOAD, "Which bot is live, and your recent uploads",
-        "Your team's live bot (the newest accepted upload), whether uploads are open, and your last uploads "
-        "(newest first, `limit` 1–50).",
-        documented(models.BotResponse, "Your bot status.", 403, 429),
+        BOT_UPLOAD, "A team's next bot, and its recent uploads",
+        "A team's (`?team=<slug>`) newest accepted upload, which plays the next match, who sent it (`current_note`), "
+        "and its last uploads (newest first, `limit` 1–50).",
+        documented(models.BotResponse, "The team's bot status.", 400, 429),
+        takes_team=True,
     ),
     ("GET", "/api/bot/source"): RouteDoc(
-        BOT_UPLOAD, "Download your live bot's general.py",
-        "The source of the bot your team is running, as text. **404** before your first accepted upload.",
-        {**_text("text/x-python", "general.py", "import arena\n\ndef act(view):\n    ..."), **error_responses(403, 404, 429)},
+        BOT_UPLOAD, "Download a team's newest bot's general.py",
+        "The source of a team's (`?team=<slug>`) newest accepted bot, as text. **404** before its first accepted upload.",
+        {**_text("text/x-python", "general.py", "import arena\n\ndef act(view):\n    ..."), **error_responses(400, 404, 429)},
+        takes_team=True,
     ),
     ("GET", "/api/submissions"): RouteDoc(
-        BOT_UPLOAD, "Every upload your team made",
-        "All your uploads with their check results, newest first. A team key only ever sees its own.",
-        documented(models.SubmissionsResponse, "Your uploads.", 403, 429),
+        BOT_UPLOAD, "Every upload, or one team's",
+        "Uploads with their check results and who sent them, newest first: one team's with `?team=<slug>`, else every team's.",
+        documented(models.SubmissionsResponse, "Uploads.", 429),
+        takes_team=True,
     ),
     # ---- Orders
     ("POST", "/api/orders"): RouteDoc(
-        ORDERS, "Send orders for your units",
-        "Queues orders for **your own** units in the live match: up to 50 orders, 200 entity ids each. "
-        "The whole batch is checked first; if any order is malformed nothing is sent (**400** lists every problem). "
-        "Orders the game itself refuses later show on `GET /api/errors`.\n\n"
-        "**409** your team is not in this match; **503** order forwarding is off or no match is running.",
-        {
-            **models.ok(models.OrdersAccepted, "Queued.", {"accepted": 1, "player": 2, "team": "gaul"}),
-            400: {"model": models.OrdersRejected, "description": "Malformed batch; nothing was sent.",
-                  "content": {"application/json": {"example": {"error": "order 0: entities must be a list of 1..200 entity ids", "problems": ["order 0: entities must be a list of 1..200 entity ids"], "accepted": 0}}}},
-            **error_responses(403, 409, 413, 429, 503),
-        },
-        request_body=_json_body(models.OrdersRequest, {"orders": [{"type": "attack-walk", "entities": [4211, 4212], "x": 400, "z": 380, "queued": False}]}, "Orders to queue."),
+        ORDERS, "Off: bots play only by upload",
+        "Live orders are off for everyone: nothing a person sends can change a running match. **410** always.",
+        {200: {"description": "Never sent."}, **error_responses(410)},
     ),
     # ---- Data & SQL
     ("POST", "/api/data/sql"): RouteDoc(
         DATA_SQL, "Run a read-only SQL query",
         "One SQLite `SELECT` over finished games (every table and column is listed below). "
-        "3 s limit, 50,000 rows, 30 queries a minute per key. `format: csv` returns CSV text.",
-        documented(models.SqlResult, "Query result.", 400, 403, 429, 503,
+        "3 s limit, 50,000 rows, 30 queries a minute per team (`?team=`) or per address. `format: csv` returns CSV text.",
+        documented(models.SqlResult, "Query result.", 400, 429, 503,
                    example={"columns": ["slug", "wins", "score"], "rows": [["gaul", 5, 0.71], ["rome", 4, 0.62]], "row_count": 2, "truncated": False, "elapsed_s": 0.0021}),
     ),
     ("GET", "/api/data/query"): RouteDoc(
         DATA_SQL, "Run a read-only SQL query (GET)",
         "Same as `POST /api/data/sql` with the SQL in `q`, handy from a browser or `curl -G --data-urlencode q=...`.",
-        documented(models.SqlResult, "Query result.", 400, 403, 429, 503),
+        documented(models.SqlResult, "Query result.", 400, 429, 503),
     ),
     ("GET", "/api/data/schema"): RouteDoc(
         DATA_SQL, "List the tables, columns and row counts",
         "The live list of public tables with their columns and row counts. Meanings and units are below and in `docs/DATA.md`.",
-        documented(models.SchemaResponse, "Schema.", 403, 429, 503),
+        documented(models.SchemaResponse, "Schema.", 429, 503),
     ),
     ("GET", "/api/data/revision"): RouteDoc(
         DATA_SQL, "Has new data landed?",
         "A number that goes up whenever a match ends and the database is rebuilt. Poll this; re-download only when it changes.",
-        documented(models.RevisionResponse, "Revision.", 403, 429, 503, example={"revision": 17}),
+        documented(models.RevisionResponse, "Revision.", 429, 503, example={"revision": 17}),
     ),
     ("GET", "/api/data/export/{name}"): RouteDoc(
         DATA_SQL, "Download a whole table (.csv or .parquet)",
@@ -330,41 +329,42 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "(recipe in `docs/DATA.md`).",
         {
             200: {"description": "The table.", "content": {"text/csv": {"schema": {"type": "string"}}, "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}},
-            **error_responses(403, 404, 429, 503),
+            **error_responses(404, 429, 503),
         },
     ),
     # ---- History
     ("GET", "/api/history/matches"): RouteDoc(
         HISTORY, "Every ended match",
         "One card per ended match with each team's placement, kills, losses and resources. Live matches never appear.",
-        documented(models.MatchesResponse, "Match cards.", 403, 429),
+        documented(models.MatchesResponse, "Match cards.", 429),
     ),
     ("GET", "/api/history/match/{match_id}"): RouteDoc(
         HISTORY, "One ended match in detail",
         "Results by team, resources by type, army over time, key events and highlights.",
-        documented(models.MatchResponse, "The match.", 403, 404, 429),
+        documented(models.MatchResponse, "The match.", 404, 429),
     ),
     ("GET", "/api/history/team/{slug}"): RouteDoc(
         HISTORY, "One team across every ended match",
         "How a team (`slug`, e.g. `gaul`) did in each match and round.",
-        documented(models.TeamHistoryResponse, "The team's history.", 403, 404, 429),
+        documented(models.TeamHistoryResponse, "The team's history.", 404, 429),
     ),
     ("GET", "/api/history/season"): RouteDoc(
         HISTORY, "All ended matches, totalled per team",
         "Season totals for every team, for side-by-side comparison.",
-        documented(models.SeasonResponse, "Season totals.", 403, 429),
+        documented(models.SeasonResponse, "Season totals.", 429),
     ),
     ("GET", "/api/history/briefing"): RouteDoc(
         HISTORY, "Your round briefing (for your agent)",
         "A stats-only summary of how your team did in a round (default: the latest), written for an agent to read "
-        "before improving the bot. A team key always gets its own team.",
-        documented(models.BriefingResponse, "Briefing.", 400, 403, 404, 429),
+        "before improving the bot. Pick the team with `team=<slug>`.",
+        documented(models.BriefingResponse, "Briefing.", 400, 404, 429),
+        takes_team=True,
     ),
     ("GET", "/api/tournament"): RouteDoc(
         HISTORY, "Tournament leaderboard and head-to-head",
         "Standings, head-to-head, bot versions and recent games of a tournament (default: the current one). "
         "`empty: true` before any game has finished.",
-        documented(models.TournamentResponse, "Tournament.", 403, 429),
+        documented(models.TournamentResponse, "Tournament.", 429),
     ),
     # ---- Tournament of rounds
     ("GET", "/api/rounds"): RouteDoc(
@@ -375,7 +375,7 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
             "tournament": TOURNAMENT_EXAMPLE, "revealed_through": 2,
             "rounds": [{"round": 1, "is_revealed": True, "match_id": "R1-M1", "ended_at": "2026-12-18T15:12:00Z", "ended_by": "cap", "winner": "rome", "api": "/api/rounds/1", "bots_api": "/api/rounds/1/bots"}],
             "practice_lane": {"enabled": False, "paused": None},
-        }) | error_responses(403, 429),
+        }) | error_responses(429),
     ),
     ("GET", "/api/rounds/{round_no}"): RouteDoc(
         TOURNAMENT, "Everything about a finished round's match",
@@ -383,7 +383,7 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "resources gathered and spent by type, units trained, buildings built, peak population, elimination time), the "
         "timeline, a map of the armies over time and the fights, every team's rejected orders, and the replay link. "
         "**409** until that round's match has ended.",
-        models.ok(models.RoundViewResponse, "The round.") | NOT_REVEALED | error_responses(403, 404, 429),
+        models.ok(models.RoundViewResponse, "The round.") | NOT_REVEALED | error_responses(404, 429),
     ),
     ("GET", "/api/rounds/{round_no}/bots"): RouteDoc(
         TOURNAMENT, "The source of every bot that played a finished round",
@@ -394,14 +394,14 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
             "bots": [{"slot": "rome", "nation": "Rome", "civ": "rome", "color": "#c0392b", "team": {"id": 4, "name": "Rome", "members": ["Ana", "Bo"]},
                       "source": "bot", "sha": "3f2a…", "upload_id": "20261218T150201Z-3f2a…", "general_py": "import arena\n...",
                       "files": [{"path": "general.py", "bytes": 2048, "text": "import arena\n...", "note": ""}]}],
-        }) | NOT_REVEALED | error_responses(403, 429),
+        }) | NOT_REVEALED | error_responses(429),
     ),
     ("GET", "/api/tournament/standings"): RouteDoc(
         TOURNAMENT, "Tournament standings, per team of people",
         "Cumulative over the tournament's main matches: wins, placements, points, kills and losses (units and buildings), "
         "resources gathered by type and spent, units trained, buildings built, peak population, elimination time, average "
         "score and the bot versions that played. `tournament` picks another tournament id. Also in SQL as `tournament_standings`.",
-        documented(models.StandingsResponse, "Standings.", 403, 429),
+        documented(models.StandingsResponse, "Standings.", 429),
     ),
     ("GET", "/api/public/tournament"): RouteDoc(
         TOURNAMENT, "Public: stage, countdown, rounds and standings (no key)",
@@ -413,7 +413,6 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
             "rounds": [{"round": 1, "is_revealed": True, "match_id": "R1-M1", "ended_at": "2026-12-18T15:12:00Z", "ended_by": "cap", "winner": "rome", "api": "/api/rounds/1", "bots_api": None}],
             "standings": [{"rank": 1, "name": "Rome", "points": 8, "wins": 1, "matches": 1}],
         }),
-        needs_key=False,
     ),
     ("GET", "/api/public/live"): RouteDoc(
         TOURNAMENT, "Public: the live match's clock (no key)",
@@ -422,49 +421,43 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "armies, kills or rival numbers until the match ends (then `GET /api/public/rounds/<n>`).",
         models.ok(dict, "Live facts.", {"is_live": True, "round": 2, "game_time_s": 812.4, "map": "Mainland",
                                         "teams": [{"slug": "rome", "name": "Rome", "color": "#c0392b"}]}),
-        needs_key=False,
     ),
     ("GET", "/api/public/rounds/{round_no}"): RouteDoc(
         TOURNAMENT, "Public: a finished round's full view (no key)",
         "No key needed: the same omniscient post-match view as `GET /api/rounds/<n>`, without people's names. "
         "**409** until that round's match has ended.",
         models.ok(models.RoundViewResponse, "The round.") | NOT_REVEALED | error_responses(404),
-        needs_key=False,
     ),
     ("GET", "/api/replays"): RouteDoc(
         HISTORY, "List replays of ended matches",
         "Replays you can download and open in 0 A.D. (same engine version, see `engine`).",
-        documented(models.ReplaysResponse, "Replays.", 403, 429),
+        documented(models.ReplaysResponse, "Replays.", 429),
     ),
     ("GET", "/api/replays/{name}"): RouteDoc(
         HISTORY, "Download a replay (.zip)",
         "`name` is `<match_id>.zip`. Unzip into your 0 A.D. replays folder. **409** while the match is still running.",
-        {200: {"description": "Replay zip.", "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}}, **error_responses(403, 404, 409, 413, 429)},
+        {200: {"description": "Replay zip.", "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}}, **error_responses(404, 409, 413, 429)},
     ),
     # ---- Public
     ("GET", "/api/health"): RouteDoc(
         PUBLIC, "Is the server up?",
         "No key needed. `has_snap` is true once a match is running.",
         models.ok(models.HealthResponse, "Health.", {"ok": True, "has_snap": True, "viewers": 9, "match": "m-0042", "status": "running", "t": 312.5, "map": "Mainland", "mapSize": 320}),
-        needs_key=False,
     ),
     ("GET", "/bot/AGENTS.md"): RouteDoc(
         PUBLIC, "The rules for your coding agent",
         "Markdown your agent should read first: the bot contract, the orders, limits and gotchas.",
         {**_text("text/markdown", "AGENTS.md", "# Agent rules: legal Arena bots\n..."), **error_responses(429)},
-        needs_key=False,
     ),
     ("GET", "/bot/starter/general.py"): RouteDoc(
         PUBLIC, "A starter bot that works",
         "Copy this, upload it unchanged to check your setup, then improve it.",
         {**_text("text/x-python", "general.py", "import arena\n..."), **error_responses(429)},
-        needs_key=False,
     ),
     ("GET", "/bot/submit.py"): RouteDoc(
         PUBLIC, "The upload helper script",
-        "`python3 submit.py general.py` uploads with your key from `$TEAM_KEY` and prints the result.",
+        "Organiser tool: `TEAM=rome NAME=Ada ARENA_ADMIN_KEY=... python3 submit.py general.py` uploads a file and prints the result.",
         {**_text("text/x-python", "submit.py", "#!/usr/bin/env python3\n..."), **error_responses(429)},
-        needs_key=False,
     ),
 }
 
@@ -474,10 +467,13 @@ ROUTE_DOCS = {**ROUTE_DOCS, **prompt_route_docs(RouteDoc, _json_body, _text, NOT
 KEY_PARAMETERS = frozenset({("header", "x-team-key"), ("header", "authorization")})
 
 WEBSOCKET_NOTE = (
-    "\n\n**Live pushes.** `wss://<host>/ws` streams the same JSON as `GET /api/state` whenever it changes. "
-    "Send the key as the `X-Team-Key` header (Python `websockets`, `wscat -H`); browsers cannot set "
-    "WebSocket headers, so there `?key=` is the fallback."
+    "\n\n**Live pushes.** `wss://<host>/ws?team=<slug>` streams the same JSON as `GET /api/state?team=<slug>` "
+    "whenever it changes; without `team`, the full live map."
 )
+TEAM_PARAMETER = {
+    "name": "team", "in": "query", "required": False, "schema": {"type": "string"},
+    "description": "Team slug (`rome`, `athens`, `sparta`, `gaul`, `carthage`, `persia`, `maurya`, `britain`).", "example": "gaul",
+}
 
 
 # ---- building the schema ---------------------------------------------------------
@@ -524,9 +520,11 @@ def documented_operation(operation: Mapping[str, Any], route_doc: RouteDoc) -> d
     for parameter in operation.get("parameters", []):
         if (parameter.get("in"), str(parameter.get("name", "")).lower()) in KEY_PARAMETERS:
             continue
-        if parameter.get("in") == "query" and parameter.get("name") == "key":
-            parameter = {**parameter, "deprecated": True, "description": "Old way to send the key. Use the X-Team-Key header (Authorize)."}
+        if parameter.get("in") == "query" and parameter.get("name") in ("key", "team"):
+            continue
         parameters.append(parameter)
+    if route_doc.takes_team:
+        parameters.insert(0, TEAM_PARAMETER)
     if parameters:
         out["parameters"] = parameters
     else:
@@ -536,10 +534,7 @@ def documented_operation(operation: Mapping[str, Any], route_doc: RouteDoc) -> d
     if route_doc.responses:
         written = {str(status): _response_entry(entry) for status, entry in route_doc.responses.items()}
         out["responses"] = dict(sorted({**(operation.get("responses") or {}), **written}.items()))
-    if route_doc.needs_key:
-        out["security"] = KEY_SECURITY
-    else:
-        out["security"] = []
+    out["security"] = ADMIN_SECURITY if route_doc.needs_admin_key else []
     return out
 
 

@@ -140,3 +140,18 @@ def test_a_second_start_is_refused_while_one_runs(tmp_path):
     director.start_tournament()
     reply = director.start_tournament()
     assert not reply.ok and reply.status == 409
+
+
+def test_a_web_restart_mid_match_resumes_the_match_then_its_review(tmp_path):
+    """The tournament lives in <vault>/tournament.json (not the DB): a new process picks up the running
+    match without starting another, and moves to review when the runner reports it ended."""
+    director, runner, clock = director_for(tmp_path)
+    director.start_tournament()
+    starts = [call for call in runner.calls if call[1] == "/start"]
+    again = RoundDirector(director.settings, director.vault, director.store, runner, clock=clock)
+    assert (again.tournament_json()["stage"], again.tournament_json()["round"], again.state.phase) == ("match", 1, "live")
+    again.tick()
+    assert [call for call in runner.calls if call[1] == "/start"] == starts  # no second start: it only polls /status
+    runner.phase = "ended"
+    again.tick()
+    assert (again.tournament_json()["stage"], again.revealed_through()) == ("review", 1)

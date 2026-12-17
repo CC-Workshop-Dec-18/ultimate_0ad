@@ -116,9 +116,12 @@ def test_header_and_bearer_keys_work_everywhere(client, clock, path):
 
 
 @pytest.mark.parametrize("path", TEAM_ENDPOINTS + ("/api/history/matches", "/api/history/briefing", "/api/tournament", "/api/data/schema"))
-def test_no_key_is_403(client, clock, path):
-    assert client.get(path).status_code == 403
-    assert client.get(path, headers={"X-Team-Key": "ccworkshop_nobody"}).status_code == 403
+def test_reads_need_no_key(client, clock, path):
+    """No team secrets: a read with no key, or a key no one has, is answered, never 403."""
+    answered = (200, 400, 404, 503)  # 400: which team? 404/503: nothing there yet. Never 403.
+    for headers in ({}, {"X-Team-Key": "ccworkshop_nobody"}):
+        assert client.get(path, headers=headers).status_code in answered, (path, headers)
+    assert client.get(path, params={"team": "gaul"}).status_code in answered, path
 
 
 @pytest.mark.parametrize("method,path", ADMIN_ENDPOINTS)
@@ -163,7 +166,7 @@ def test_websocket_header_key_and_rejects_bad_key(client, clock):
         msg = ws.receive_json()
         assert msg.get("role") == "team"
     with client.websocket_connect("/ws") as ws:
-        assert ws.receive_json()["type"] == "error"
+        assert ws.receive_json()["role"] == "spectator"  # the public live map
 
 
 # ---- rate limits ------------------------------------------------------------
@@ -204,26 +207,41 @@ def test_websocket_connects_are_rate_limited(client, clock):
             ws.receive_json()
 
 
-def test_missing_keys_are_limited_per_ip(client, clock):
-    codes = [client.get("/api/state").status_code for _ in range(21)]
-    assert codes[:20] == [403] * 20 and codes[20] == 429
+def test_keyless_reads_are_limited_per_ip_with_room_for_a_whole_room(client, clock):
+    from web.security import ANONYMOUS_CLASS, DEFAULT_LIMITS
+
+    burst = int(DEFAULT_LIMITS[ANONYMOUS_CLASS].burst_tokens)
+    assert burst >= 200  # ~40 people behind one address
+    codes = [client.get("/api/state", params={"team": "gaul"}).status_code for _ in range(burst + 1)]
+    assert codes[:burst] == [200] * burst and codes[burst] == 429
+    other_room = client.get("/api/state", headers={"CF-Connecting-IP": "198.51.100.9"})
+    assert other_room.status_code == 200
 
 
-def test_wrong_keys_ten_a_minute_per_ip_then_a_five_minute_block_on_every_route(client, clock):
-    """Team keys end in a 4-digit PIN (10,000 choices): at most ~100 guesses an hour from one address."""
-    codes = [client.get("/api/state", headers={"X-Team-Key": f"ccworkshop_gaul_{i:04d}"}).status_code for i in range(11)]
+def test_replay_downloads_are_limited_per_ip():
+    from web.security import DEFAULT_LIMITS, PER_IP_CLASSES, route_class
+
+    assert route_class("/api/replays/R1-M1.zip") == "replay" and "replay" in PER_IP_CLASSES
+    assert DEFAULT_LIMITS["replay"].tokens_per_s <= 0.5
+
+
+def test_wrong_admin_keys_ten_a_minute_per_ip_then_a_five_minute_block(client, clock):
+    """The admin key is the only secret left: guessing it is slowed on admin paths, nowhere else."""
+    codes = [client.get("/api/admin/round", headers={"X-Team-Key": f"guess-{i:04d}"}).status_code for i in range(11)]
     assert codes == [403] * 10 + [429]
-    refused = client.get("/t/ccworkshop_gaul_0099")  # page paths and unlimited routes count too
+    refused = client.get("/admin/guess-0099")  # admin page paths count too
     body = refused.json()
-    assert refused.status_code == 429 and "too many wrong keys" in body["error"] and "0099" not in refused.text
+    assert refused.status_code == 429 and "too many wrong admin keys" in body["error"] and "0099" not in refused.text
     assert 299 <= body["retry_after"] <= 300 and int(refused.headers["retry-after"]) >= 299
-    assert client.post("/api/submit", content=b"x", headers={"X-Team-Key": "ccworkshop_gaul_0100"}).status_code == 429
-    # A real key from the same address is never slowed.
-    assert client.get("/api/state", headers={"X-Team-Key": _key(client, "gaul")}).status_code == 200
+    # Public reads from the same address are not blocked, whatever key they carry.
+    assert client.get("/api/state", headers={"X-Team-Key": "guess-0100"}).status_code == 200
+    assert client.get("/t/guess-0101").status_code == 404
+    # The real admin key from the same address is never slowed.
+    assert client.get("/api/admin/round", headers={"X-Team-Key": _key(client, role="admin")}).status_code == 200
     clock.now += 299  # still blocked a second before the 5 minutes end
-    assert client.get("/api/state", headers={"X-Team-Key": "ccworkshop_gaul_0101"}).status_code == 429
+    assert client.get("/api/admin/round", headers={"X-Team-Key": "guess-0102"}).status_code == 429
     clock.now += 2  # the block is over: ten fresh tries
-    assert client.get("/api/state", headers={"X-Team-Key": "ccworkshop_gaul_0102"}).status_code == 403
+    assert client.get("/api/admin/round", headers={"X-Team-Key": "guess-0103"}).status_code == 403
 
 
 def test_wrong_keys_spread_over_time_are_not_blocked():
@@ -244,7 +262,7 @@ def test_wrong_keys_spread_over_time_are_not_blocked():
 
 def test_security_headers_and_no_store(client, clock):
     k = _key(client, "gaul")
-    r = client.get(f"/t/{k}")
+    r = client.get("/team/gaul")
     h = r.headers
     assert h["x-content-type-options"] == "nosniff"
     assert h["referrer-policy"] == "no-referrer"
@@ -327,7 +345,7 @@ def test_admin_lobby_escapes_every_value():
     from pathlib import Path
 
     source = (Path(__file__).resolve().parents[1] / "static" / "js" / "admin.js").read_text()
-    lobby = source[source.index("function table(s)"):source.index("function qrs(s)")]
+    lobby = source[source.index("function table(s)"):source.index("function qrs(")]
     unescaped_scan = re.sub(r"esc\(`[^`]*`\)", "", lobby)  # a template literal passed to esc() whole
     constant_choice = re.compile(r'^t\.\w+ \? "[^"]*" : "[^"]*"$')  # flag ? "fixed" : "text"
     raw = [
