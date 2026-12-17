@@ -9,7 +9,7 @@ Do these 5 steps **before you arrive**. They take about 15 minutes. If you get s
 | 1 | Clone the repo | `ultimate_0ad/` is on your laptop |
 | 2 | Join the Slack | you can see `#all-cc-workshop-dec-18` |
 | 3 | Join the Linear workspace | you can see the **CC Workshop Dec 18** workspace |
-| 4 | Install Herdr | `herdr --version` prints a version, or the app opens |
+| 4 | Install Herdr | the Herdr app opens |
 | 5 | Install Claude Code | `claude --version` prints a version and you're signed in |
 
 ---
@@ -50,11 +50,11 @@ On the day you'll connect Linear to Claude Code (`/mcp`), so your agents can cre
 
 Herdr lets you run and watch several Claude Code agents side by side.
 
-- **Desktop app (recommended):** download it from <https://herdr.dev/download/>. On macOS, open the `.dmg` and drag Herdr into Applications.
-- **Terminal version:**
-  - macOS or Linux: `curl -fsSL https://herdr.dev/install.sh | sh`
-  - Windows (PowerShell): `powershell -ExecutionPolicy Bypass -c "irm https://herdr.dev/install.ps1 | iex"`
-- Check it: `herdr --version`.
+- **Desktop app (recommended):** go to <https://herdr.dev/download/> and follow the steps for your system.
+  - macOS: open the `.dmg` and drag Herdr into Applications.
+  - macOS or Linux, from a terminal: `curl -fsSL https://releases.herdr.dev/app/install.sh | sh`.
+- Check it: open the Herdr app. Then start a terminal pane in it and run `claude`.
+- Prefer the terminal? The terminal version is at <https://herdr.dev/docs/install/>.
 
 Windows support is newer. If Herdr won't run, you can still take part: pair with a teammate, or use several terminal windows.
 
@@ -62,6 +62,7 @@ Windows support is newer. If Herdr won't run, you can still take part: pair with
 
 - macOS or Linux: `curl -fsSL https://claude.ai/install.sh | bash`
 - Windows (PowerShell): `irm https://claude.ai/install.ps1 | iex`
+- Full guide: <https://docs.claude.com/en/docs/claude-code/setup>
 
 Then:
 
