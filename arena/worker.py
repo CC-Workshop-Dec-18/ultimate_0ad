@@ -21,21 +21,23 @@ from arena.view import View  # noqa: E402
 
 
 def _apply_memory_limit() -> None:
-    raw = os.environ.get("ARENA_MEMORY_BYTES")
-    if not raw:
+    """Cap address space at ``ARENA_MEMORY_BYTES`` (if set) and disable core dumps."""
+    raw_limit = os.environ.get("ARENA_MEMORY_BYTES")
+    if not raw_limit:
         return
     try:
-        limit = int(raw)
+        limit_bytes = int(raw_limit)
     except ValueError:
         return
     try:
-        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+        resource.setrlimit(resource.RLIMIT_AS, (limit_bytes, limit_bytes))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     except (ValueError, resource.error, OSError):
         pass
 
 
 def _load_act(faction_dir: Path) -> Callable[[View], list[Any]]:
+    """Import ``general.py`` from ``faction_dir`` and return its ``act``."""
     path = faction_dir / "general.py"
     if not path.is_file():
         raise FileNotFoundError(f"missing {path}")
@@ -51,50 +53,51 @@ def _load_act(faction_dir: Path) -> Callable[[View], list[Any]]:
     return act
 
 
-def _finalize(raw: Any, view: View) -> list[dict[str, Any]]:
-    if raw is None:
+def engine_commands(returned: Any, view: View) -> list[dict[str, Any]]:
+    """Turn what ``act`` returned (``None`` or a list of ``Order``/dict) into engine commands."""
+    if returned is None:
         items = []
-    elif isinstance(raw, (list, tuple)):
-        items = list(raw)
+    elif isinstance(returned, (list, tuple)):
+        items = list(returned)
     else:
         raise TypeError("act() must return a list of orders")
-    out: list[dict[str, Any]] = []
-    civ = view.me.civ
+    commands: list[dict[str, Any]] = []
     for item in items:
         if isinstance(item, Order):
-            out.append(item.to_engine(civ=civ, view=view))
+            commands.append(item.to_engine(civ=view.me.civ, view=view))
         elif isinstance(item, dict):
-            out.append(dict(item))
+            commands.append(dict(item))
         else:
             raise TypeError(f"order is not an Order or dict: {type(item)!r}")
-    return out
+    return commands
 
 
 def serve(act: Callable[[View], list[Any]], stdin: Any, stdout: Any) -> None:
+    """Answer ``tick`` messages with ``result``/``error`` frames until ``shutdown`` or EOF."""
     write_message(stdout, {"type": "ready"})
     while True:
         try:
-            msg = read_message(stdin)
+            message = read_message(stdin)
         except ProtocolClosed:
             return
-        if not isinstance(msg, dict):
+        if not isinstance(message, dict):
             write_message(stdout, {"type": "error", "error": "message is not an object"})
             continue
-        op = msg.get("type") or msg.get("op")
-        if op == "shutdown":
+        operation = message.get("type") or message.get("op")
+        if operation == "shutdown":
             return
-        if op != "tick":
-            write_message(stdout, {"type": "error", "error": f"unknown op {op!r}"})
+        if operation != "tick":
+            write_message(stdout, {"type": "error", "error": f"unknown op {operation!r}"})
             continue
-        state = dict(msg.get("view") or {})
-        incoming_memory = msg.get("memory")
+        state = dict(message.get("view") or {})
+        incoming_memory = message.get("memory")
         if isinstance(incoming_memory, dict):
             state["memory"] = incoming_memory
         elif "memory" not in state or not isinstance(state.get("memory"), dict):
             state["memory"] = {}
         try:
             view = View.from_state(state)
-            orders = _finalize(act(view), view)
+            orders = engine_commands(act(view), view)
             write_message(
                 stdout,
                 {
@@ -118,17 +121,17 @@ def serve(act: Callable[[View], list[Any]], stdin: Any, stdout: Any) -> None:
 def main() -> None:
     _apply_memory_limit()
     # Keep the protocol on a dedicated fd pair so print() cannot corrupt frames.
-    stdout_fd = os.dup(sys.stdout.fileno())
-    stdin_fd = os.dup(sys.stdin.fileno())
+    saved_stdout_descriptor = os.dup(sys.stdout.fileno())
+    saved_stdin_descriptor = os.dup(sys.stdin.fileno())
     sys.stdout.flush()
     sys.stderr.flush()
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
-    prot_in = os.fdopen(stdin_fd, "rb", buffering=0)
-    prot_out = os.fdopen(stdout_fd, "wb", buffering=0)
+    protocol_in = os.fdopen(saved_stdin_descriptor, "rb", buffering=0)
+    protocol_out = os.fdopen(saved_stdout_descriptor, "wb", buffering=0)
 
     faction_dir = Path(os.environ.get("ARENA_FACTION_DIR") or os.getcwd())
     act = _load_act(faction_dir)
-    serve(act, prot_in, prot_out)
+    serve(act, protocol_in, protocol_out)
 
 
 if __name__ == "__main__":
