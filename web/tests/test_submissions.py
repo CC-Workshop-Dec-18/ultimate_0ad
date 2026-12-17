@@ -458,8 +458,7 @@ def test_api_bot_current_and_history(web, settings):
     assert body["current"]["uploaded_by"] == "Bo" and body["current_note"].startswith("Submitted by Bo at ")
     assert web.get("/api/bot", params={"team": "sparta"}).json()["current"]["id"] == ok["id"]
     assert body["history"][0]["errors"]
-    src = web.get("/api/bot/source", params={"key": key})
-    assert src.status_code == 200 and src.text == GOOD.decode()
+    assert web.get("/api/bot/source", params={"key": key}).status_code == 409  # hidden until a revealed round plays it
     assert web.get("/api/bot", params={"limit": 1}, headers=h).json()["history"][0]["status"] == "rejected"
 
 
@@ -467,7 +466,7 @@ def test_api_bot_reads_one_team(web, settings):
     web.post("/api/submit", content=GOOD, **admin_upload(web.app.state.settings, key_of(settings, "sparta")))
     assert web.get("/api/bot").status_code == 400  # which team?
     assert web.get("/api/bot", headers={"X-Team-Key": key_of(settings, "spectator")}).status_code == 400
-    assert web.get("/api/bot/source", params={"team": "sparta"}).text == GOOD.decode()
+    assert web.get("/api/bot/source", params={"team": "sparta"}).status_code == 409
     gaul = web.get("/api/bot", headers={"X-Team-Key": key_of(settings, "gaul")}).json()
     assert gaul["current"] is None and gaul["history"] == []
 
