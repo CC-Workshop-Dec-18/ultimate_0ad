@@ -82,7 +82,7 @@ Inside the repo, run `claude` once and ask: *"Read AGENTS.md and tell me how a b
    - your Slack channel `#team-<team>`;
    - your Linear project.
 2. **Work together:** everyone on a team shares the team page, the Slack channel and the Linear project. There are no keys or PINs.
-3. **Ship a bot:** start from `factions/_template/general.py` and send your team's prompt from your team page (details coming).
+3. **Ship a bot: send a prompt.** On your team page, write your strategy in plain words ("boom to 40 workers, then mass cavalry and raid their women; rebuild if we lose the army") and press **Send prompt**. Your team's engineer, a Claude Code session the organiser runs for your team, writes the bot from it, tests it and plays it in the next match. Your newest prompt wins; your page shows its status and, after the match, its code.
 4. **Tournament:** each round is a 5-minute match, then a 5-minute review where **everything is revealed**: every team's code, stats and replay. Send your next prompt during the review; its bot plays in the next match.
 
 ## Reference

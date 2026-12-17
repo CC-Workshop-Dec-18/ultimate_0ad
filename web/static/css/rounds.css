@@ -35,5 +35,21 @@ main.round { max-width: 1280px; margin: 0 auto; padding: 14px; display: flex; fl
 .bots pre { background: #101012; border: 1px solid var(--line); border-radius: 8px; padding: 10px; overflow: auto; max-height: 520px; font-size: 12.5px; }
 .rejects .reject { font-family: ui-monospace, monospace; font-size: 12px; color: var(--bad); }
 .round-hidden { text-align: center; padding: 30px; }
-.keyform { display: flex; gap: 8px; }
-.keyform input { flex: 1; }
+.prompts .prompt-text { white-space: pre-wrap; background: #101012; border: 1px solid var(--line); border-left: 3px solid var(--acc); border-radius: 8px; padding: 10px 12px; max-height: 340px; overflow: auto; font-size: 14px; line-height: 1.45; margin-top: 6px; }
+.prompts summary { cursor: pointer; line-height: 1.5; }
+.team-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 8px 0; }
+.team-card { border: 1px solid var(--line); border-top: 3px solid var(--team, var(--line)); border-radius: 10px; padding: 10px 12px; background: #101012; }
+.team-card.won { box-shadow: 0 0 0 1px var(--ok) inset; }
+.tc-head { display: flex; align-items: center; gap: 8px; font-size: 16px; }
+.tc-result { margin-left: auto; font-size: 13px; color: var(--dim); text-transform: capitalize; }
+.team-card.won .tc-result { color: var(--ok); font-weight: 700; }
+.tc-who { color: var(--dim); font-size: 12px; margin: 2px 0 6px; }
+.tc-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
+.tc-m { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.tc-m b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.tc-m span { font-size: 11px; color: var(--dim); line-height: 1.2; }
+@media (max-width: 420px) { .tc-metrics { grid-template-columns: repeat(2, 1fr); row-gap: 10px; } }
+.all-stats summary, .timeline-fold summary { cursor: pointer; color: var(--dim); }
+.timeline-fold summary h2 { display: inline; }
+.armies { overflow: hidden; }
+.prompts details { margin: 6px 0; }

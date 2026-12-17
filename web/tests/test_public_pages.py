@@ -88,9 +88,9 @@ def test_the_rounds_page_takes_the_key_from_the_url_or_the_tab_and_never_asks():
 # ---- 4 and 9. the team page ----------------------------------------------------------------
 
 
-def test_the_team_page_has_the_upload_box_at_the_top_and_hides_the_match_while_waiting():
+def test_the_team_page_has_the_prompt_box_at_the_top_and_hides_the_match_while_waiting():
     page = text(TEMPLATES / "team.html")
-    assert 'id="upload-jump"' in page and ">Upload bot</a>" in page
+    assert 'id="upload-jump"' in page and ">Send prompt</a>" in page
     aside = page[page.index("<aside>"):]
     first_cards = re.findall(r'<div class="card[^"]*" id="(\w+)"', aside)[:2]
     assert first_cards == ["waiting", "upload"]

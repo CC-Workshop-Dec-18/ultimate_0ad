@@ -66,6 +66,11 @@
           <button data-scrim="resume">Resume practice lane</button>
         </div>
       </div>
+      <div class="card" id="eng-card">
+        <h2>Team engineers <span class="secondary" id="eng-round"></span> <span class="secondary" id="eng-cost"></span></h2>
+        <div style="overflow:auto"><table class="records"><thead><tr><th>Team</th><th>Status</th><th>Prompt by</th><th>Bot</th><th>Time</th><th>Cost</th><th>Why</th></tr></thead>
+          <tbody id="eng-rows"><tr><td colspan="7" class="k">loading…</td></tr></tbody></table></div>
+      </div>
       <div class="card" id="teams-card">
         <h2>Teams <span class="secondary" id="tm-count"></span></h2>
         <form id="tm-team-count" class="btnrow cfg" style="align-items:center">
@@ -135,5 +140,6 @@
   <script src="/static/js/admin.js?v=mc8"></script>
   <script src="/static/js/tourney.js?v=r2"></script>
   <script src="/static/js/adminteams.js?v=t3"></script>
+  <script src="/static/js/adminengineers.js?v=e1"></script>
 </body>
 </html>

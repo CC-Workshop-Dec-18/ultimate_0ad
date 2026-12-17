@@ -17,6 +17,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
+from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
@@ -24,6 +25,8 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from web.app_context import WEB_DIR, AppContext, error_json
 from web.config import KeyRecord
 from web.keys import bearer, lookup, team_by_slug
+from web.prompt_store import MAX_PROMPT_CHARS
+from web.routes_prompts import DESKS, clean_name
 from web.security import SUBMIT_FORM_OVERHEAD_BYTES, client_ip, request_viewer, retry_after_header_s
 from web.submissions import (
     RUNNER_ENTRY,
@@ -38,6 +41,7 @@ from web.submissions import (
     visible_submissions,
     wrap_bot_py,
 )
+from web.round_reveal import PinRecord, read_pins
 from web.team_registry import parse_person_name
 
 PARTICIPANT_RULES = WEB_DIR / "participant" / "AGENTS.md"
@@ -48,6 +52,8 @@ PYTHON_TEXT = "text/x-python; charset=utf-8"
 UPLOADS_PER_ADDRESS_FACTOR = 8
 MAX_RATE_ENTRIES = 10_000
 TEAM_FIELD_HELP = "which team? send team=<slug>, e.g. -F team=rome -F name=Ada -F bot=@general.py"
+SOURCE_HIDDEN_MESSAGE = ("this bot has not played a revealed round yet: every team's source is shown after each match "
+                         "on GET /api/rounds/<n>/bots")
 FILE_UPLOAD_REFUSAL = ("file uploads are for the organiser only: send a prompt instead from your team page "
                        "(/team/<slug>); your prompt becomes your team's bot")
 
@@ -89,6 +95,11 @@ def upload_team(settings: Any, team_field: str) -> KeyRecord | None:
     return team_by_slug(settings, team_field)
 
 
+def was_revealed(upload_id: str, revealed_pins: Sequence[PinRecord]) -> bool:
+    """Pure: the upload played a round that is already revealed, so its source is public anyway."""
+    return any(pin.upload_id == upload_id for pin in revealed_pins)
+
+
 def may_upload_files(settings: Any, header_key: str) -> bool:
     """Only the admin key uploads Python/zip files; participants send prompts."""
     key_record = lookup(settings, header_key)
@@ -109,6 +120,35 @@ def local_clock(iso_time: str) -> str:
         return datetime.fromisoformat(iso_time.replace("Z", "+00:00")).astimezone().strftime("%H:%M")
     except ValueError:
         return iso_time
+
+
+async def prompt_fields(request: Request) -> dict[str, str] | None:
+    """The small text fields of a multipart or JSON submit (team, name, prompt); None for a raw body."""
+    content_type = request.headers.get("content-type", "").lower()
+    if content_type.startswith("application/json"):
+        try:
+            body = await request.json()
+        except ValueError:
+            return None
+        return {k: str(v) for k, v in body.items() if k in ("team", "name", "prompt")} if isinstance(body, dict) else None
+    if content_type.startswith("application/x-www-form-urlencoded"):
+        # body() is cached, so a raw general.py posted with curl --data-binary still reaches read_upload.
+        parsed = parse_qs((await request.body())[: MAX_PROMPT_CHARS * 4 + 1024].decode("utf-8", errors="replace"))
+        return {k: v[0] for k, v in parsed.items() if k in ("team", "name", "prompt") and v} if "prompt" in parsed else None
+    if not content_type.startswith("multipart/form-data"):
+        return None
+    try:
+        form = await request.form(max_files=1, max_fields=4)
+    except Exception:  # noqa: BLE001 - read_upload reports a bad form
+        return None
+    fields = {}
+    for key in ("team", "name", "prompt"):
+        value = form.get(key)
+        if isinstance(value, str):
+            fields[key] = value
+        elif value is not None and key == "prompt":  # curl -F prompt=@strategy.md
+            fields[key] = (await value.read(MAX_PROMPT_CHARS * 4 + 1)).decode("utf-8", errors="replace")
+    return fields
 
 
 def queued_for_round(is_locked: bool, round_number: int) -> int:
@@ -203,6 +243,13 @@ def bot_router(context: AppContext) -> APIRouter:
     @router.post("/api/submit")
     async def api_submit(request: Request):
         header_key = (request.headers.get("x-team-key") or "").strip() or bearer(request.headers.get("authorization"))
+        # A prompt (team, name, prompt) needs no key: it goes to the team's engineer (web/routes_prompts.py).
+        admin = lookup(settings, header_key)
+        fields = await prompt_fields(request)
+        if fields is not None and "prompt" in fields and (admin is None or admin.role != "admin"):
+            submit_prompt = DESKS.get(id(context))
+            if submit_prompt is not None:
+                return await submit_prompt(fields.get("team", "").strip().lower(), clean_name(fields.get("name")), fields["prompt"])
         if not may_upload_files(settings, header_key):
             return JSONResponse(rejected_upload_json(FILE_UPLOAD_REFUSAL), status_code=403)
         too_many = spend_upload(upload_times_by_address, client_ip(request.scope), address_policy)
@@ -281,10 +328,15 @@ def bot_router(context: AppContext) -> APIRouter:
 
     @router.get("/api/bot/source")
     async def api_bot_source(key_record: KeyRecord = Depends(request_viewer)):
-        """The general.py of a team's (`?team=<slug>`) newest accepted bot, as text."""
+        """The general.py of a team's (`?team=<slug>`) newest accepted bot, as text, once a revealed round played it.
+        With no team secrets anyone can name any team, so an unplayed bot stays hidden until its round's reveal."""
         if key_record.role != "team":
             return team_required()
         current = newest_accepted(visible_submissions(vault.rows(), role="team", slug=key_record.slug))
+        through = int(director.revealed_through() or 0) if hasattr(director, "revealed_through") else 0
+        pins = tuple(pin for round_no in range(1, through + 1) for pin in read_pins(vault.dirs.root, round_no))
+        if current and not was_revealed(current.id, pins):
+            return error_json(SOURCE_HIDDEN_MESSAGE, 409)
         source_path = vault.dirs.team_dir(key_record.slug) / current.id / "bot" / RUNNER_ENTRY if current else None
         if source_path is None or not source_path.is_file():
             return error_json("no accepted bot yet", 404)

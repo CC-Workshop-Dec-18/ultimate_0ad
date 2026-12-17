@@ -32,6 +32,7 @@ from web.replays import replays_router
 from web.round_director import RoundDirector, RunnerClient
 from web.routes_admin import admin_router
 from web.routes_bot import bot_router
+from web.routes_prompts import prompts_router
 from web.routes_pages import pages_router
 from web.routes_rounds import rounds_router
 from web.routes_team import team_router
@@ -149,6 +150,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
     app.include_router(teams_router(context))
     app.include_router(rounds_router(context))
     app.include_router(admin_router(context))
+    app.include_router(prompts_router(context))
     app.include_router(bot_router(context))
     install_api_docs(app)
     return app

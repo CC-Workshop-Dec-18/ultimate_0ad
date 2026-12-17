@@ -1,0 +1,15 @@
+[Unit]
+Description=Every minute, a team watcher pass (prompt tournament)
+Documentation=file:ops/README.md
+PartOf=arena.target
+ConditionUser=!root
+
+[Timer]
+OnActiveSec=20s
+OnUnitActiveSec=1min
+AccuracySec=5s
+Persistent=false
+Unit=arena-team-watcher.service
+
+[Install]
+WantedBy=arena.target
