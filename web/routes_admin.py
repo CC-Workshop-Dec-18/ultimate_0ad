@@ -1,0 +1,220 @@
+"""Admin-only routes: match control, round panel, member stubs, QR cards."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
+
+from web.app_context import AppContext, error_json
+from web.config import KeyRecord
+from web.keys import lookup
+from web.models import Member
+from web.qr import svg_response
+from web.round_director import CONTROL_ACTIONS, Reply
+from web.security import request_key
+from web.store import ControlBus
+
+MAX_MEMBER_TEXT_CHARS = 64
+MAX_PLAYER_ID = 8
+SEAT_ACTIONS = ("bench", "restore", "starter")
+
+ActionKind = Literal["control", "speed", "bench", "restore", "starter", "invalid"]
+
+
+@dataclass(frozen=True)
+class AdminAction:
+    """A parsed `/api/admin/action/{action}`. `invalid` carries the HTTP status and reason."""
+
+    kind: ActionKind
+    name: str
+    player: int | None = None
+    speed_x: float | None = None
+    speed_step: str | None = None
+    http_status: int = 200
+    error: str = ""
+
+    @property
+    def runner_body(self) -> dict[str, Any]:
+        return {"step": self.speed_step} if self.speed_step else {"speed": self.speed_x}
+
+    @property
+    def label(self) -> str:
+        return f"speed {self.speed_step}" if self.speed_step else f"speed {self.speed_x:g}x"
+
+
+def parse_admin_action(action: str, control_actions: frozenset[str] | set[str] | tuple[str, ...] = CONTROL_ACTIONS) -> AdminAction:
+    """`pause`, `speed-2x`, `speed-up`, `bench-3`, ... → AdminAction. Pure."""
+    if action in control_actions:
+        return AdminAction("control", action)
+    if action.startswith("speed-"):
+        argument = action.split("-", 1)[1].replace("x", "")
+        if argument in ("up", "down"):
+            return AdminAction("speed", action, speed_step=argument)
+        try:
+            return AdminAction("speed", action, speed_x=float(argument))
+        except ValueError:
+            return AdminAction("invalid", action, http_status=400, error="bad speed")
+    prefix, _, player_text = action.partition("-")
+    if prefix in SEAT_ACTIONS and _:
+        if not (player_text.isdigit() and 1 <= int(player_text) <= MAX_PLAYER_ID):
+            return AdminAction("invalid", action, http_status=400, error=f"player id must be 1..{MAX_PLAYER_ID}")
+        return AdminAction(prefix, action, player=int(player_text))  # type: ignore[arg-type]
+    return AdminAction("invalid", action, http_status=404, error="unknown action")
+
+
+def apply_runner_control(control: ControlBus, runner_payload: Mapping[str, Any]) -> None:
+    """Mirror the runner's reported pause/speed/phase onto the shared control bus."""
+    if "paused" in runner_payload:
+        control.paused = bool(runner_payload["paused"])
+    if "speed" in runner_payload:
+        try:
+            control.speed = float(runner_payload["speed"])
+        except (TypeError, ValueError):
+            pass
+    if runner_payload.get("phase") == "ended":
+        control.status = "ended"
+    elif "phase" in runner_payload:
+        control.status = "paused" if control.paused else "running"
+
+
+def apply_stub_action(control: ControlBus, parsed: AdminAction) -> None:
+    """Without a runner admin, show the effect of the button on the control bus."""
+    if parsed.name == "pause":
+        control.paused, control.status = True, "paused"
+    elif parsed.name in ("resume", "restart", "next"):
+        control.paused, control.status = False, "running"
+    elif parsed.name == "end":
+        control.paused, control.status = True, "ended"
+    elif parsed.speed_x is not None:
+        control.speed = parsed.speed_x
+
+
+def seat_action_text(parsed: AdminAction) -> str:
+    return {
+        "bench": f"benched player {parsed.player} (stub)",
+        "restore": f"restored player {parsed.player} (stub)",
+        "starter": f"swap player {parsed.player} to starter bot (stub)",
+    }[parsed.kind]
+
+
+def admin_router(context: AppContext) -> APIRouter:
+    router = APIRouter()
+    settings, store, director = context.settings, context.store, context.director
+
+    async def require_admin(key: str) -> KeyRecord:
+        key_record = lookup(settings, key)
+        if key_record is None or key_record.role != "admin":
+            raise HTTPException(status_code=403, detail="admin key required")
+        return key_record
+
+    async def after_admin(reply: Reply | None = None) -> None:
+        if reply is not None and reply.payload and not reply.stub:
+            apply_runner_control(store.control, reply.payload)
+        if store.full is not None:
+            store.apply_snap(store.full)
+            await store.broadcast()
+
+    def runner_failure(action: str, reply: Reply) -> JSONResponse:
+        text = director.actions[0]["text"]
+        return JSONResponse({"ok": False, "action": action, "error": text, "runner_status": reply.status}, status_code=502)
+
+    @router.get("/api/qr")
+    async def api_qr(data: str = Query(""), key: str = Depends(request_key)):
+        """QR cards for the admin page only. The data is a key URL, so it is never public."""
+        key_record = lookup(settings, key)
+        if key_record is None or key_record.role != "admin":
+            return error_json("admin key required", 403)
+        return svg_response(data)
+
+    @router.post("/api/admin/member")
+    async def admin_member(key: str = Depends(request_key), player: int = Query(...), name: str = Query(""), github_login: str = Query("")):
+        await require_admin(key)
+        if not name.strip():
+            raise HTTPException(400, "name required")
+        if not 1 <= player <= MAX_PLAYER_ID or len(name) > MAX_MEMBER_TEXT_CHARS or len(github_login) > MAX_MEMBER_TEXT_CHARS:
+            raise HTTPException(400, "player 1..8, name and github_login up to 64 chars")
+        store.control.members.setdefault(player, []).append(Member(name=name.strip(), github_login=github_login.strip()))
+        if store.full is not None:
+            await store.broadcast()
+        return {"ok": True, "stub": True}
+
+    @router.post("/api/admin/action/{action}")
+    async def admin_action(action: str, key: str = Depends(request_key)):
+        await require_admin(key)
+        parsed = parse_admin_action(action)
+        if parsed.kind == "invalid":
+            raise HTTPException(parsed.http_status, parsed.error)
+        if parsed.kind in ("control", "speed"):
+            if parsed.kind == "speed":
+                reply = await asyncio.to_thread(director.speed, parsed.runner_body, parsed.label)
+            else:
+                reply = await asyncio.to_thread(director.control, action)
+            if not reply.ok:
+                await after_admin()
+                return runner_failure(action, reply)
+            if reply.stub:
+                apply_stub_action(store.control, parsed)
+            await after_admin(reply)
+            text = director.actions[0]["text"]
+            return {"ok": True, "action": action, "stub": reply.stub, "text": text, "runner": reply.payload}
+        if parsed.kind == "bench":
+            store.control.benched.add(parsed.player)
+        elif parsed.kind == "restore":
+            store.control.benched.discard(parsed.player)
+        text = seat_action_text(parsed)
+        director.log_action(action, True, text)
+        await after_admin()
+        return {"ok": True, "action": action, "stub": True, "text": text}
+
+    @router.get("/api/admin/round")
+    async def admin_round(key: str = Depends(request_key)):
+        await require_admin(key)
+        round_panel = await asyncio.to_thread(director.to_json)
+        runner = round_panel.get("runner") or {}
+        if runner.get("ok", True) and not runner.get("stub") and "phase" in runner:
+            apply_runner_control(store.control, runner)
+        return round_panel
+
+    @router.post("/api/admin/round/start")
+    async def admin_round_start(key: str = Depends(request_key)):
+        await require_admin(key)
+        reply = await asyncio.to_thread(director.start_round, "admin")
+        await after_admin(reply if reply.ok else None)
+        if not reply.ok:
+            return runner_failure("start", reply)
+        return {"ok": True, "action": "start", "stub": reply.stub, "text": director.actions[0]["text"]}
+
+    @router.post("/api/admin/round/cancel")
+    async def admin_round_cancel(key: str = Depends(request_key)):
+        await require_admin(key)
+        was_counting_down = await asyncio.to_thread(director.cancel_countdown)
+        await after_admin()
+        return {"ok": True, "action": "cancel", "cancelled": was_counting_down, "text": director.actions[0]["text"]}
+
+    @router.post("/api/admin/round/open")
+    async def admin_round_open(key: str = Depends(request_key)):
+        await require_admin(key)
+        await asyncio.to_thread(director.open_next)
+        await after_admin()
+        return {"ok": True, "action": "open", "text": director.actions[0]["text"]}
+
+    @router.post("/api/admin/round/config")
+    async def admin_round_config(
+        key: str = Depends(request_key),
+        auto_start: bool | None = Query(None),
+        countdown_s: float | None = Query(None),
+        auto_next_s: float | None = Query(None),
+    ):
+        await require_admin(key)
+        reply = await asyncio.to_thread(director.configure, auto_start=auto_start, countdown_s=countdown_s, auto_next_s=auto_next_s)
+        await after_admin()
+        if not reply.ok:
+            return runner_failure("config", reply)
+        return {"ok": True, "action": "config", "text": director.actions[0]["text"]}
+
+    return router
