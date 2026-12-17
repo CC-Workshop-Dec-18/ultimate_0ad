@@ -51,15 +51,15 @@ def dump_dom(url: str, profile) -> str:
     return result.stdout
 
 
-def test_the_rounds_tab_uses_the_key_in_its_url_and_never_asks(live_server, settings, tmp_path):
+def test_the_rounds_tab_opens_from_an_old_key_link_and_never_asks(live_server, settings, tmp_path):
+    """No keys any more (the round page is public): an old /t/<key>/rounds link still opens, with no key box."""
     key = by_slug(settings, "rome").key
     dom = dump_dom(f"{live_server}/t/{key}/rounds", tmp_path / "chrome")
-    assert '<form class="card keyform" id="rp-keyform" hidden=""' in dom
-    assert f'value="{key}"' in dom  # the key box, if ever shown, is already filled
-    assert "Paste your team key" not in dom and "No round has finished yet" in dom
+    assert "rp-keyform" not in dom and "Paste your team key" not in dom
+    assert "No round has finished yet" in dom
 
 
 def test_the_projector_renders_without_a_key(live_server, tmp_path):
     dom = dump_dom(f"{live_server}/spectate", tmp_path / "chrome")
     assert "<title>Arena: live</title>" in dom and 'id="sp-stage">Waiting for round 1' in dom
-    assert "Ranked by rounds won, then points" in dom
+    assert "Ranked by infantry killed" in dom
