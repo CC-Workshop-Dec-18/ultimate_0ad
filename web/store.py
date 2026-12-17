@@ -555,6 +555,26 @@ def _normalize_runner_snap(msg: dict[str, Any]) -> dict[str, Any]:
     """WS2 publishes spectator envelopes with `factions` + `mapSize`."""
     out = dict(msg)
     out.pop("type", None)
+    if isinstance(out.get("players"), dict) and out["players"] and not out.get("teams") and not out.get("factions"):
+        # `python -m runner` (runner/publish.py) sends {"players": {"<pid>": SPEC 4.4 view}}.
+        from web.config import TEAM_DEFS
+
+        roster = {d.slug: d for d in TEAM_DEFS}
+        factions = []
+        for pid, view in sorted(out["players"].items(), key=lambda kv: int(kv[0])):
+            view = dict(view or {})
+            me = view.get("me") or {}
+            slug = me.get("team") or ""
+            d = roster.get(slug)
+            factions.append({
+                **view,
+                "player": int(pid),
+                "slug": slug,
+                "name": view.get("name") or (d.name if d else slug),
+                "color": view.get("color") or (d.color if d else "#888888"),
+                "civ": me.get("civ") or (d.civ if d else ""),
+            })
+        out["factions"] = factions
     if out.get("factions") and not out.get("teams"):
         teams = []
         for f in out["factions"]:

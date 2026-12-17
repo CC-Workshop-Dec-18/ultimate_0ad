@@ -106,6 +106,10 @@ def build_bwrap_command(
     ]
     for src in ("/usr", "/bin", "/lib", "/lib64", "/sbin", "/etc"):
         cmd.extend(_ro_bind(src))
+    # The interpreter may live outside /usr (mise, pyenv, uv, venv). Without this bind the
+    # sandbox has no python and every bot dies with "pipe closed" before act() runs.
+    for prefix in _python_prefixes(python):
+        cmd.extend(_ro_bind(prefix))
     cmd.extend(_ro_bind(str(arena_package_dir()), sdk_dest))
     cmd.extend(_ro_bind(str(faction_dir), bot_dest))
 
@@ -160,6 +164,22 @@ def build_fallback_command(
     if extra_env:
         env.update(extra_env)
     return [python, "-u", "-m", "arena.worker"], env, faction_dir
+
+
+_SYSTEM_ROOTS = ("/usr", "/bin", "/lib", "/lib64", "/sbin", "/etc")
+
+
+def _python_prefixes(python: str) -> list[str]:
+    """Read-only dirs the sandboxed interpreter needs that the system binds don't cover."""
+    exe = Path(shutil.which(python) or python).resolve()
+    candidates = {str(Path(sys.base_prefix).resolve()), str(Path(sys.prefix).resolve()), str(exe.parent.parent)}
+    out = []
+    for c in sorted(candidates):
+        if any(c == r or c.startswith(r + "/") for r in _SYSTEM_ROOTS):
+            continue
+        if Path(c).is_dir() and not any(c.startswith(o + "/") for o in out):
+            out.append(c)
+    return out
 
 
 def _numpy_root() -> Path | None:
