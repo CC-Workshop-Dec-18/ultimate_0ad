@@ -98,6 +98,7 @@ class HistorySink:
         teams: Sequence[Mapping[str, Any]],
         pins: Mapping[str, str],
         kind: str = "live",
+        tournament_id: str | None = None,
     ) -> bool:
         """Insert matches/teams/bot_versions as `running`. A re-run of the same id replaces the old rows."""
         if not self.enabled:
@@ -107,9 +108,15 @@ class HistorySink:
                 conn = self._connect()
                 conn.execute("DELETE FROM matches WHERE id = ?", (match_id,))
                 conn.execute(
-                    "INSERT INTO matches (id, status, map, size, seed, speed, started_at, round, kind) VALUES (?, 'running', ?, ?, ?, ?, ?, ?, ?)",
-                    (match_id, map_name, map_size, seed, speed, _utc(), round_no, kind),
+                    "INSERT INTO matches (id, status, map, size, seed, speed, started_at, round, kind, tournament_id) VALUES (?, 'running', ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (match_id, map_name, map_size, seed, speed, _utc(), round_no, kind, tournament_id or "default"),
                 )
+                if tournament_id:
+                    conn.execute(
+                        "INSERT INTO tournaments (id, name, status, started_at) VALUES (?, ?, 'running', ?) ON CONFLICT(id) DO NOTHING",
+                        (tournament_id, f"Workshop tournament {tournament_id}", _utc()),
+                    )
+                    conn.execute("INSERT INTO tournament_rounds (tournament_id, n) VALUES (?, ?) ON CONFLICT DO NOTHING", (tournament_id, round_no))
                 self._ids = {}
                 for team in teams:
                     cursor = conn.execute(
@@ -196,7 +203,10 @@ class HistorySink:
                 self._fail("record_speed", exc)
                 return False
 
-    def end_match(self, winner_slug: str | None, measured_speed: float | None = None, ended_by: str | None = None) -> bool:
+    def end_match(
+        self, winner_slug: str | None, measured_speed: float | None = None, ended_by: str | None = None,
+        engine_stats: Mapping[str, Mapping[str, Any]] | None = None,
+    ) -> bool:
         """`ended_by`: 'win', or 'cap' when the time limit stopped it (a timeout; winner = highest score)."""
         """status running->ended with the final rows already committed, then derive history."""
         if not self.active:
@@ -219,7 +229,7 @@ class HistorySink:
                 from arena import history_db
 
                 history_db.record_match(conn, match_id, round_n=round_no)
-                record_team_results(conn, match_id)
+                record_team_results(conn, match_id, engine_stats)
             except Exception as exc:  # noqa: BLE001
                 self._rollback()
                 self._fail("record_match", exc)
