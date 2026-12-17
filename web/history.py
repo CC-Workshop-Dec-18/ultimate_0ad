@@ -8,11 +8,15 @@ keys see everything.
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
-from collections.abc import Iterator, Sequence
+import threading
+import time
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse, JSONResponse
@@ -218,8 +222,122 @@ def open_history(settings: Settings) -> Iterator[sqlite3.Connection | None]:
         connection.close()
 
 
-def history_router(settings: Settings) -> APIRouter:
+# ---- cached listings ---------------------------------------------------------
+#
+# Every history listing loads every match record (results, series, events): ~10 ms per match, and
+# about 30 people poll it. Build it once per change of the history tables, in a worker thread, so
+# the event loop (and /api/state) never waits on it.
+
+# Cheap reads that change whenever a match starts, ends or is re-saved, a team of people joins or is
+# renamed, or the final reveal happens. A table that does not exist yet reads as None.
+HISTORY_STAMP_QUERIES = (
+    "SELECT COUNT(*), SUM(status = 'ended'), MAX(COALESCE(ended_at, started_at, created_at)), MAX(round), "
+    "TOTAL(LENGTH(COALESCE(winner_team, ''))), TOTAL(COALESCE(duration_s, 0)) FROM matches",
+    "SELECT COUNT(*), MAX(rowid) FROM history_results",
+    "SELECT MAX(rowid) FROM history_series",
+    "SELECT COUNT(*), MAX(rowid) FROM history_events",
+    "SELECT COUNT(*), MAX(rowid) FROM team_match_results",
+    "SELECT COUNT(*), MAX(rowid), GROUP_CONCAT(name || members_json || COALESCE(removed_at, ''), '|') FROM workshop_teams",
+    "SELECT value FROM league_state WHERE key = 'revealed'",
+)
+
+
+@dataclass(frozen=True)
+class HistoryCachePolicy:
+    """The stamp catches every change it can see at once; max_age_s bounds anything it cannot."""
+
+    max_age_s: float = 60.0
+
+
+@dataclass(frozen=True)
+class CachedBuild:
+    stamp: tuple
+    built_at_s: float
+    value: Any
+
+
+@dataclass(frozen=True)
+class MatchListing:
+    """Every match card, unfiltered: (status, card JSON with its people). Filter per viewer."""
+
+    is_revealed: bool
+    entries: tuple[tuple[str, dict], ...]
+
+
+@dataclass(frozen=True)
+class EndedRecords:
+    is_revealed: bool
+    records: tuple[MatchRecord, ...]
+
+
+def is_reusable(entry: CachedBuild | None, stamp: tuple, now_s: float, policy: HistoryCachePolicy) -> bool:
+    return entry is not None and entry.stamp == stamp and 0.0 <= now_s - entry.built_at_s < policy.max_age_s
+
+
+def visible_cards(listing: MatchListing, viewer: Viewer) -> list[dict]:
+    return [card for status, card in listing.entries if can_see_match(viewer, status)]
+
+
+def history_stamp(connection: sqlite3.Connection) -> tuple:
+    parts: list[Any] = []
+    for query in HISTORY_STAMP_QUERIES:
+        try:
+            row = connection.execute(query).fetchone()
+        except sqlite3.OperationalError:  # table not there yet (older migrations)
+            row = None
+        parts.append(None if row is None else tuple(row))
+    return tuple(parts)
+
+
+def build_match_listing(connection: sqlite3.Connection) -> MatchListing:
+    cards = []
+    for summary in hdb.list_summaries(connection):
+        full_record = hdb.load_record(connection, summary.id)
+        cards.append(card_from_record(full_record) if full_record and full_record.results else card_from_summary(summary))
+    people = people_by_match(connection, [card.id for card in cards if card.status == "ended"])
+    entries = []
+    for card, card_json in zip(cards, hdb.to_json(cards)):
+        card_json["people"] = people.get(card.id, {})
+        entries.append((card.status, card_json))
+    return MatchListing(hdb.is_revealed(connection), tuple(entries))
+
+
+def build_ended_records(connection: sqlite3.Connection) -> EndedRecords:
+    return EndedRecords(hdb.is_revealed(connection), hdb.load_ended_records(connection))
+
+
+@dataclass
+class HistoryCache:
+    """Edge: one build at a time (30 pollers wait for one build instead of running 30), reused until the stamp changes."""
+
+    settings: Settings
+    policy: HistoryCachePolicy = field(default_factory=HistoryCachePolicy)
+    clock: Callable[[], float] = time.monotonic
+    entries: dict[str, CachedBuild] = field(default_factory=dict)
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def get(self, name: str, build: Callable[[sqlite3.Connection], Any], empty: Any) -> Any:
+        with self.lock, open_history(self.settings) as connection:
+            if connection is None:
+                return empty
+            stamp, now_s = history_stamp(connection), self.clock()
+            entry = self.entries.get(name)
+            if is_reusable(entry, stamp, now_s, self.policy):
+                return entry.value
+            value = build(connection)
+            self.entries[name] = CachedBuild(stamp, now_s, value)
+            return value
+
+    async def match_listing(self) -> MatchListing:
+        return await asyncio.to_thread(self.get, "matches", build_match_listing, MatchListing(False, ()))
+
+    async def ended_records(self) -> EndedRecords:
+        return await asyncio.to_thread(self.get, "ended", build_ended_records, EndedRecords(False, ()))
+
+
+def history_router(settings: Settings, cache: HistoryCache | None = None) -> APIRouter:
     router = APIRouter()
+    cache = cache or HistoryCache(settings)
 
     def denied() -> JSONResponse:
         return JSONResponse({"error": "unknown key"}, status_code=403)
@@ -260,11 +378,9 @@ def history_router(settings: Settings) -> APIRouter:
         if key_record is None:
             return denied()
         viewer = viewer_for(key_record)
-        with open_history(settings) as connection:
-            records = hdb.load_ended_records(connection) if connection else ()
-            is_revealed = hdb.is_revealed(connection) if connection else False
-        records = tuple(r for r in records if can_see_match(viewer, r.status))
-        return hdb.to_json({"revealed": is_revealed, "me": viewer.slug, "viewer": key_record.role, "season": build_season(records)})
+        ended = await cache.ended_records()
+        records = tuple(r for r in ended.records if can_see_match(viewer, r.status))
+        return hdb.to_json({"revealed": ended.is_revealed, "me": viewer.slug, "viewer": key_record.role, "season": build_season(records)})
 
     @router.get("/api/history/matches")
     async def api_matches(key: str = Depends(request_key)):
@@ -272,21 +388,8 @@ def history_router(settings: Settings) -> APIRouter:
         if key_record is None:
             return denied()
         viewer = viewer_for(key_record)
-        with open_history(settings) as connection:
-            if connection is None:
-                return {"revealed": False, "viewer": key_record.role, "me": viewer.slug, "matches": []}
-            is_revealed = hdb.is_revealed(connection)
-            cards = []
-            for summary in hdb.list_summaries(connection):
-                if not can_see_match(viewer, summary.status):
-                    continue
-                full_record = hdb.load_record(connection, summary.id)
-                cards.append(card_from_record(full_record) if full_record and full_record.results else card_from_summary(summary))
-            people = people_by_match(connection, [card.id for card in cards if card.status == "ended"])
-        matches = hdb.to_json(cards)
-        for match in matches:
-            match["people"] = people.get(match["id"], {})
-        return hdb.to_json({"revealed": is_revealed, "viewer": key_record.role, "me": viewer.slug, "matches": matches})
+        listing = await cache.match_listing()
+        return {"revealed": listing.is_revealed, "viewer": key_record.role, "me": viewer.slug, "matches": visible_cards(listing, viewer)}
 
     @router.get("/api/history/match/{match_id}")
     async def api_match(match_id: str, key: str = Depends(request_key)):
@@ -309,13 +412,11 @@ def history_router(settings: Settings) -> APIRouter:
         if key_record is None:
             return denied()
         viewer = viewer_for(key_record)
-        with open_history(settings) as connection:
-            records = hdb.load_ended_records(connection) if connection else ()
-            is_revealed = hdb.is_revealed(connection) if connection else False
-        history = team_history(slug, records, viewer, is_revealed)
+        ended = await cache.ended_records()
+        history = team_history(slug, ended.records, viewer, ended.is_revealed)
         if history is None:
             return JSONResponse({"error": "no such team"}, status_code=404)
-        return hdb.to_json({"revealed": is_revealed, "me": viewer.slug, "viewer": key_record.role, "team": history})
+        return hdb.to_json({"revealed": ended.is_revealed, "me": viewer.slug, "viewer": key_record.role, "team": history})
 
     @router.get("/api/history/briefing")
     async def api_briefing(
@@ -328,8 +429,7 @@ def history_router(settings: Settings) -> APIRouter:
         slug = choose_briefing_slug(key_record, team)
         if slug is None:
             return JSONResponse({"error": "team required"}, status_code=400)
-        with open_history(settings) as connection:
-            records = hdb.load_ended_records(connection) if connection else ()
+        records = (await cache.ended_records()).records
         round_number = round if round is not None else br.latest_round(records)
         brief = br.build_briefing(slug, records, round_number) if round_number is not None else None
         if brief is None:
