@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse
 
 from arena import team_records as tr
 from web.app_context import AppContext, error_json, page
-from web.config import KeyRecord
+from web.config import KeyRecord, pin_of, save_keys, with_new_team_key
 from web.keys import by_slug, lookup
 from web.routes_bot import PARTICIPANT_RULES, public_origin
 from web.scrimmage_feed import DEFAULT_GAMES_SHOWN, MAX_GAMES_SHOWN, game_to_json, load_scrimmage_games
@@ -50,14 +50,15 @@ def teams_json(registry: TeamRegistry, linear_format: str) -> list[dict[str, Any
     """Every playing team with the people on it, its size and whether it has room. No keys."""
     nations = registry.nations_by_slug
     people = registry.people()
+    size_max = registry.size_max()
     out = []
     for slug in registry.playing_teams():
         nation = nations[slug]
         names = [person.name for person in people if person.team == slug]
         out.append({
             "slug": slug, "nation": nation.name, "civ": nation.civ, "color": nation.color,
-            "people": names, "size": len(names), "size_max": registry.team_size_max,
-            "is_full": len(names) >= registry.team_size_max, **team_links(slug, nation.name, linear_format),
+            "people": names, "size": len(names), "size_max": size_max,
+            "is_full": len(names) >= size_max, **team_links(slug, nation.name, linear_format),
         })
     return out
 
@@ -67,7 +68,7 @@ def join_status_json(registry: TeamRegistry, linear_format: str) -> dict[str, An
     teams = teams_json(registry, linear_format)
     return {
         "team_count": len(teams),
-        "size_max": registry.team_size_max,
+        "size_max": registry.size_max(),
         "is_all_full": all(team["is_full"] for team in teams),
         "teams": teams,
     }
@@ -176,7 +177,9 @@ def teams_router(context: AppContext) -> APIRouter:
             "team_page": f"/t/{key_record.key}",
             "team_url": f"{origin}/t/{key_record.key}",
             "slack_channel": team["slack_channel"],
+            "slack_url": team["slack_url"],
             "linear_project": team["linear_project"],
+            "linear_url": team["linear_url"],
             "prompt": join_prompt(rules_text, key_record.key, origin),
         }
 
@@ -242,13 +245,16 @@ def teams_router(context: AppContext) -> APIRouter:
         teams = teams_json(registry, settings.linear_project_format)
         for team in teams:
             team["people"] = [person_to_json(person) for person in people if person.team == team["slug"]]
+            key_record = by_slug(settings, team["slug"])  # admin only: the PIN is shown here, with regenerate
+            team["key"] = key_record.key if key_record else None
+            team["pin"] = pin_of(key_record.key) if key_record else None
         return {
             "teams": teams,
             "people_elsewhere": [person_to_json(person) for person in people if person.team not in registry.playing_teams()],
             "team_count": registry.team_count(),
             "team_count_max": len(registry.nations),
             "can_change_team_count": is_before_tournament(),
-            "size_max": registry.team_size_max,
+            "size_max": registry.size_max(),
             "empty_teams": list(registry.empty_teams()),
             "empty_slot_mode": registry.empty_slot_mode(),
             "empty_slot_modes": list(EMPTY_SLOT_MODES),
@@ -280,6 +286,24 @@ def teams_router(context: AppContext) -> APIRouter:
         log.info("admin: showed the key of %s", slug)
         return {"ok": True, "action": "show-key", "team": slug, "key": key_record.key, "team_page": f"/t/{key_record.key}",
                 "text": f"{key_record.name}: {key_record.key}"}
+
+    @router.post("/api/admin/teams/{slug}/regenerate-pin")
+    async def api_admin_regenerate_pin(slug: str, key: str = Depends(request_key)):
+        """A new random PIN for one team: its key becomes ccworkshop_<slug>_<new PIN>; the old key stops working."""
+        if not is_admin(key):
+            return error_json("admin key required", 403)
+        if by_slug(settings, slug) is None or slug not in registry.slot_order:
+            return error_json(f"no team {slug!r}", 404, ok=False)
+
+        def regenerate() -> KeyRecord:
+            settings.keys = with_new_team_key(settings.keys, slug, settings.key_policy)
+            save_keys(settings.keys_path, settings.keys, settings.key_policy)
+            return by_slug(settings, slug)  # type: ignore[return-value]
+
+        key_record = await asyncio.to_thread(regenerate)
+        director.log_action("regenerate-pin", True, f"new PIN for {key_record.name}; the old key no longer works")
+        return {"ok": True, "action": "regenerate-pin", "team": slug, "key": key_record.key, "pin": pin_of(key_record.key),
+                "team_page": f"/t/{key_record.key}", "text": f"{key_record.name}: new key {key_record.key} (tell the team)"}
 
     @router.post("/api/admin/people/{person_id}/{action}")
     async def api_admin_person_action(person_id: int, action: str, request: Request, key: str = Depends(request_key)):
@@ -315,6 +339,20 @@ def teams_router(context: AppContext) -> APIRouter:
         text = f"{count} teams play: {', '.join(registry.playing_teams())}"
         director.log_action("team-count", True, text)
         return {"ok": True, "team_count": count, "teams": list(registry.playing_teams()), "text": text}
+
+    @router.post("/api/admin/team-size")
+    async def api_admin_team_size(request: Request, key: str = Depends(request_key)):
+        """Raise the people-per-team cap when every open team is full (allowed any time)."""
+        if not is_admin(key):
+            return error_json("admin key required", 403)
+        body = await admin_body(request)
+        try:
+            size_max = await asyncio.to_thread(registry.set_team_size_max, body.get("size"))
+        except RegistryError as refusal:
+            return error_json(str(refusal), refusal.http_status, ok=False)
+        text = f"teams take up to {size_max} people"
+        director.log_action("team-size", True, text)
+        return {"ok": True, "size_max": size_max, "text": text}
 
     @router.post("/api/admin/empty-slot-mode")
     async def api_admin_empty_slot_mode(request: Request, key: str = Depends(request_key)):

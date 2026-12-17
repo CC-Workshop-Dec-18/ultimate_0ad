@@ -1,4 +1,4 @@
-"""HTML pages. The key in the path is the password (see web/README.md)."""
+"""HTML pages. A key in the path opens its page: keep team keys to the team (see web/README.md)."""
 
 from __future__ import annotations
 

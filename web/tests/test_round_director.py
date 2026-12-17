@@ -65,9 +65,12 @@ class FakeRunner:
 
 
 def make_zip(body: bytes = GOOD, name: str = "general.py") -> bytes:
+    """Deterministic: a fixed member timestamp, so the same body always has the same hash.
+    (writestr(name, ...) stamps the current time, so a re-upload crossing a 2 s boundary got a
+    new hash, a new passing fingerprint, and re-armed the countdown: a flaky test.)"""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr(name, body)
+        zf.writestr(zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0)), body)
     return buf.getvalue()
 
 
@@ -232,8 +235,10 @@ def test_admin_key_only(env):
     admin, sp, ga, spec = keys(app)
     n = len(runner.calls)
     for key in (sp, spec, "nope", ""):
+        app.state.limiter.reset()  # 6 tries with a wrong key would hit the wrong-key limit (test_security.py)
         for path in ("/api/admin/action/pause", "/api/admin/round/start", "/api/admin/round/cancel", "/api/admin/round/open", "/api/admin/round/config"):
             assert c.post(path, params={"key": key}).status_code == 403
+        app.state.limiter.reset()
         assert c.get("/api/admin/round", params={"key": key}).status_code == 403
     assert len(runner.calls) == n
 

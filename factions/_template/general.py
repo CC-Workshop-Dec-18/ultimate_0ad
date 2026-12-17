@@ -43,8 +43,9 @@ UNIT_WORDS = (
 
 @dataclass(frozen=True)
 class StarterPolicy:
-    fight_at_military: int = 28  # start the attack once the army is this big...
-    fight_after_game_s: float = 600.0  # ...or once this much game time has passed
+    # Tournament matches are 5 wall minutes, about 30 game minutes: attack early enough to win one.
+    fight_at_military: int = 16  # start the attack once the army is this big...
+    fight_after_game_s: float = 360.0  # ...or after 6 game minutes, whatever the army size
     train_batch: int = 3  # units per train order
     train_every_game_s: float = 10.0  # queue a new batch at most this often
     gather_batch: int = 6  # most workers sent in one gather order
@@ -54,7 +55,7 @@ class StarterPolicy:
     house_every_game_s: float = 25.0  # at most one new house this often
     population_ceiling: int = 300  # the engine's hard cap: no houses past this
     builders: int = 3  # workers per building
-    barracks_after_game_s: float = 90.0  # build one barracks after this
+    barracks_after_game_s: float = 60.0  # build one barracks after this
     barracks_every_game_s: float = 60.0  # retry this often if it did not appear
     berry_radius_m: float = 180.0  # berries further than this from home: farm instead
     workers_per_field: int = 6  # one field for every this many workers (half of them farm)
@@ -65,7 +66,7 @@ class StarterPolicy:
     scout_radius_m: float = 250.0  # how far from home to look for the enemy at first...
     scout_step_m: float = 120.0  # ...and how much further each full circle
     scout_max_m: float = 700.0
-    scout_give_up_game_s: float = 150.0  # try the next scouting point after this long
+    scout_give_up_game_s: float = 90.0  # try the next scouting point after this long
     arrival_radius_m: float = 40.0  # close enough to say "we are there"
     retarget_m: float = 25.0  # re-order the whole army only when the target moves this far
     max_remembered: int = 40  # enemy buildings kept in memory

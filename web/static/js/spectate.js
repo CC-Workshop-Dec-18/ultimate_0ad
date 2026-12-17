@@ -1,0 +1,74 @@
+/* /spectate, the public projector: stage and countdown, a scoreboard of public numbers (tournament points,
+ * wins, the match clock), and after each match the revealed round (map, fights, timeline) beside it.
+ * During a match it shows nothing a team could not already see: no positions, armies or rival numbers.
+ * Reads GET /api/public/tournament (every 5 s) and GET /api/public/live (every 2 s); no key. */
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const clock = (s) => { s = Math.max(0, Math.round(Number(s) || 0)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+  const STAGE = { idle: "Waiting for round 1", match: "Match", review: "Review", finished: "Tournament finished" };
+  let board = null, boardAt = 0, live = null, shownRound = 0;
+
+  function stageText(t) {
+    if (t.stage === "match") return `Round ${t.round} of ${t.rounds_total || t.rounds_planned || "?"}: match`;
+    if (t.stage === "review") return `Round ${t.round}: review`;
+    return STAGE[t.stage] || t.stage || "…";
+  }
+
+  function paintHeader() {
+    if (!board) return;
+    const t = board.tournament || {};
+    $("sp-stage").textContent = stageText(t);
+    const left = t.review_left_s == null ? null : t.review_left_s - (Date.now() - boardAt) / 1000;
+    $("sp-count").textContent = t.is_paused ? "paused"
+      : t.stage === "review" && left != null ? `next match in ${clock(left)}`
+      : t.stage === "match" && live && live.is_live ? `game time ${clock(live.game_time_s)}` : "";
+  }
+
+  function paintBoard() {
+    if (!board) return;
+    const rows = board.standings || [];
+    const playing = (live && live.teams) || [];
+    const color = Object.fromEntries(playing.map((team) => [team.name, team.color]));
+    $("sp-table").innerHTML = rows.length
+      ? "<tr><th>#</th><th>Team</th><th class='num'>Points</th><th class='num'>Wins</th><th class='num'>Matches</th></tr>" +
+        rows.map((row) => `<tr><td>${row.rank}</td><td><span class="sw" style="background:${esc(color[row.name] || "#888")}"></span>${esc(row.name)}</td>` +
+          `<td class="num"><b>${row.points}</b></td><td class="num">${row.wins}</td><td class="num">${row.matches}</td></tr>`).join("")
+      : "<tr><td class='k'>No match has finished yet.</td></tr>";
+    const t = board.tournament || {};
+    $("sp-note").textContent = t.stage === "match"
+      ? "Fog is on while the match plays: the map, fights and every team's stats open here when it ends."
+      : "Points per match: 8 for first of 8 down to 1 for last. Ties: more wins, then score, then kills.";
+  }
+
+  function paintRound() {
+    const through = (board && board.revealed_through) || 0;
+    const stage = board && board.tournament ? board.tournament.stage : "idle";
+    const show = through > 0 && stage !== "match";
+    $("sp-round").hidden = !show;
+    if (show && shownRound !== through) {
+      $("sp-frame").src = "/rounds/" + through;
+      shownRound = through;
+    }
+    if (!show) shownRound = 0;
+  }
+
+  async function getJson(path) {
+    const r = await fetch(path, { cache: "no-store" });
+    return r.ok ? r.json() : null;
+  }
+
+  async function refreshBoard() {
+    try { const d = await getJson("/api/public/tournament"); if (d) { board = d; boardAt = Date.now(); paintBoard(); paintRound(); paintHeader(); } } catch (_) { /* next poll */ }
+  }
+
+  async function refreshLive() {
+    try { const d = await getJson("/api/public/live"); if (d) { live = d; paintHeader(); } } catch (_) { /* next poll */ }
+  }
+
+  refreshBoard();
+  refreshLive();
+  setInterval(refreshBoard, 5000);
+  setInterval(refreshLive, 2000);
+  setInterval(paintHeader, 500);
+})();

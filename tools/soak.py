@@ -31,6 +31,7 @@ import json
 import math
 import os
 import random
+import re
 import shutil
 import socket
 import sqlite3
@@ -616,13 +617,13 @@ def write_env(home: Path, policy: SoakPolicy, args: argparse.Namespace) -> dict[
         "ARENA_RL_PORT_BASE": str(policy.engine_port_base),
         "ARENA_ARCHIVE_DIR": str(data / "archive"),
         "ARENA_BACKUP_DIR": str(data / "backups"),
+        "ARENA_ENGINE_HEADLESS": "1",  # never a window on the desktop (ops/bin/run-game.sh drops DISPLAY / WAYLAND_DISPLAY)
         "PYROGENESIS": args.pyrogenesis,
         "ARENA_GAME_ARGS": "-mod=user -autostart-nonvisual -autostart=scenarios/arcadia",
         "ARENA_MATCH_MIN": f"{args.match_min:g}",
         "ARENA_REVIEW_MIN": f"{args.review_min:g}",
         "ARENA_ROUNDS": str(args.rounds),
         "ARENA_PRACTICE": "0",
-        "ARENA_HEADLESS": "1",  # never a window on the desktop (ops/bin/run-game.sh drops DISPLAY / WAYLAND_DISPLAY)
     }
     text = (ROOT / "ops" / "env.example").read_text()
     text = text.replace('ARENA_WEB_CMD="python ', f'ARENA_WEB_CMD="{sys.executable} ')
@@ -788,7 +789,7 @@ def main(argv: list[str] | None = None) -> int:
         rome = next((team for team in (as_json(raw) or {}).get("teams") or [] if team.get("slug") == "rome"), {})
         joined = sum(len(names) for names in people.values())
         check(f"{policy.people} people join through /join (pick, anywhere, full team refused)",
-              joined == policy.people and sorted(team_keys) == sorted(NATIONS) and all(k == f"ccworkshop_{s}" for s, k in team_keys.items())
+              joined == policy.people and sorted(team_keys) == sorted(NATIONS) and all(re.fullmatch(rf"ccworkshop_{s}_\d{{4}}", k) for s, k in team_keys.items())
               and bool(rome.get("is_full")) and any(note.endswith(": full") for note in join_notes)
               and max(map(len, people.values()), default=0) <= size_max,
               f"joined={joined} teams={ {s: len(n) for s, n in sorted(people.items())} } notes={join_notes[:4]}")

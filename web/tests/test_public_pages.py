@@ -1,0 +1,136 @@
+"""The workshop walkthrough fixes: public standings and spectate pages, the team page's waiting state and
+upload box, one scoring rule, one upload command, real Slack and Linear names, no fake data, no key re-ask."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from web.app import should_start_fake
+from web.keys import by_slug
+
+ROOT = Path(__file__).resolve().parents[2]
+STATIC = ROOT / "web" / "static" / "js"
+TEMPLATES = ROOT / "web" / "templates"
+UPLOAD_COMMAND = 'curl -H "X-Team-Key: $TEAM_KEY" -F bot=@general.py https://arena.gameplan-science.com/api/submit'
+
+
+def text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+# ---- 11. public pages ---------------------------------------------------------------------
+
+
+def test_standings_and_spectate_are_public_and_linked_from_home(client):
+    assert 'id="tourney"' in client.get("/standings").text
+    projector = client.get("/spectate")
+    assert projector.status_code == 200 and "<title>Arena: live</title>" in projector.text and "spectate.js" in projector.text
+    home = client.get("/").text
+    assert 'href="/standings"' in home and 'href="/spectate"' in home
+    assert "own secret" not in home and "No key needed" in home  # one story: these pages are open
+
+
+def test_the_projector_live_feed_is_fog_safe(client):
+    from web.routes_rounds import public_live
+
+    full = {"t": 812.4, "map": {"name": "Mainland"}, "teams": [
+        {"team": "rome", "name": "Rome", "color": "#c00", "units": [{"id": 1, "x": 5, "z": 5}], "res": {"food": 900}, "pop": 40}]}
+    live = public_live(full, {"stage": "match", "round": 2})
+    assert live == {"is_live": True, "round": 2, "game_time_s": 812.4, "map": "Mainland",
+                    "teams": [{"slug": "rome", "name": "Rome", "color": "#c00"}]}
+    assert public_live(full, {"stage": "review", "round": 2})["teams"] == []
+    assert client.get("/api/public/live").json()["is_live"] is False
+    script = text(STATIC / "spectate.js")
+    assert "/api/public/live" in script and '"/rounds/" + through' in script and "units" not in script
+
+
+def test_the_public_tournament_answers_without_a_key_and_says_how_many_rounds_are_planned(client, settings):
+    body = client.get("/api/public/tournament").json()
+    assert body["tournament"]["stage"] == "idle" and body["standings"] == []
+    assert body["tournament"]["rounds_planned"] == int(settings.tournament_rounds)
+
+
+def test_the_tournament_tab_is_the_same_standings_page(client, settings):
+    key = by_slug(settings, "rome").key
+    assert 'id="tourney"' in client.get(f"/t/{key}/tournament").text
+    assert client.get("/t/ccworkshop_rome_0000/tournament").status_code == 403
+
+
+def test_the_standings_script_reads_the_public_api_when_the_page_has_no_key():
+    script = text(STATIC / "tourney.js")
+    assert "/api/public/tournament" in script and "isPublic" in script
+
+
+# ---- 5. one scoring rule ----------------------------------------------------------------------
+
+
+def test_one_scoring_rule_placement_points_then_tiebreaks():
+    script = text(STATIC / "tourney.js")
+    assert "8 for first of 8 down to 1 for last" in script and "more wins" in script
+    old = text(STATIC / "tournament.js")
+    for gone in ("average win rate against every rival", "games per pair", "does not count toward the standings", "demo match"):
+        assert gone not in old, gone
+
+
+# ---- 6. the Rounds tab never asks for the key again -------------------------------------------
+
+
+def test_the_rounds_page_takes_the_key_from_the_url_or_the_tab_and_never_asks():
+    script = text(STATIC / "round.js")
+    assert "Paste your team key" not in script and 'sessionStorage.getItem("arena_key")' in script
+    assert "/api/public/rounds/" in script
+    assert 'sessionStorage.setItem("arena_key"' in text(STATIC / "common.js")
+
+
+# ---- 4 and 9. the team page ----------------------------------------------------------------
+
+
+def test_the_team_page_has_the_upload_box_at_the_top_and_hides_the_match_while_waiting():
+    page = text(TEMPLATES / "team.html")
+    assert 'id="upload-jump"' in page and ">Upload bot</a>" in page
+    aside = page[page.index("<aside>"):]
+    first_cards = re.findall(r'<div class="card[^"]*" id="(\w+)"', aside)[:2]
+    assert first_cards == ["waiting", "upload"]
+    assert 'id="live" class="live live-only"' in page
+    css = text(ROOT / "web" / "static" / "css" / "teams.css")
+    assert "body.waiting .live-only, body.waiting .killfeed, body.waiting .mapwrap { display: none" in css
+    assert "Waiting for round 1" in page and "teamwait.js" in page
+    script = text(STATIC / "teamwait.js")
+    assert "/api/bot" in script and "hash" in script and 'stage === "match"' in script
+
+
+def test_no_fake_publisher_in_workshop_key_mode():
+    assert not should_start_fake("always", False, "workshop")
+    assert not should_start_fake("auto", False, "workshop")
+    assert should_start_fake("auto", False, "random")
+
+
+# ---- 8. one upload command ----------------------------------------------------------------------
+
+
+def test_one_upload_command_everywhere():
+    for path in ("AGENTS.md", "factions/README.md", "ONBOARDING.md", "web/api_docs.py"):
+        body = text(ROOT / path)
+        assert UPLOAD_COMMAND in body.replace('\\"', '"'), path
+        assert "--data-binary @general.py" not in body, path
+    rules = text(ROOT / "web" / "participant" / "AGENTS.md")
+    assert UPLOAD_COMMAND.replace("https://arena.gameplan-science.com", "{{ARENA_URL}}") in rules
+    assert "--data-binary @general.py" not in rules
+
+
+# ---- 2. real Slack and Linear names, as links --------------------------------------------------
+
+
+def test_the_join_page_shows_slack_and_linear_as_links():  # the reply itself: test_routes_teams.py
+    page = text(TEMPLATES / "join.html")
+    assert '<a id="reveal-slack"' in page and '<a id="reveal-linear"' in page
+
+
+# ---- home page wording ---------------------------------------------------------------------------
+
+
+def test_home_says_the_team_key_is_the_password():
+    home = text(TEMPLATES / "home.html")
+    assert "team key is your password" in home and "Keep it to your team" in home
+    assert "That URL <b>is the password</b>" not in home

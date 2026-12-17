@@ -18,6 +18,8 @@ import zipfile
 from dataclasses import dataclass
 from typing import Any, Iterable, Literal, Mapping
 
+from arena.restrict import is_blocked_module
+
 Status = Literal["accepted", "rejected"]
 
 # The runner loads general.py (PR #3/#4); the workshop template calls it strategy.py.
@@ -243,13 +245,37 @@ def validate_bot_zip(raw: bytes, policy: SubmitPolicy = DEFAULT_POLICY) -> Verdi
 
 
 def source_problems(files: tuple[BotFile, ...], entry: str | None, policy: SubmitPolicy) -> tuple[str, ...]:
-    """A missing entry file and every .py that does not parse; if those pass, a missing act()."""
+    """A missing entry file and every .py that does not parse; if those pass, blocked imports
+    and a missing act()."""
     missing_entry = () if entry is not None else (f"entry file missing: need {' or '.join(policy.entries)} at the top of the zip",)
     syntax_errors = tuple(error for f in files if f.path.endswith(".py") for error in [syntax_error(f.path, f.data)] if error)
     if missing_entry or syntax_errors or entry is None:
         return missing_entry + syntax_errors
+    import_errors = tuple(error for f in files if f.path.endswith(".py") for error in blocked_import_errors(f.path, f.data))
     act_error = missing_act(entry, next(f.data for f in files if f.path == entry))
-    return (act_error,) if act_error else ()
+    return import_errors + ((act_error,) if act_error else ())
+
+
+def imported_modules(tree: ast.AST) -> tuple[tuple[int, str], ...]:
+    """(line, module) for every absolute import, including ``from a import b`` as ``a.b``."""
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found.extend((node.lineno, alias.name) for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            found.append((node.lineno, node.module))
+            found.extend((node.lineno, f"{node.module}.{alias.name}") for alias in node.names)
+    return tuple(found)
+
+
+def blocked_import_errors(path: str, data: bytes) -> tuple[str, ...]:
+    """Imports the sandbox would refuse at match start (socket, subprocess, ...), said now."""
+    tree = ast.parse(data.decode("utf-8-sig"), filename=path)
+    errors: list[str] = []
+    for line, module in imported_modules(tree):
+        if is_blocked_module(module) and not any(f"{path}:{line}:" in error for error in errors):
+            errors.append(f"{path}:{line}: import of {module!r} is not allowed (no network or subprocess; stdlib, arena and numpy only)")
+    return tuple(errors)
 
 
 def missing_act(path: str, data: bytes) -> str | None:

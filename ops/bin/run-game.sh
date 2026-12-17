@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Start one pyrogenesis process for match instance %i (A, B, …).
 # Command from SPEC section 3: pyrogenesis -rl-interface=127.0.0.1:PORT -mod=public
-# Single dash. Never as root. Windowed (real display on the desktop).
+# Single dash. Never as root. Headless unless ARENA_ENGINE_HEADLESS=0 (see below).
 set -euo pipefail
 OPS_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib.sh"
 # Resolve via readlink so ~/.config/arena/bin symlinks work.
@@ -30,29 +30,31 @@ _data="${XDG_DATA_HOME:-${HOME}/.local/share}/0ad"
 mkdir -p "${_data}/replays/0.28.0" "${_data}/saves" "${_data}/logs" \
   "${XDG_STATE_HOME:-${HOME}/.local/state}/0ad/log" "${XDG_CACHE_HOME:-${HOME}/.cache}/0ad" "${XDG_CONFIG_HOME:-${HOME}/.config}/0ad/config"
 
-# The practice (scrimmage) engine: headless, lower CPU priority, so it never slows the main game.
+# Headless by default (ARENA_ENGINE_HEADLESS=1): no DISPLAY / WAYLAND_DISPLAY, SDL dummy video, and
+# -autostart-nonvisual. The projector shows the web spectator page. Only ARENA_ENGINE_HEADLESS=0 opens a
+# window. The practice (scrimmage) engine is always headless, at lower CPU priority.
+HEADLESS_DEFAULT_ARGS="-mod=user -autostart-nonvisual -autostart=scenarios/arcadia"
+cd "$ARENA_ROOT"
 if [[ "${ARENA_SCRIMMAGE:-0}" == "1" && "$MATCH" == "${ARENA_SCRIMMAGE_MATCH:-B}" ]]; then
-  arena_drop_display
-  cd "$ARENA_ROOT"
+  arena_headless_env
   # shellcheck disable=SC2086
-  exec nice -n "${ARENA_SCRIMMAGE_NICE:-10}" "$PYROGENESIS" -rl-interface=127.0.0.1:"$PORT" -mod=public ${ARENA_SCRIMMAGE_GAME_ARGS:--mod=user -autostart-nonvisual -autostart=scenarios/arcadia}
+  exec nice -n "${ARENA_SCRIMMAGE_NICE:-10}" "$PYROGENESIS" -rl-interface=127.0.0.1:"$PORT" -mod=public ${ARENA_SCRIMMAGE_GAME_ARGS:-$HEADLESS_DEFAULT_ARGS}
 fi
 
-# A headless engine (ARENA_HEADLESS=1, or -autostart-nonvisual in ARENA_GAME_ARGS: tests, soaks, rehearsals)
-# must never reach the desktop: with DISPLAY/WAYLAND_DISPLAY set, pyrogenesis still opens a window there.
-if arena_is_headless_engine; then
-  arena_drop_display
-  cd "$ARENA_ROOT"
+if arena_engine_is_headless; then
+  arena_headless_env
+  args="${ARENA_HEADLESS_GAME_ARGS:-$HEADLESS_DEFAULT_ARGS}"
+  [[ " $args " == *" -autostart-nonvisual "* ]] || args="$args -autostart-nonvisual"
+  echo "arena-game@${MATCH}: headless (no display, SDL_VIDEODRIVER=${SDL_VIDEODRIVER}); ARENA_ENGINE_HEADLESS=0 for a window" >&2
   # shellcheck disable=SC2086
-  exec "$PYROGENESIS" -rl-interface=127.0.0.1:"$PORT" -mod=public ${ARENA_GAME_ARGS}
+  exec "$PYROGENESIS" -rl-interface=127.0.0.1:"$PORT" -mod=public $args
 fi
 
 if ! arena_have_display; then
   echo "arena-game@${MATCH}: no display at DISPLAY=${DISPLAY:-unset}." >&2
-  echo "0 A.D. must run windowed on the GPU desktop (SPEC section 1). Log in graphically." >&2
+  echo "ARENA_ENGINE_HEADLESS=0 asks for a window, which needs the GPU desktop session." >&2
   exit 1
 fi
 
-cd "$ARENA_ROOT"
 # shellcheck disable=SC2086
 exec "$PYROGENESIS" -rl-interface=127.0.0.1:"$PORT" -mod=public ${ARENA_GAME_ARGS}

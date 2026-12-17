@@ -50,7 +50,7 @@ def clean_log_line(message: Any, max_chars: int = LOG_MAX_LEN) -> str:
 class Entity:
     """One unit or building: yours, a visible enemy's, or a map resource.
 
-    ``cls`` holds the engine classes (``"Infantry"``, ``"Ranged"`` ...); ``classes`` is
+    ``cls`` holds lowercase classes (``"infantry"``, ``"ranged"``, ``"worker"`` ...); ``classes`` is
     the same tuple under a clearer name. ``hp`` is 0..1 of full health.
     """
 
@@ -74,7 +74,7 @@ class Entity:
 
     @property
     def classes(self) -> tuple[str, ...]:
-        """Alias of ``cls``: the engine classes this entity has."""
+        """Alias of ``cls``: the classes this entity has."""
         return self.cls
 
     def has_class(self, cls: str) -> bool:

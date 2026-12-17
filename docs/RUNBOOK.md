@@ -6,7 +6,7 @@ Everything runs on the desktop. Teams only need a browser and Claude Code.
 **History is kept forever.** Every ended match is archived permanently (`./ops/archive.sh`, see `db/RETENTION.md`).
 Never run `--apply-retention`: `db/vacuum.sh` refuses it unless `ARENA_ALLOW_RETENTION=yes`, and the workshop DB must never get it.
 
-Keys: team keys are fixed, **`ccworkshop_<slug>`** (team page `…/t/ccworkshop_<slug>`). Admin and spectator keys are random (in `web/.local-keys.json`). **Only the admin key gets rotated.**
+Keys: team keys are **`ccworkshop_<slug>_<PIN>`** (a random 4-digit PIN per team, in the keys file; the admin page shows it and can regenerate it, which stops the old key at once; more than 10 wrong keys in a minute from one address blocks it for 5 minutes) (team page `…/t/ccworkshop_<slug>_<PIN>`). Admin and spectator keys are random (in `web/.local-keys.json`). **Only the admin key gets rotated.**
 
 ---
 
@@ -31,7 +31,7 @@ Keys: team keys are fixed, **`ccworkshop_<slug>`** (team page `…/t/ccworkshop_
   ```
   Then write the gate file: `echo ARENA_CLOUDFLARE_APPROVED=yes > ~/.config/arena/cloudflare-approved`.
   Always pass `--config`: the default `~/.cloudflared/config.yml` belongs to a different tunnel.
-- [ ] **Keys**: start web once so `web/.local-keys.json` exists. Check that every team key is `ccworkshop_<slug>`.
+- [ ] **Keys**: start web once so `web/.local-keys.json` exists. Check that every team key is `ccworkshop_<slug>_<PIN>` (a keys file from before PINs is upgraded on start: the bare `ccworkshop_<slug>` stops working).
 - [ ] **Cards**: `python3 tools/qr_cards.py`, then open `~/.cache/arena-ops/cards.html` and print at 100% on Letter (4 per sheet). Team cards are for the tables. Keep the red **DO NOT SHARE** admin and spectator cards in your pocket. Never commit the HTML.
 - [ ] **Linear invite**: invite the participants or the team leads to the workshop project.
 - [ ] **Email**: send participants the time, room, "bring a laptop with Claude Code signed in", and the public URL. No keys in the email; keys come on the cards.
@@ -60,7 +60,7 @@ cloudflared tunnel --config ~/.config/arena/cloudflared.yml run arena-workshop
 
 Check it: `cloudflared tunnel --config ~/.config/arena/cloudflared.yml info arena-workshop`, then `curl -sI https://arena.gameplan-science.com/api/health`.
 
-**Projector.**
+**Projector.** Engines run **headless** by default (`ARENA_ENGINE_HEADLESS=1`: no `DISPLAY`/`WAYLAND_DISPLAY`, `SDL_VIDEODRIVER=dummy`, `-autostart-nonvisual`), so put the web spectator page on the projector. Only `ARENA_ENGINE_HEADLESS=0` opens a 0 A.D. window (with `ARENA_GAME_ARGS`). Rehearsal, soak and test engines are always headless.
 - The 0 A.D. window (`arena-game@A`, 1920×1080, `-mod=user` camera script) goes on the projector display.
 - If you'd rather show the web map, open `https://arena.gameplan-science.com/spectator/<spectator key>` (scan the spectator card) and go fullscreen with F11.
 - Camera follow and the engine watchdog are in `ops/camera/README.md`. `cam_writer.py` needs `ARENA_SPECTATOR_KEY=<spectator key>` in its environment; the key is no longer in the code.
@@ -72,7 +72,9 @@ Check it: `cloudflared tunnel --config ~/.config/arena/cloudflared.yml info aren
 - **Uploads** are accepted any time and play in the **next** match: the newest accepted upload of each team when a match starts is pinned (`league/rounds/<N>/pins.json`).
 - **Stats** per team, per match and per tournament: `team_match_results` (points, kills/losses of units and buildings, gathered/spent per resource, trained, built, peak population, elimination time, score, bot sha) and the view `tournament_standings`; `GET /api/tournament/standings`; spectator, admin and team pages. Kept forever.
 - **Practice lane** (`ARENA_PRACTICE=1`, off by default): the old fast headless lane on a second engine. Not part of the workshop flow; the code is kept.
-- **Teams are pre-named: the nations.** `ARENA_TEAM_COUNT` (default 8) plays the first N of rome athens sparta gaul carthage persia maurya britain. Each **person** joins on `/join` (one QR card at the door): their name, then a team with room (`ARENA_TEAM_SIZE_MAX`, default 5; full teams are greyed out) or *put me anywhere* (the team with the fewest people). They see the team key `ccworkshop_<slug>`, team page, Slack channel `#<slug>` and Linear project (`ARENA_LINEAR_PROJECT`, default `Arena {name}`). Everyone on a team shares the key. A team nobody is on is played by the house starter bot (or sits out: the empty-slot setting). The admin page lists teams and their people: move or remove a person, show a team's key, and change the team count before the tournament starts.
+- **Public pages, no key:** `/standings` (standings, stage, countdown, revealed rounds) and `/spectate`, the projector ("Arena: live": stage, a big countdown, the points table, the game clock during a match, and the last revealed round's map and timeline beside it once the match ends). Both are linked from the home page (`GET /api/public/tournament`, `/api/public/live`, `/api/public/rounds/<n>`; no people's names, no bot sources, nothing of a match still playing beyond its clock).
+- **Kills and losses** in the standings and round views come from the recorded snapshots (`live/snapshot_deaths.py`) whenever the engine's counters say 0, which they did all match in the Dec 17 rehearsals. During a match the team page shows the fogged live view; before round 1 and between matches it shows "Waiting for round N" and the team's queued upload. In workshop key mode the fake demo publisher never starts.
+- **Teams are pre-named: the nations.** `ARENA_TEAM_COUNT` (default 8) plays the first N of rome athens sparta gaul carthage persia maurya britain. Each **person** joins on `/join` (one QR card at the door): their name, then a team with room (`ARENA_TEAM_SIZE_MAX`, default 5; full teams are greyed out) or *put me anywhere* (the team with the fewest people). They see the team key `ccworkshop_<slug>_<PIN>`, team page, Slack channel `#team-<slug>` and Linear project `<Nation>` (Rome, Athens, ...), both as links (`ARENA_SLACK_URL`; the per-team Linear project URLs are one table in `web/config.py`, overridable with `ARENA_LINEAR_PROJECT_URLS`). Everyone on a team shares the key. A team nobody is on is played by the house starter bot (or sits out: the empty-slot setting). The admin page lists teams and their people: move or remove a person, see each team's PIN and key and regenerate a PIN, and change the team count before the tournament starts.
 
 **Tournament flow** (admin page: scan the admin card, or open `http://127.0.0.1:8000/admin/<admin key>` on the desktop):
 1. Teams join and upload. The team panel shows *no upload → building → test passed/failed*.
@@ -93,6 +95,7 @@ Runner loopback: `POST :8200/tournament {"id"}` (the web sends it; every match i
 | `POST /api/admin/people/{id}/move` | `{"team"}` | `{ok, person, text}` (the admin may go past the size limit) |
 | `POST /api/admin/people/{id}/remove` | — | `{ok, person, text}`; the row is kept (`removed_at`) |
 | `POST /api/admin/team-count` | `{"count"}` | `{ok, team_count, teams}`; 409 once the tournament started, or while people are on a team it would drop |
+| `POST /api/admin/team-size` | `{"size"}` | `{ok, size_max, text}`; any time (raise it when every open team is full); 409 below a team's headcount |
 | `POST /api/admin/empty-slot-mode` | `{"mode": "starter" \| "sit_out"}` | stored in `<dir of ARENA_DB>/workshop_settings.json` (with `team_count`) |
 | `POST /api/admin/scrimmage/pause` · `/resume` | — | practice lane only (`ARENA_PRACTICE=1`) |
 
@@ -126,7 +129,7 @@ Then copy **`~/.local/share/arena/archive/`** (the permanent record: per-match `
 | Symptom | Check | Fix |
 |---|---|---|
 | **Wi-Fi**: participants can't load the URL | Phone on cellular: does `https://arena.gameplan-science.com` load? | If it loads on cellular, the room network is the problem: tables use phone hotspots. If the desktop has no internet, tether the desktop to a phone (USB). The tunnel reconnects by itself (`ops/NETWORK.md`). |
-| **Tunnel**: browser shows Cloudflare **530/1033** | `./ops/status.sh` → connector `DOWN` | `systemctl --user restart arena-tunnel`, or run it by hand with `--config` (above). If it's still down, use `cloudflared tunnel --url http://127.0.0.1:8000` (a temporary `trycloudflare.com` URL). Write it on the board; teams add `/t/ccworkshop_<slug>`. |
+| **Tunnel**: browser shows Cloudflare **530/1033** | `./ops/status.sh` → connector `DOWN` | `systemctl --user restart arena-tunnel`, or run it by hand with `--config` (above). If it's still down, use `cloudflared tunnel --url http://127.0.0.1:8000` (a temporary `trycloudflare.com` URL). Write it on the board; teams add `/t/ccworkshop_<slug>_<PIN>`. |
 | Cloudflare **502** | Connector `UP`, but local web is not `200` in status | Web is down: `systemctl --user restart arena-web`, then `journalctl --user -u arena-web -n 50` |
 | **Engine crash** (0 A.D. window gone, runner logs connection refused on :6000) | `systemctl --user status arena-game@A` | `arena-game@A` restarts itself (`Restart=on-failure`). Then restart the match from admin, or `systemctl --user restart arena-runner@A`. Engine at `~/.local/opt/0ad-r28/…`; reinstall with `./ops/install-0ad.sh --force` |
 | **Bot stuck** (a team never moves, red errors on its feed) | Team page feed / `GET /api/rejects?key=<team key>` | Swap it to the starter or bench it (table above). The team fixes it and re-uploads for the next round |

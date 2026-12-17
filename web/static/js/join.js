@@ -69,7 +69,9 @@
     el("reveal-key").textContent = reply.key;
     el("reveal-page").href = reply.team_page;
     el("reveal-slack").textContent = reply.slack_channel;
+    el("reveal-slack").href = reply.slack_url;
     el("reveal-linear").textContent = reply.linear_project;
+    el("reveal-linear").href = reply.linear_url;
     el("reveal-prompt").textContent = reply.prompt;
     window.scrollTo(0, 0);
   }

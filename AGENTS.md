@@ -1,6 +1,6 @@
 # Agent rules: legal Arena bots
 
-Teams ship **`general.py`** by keyed zip upload (`POST /api/submit`, see [factions/README.md](factions/README.md)); a merged PR into **`factions/<slug>/`** is the optional/retro path. Runner calls `act(view)` in **bubblewrap**: **150 ms**/tick, **no network**, stdlib + `arena` (+ `numpy`). Keys and contracts: [docs/SPEC.md](docs/SPEC.md) §4, [docs/python-style.md](docs/python-style.md). CI: pass **`check`** ([`.github/workflows/check.yml`](.github/workflows/check.yml); locally `bash ops/repos/run-check.sh`) — don’t touch `ops/repos/` in bot PRs.
+Teams ship **`general.py`** (or a zip) by keyed upload (`POST /api/submit` with `X-Team-Key`, see [factions/README.md](factions/README.md)); a merged PR into **`factions/<slug>/`** is the optional/retro path. Runner calls `act(view)` in **bubblewrap**: **150 ms**/tick, **no network**, stdlib + `arena` (+ `numpy`). Keys and contracts: [docs/SPEC.md](docs/SPEC.md) §4, [docs/python-style.md](docs/python-style.md). CI: pass **`check`** ([`.github/workflows/check.yml`](.github/workflows/check.yml); locally `bash ops/repos/run-check.sh`) — don’t touch `ops/repos/` in bot PRs.
 
 ---
 
@@ -15,8 +15,9 @@ Teams ship **`general.py`** by keyed zip upload (`POST /api/submit`, see [factio
 - **Rounds** (default **6**). Each round: one **match** of all 8 teams on the projector, about **5 wall-minutes** at the fastest speed the engine holds (≈35–40 game-minutes: a real war), then a **review** of **5 minutes**. The next match starts by itself when the review ends.
 - **A match ends** at a `conquest_units` win or at the 5-minute cap. At the cap a **score tiebreak** decides (still standing, then score/population, then kills); it is recorded as a cap. Fog applies to your bot and your team view during the match.
 - **Everything is revealed after each match:** every team's bot **source** for that round (`GET /api/rounds/<n>/bots`, page `/rounds/<n>`), the full map view with the timeline and fights, every team's stats, the replay zip and every team's rejects. Read your rivals' code during review, then improve yours.
+- **Upload** with one command: `curl -H "X-Team-Key: $TEAM_KEY" -F bot=@general.py https://arena.gameplan-science.com/api/submit` (or the **Upload bot** box at the top of your team page).
 - **Uploads go in the next match.** Upload any time; the answer says **`queued for round N`** (`queued_for_round` in the JSON). Your newest accepted upload when a match starts is the bot that plays it.
-- **Teams are the nations** (Rome, Athens, Sparta, …). Each person joins one on **`/join`** (pick a team with room, or *put me anywhere*) and gets the team's key `ccworkshop_<slug>`, team page, Slack channel `#<slug>` and Linear project. Everyone on a team shares the key and works on one bot together.
+- **Teams are the nations** (Rome, Athens, Sparta, …). Each person joins one on **`/join`** (pick a team with room, or *put me anywhere*) and gets the team's key `ccworkshop_<slug>_<PIN>`, team page, Slack channel `#team-<slug>` and Linear project. Everyone on a team shares the key and works on one bot together.
 - **Standings** count per team: points per match (8 for first of 8 … 1 for last), wins, kills and losses, resources gathered and spent, units trained, buildings built, peak population. `GET /api/tournament/standings`.
 
 **Your bot should:** `gather` + `train` while building army; **`gather` + `train` again if your military is wiped**; keep **`train` during combat** so you can siege civic centres after their army is gone. A match is short but a full game: an economy that keeps growing beats an early rush that stalls.
@@ -100,7 +101,7 @@ curl -sS -X POST "$BASE/api/orders" -H "X-Team-Key: $TEAM_KEY" -H 'Content-Type:
   -d '{"orders":[{"type":"attack-walk","entities":[4211],"x":400,"z":380,"targetClasses":{"attack":["Unit","Structure"]},"queued":false}]}'
 ```
 
-`?key=$TEAM_KEY` still works everywhere except `POST /api/submit` (header only), and is what the current live runner (`live/server_three.py`) needs until it reads the header; `http_agent.py` sends the header and falls back to `?key=` when a server refuses it.
+`?key=$TEAM_KEY` still works for reads, never for `POST /api/submit` (header only). Prefer the header: URLs end up in logs and shell history. `http_agent.py` sends the header and falls back to `?key=` when a server refuses it.
 
 Rejections: **`GET /api/errors`** (with `X-Team-Key`) or `state.errors` — don’t guess. Loop example: [factions/_template/http_agent.py](factions/_template/http_agent.py).
 

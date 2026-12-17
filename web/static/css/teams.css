@@ -17,9 +17,7 @@ textarea { background: #101012; color: var(--ink); border: 1px solid var(--line)
 .team-choice-head .sw { background: var(--nation, #888); }
 .team-size { margin-left: auto; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
 .team-choice .members { color: var(--dim); font-size: 13px; }
-.reveal-links { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; text-align: left; margin: 10px auto; max-width: 420px; }
-.reveal-links dt { color: var(--dim); }
-.reveal-links dd { margin: 0; }
+.reveal-links { list-style: none; padding: 0; margin: 14px auto; max-width: 420px; text-align: left; display: grid; gap: 8px; font-size: 1.05rem; }
 .join-error { margin-top: 10px; color: var(--bad); font-weight: 600; }
 .team-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .team-list li { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
@@ -55,3 +53,11 @@ pre.prompt { text-align: left; white-space: pre-wrap; background: #101012; borde
 .admin-teams .person { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
 .admin-teams .person select { font-size: 12px; }
 .queued { color: var(--warn); font-weight: 700; }
+
+/* Team page: the Upload bot button in the header, and the waiting state between matches. */
+.upload-jump { margin-left: auto; padding: 6px 14px; font-weight: 600; text-decoration: none; }
+body.waiting .live-only, body.waiting .killfeed, body.waiting .mapwrap { display: none !important; }
+body.waiting main.team { display: block; height: auto; max-width: 880px; margin: 0 auto; }
+body.waiting main.team aside { overflow: visible; }
+.waiting h2 { font-size: 1.4rem; margin: 0 0 6px; }
+.waiting-bot code { font-size: 13px; }

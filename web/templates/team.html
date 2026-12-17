@@ -8,15 +8,16 @@
   <link rel="stylesheet" href="/static/css/arena.css?v=ui37">
   <link rel="stylesheet" href="/static/css/nav.css?v=n1">
   <link rel="stylesheet" href="/static/css/upload.css?v=u1">
-  <link rel="stylesheet" href="/static/css/teams.css?v=t2">
+  <link rel="stylesheet" href="/static/css/teams.css?v=t4">
   <link rel="stylesheet" href="/static/css/rounds.css?v=r1">
 </head>
 <body class="team">
   <header>
     <h1>Arena</h1>
     <span class="pill on" id="who">team</span>
-    <span id="live" class="live"></span>
-    <span id="clock"></span>
+    <span id="live" class="live live-only"></span>
+    <span id="clock" class="live-only"></span>
+    <a class="btn acc upload-jump" href="#upload" id="upload-jump">Upload bot</a>
   </header>
   <main class="team">
     <ol class="killfeed" id="killfeed" aria-label="Kill feed"></ol>
@@ -31,38 +32,10 @@
       <ul class="legend" id="legend" aria-label="Map legend"></ul>
     </div>
     <aside>
-      <div class="card team-card" id="team-card">
-        <h2>Your team <span class="nation" id="team-nation"></span></h2>
-        <div id="team-who"><p class="k note">Loading…</p></div>
-        <table class="records" id="team-records" hidden></table>
-      </div>
-      <div class="card tourney" id="tourney"></div>
-      <div class="card" id="scrim-card" hidden>
-        <h2>Practice games <span class="secondary">fast lane · your newest upload</span></h2>
-        <div id="scrim-summary" class="k"></div>
-        <ul class="scrim-list" id="scrim-list"><li class="k">no practice games yet</li></ul>
-      </div>
-      <div class="card briefing" id="brief"><h2>Round briefing</h2><p class="k note">Loading…</p></div>
-      <div class="card">
-        <h2>Resources <span id="phase" class="k"></span></h2>
-        <div class="res" id="res"></div>
-      </div>
-      <div class="card">
-        <h2>Your army</h2>
-        <div class="force" id="force"></div>
-      </div>
-      <div class="card">
-        <h2>In sight</h2>
-        <div class="force" id="seen"></div>
-      </div>
-      <div class="card">
-        <h2>Scoreboard</h2>
-        <p class="k note">Rivals show as ? — you only see your own numbers.</p>
-        <div class="score compact" id="score"></div>
-      </div>
-      <div class="card">
-        <h2>Bot</h2>
-        <div class="bot" id="bot"></div>
+      <div class="card waiting" id="waiting" hidden>
+        <h2 id="waiting-title">Waiting for round 1</h2>
+        <p class="k" id="waiting-note">The map, army and kills appear here when your match starts.</p>
+        <p id="waiting-bot" class="waiting-bot"></p>
       </div>
       <div class="card upload" id="upload">
         <h2>Upload bot</h2>
@@ -86,17 +59,50 @@
         <div class="up-live" id="up-live"></div>
         <ul class="up-hist" id="up-hist" aria-label="Upload history"></ul>
       </div>
-      <div class="card">
+      <div class="card team-card" id="team-card">
+        <h2>Your team <span class="nation" id="team-nation"></span></h2>
+        <div id="team-who"><p class="k note">Loading…</p></div>
+        <table class="records" id="team-records" hidden></table>
+      </div>
+      <div class="card tourney" id="tourney"></div>
+      <div class="card" id="scrim-card" hidden>
+        <h2>Practice games <span class="secondary">fast lane · your newest upload</span></h2>
+        <div id="scrim-summary" class="k"></div>
+        <ul class="scrim-list" id="scrim-list"><li class="k">no practice games yet</li></ul>
+      </div>
+      <div class="card live-only briefing" id="brief"><h2>Round briefing</h2><p class="k note">Loading…</p></div>
+      <div class="card live-only">
+        <h2>Resources <span id="phase" class="k"></span></h2>
+        <div class="res" id="res"></div>
+      </div>
+      <div class="card live-only">
+        <h2>Your army</h2>
+        <div class="force" id="force"></div>
+      </div>
+      <div class="card live-only">
+        <h2>In sight</h2>
+        <div class="force" id="seen"></div>
+      </div>
+      <div class="card live-only">
+        <h2>Scoreboard</h2>
+        <p class="k note">Rivals show as ? — you only see your own numbers.</p>
+        <div class="score compact" id="score"></div>
+      </div>
+      <div class="card live-only">
+        <h2>Bot</h2>
+        <div class="bot" id="bot"></div>
+      </div>
+      <div class="card live-only">
         <h2>Diplomacy</h2>
         <div class="dip" id="dip"></div>
       </div>
-      <div class="card flex feedwrap chat">
+      <div class="card live-only flex feedwrap chat">
         <h2>History</h2>
         <div class="feed" id="feed"></div>
       </div>
     </aside>
   </main>
-  <script src="/static/js/common.js?v=ui38"></script>
+  <script src="/static/js/common.js?v=ui39"></script>
   <script src="/static/js/labels.js?v=ui37"></script>
   <script src="/static/js/iso.js?v=ui37"></script>
   <script src="/static/js/sprites.js?v=ui37"></script>
@@ -106,8 +112,9 @@
   <script src="/static/js/teambrief.js?v=h2"></script>
   <script src="/static/js/team.js?v=ui37"></script>
   <script src="/static/js/nav.js?v=n3"></script>
-  <script src="/static/js/upload.js?v=u3"></script>
-  <script src="/static/js/teamcard.js?v=t2"></script>
-  <script src="/static/js/tourney.js?v=r1"></script>
+  <script src="/static/js/upload.js?v=u4"></script>
+  <script src="/static/js/teamcard.js?v=t3"></script>
+  <script src="/static/js/tourney.js?v=r2"></script>
+  <script src="/static/js/teamwait.js?v=w1"></script>
 </body>
 </html>

@@ -52,7 +52,7 @@ Gather-by-id: the target must be an own entity or a resource node the team has e
 
 ### 4.4 Team state API
 
-`GET /api/state?key=<team_key>` (runner) → JSON including `me`, `units`, `buildings`, `visible_enemies`, `diplomacy`, `stats`, `feed`, `errors`. Fog applied **before** response.
+`GET /api/state` with header `X-Team-Key: <team_key>` (`?key=` also works for reads) → JSON including `me`, `units`, `buildings`, `visible_enemies`, `diplomacy`, `stats`, `feed`, `errors`. Fog applied **before** response.
 
 Spectator key → full match (projector only).
 

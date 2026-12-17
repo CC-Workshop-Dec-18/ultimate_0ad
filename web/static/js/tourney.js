@@ -5,11 +5,15 @@
   const box = document.getElementById("tourney");
   if (!box) return;
   const key = () => window.ARENA_KEY || "";
+  const isPublic = !key();  // /standings and /spectate: no key, /api/public/tournament only
   const prefix = location.pathname.split("/").filter(Boolean)[0] || "t";
   const isAdmin = prefix === "admin";
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const num = (v) => (v == null ? "—" : Number(v).toLocaleString());
   const clock = (s) => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+  const SCORING_RULE = "Scoring: each match gives points by placement, 8 for first of 8 down to 1 for last, summed over the rounds. " +
+    "A match ends when one side has conquered the rest, or at the time cap, where teams still standing rank first, then by score and population, then kills. " +
+    "Ties in the table go to more wins, then the higher average score, then more units killed.";
   const STAGE = { idle: "Not started", match: "Match", review: "Review", finished: "Finished" };
   let status = null, statusAt = 0, mySlot = "";
 
@@ -27,9 +31,10 @@
         <button data-tn="end" data-confirm="End the tournament?">End tournament</button>
       </div></div>` : ""}
     <div class="standings-wrap"><table class="standings-table" id="tn-table"></table></div>
+    <p class="k scoring-rule">${SCORING_RULE}</p>
     <div class="k" id="tn-scrim"></div>`;
 
-  function headers() { return { "X-Team-Key": key() }; }
+  function headers() { return isPublic ? {} : { "X-Team-Key": key() }; }
 
   function paintStatus() {
     if (!status) return;
@@ -53,7 +58,7 @@
 
   function paintLinks() {
     const rows = (status && status.rounds) || [];
-    const base = "/" + prefix + "/" + key() + "/rounds/";
+    const base = isPublic ? "/rounds/" : "/" + prefix + "/" + key() + "/rounds/";
     const links = rows.filter((r) => r.is_revealed).map((r) =>
       `<a href="${base}${r.round}">Round ${r.round}${r.winner ? " · " + esc(r.winner) + " won" : ""}${r.ended_by === "cap" ? " (time cap)" : ""}</a>`);
     document.getElementById("tn-links").innerHTML = links.length ? "Revealed: " + links.reverse().join(" ") : "";
@@ -64,9 +69,10 @@
 
   async function refreshStatus() {
     try {
-      const r = await fetch("/api/rounds", { headers: headers(), cache: "no-store" });
+      const r = await fetch(isPublic ? "/api/public/tournament" : "/api/rounds", { headers: headers(), cache: "no-store" });
       if (!r.ok) return;
       status = await r.json();
+      if (isPublic) paintStandings(status);
       statusAt = Date.now();
       paintStatus();
       paintLinks();
@@ -91,19 +97,22 @@
     }).join("");
   }
 
-  async function refreshStandings() {
-    try {
-      const r = await fetch("/api/tournament/standings", { headers: headers(), cache: "no-store" });
-      if (!r.ok) return;
-      const d = await r.json();
+  function paintStandings(d) {
       const rows = d.standings || [];
       document.getElementById("tn-table").innerHTML = rows.length ? standingsRows(rows) : "<tr><td class='k'>no team has played a tournament match yet</td></tr>";
       const scrim = d.scrimmage || [];
       document.getElementById("tn-scrim").textContent = scrim.length ? `Practice lane (separate): ${scrim.map((s) => s.name + " " + s.wins + "W").join(", ")}` : "";
+  }
+
+  async function refreshStandings() {
+    if (isPublic) return;  // the public poll carries the standings
+    try {
+      const r = await fetch("/api/tournament/standings", { headers: headers(), cache: "no-store" });
+      if (r.ok) paintStandings(await r.json());
     } catch (_) { /* next poll */ }
   }
 
-  if (prefix === "t") {
+  if (prefix === "t" && !isPublic) {
     fetch("/api/whoami", { headers: headers() }).then((r) => r.json()).then((w) => { mySlot = w.slug || ""; }).catch(() => {});
   }
 

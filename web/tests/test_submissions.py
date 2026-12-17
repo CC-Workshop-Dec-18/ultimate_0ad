@@ -383,6 +383,39 @@ def test_submit_raw_py_oversize_413(web, settings):
     assert r.status_code == 413 and r.json()["status"] == "rejected"
 
 
+def test_submit_general_py_over_its_1_mb_cap_is_413_as_the_rules_say(web, settings):
+    """Regression: a 1-2 MB general.py got 422; AGENTS.md promises 413 (1 MB for general.py)."""
+    big = b"def act(view):\n    return []\n" + b"#" * DEFAULT_POLICY.max_file_bytes + b"\n"
+    assert len(big) < DEFAULT_POLICY.max_zip_bytes
+    r = web.post("/api/submit", content=big, headers={"X-Team-Key": key_of(settings, "sparta")})
+    assert r.status_code == 413 and r.json()["status"] == "rejected"
+    assert "general.py too large" in r.json()["errors"][0]
+
+
+@pytest.mark.parametrize(
+    ("source", "module"),
+    [
+        (b"import socket\n\ndef act(view):\n    return []\n", "socket"),
+        (b"from urllib import request\n\ndef act(view):\n    return []\n", "urllib.request"),
+        (b"def act(view):\n    import subprocess\n    return []\n", "subprocess"),
+        (b"import http.client as c\n\ndef act(view):\n    return []\n", "http.client"),
+    ],
+)
+def test_blocked_import_is_rejected_at_upload(source, module):
+    """Regression: `import socket` passed upload and only failed in the sandbox at match start."""
+    verdict = validate_bot_py(source)
+    assert not verdict.ok and any(f"import of {module!r} is not allowed" in error for error in verdict.errors), verdict.errors
+
+
+def test_allowed_imports_still_pass():
+    assert validate_bot_py(b"import json, math, urllib.parse\nimport numpy as np\nimport arena\nfrom arena import orders\n\ndef act(view):\n    return []\n").ok
+
+
+def test_submit_blocked_import_422(web, settings):
+    r = web.post("/api/submit", content=b"import socket\n\ndef act(view):\n    return []\n", headers={"X-Team-Key": key_of(settings, "sparta")})
+    assert r.status_code == 422 and "socket" in r.json()["errors"][0]
+
+
 def test_submit_during_live_round_is_queued_for_the_next_round(web, settings, monkeypatch):
     director = web.app.state.director
     monkeypatch.setattr(type(director), "locked", property(lambda self: True))

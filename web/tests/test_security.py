@@ -204,11 +204,39 @@ def test_websocket_connects_are_rate_limited(client, clock):
             ws.receive_json()
 
 
-def test_bad_keys_are_limited_per_ip(client, clock):
-    codes = [client.get("/api/state", headers={"X-Team-Key": f"guess{i}"}).status_code for i in range(21)]
+def test_missing_keys_are_limited_per_ip(client, clock):
+    codes = [client.get("/api/state").status_code for _ in range(21)]
     assert codes[:20] == [403] * 20 and codes[20] == 429
-    # A real key from the same IP still works (separate bucket).
+
+
+def test_wrong_keys_ten_a_minute_per_ip_then_a_five_minute_block_on_every_route(client, clock):
+    """Team keys end in a 4-digit PIN (10,000 choices): at most ~100 guesses an hour from one address."""
+    codes = [client.get("/api/state", headers={"X-Team-Key": f"ccworkshop_gaul_{i:04d}"}).status_code for i in range(11)]
+    assert codes == [403] * 10 + [429]
+    refused = client.get("/t/ccworkshop_gaul_0099")  # page paths and unlimited routes count too
+    body = refused.json()
+    assert refused.status_code == 429 and "too many wrong keys" in body["error"] and "0099" not in refused.text
+    assert 299 <= body["retry_after"] <= 300 and int(refused.headers["retry-after"]) >= 299
+    assert client.post("/api/submit", content=b"x", headers={"X-Team-Key": "ccworkshop_gaul_0100"}).status_code == 429
+    # A real key from the same address is never slowed.
     assert client.get("/api/state", headers={"X-Team-Key": _key(client, "gaul")}).status_code == 200
+    clock.now += 299  # still blocked a second before the 5 minutes end
+    assert client.get("/api/state", headers={"X-Team-Key": "ccworkshop_gaul_0101"}).status_code == 429
+    clock.now += 2  # the block is over: ten fresh tries
+    assert client.get("/api/state", headers={"X-Team-Key": "ccworkshop_gaul_0102"}).status_code == 403
+
+
+def test_wrong_keys_spread_over_time_are_not_blocked():
+    from web.security import next_wrong_key
+
+    record, now = None, 0.0
+    for _ in range(40):  # one wrong key every 7 s: under 10 in any minute
+        record, decision = next_wrong_key(record, now)
+        assert decision.is_allowed
+        now += 7.0
+    for _ in range(10):
+        record, decision = next_wrong_key(record, now)
+    assert not decision.is_allowed and decision.retry_after_s == 300.0
 
 
 # ---- headers, size caps, docs ------------------------------------------------

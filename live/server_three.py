@@ -2,7 +2,7 @@
 
 DEPRECATED for the workshop: the Dec 18 runner is `python -m runner.service` behind the web app
 (see docs/WORKSHOP_READINESS.md). Kept for local poking only. Keys come from the web app's key file
-(ARENA_KEYS_FILE, team keys `ccworkshop_<slug>`), so nothing here mints its own team keys.
+(ARENA_KEYS_FILE, team keys `ccworkshop_<slug>_<PIN>`), so nothing here mints its own team keys.
 """
 from __future__ import annotations
 

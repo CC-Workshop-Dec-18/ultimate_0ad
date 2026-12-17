@@ -8,7 +8,7 @@ import os
 import re
 import secrets
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -99,9 +99,52 @@ def key_policy_from_env(environ: Mapping[str, str] = os.environ) -> KeyPolicy:
     return KeyPolicy(mode=mode, prefix=prefix)  # type: ignore[arg-type]
 
 
-def workshop_key(slug: str, prefix: str = DEFAULT_KEY_PREFIX) -> str:
-    """Fixed, human-readable team key: `ccworkshop_gaul`. Guessable by design."""
-    return f"{prefix}_{slug}"
+# Each team's Linear project, opened straight from /join and the team page. One table; override any of
+# them with ARENA_LINEAR_PROJECT_URLS='{"rome": "https://linear.app/..."}' (JSON, merged over this).
+LINEAR_PROJECTS_HOME = "https://linear.app/cc-workshop-dec-18/projects"
+DEFAULT_LINEAR_PROJECT_URLS: Mapping[str, str] = {
+    "rome": "https://linear.app/cc-workshop-dec-18/project/rome-15230f98d108",
+    "athens": "https://linear.app/cc-workshop-dec-18/project/athens-60bd91004db1",
+    "sparta": "https://linear.app/cc-workshop-dec-18/project/sparta-da31c8aabb22",
+    "gaul": "https://linear.app/cc-workshop-dec-18/project/gaul-35f7f4feb5b5",
+    "carthage": "https://linear.app/cc-workshop-dec-18/project/carthage-ab2b3de00f89",
+    "persia": "https://linear.app/cc-workshop-dec-18/project/persia-cc959f649f65",
+    "maurya": "https://linear.app/cc-workshop-dec-18/project/maurya-e32b64c89782",
+    "britain": "https://linear.app/cc-workshop-dec-18/project/britain-0acf38e76a99",
+}
+
+
+def linear_project_urls(environ: Mapping[str, str] = os.environ) -> dict[str, str]:
+    """The table above, with ARENA_LINEAR_PROJECT_URLS (a JSON object of slug -> URL) on top."""
+    raw = environ.get("ARENA_LINEAR_PROJECT_URLS", "").strip()
+    overrides = json.loads(raw) if raw else {}
+    if not isinstance(overrides, dict) or not all(isinstance(value, str) for value in overrides.values()):
+        raise ValueError("ARENA_LINEAR_PROJECT_URLS must be a JSON object of team slug -> URL")
+    return {**DEFAULT_LINEAR_PROJECT_URLS, **overrides}
+
+
+PIN_DIGITS = 4
+
+
+def mint_pin() -> str:
+    """A random 4-digit PIN (0000-9999)."""
+    return f"{secrets.randbelow(10 ** PIN_DIGITS):0{PIN_DIGITS}d}"
+
+
+def workshop_key(slug: str, pin: str, prefix: str = DEFAULT_KEY_PREFIX) -> str:
+    """Readable team key with a random PIN suffix: `ccworkshop_gaul_4821`. The PIN stops outsiders
+    guessing a team's key (Mason, Dec 17); wrong keys are rate-limited per IP (web.security)."""
+    return f"{prefix}_{slug}_{pin}"
+
+
+def is_workshop_team_key(key: str, slug: str, prefix: str = DEFAULT_KEY_PREFIX) -> bool:
+    return re.fullmatch(rf"{re.escape(prefix)}_{re.escape(slug)}_\d{{{PIN_DIGITS}}}", key or "") is not None
+
+
+def pin_of(key: str) -> str:
+    """The PIN part of a workshop team key ('' if it has none)."""
+    tail = (key or "").rsplit("_", 1)[-1]
+    return tail if len(tail) == PIN_DIGITS and tail.isdigit() else ""
 
 
 def follows_workshop_pattern(key: str, prefix: str = DEFAULT_KEY_PREFIX) -> bool:
@@ -133,12 +176,12 @@ def is_valid_privileged_key(key: str, prefix: str = DEFAULT_KEY_PREFIX) -> bool:
 
 def is_valid_team_key(key: str, slug: str, policy: KeyPolicy) -> bool:
     if policy.mode == "workshop":
-        return key == workshop_key(slug, policy.prefix)
+        return is_workshop_team_key(key, slug, policy.prefix)  # bare `ccworkshop_<slug>` (no PIN) is re-minted
     return is_strong_secret(key)
 
 
 def _new_team_key(slug: str, policy: KeyPolicy) -> str:
-    return workshop_key(slug, policy.prefix) if policy.mode == "workshop" else mint_secret()
+    return workshop_key(slug, mint_pin(), policy.prefix) if policy.mode == "workshop" else mint_secret()
 
 
 def _new_privileged_key(prefix: str) -> str:
@@ -235,6 +278,24 @@ def _read_keys_file(path: Path) -> dict[str, Any]:
     return loaded if isinstance(loaded, dict) else {}
 
 
+def with_new_team_key(keys: Mapping[str, KeyRecord], slug: str, policy: KeyPolicy | None = None) -> dict[str, KeyRecord]:
+    """Admin 'regenerate PIN': the same records with a fresh key for one team (the old key stops working)."""
+    policy = policy or key_policy_from_env()
+    old = next((record for record in keys.values() if record.role == "team" and record.slug == slug), None)
+    if old is None:
+        raise KeyError(slug)
+    while True:
+        new_key = _new_team_key(slug, policy)
+        if new_key != old.key and new_key not in keys:
+            break
+    return {(new_key if key == old.key else key): (replace(record, key=new_key) if key == old.key else record) for key, record in keys.items()}
+
+
+def save_keys(path: Path | None, keys: Mapping[str, KeyRecord], policy: KeyPolicy | None = None) -> None:
+    if path:
+        _write_private(path, json.dumps(keys_file_payload(keys, policy or key_policy_from_env()), indent=2) + "\n")
+
+
 def load_or_mint_keys(path: Path | None, policy: KeyPolicy | None = None) -> dict[str, KeyRecord]:
     """Load secrets from a gitignored file (mode 600), fill or fix what is missing, persist."""
     policy = policy or key_policy_from_env()
@@ -281,6 +342,7 @@ class Settings:
     runner_port: int = RUNNER_PORT
     fake_mode: str = FAKE_MODE
     keys: dict[str, KeyRecord] = field(default_factory=mint_keys)
+    keys_path: Path | None = None  # the keys file (set by web/__main__.py); 'regenerate PIN' rewrites it
     key_policy: KeyPolicy = field(default_factory=key_policy_from_env)
     match_id: str = os.environ.get("ARENA_MATCH", "A")
     league_dir: Path = field(default_factory=default_league_dir)
@@ -297,7 +359,7 @@ class Settings:
     # maurya britain play; people join one by one, at most ARENA_TEAM_SIZE_MAX per team.
     team_count: int = field(default_factory=lambda: int(os.environ.get("ARENA_TEAM_COUNT", "8")))
     team_size_max: int = field(default_factory=lambda: int(os.environ.get("ARENA_TEAM_SIZE_MAX", "5")))
-    linear_project_format: str = field(default_factory=lambda: os.environ.get("ARENA_LINEAR_PROJECT", "Arena {name}"))
+    linear_project_format: str = field(default_factory=lambda: os.environ.get("ARENA_LINEAR_PROJECT", "{name}"))
     tournament_rounds: int = field(default_factory=lambda: int(os.environ.get("ARENA_ROUNDS", "6")))
     review_s: float = field(default_factory=lambda: 60.0 * float(os.environ.get("ARENA_REVIEW_MIN", "5")))
     match_min: float = field(default_factory=lambda: float(os.environ.get("ARENA_MATCH_MIN", "5")))

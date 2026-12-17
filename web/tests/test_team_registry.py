@@ -73,7 +73,22 @@ def test_person_names_refuse_emails_markup_and_long_text():
 
 
 def test_team_links_name_the_slack_channel_and_linear_project():
-    assert reg.team_links("rome", "Rome", "Arena {name}") == {"slack_channel": "#rome", "linear_project": "Arena Rome"}
+    assert reg.team_links("rome", "Rome", "{name}", "https://ws.slack.com", {"rome": "https://linear.app/x/project/rome-1"}) == {
+        "slack_channel": "#team-rome", "slack_url": "https://ws.slack.com/app_redirect?channel=team-rome",
+        "linear_project": "Rome", "linear_url": "https://linear.app/x/project/rome-1"}
+
+
+def test_every_team_links_straight_to_its_own_linear_project_and_env_can_override_one():
+    from web.config import TEAM_DEFS, linear_project_urls
+
+    urls = linear_project_urls({})
+    assert urls["rome"] == "https://linear.app/cc-workshop-dec-18/project/rome-15230f98d108"
+    assert urls["britain"] == "https://linear.app/cc-workshop-dec-18/project/britain-0acf38e76a99"
+    assert all(urls[team.slug].startswith(f"https://linear.app/cc-workshop-dec-18/project/{team.slug}-") for team in TEAM_DEFS)
+    moved = linear_project_urls({"ARENA_LINEAR_PROJECT_URLS": '{"gaul": "https://linear.app/x/project/gaul-2"}'})
+    assert moved["gaul"] == "https://linear.app/x/project/gaul-2" and moved["rome"] == urls["rome"]
+    with pytest.raises(ValueError):
+        linear_project_urls({"ARENA_LINEAR_PROJECT_URLS": '["no"]'})
 
 
 def test_empty_slot_mode_defaults_to_the_starter_bot():
@@ -176,3 +191,24 @@ def test_old_self_named_teams_are_retired_by_the_migration_not_deleted(tmp_path)
     migrate(connection)
     row = connection.execute("SELECT name, slot, removed_at FROM workshop_teams").fetchone()
     assert row[0] == "Night Owls" and row[1] is None and row[2]
+
+
+def test_team_size_problem_is_pure_and_refuses_shrinking_below_a_headcount():
+    assert reg.team_size_problem("3", {"rome": 2}) == (3, None)
+    assert reg.team_size_problem(0, {})[1] and reg.team_size_problem("x", {})[1]
+    size_max, problem = reg.team_size_problem(1, {"rome": 2, "gaul": 1})
+    assert size_max is None and "rome" in problem
+
+
+def test_admin_raises_the_team_size_and_a_full_team_takes_one_more(registry):
+    """WORKFLOW.md: 'every open team is full -> the facilitator raises the team size'. There was no way to."""
+    registry.set_team_count(1)
+    registry.join_person("Ana", "rome")
+    registry.join_person("Bo", "rome")
+    refused, _ = registry.join_person("Cy", "anywhere")
+    assert refused.outcome == "all_full"
+    assert registry.set_team_size_max(3) == 3 and registry.size_max() == 3
+    decision, cy = registry.join_person("Cy", "anywhere")
+    assert decision.is_joined and cy.team == "rome"
+    with pytest.raises(reg.RegistryError):
+        registry.set_team_size_max(2)

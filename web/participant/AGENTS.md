@@ -8,8 +8,8 @@ review where every team's code and stats are revealed). You do not need 0 A.D., 
 - Server: `{{ARENA_URL}}`
 - These rules: `{{ARENA_URL}}/bot/AGENTS.md`
 - Starter bot: `{{ARENA_URL}}/bot/starter/general.py`
-- Your team: each person joins at `{{ARENA_URL}}/join` with their name and picks a nation-team with room (Rome, Athens, ...) or "put me anywhere". Everyone on a team shares one key, Slack channel `#<slug>` and Linear project.
-- Your team key: `ccworkshop_<slug>`, shown when you join and in your team page URL (the part after `/t/`). Keep it secret. Never paste it into a file you share.
+- Your team: each person joins at `{{ARENA_URL}}/join` with their name and picks a nation-team with room (Rome, Athens, ...) or "put me anywhere". Everyone on a team shares one key, Slack channel `#team-<slug>` and Linear project.
+- Your team key: `ccworkshop_<slug>_<PIN>`, shown when you join and in your team page URL (the part after `/t/`). Keep it secret. Never paste it into a file you share.
 
 ---
 
@@ -26,7 +26,7 @@ Do NOT write the key into any file; keep it in the TEAM_KEY shell variable.
 3. Get the starter bot: curl -sS -o general.py $ARENA_URL/bot/starter/general.py
 4. Improve general.py for our strategy, following the rules (act(view) returns a list of orders,
    only the arena helpers, stdlib and numpy, fast: under 150 ms per tick).
-5. Submit it: curl -sS -H "X-Team-Key: $TEAM_KEY" --data-binary @general.py $ARENA_URL/api/submit
+5. Submit it: curl -H "X-Team-Key: $TEAM_KEY" -F bot=@general.py {{ARENA_URL}}/api/submit
 6. Read the JSON verdict. If "status" is "rejected", fix every line in "errors" and submit again.
    If HTTP 429, wait the Retry-After seconds. An accepted upload says "queued_for_round":
    the next match it will play (if it is still your newest when that match starts).
@@ -75,7 +75,7 @@ def act(view: View) -> list[Order]:
 ```
 
 - The runner calls `act(view)` on every decision tick. It must exist at the top level of `general.py`.
-- **150 ms** per call. Slow ticks are skipped; a bot that keeps timing out is benched.
+- **150 ms** per call. A slow or crashing tick is skipped (no orders that tick); **3 in a row** and the bot is benched for **30 s** (your units sit idle).
 - **No network, no files.** Imports allowed: the Python standard library, `arena`, `numpy`.
 - At most **50 orders** per tick and **200 unit ids** per order. Only your own units.
 - `view.memory` is a dict that survives between ticks (it is reset when a new bot loads). Store plans there.
@@ -124,9 +124,9 @@ Unit kinds for `train`: `worker`, `civilian`, `spearman`, `swordsman`,
 
 Use `attack_move` to advance an army: a plain attack on a target you cannot see does nothing.
 
-`arena.orders.diplomacy(...)` and `arena.orders.tribute(...)` exist, but the
-live server may reject them as `disallowed type`, which can drop that whole
-tick's orders. Leave them out unless the organisers say they are on.
+`arena.orders.diplomacy(player_id, "ally")` and `arena.orders.tribute(player_id, {"food": 100})`
+work; the player must be in this match (a key of `view.diplomacy`). An invalid
+order is rejected **on its own** and shows in `GET /api/rejects`; your other orders that tick still run.
 
 ### A small, complete bot
 
@@ -143,7 +143,7 @@ def act(view: View) -> list[Order]:
     workers = view.idle_workers()
     food = view.nearest("food", home) or view.nearest("wood", home)
     if workers and food:
-        orders.append(arena.orders.gather([w.id for w in workers], food))
+        orders.append(arena.orders.gather(workers, food))
     if int(view.t) % 5 == 0:
         orders.append(arena.orders.train(home.id, "spearman", 2))
     army = view.units("infantry")
@@ -151,7 +151,7 @@ def act(view: View) -> list[Order]:
         targets = view.enemies("civic") or view.enemies()
         if targets:
             goal = targets[0]
-            orders.append(arena.orders.attack_move([u.id for u in army[:200]], goal.x, goal.z))
+            orders.append(arena.orders.attack_move(army[:200], goal.x, goal.z))
     return orders
 ```
 
@@ -159,18 +159,13 @@ def act(view: View) -> list[Order]:
 
 ## Submitting
 
-One file, one command. Any of these work:
+One file, one command:
 
 ```bash
-# raw body (simplest)
-curl -sS -H "X-Team-Key: $TEAM_KEY" --data-binary @general.py $ARENA_URL/api/submit
-
-# as a file field
-curl -sS -H "X-Team-Key: $TEAM_KEY" -F bot=@general.py $ARENA_URL/api/submit
-
-# with Python, no curl: download {{ARENA_URL}}/bot/submit.py, then
-TEAM_KEY=... ARENA_URL={{ARENA_URL}} python submit.py general.py
+curl -H "X-Team-Key: $TEAM_KEY" -F bot=@general.py {{ARENA_URL}}/api/submit
 ```
+
+(No curl? Download {{ARENA_URL}}/bot/submit.py and run `TEAM_KEY=... ARENA_URL={{ARENA_URL}} python submit.py general.py`.)
 
 You can also paste the code into the **Upload bot** box on your team page.
 A zip with `general.py` at the top (plus `.md`, `.json`, `.txt` notes) still works.
@@ -183,14 +178,14 @@ A zip with `general.py` at the top (plus `.md`, `.json`, `.txt` notes) still wor
 
 | HTTP | Meaning | What to do |
 |---|---|---|
-| 200 `accepted` | This is now your team's bot for the next match. | Nothing. Watch your team page. |
+| 200 `accepted` | This is now your team's newest bot; it plays from the next match (`queued_for_round`). Uploads are open at any time, also during a match. | Nothing. Watch your team page. |
 | 422 `rejected` | Your file failed a check. `errors` says which line and why. Your previous bot stays live. | Fix each error, submit again. |
 | 413 | File too large (limit 1 MB for `general.py`, 2 MB for a zip). | Make it smaller. |
 | 429 | Too many uploads (6 per minute per team). | Wait `Retry-After` seconds. |
 | 403 | Missing or wrong team key. | Check `X-Team-Key`. |
 
-The server checks that the file is UTF-8 Python that parses and defines
-`act`. It does **not** run your bot: a bot that crashes during the match shows
+The server checks that the file is UTF-8 Python that parses, defines `act`
+and imports nothing blocked (`socket`, `subprocess`, `urllib.request`, ...). It does **not** run your bot: a bot that crashes during the match shows
 its error on your team page feed and in `GET /api/errors`:
 
 ```bash

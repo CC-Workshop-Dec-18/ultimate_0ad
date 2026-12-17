@@ -1,0 +1,76 @@
+"""Kills and losses from the recorded snapshots (the engine's counters read 0 all match)."""
+import json
+import shutil
+import sqlite3
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "live"))
+
+from snapshot_deaths import Frame, Sighting, match_deaths, tally_deaths  # noqa: E402
+from team_results import with_snapshot_deaths  # noqa: E402
+
+REAL_MATCH = Path.home() / ".cache/arena-rehearsal-upload5/home/.local/share/arena/arena.db"
+
+
+def frame(t, **slots):
+    return Frame(t, {slot: tuple(Sighting(*unit) for unit in units) for slot, units in slots.items()})
+
+
+def test_a_unit_that_vanishes_is_lost_and_the_nearest_rival_gets_the_kill():
+    frames = [
+        frame(0, rome=[(1, 100, 100), (2, 500, 500)], gaul=[(9, 120, 100)], persia=[(7, 150, 100)]),
+        frame(5, rome=[(2, 500, 500)], gaul=[(9, 120, 100)], persia=[(7, 150, 100)]),
+        frame(10, rome=[(2, 500, 500)], gaul=[(9, 120, 100)], persia=[(7, 150, 100)]),
+    ]
+    tally = tally_deaths(frames)
+    assert tally.lost == {"rome": 1} and tally.killed == {"gaul": 1} and tally.unattributed == 0
+
+
+def test_units_alive_at_the_end_are_not_lost_and_a_lonely_death_is_unattributed():
+    frames = [frame(0, rome=[(1, 0, 0), (2, 900, 900)], gaul=[(9, 0, 10)]), frame(5, rome=[(1, 0, 0)], gaul=[(9, 0, 10)])]
+    tally = tally_deaths(frames)
+    assert tally.lost == {"rome": 1} and tally.killed == {} and tally.unattributed == 1
+
+
+def test_a_promoted_soldier_or_finished_foundation_is_not_a_death():
+    frames = [frame(0, rome=[(1, 50, 50)], gaul=[(9, 60, 50)]), frame(5, rome=[(44, 50.5, 50)], gaul=[(9, 60, 50)]), frame(10, rome=[(44, 50.5, 50)], gaul=[(9, 60, 50)])]
+    assert tally_deaths(frames).lost == {}
+
+
+def test_a_real_engine_count_wins_and_zeros_are_filled():
+    filled = with_snapshot_deaths({"units_killed": 0, "units_lost": None, "buildings_lost": 4, "food_gathered": 900},
+                                  {"units_killed": 12, "units_lost": 7, "buildings_lost": 1})
+    assert filled == {"units_killed": 12, "units_lost": 7, "buildings_lost": 4, "food_gathered": 900}
+
+
+def test_match_deaths_reads_snapshot_json_rows():
+    unit = lambda uid, x: {"id": uid, "x": x, "z": 0, "hp": 1.0}  # noqa: E731
+    rows = [
+        (0.0, "rome", json.dumps({"units": [unit(1, 0)], "buildings": [{"id": 50, "x": 5, "z": 0}]})),
+        (0.0, "gaul", json.dumps({"units": [unit(9, 10)], "buildings": []})),
+        (5.0, "rome", json.dumps({"units": [], "buildings": []})),
+        (5.0, "gaul", json.dumps({"units": [unit(9, 10)], "buildings": []})),
+    ]
+    deaths = match_deaths(rows)
+    assert deaths.columns("rome") == {"units_killed": 0, "units_lost": 1, "buildings_destroyed": 0, "buildings_lost": 1}
+    assert deaths.columns("gaul") == {"units_killed": 1, "units_lost": 0, "buildings_destroyed": 1, "buildings_lost": 0}
+
+
+@pytest.mark.skipif(not REAL_MATCH.is_file(), reason="needs the Dec 17 rehearsal recording")
+def test_a_real_recorded_match_gets_its_kills_and_losses_back(tmp_path):
+    """Rehearsal upload5 (8 teams, 26 game-min): the engine said 0 kills for everyone; ~600 units died."""
+    from team_results import record_team_results
+
+    copy = tmp_path / "arena.db"
+    shutil.copy(REAL_MATCH, copy)
+    connection = sqlite3.connect(copy)
+    record_team_results(connection, "R1-M1")
+    rows = {row[0]: row[1:] for row in connection.execute("SELECT slot, units_killed, units_lost, buildings_destroyed, buildings_lost FROM team_match_results")}
+    assert len(rows) == 8
+    killed, lost = sum(row[0] for row in rows.values()), sum(row[1] for row in rows.values())
+    assert 500 <= lost <= 700 and 0.9 * lost <= killed <= lost
+    assert sum(row[2] for row in rows.values()) == sum(row[3] for row in rows.values()) > 0
+    assert rows["gaul"][0] > rows["gaul"][1]  # the winner killed more than it lost

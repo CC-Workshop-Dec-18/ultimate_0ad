@@ -121,3 +121,15 @@ def test_tournament_page_shows_team_boards_per_kind(tmp_path):
     assert [team["name"] for team in page["teams"]["live"]] == ["Red Wolves", "Blue Herons"]
     assert [team["name"] for team in page["teams"]["scrimmage"]][0] == "Blue Herons"
     assert page["team_versions"]
+
+
+def test_the_runners_starter_marker_is_not_a_team_version():
+    """Regression: a starter pin is recorded as bot_sha 'starter'; it was counted as the team's v1,
+    so a later real upload became v2 and practice results showed the starter as 'bot v1'."""
+    rows = [
+        tr.ResultRow("S1", "maurya", "maur", 5, "scrimmage", "starter", 5, "loss", 0.4, None, "2026-12-17T17:04:00Z"),
+        tr.ResultRow("R1", "maurya", "maur", 5, "live", "64e98ba6", 3, "loss", 0.7, None, "2026-12-17T17:05:00Z"),
+    ]
+    numbers = tr.version_numbers(rows)
+    assert tr.is_starter_bot("starter") and tr.is_starter_bot(None) and not tr.is_starter_bot("64e98ba6")
+    assert [tr.version_of(row, numbers) for row in rows] == [tr.STARTER_VERSION, 1]

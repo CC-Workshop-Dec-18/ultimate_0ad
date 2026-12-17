@@ -3,7 +3,7 @@
 Mason, Dec 17: the teams ARE the nations (rome, athens, sparta, ...). The admin sets how many play
 (the first N of TEAM_ORDER). A person joins on `/join` with their name and picks a team that still
 has room, or "put me anywhere" (the team with the fewest people). Everyone on a team shares its key
-`ccworkshop_<slug>`. A team with nobody on it is filled by the house bot.
+`ccworkshop_<slug>_<PIN>`. A team with nobody on it is filled by the house bot.
 
 - Pure rules first (`decide_person_join`, `team_with_room`, `parse_person_name`, ...): frozen
   dataclasses in, frozen dataclasses out, no I/O.
@@ -18,6 +18,7 @@ while it has people (a team nobody is on holds no key and the house bot plays it
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 import threading
@@ -27,6 +28,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
+
+from web.config import LINEAR_PROJECTS_HOME, linear_project_urls
 
 EmptySlotMode = Literal["starter", "sit_out"]
 EMPTY_SLOT_MODES: tuple[str, ...] = ("starter", "sit_out")
@@ -148,6 +151,23 @@ def playing_teams(team_count: int, order: Sequence[str] = TEAM_ORDER) -> tuple[s
     return tuple(order[: max(1, min(len(order), int(team_count)))])
 
 
+TEAM_SIZE_LIMIT = 20
+
+
+def team_size_problem(size: Any, sizes: Mapping[str, int], limit: int = TEAM_SIZE_LIMIT) -> tuple[int | None, str | None]:
+    """The new per-team size cap, or why not: a number 1..limit, not below a team's current headcount."""
+    try:
+        size_max = int(size)
+    except (TypeError, ValueError):
+        return None, f"team size must be a number 1..{limit}"
+    if not 1 <= size_max <= limit:
+        return None, f"team size must be 1..{limit}"
+    over = sorted(slug for slug, count in sizes.items() if count > size_max)
+    if over:
+        return None, f"{', '.join(over)} already have more than {size_max} people; move someone first"
+    return size_max, None
+
+
 def team_sizes(people: Iterable[Person], teams: Sequence[str]) -> dict[str, int]:
     sizes = dict.fromkeys(teams, 0)
     for person in people:
@@ -208,9 +228,16 @@ def decide_person_join(
     return PersonJoinDecision("joined", name, team=choice)
 
 
-def team_links(slug: str, nation_name: str, linear_format: str) -> dict[str, str]:
-    """Where a team works together: Slack channel and Linear project name."""
-    return {"slack_channel": f"#{slug}", "linear_project": linear_format.format(name=nation_name, slug=slug)}
+SLACK_WORKSPACE_URL = os.environ.get("ARENA_SLACK_URL", "https://ccworkshopdec18.slack.com").rstrip("/")
+LINEAR_PROJECT_URLS = linear_project_urls()
+
+
+def team_links(slug: str, nation_name: str, linear_format: str,
+               slack_url: str = SLACK_WORKSPACE_URL, linear_urls: Mapping[str, str] = LINEAR_PROJECT_URLS) -> dict[str, str]:
+    """Where a team works together: Slack channel `#team-<slug>` and Linear project `<Nation>`, with links.
+    Slack's app_redirect opens a channel by name, so no channel ids are needed."""
+    return {"slack_channel": f"#team-{slug}", "slack_url": f"{slack_url}/app_redirect?channel=team-{slug}",
+            "linear_project": linear_format.format(name=nation_name, slug=slug), "linear_url": linear_urls.get(slug, LINEAR_PROJECTS_HOME)}
 
 
 def person_from_row(row: Mapping[str, Any]) -> Person:
@@ -407,6 +434,23 @@ class TeamRegistry:
     def playing_teams(self) -> tuple[str, ...]:
         return playing_teams(self.team_count(), self.slot_order)
 
+    def size_max(self) -> int:
+        """People per team: the admin's setting if made, else ARENA_TEAM_SIZE_MAX (``team_size_max``)."""
+        stored = self.read_settings().get("team_size_max")
+        try:
+            return max(1, int(stored)) if stored is not None else self.team_size_max
+        except (TypeError, ValueError):
+            return self.team_size_max
+
+    def set_team_size_max(self, value: Any) -> int:
+        """Admin: raise (or lower) the cap. Lowering below a team's headcount is refused (409)."""
+        with self._lock:
+            size_max, problem = team_size_problem(value, team_sizes(self.people(), self.playing_teams()))
+            if problem is not None or size_max is None:
+                raise RegistryError(problem or "bad team size", 409 if problem and "already have" in problem else 400)
+            self.write_setting("team_size_max", size_max)
+            return size_max
+
     def people(self, include_removed: bool = False) -> tuple[Person, ...]:
         connection = self._read_connection()
         if connection is None:
@@ -482,7 +526,7 @@ class TeamRegistry:
 
     def join_person(self, raw_name: Any, raw_team: Any) -> tuple[PersonJoinDecision, Person | None]:
         """Decide and insert under one write lock (and BEGIN IMMEDIATE across processes)."""
-        teams, size_max = self.playing_teams(), self.team_size_max
+        teams, size_max = self.playing_teams(), self.size_max()
 
         def change(connection: sqlite3.Connection, people: tuple[Person, ...]):
             decision = decide_person_join(raw_name, raw_team, people, teams, size_max, self.policy)

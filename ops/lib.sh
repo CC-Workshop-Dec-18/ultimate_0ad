@@ -72,7 +72,11 @@ arena_load_env() {
   : "${ARENA_BACKUP_DIR:=${HOME}/.local/share/arena/backups}"
   export ARENA_MATCHES ARENA_WEB_HOST ARENA_WEB_PORT ARENA_TUNNEL_MODE
   export PYROGENESIS ARENA_GAME_ARGS ARENA_BACKUP_KEEP ARENA_DB ARENA_BACKUP_DIR
-  export DISPLAY="${DISPLAY:-:0}"
+  : "${ARENA_ENGINE_HEADLESS:=1}"
+  export ARENA_ENGINE_HEADLESS
+  if [[ "$ARENA_ENGINE_HEADLESS" == "0" ]]; then
+    export DISPLAY="${DISPLAY:-:0}"
+  fi
   export XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
 }
 
@@ -96,16 +100,18 @@ arena_config_dir() {
   printf '%s\n' "${HOME}/.config/arena"
 }
 
-# True for an engine that must run without a display: ARENA_HEADLESS=1, or -autostart-nonvisual in ARENA_GAME_ARGS.
-arena_is_headless_engine() {
-  [[ "${ARENA_HEADLESS:-0}" == "1" || " ${ARENA_GAME_ARGS:-} " == *" -autostart-nonvisual "* ]]
+# Engines run without a display unless ARENA_ENGINE_HEADLESS=0 (Mason, Dec 17: test engines that
+# inherited DISPLAY/WAYLAND_DISPLAY flipped his screen in and out of fullscreen). An engine asked to
+# run -autostart-nonvisual is headless even then: with a display set, pyrogenesis still opens a window.
+arena_engine_is_headless() {
+  [[ "${ARENA_ENGINE_HEADLESS:-1}" != "0" || " ${ARENA_GAME_ARGS:-} " == *" -autostart-nonvisual "* ]]
 }
 
-# Cut the engine off from the desktop: no X11/Wayland display, SDL's dummy video driver
-# (ARENA_SDL_VIDEODRIVER=offscreen if dummy ever fails). Verified: the RL interface still comes up.
-arena_drop_display() {
+# Cut the engine off from the desktop: no X11/Wayland display, SDL's dummy video driver (verified on
+# R28: the RL interface answers and no window appears; ARENA_SDL_VIDEODRIVER=offscreen if dummy fails).
+arena_headless_env() {
   unset DISPLAY WAYLAND_DISPLAY XAUTHORITY
-  export SDL_VIDEODRIVER="${ARENA_SDL_VIDEODRIVER:-dummy}"
+  export SDL_VIDEODRIVER="${ARENA_SDL_VIDEODRIVER:-dummy}" ARENA_ENGINE_HEADLESS=1
 }
 
 arena_have_display() {
