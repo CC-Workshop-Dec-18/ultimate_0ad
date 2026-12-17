@@ -6,6 +6,7 @@ import logging
 
 import asyncio
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -87,7 +88,9 @@ class Store:
         self._kill_covered: dict[int, int] = {}
 
     def player_keys(self) -> dict[int, str]:
-        return {r.player: r.key for r in self.settings.keys.values() if r.role == "team" and r.player is not None}
+        """Player id -> that team's key, by the CURRENT snapshot's seating (not the keys' stored players)."""
+        seated = seats(self.full)
+        return {seated[r.slug]: r.key for r in self.settings.keys.values() if r.role == "team" and r.slug in seated}
 
     def apply_snap(self, msg: dict[str, Any]) -> dict[str, Any]:
         """Accept a full spectator snap (`teams` or WS2 `factions`) or a SPEC 4.4 object (`me`)."""
@@ -528,14 +531,15 @@ class Store:
                     )
                 ),
             }
-        if key_record.role == "team" and key_record.player is not None:
-            problem = roster_problem(full, key_record.player, key_record.slug)
-            if problem:
-                # Never serve another team's fogged view: the runner's player ids disagree with the roster.
-                log.error("refusing team state for %s: %s", key_record.slug, problem)
-                return None
-            return {"type": "snap", "role": "team", **dump_team(team_state(full, key_record.player))}
+        if key_record.role == "team":
+            player = seat_of(full, key_record.slug, key_record.player)
+            if player is None:
+                return None  # this team is not playing in the current match
+            return {"type": "snap", "role": "team", **dump_team(team_state(full, player))}
         return None
+
+    def is_seated(self, slug: str, stored_player: int | None = None) -> bool:
+        return seat_of(self.full, slug, stored_player) is not None
 
     async def register(self, websocket: WebSocket, key_record: KeyRecord) -> None:
         self.clients[websocket] = key_record
@@ -632,17 +636,26 @@ def _normalize_runner_snap(msg: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def roster_problem(full: dict[str, Any], player: int, slug: str) -> str | None:
-    """None when the snapshot's team at `player` is `slug` (or names no slug at all)."""
-    for t in full.get("teams") or []:
+def seats(full: Mapping[str, Any] | None) -> dict[str, int]:
+    """Pure: team slug -> player id in THIS snapshot. Seating changes between matches (Rome is player 3 of 8,
+    then player 1 of 2), so this, never a key record's stored player, says which player a team is."""
+    out: dict[str, int] = {}
+    for t in (full or {}).get("teams") or []:
+        slug = str(t.get("team") or t.get("slug") or "")
         try:
-            pid = int(t.get("player"))
+            player = int(t.get("player"))
         except (TypeError, ValueError):
             continue
-        if pid != int(player):
-            continue
-        got = str(t.get("team") or t.get("slug") or "")
-        if got and got != slug:
-            return f"runner player {pid} is {got!r}, roster says {slug!r} (check ARENA_ROSTER / match JSON)"
-        return None
-    return None
+        if slug and slug not in out:
+            out[slug] = player
+    return out
+
+
+def seat_of(full: Mapping[str, Any] | None, slug: str, stored_player: int | None = None) -> int | None:
+    """Pure: the team's player in this snapshot, or None when it is not playing. Only a snapshot that names no
+    slugs at all (an old runner) falls back to the stored player, and only if that player is in it."""
+    seated = seats(full)
+    if seated:
+        return seated.get(slug)
+    players = {int(t["player"]) for t in (full or {}).get("teams") or [] if str(t.get("player", "")).lstrip("-").isdigit()}
+    return stored_player if stored_player in players else None
