@@ -305,7 +305,8 @@ class SinkTests(unittest.TestCase):
             self.sink._fail("event", ValueError("boom"))
         self.assertIsNotNone(cm.records[0].exc_info)
 
-    def test_record_is_idempotent_and_rerun_replaces(self) -> None:
+    def test_record_is_idempotent_and_a_reused_id_never_deletes_history(self) -> None:
+        """Keep everything forever: a runner restart that reuses R1-M1 gets R1-M1-2; the first match stays."""
         self.play()
         from arena import db as arena_db, history_db
 
@@ -313,9 +314,21 @@ class SinkTests(unittest.TestCase):
         history_db.record_match(conn, "R1-M1", round_n=1)
         conn.close()
         self.assertEqual(len(self.rows("SELECT 1 FROM history_results")), 2)
+        first_snapshots = len(self.rows("SELECT 1 FROM snapshots WHERE match_id = 'R1-M1'"))
         self.play()
-        self.assertEqual(len(self.rows("SELECT 1 FROM matches")), 1)
-        self.assertEqual(len(self.rows("SELECT 1 FROM history_results")), 2)
+        self.play()
+        self.assertEqual(self.errors, [])
+        self.assertEqual([r["id"] for r in self.rows("SELECT id FROM matches ORDER BY started_at, id")], ["R1-M1", "R1-M1-2", "R1-M1-3"])
+        self.assertEqual(len(self.rows("SELECT 1 FROM history_results")), 6)
+        self.assertEqual(len(self.rows("SELECT 1 FROM snapshots WHERE match_id = 'R1-M1'")), first_snapshots)
+        self.assertEqual({r["match_id"] for r in self.rows("SELECT match_id FROM team_match_results")}, {"R1-M1", "R1-M1-2", "R1-M1-3"})
+
+    def test_a_fresh_id_skips_every_stored_one(self) -> None:
+        from history_sink import like_prefix, unused_match_id
+
+        self.assertEqual(unused_match_id("R1-M1", set()), "R1-M1")
+        self.assertEqual(unused_match_id("R1-M1", {"R1-M1", "R1-M1-2"}), "R1-M1-3")
+        self.assertEqual(like_prefix("a_b%c"), "a\\_b\\%c")
 
     def test_admin_end_without_winner(self) -> None:
         self.sink.start_match("R1-M2", 1, map_name="m", map_size=1, seed=None, speed=1, teams=TEAMS, pins={})
