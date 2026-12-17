@@ -193,6 +193,34 @@ class SinkTests(unittest.TestCase):
         self.assertEqual(by, {"gaul": 28, "sparta": 7})
         self.assertEqual(len(rows), 5)
 
+    def test_results_roll_up_by_team_of_people_not_nation(self) -> None:
+        """Mason: track the people. Two matches, the same team plays two different nations."""
+        import sqlite3
+
+        self.sink._connect().execute("INSERT INTO workshop_teams (id, name, name_folded, key_slug, slot) VALUES (7, 'Owls', 'owls', 'sparta', 'sparta')")
+        self.sink._connect().commit()
+        owls_as_sparta = [{**TEAMS[0], "workshop_team_id": 7}, TEAMS[1]]
+        owls_as_gaul = [TEAMS[0], {**TEAMS[1], "workshop_team_id": 7}]
+        for match_id, teams, kind in (("R1-M1", owls_as_sparta, "live"), ("S-1", owls_as_gaul, "scrimmage")):
+            self.assertTrue(self.sink.start_match(match_id, 1, map_name="m", map_size=1, seed=1, speed=1.0, teams=teams, pins={}, kind=kind))
+            for t in range(0, 31, 5):
+                gone = t >= 20
+                self.sink.sample(float(t), [
+                    view("sparta", "Sparta", [unit(1)], [cc(100)], {}),
+                    view("gaul", "Gaul", [] if gone else [unit(3)], [] if gone else [cc(200)], {}),
+                ], force=(t == 30))
+            self.assertTrue(self.sink.end_match("sparta"))
+        self.assertEqual(self.errors, [])
+        rows = self.rows("SELECT match_id, slot, civ, kind, result, score, eliminated_t FROM team_match_results WHERE workshop_team_id = 7 ORDER BY match_id")
+        self.assertEqual([tuple(r) for r in rows], [("R1-M1", "sparta", "spart", "live", "win", 1.0, None), ("S-1", "gaul", "gaul", "scrimmage", "eliminated", 0.0, 20.0)])
+        house = self.rows("SELECT COUNT(*) FROM team_match_results WHERE workshop_team_id IS NULL")[0][0]
+        self.assertEqual(house, 2)
+
+    def test_timeout_is_recorded_as_cap(self) -> None:
+        self.sink.start_match("R1-M1", 1, map_name="m", map_size=1, seed=1, speed=1.0, teams=TEAMS, pins={})
+        self.assertTrue(self.sink.end_match("gaul", ended_by="cap"))
+        self.assertEqual(tuple(self.rows("SELECT winner_team, ended_by FROM matches")[0]), ("gaul", "cap"))
+
     def test_records_requested_and_measured_speed(self) -> None:
         """matches.speed said 1.0 when 16x was requested mid-match (dress rehearsal follow-up)."""
         self.sink.start_match("R1-M1", 1, map_name="m", map_size=1, seed=1, speed=1.0, teams=TEAMS, pins={})

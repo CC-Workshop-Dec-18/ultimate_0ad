@@ -139,6 +139,30 @@
     return h("section", {}, [h("h2", { text: "Latest results" }), h("div", { class: "feed" }, list.length ? list : [h("div", { class: "dim", text: "Nothing finished yet." })])]);
   }
 
+  // Teams of people: main game and practice lane kept apart; the nation is secondary detail.
+  function teamBoards() {
+    var boards = data.teams || {};
+    var versions = data.team_versions || [];
+    function table(kind, title, note) {
+      var rows = boards[kind] || [];
+      var body = rows.length ? h("table", {}, [h("tr", {}, ["Team", "Games", "W", "L", "Avg score", "Per bot version (W/G)"].map(function (t) { return h("th", { text: t }); }))].concat(
+        rows.map(function (r) {
+          var per = versions.filter(function (v) { return v.team_id === r.team_id && v.kind === kind; })
+            .map(function (v) { return (v.version_no ? "v" + v.version_no : "starter") + " " + v.wins + "/" + v.games; }).join(", ");
+          return h("tr", {}, [
+            h("td", {}, [h("b", { text: r.name }), h("div", { class: "dim", text: (r.members || "") + (r.nations ? " · " + r.nations : "") })]),
+            h("td", { text: String(r.games) }), h("td", { text: String(r.wins) }), h("td", { text: String(r.losses) }),
+            h("td", { text: Number(r.average_score).toFixed(2) }), h("td", { class: "dim", text: per }),
+          ]);
+        }))) : h("div", { class: "empty", text: "No finished games yet." });
+      return h("section", {}, [h("h2", { text: title }), h("p", { class: "k", text: note }), h("div", { class: "scroll" }, [body])]);
+    }
+    return h("div", { class: "rows", style: "gap:14px" }, [
+      table("live", "Teams · main game", "The real-time match on the projector. Score = share of rivals outlasted (1 = won)."),
+      table("scrimmage", "Teams · practice lane", "Fast headless games with each team's newest upload."),
+    ]);
+  }
+
   function liveCard() {
     var m = (data.live_matches || [])[0];
     var body = m
@@ -215,7 +239,7 @@
     app.textContent = "";
     var admin = adminPanel();
     if (mode === "versions") { versionsPage().forEach(function (n) { app.appendChild(n); }); return; }
-    var left = h("div", { class: "rows", style: "gap:14px" }, [standings(), matrix()]);
+    var left = h("div", { class: "rows", style: "gap:14px" }, [teamBoards(), standings(), matrix()]);
     var right = h("div", { class: "rows", style: "gap:14px" }, [resultsFeed(), trendChart(), liveCard()]);
     if (admin) app.appendChild(admin);
     app.appendChild(h("div", { class: "grid2" }, [left, right]));

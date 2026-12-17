@@ -65,6 +65,10 @@ VISIBILITY = (
 
 _MATCH_ID = ColumnDoc("Match id, joins `matches_public.match_id`.")
 _TOURNAMENT_ID = ColumnDoc("Tournament id, joins `tournaments_public.id`. Empty for scrims.")
+_TEAM_ID = ColumnDoc("Stable id of the team of people (`workshop_teams_public.team_id`). Stats follow it, whatever nation the team played.")
+_TEAM_NAME = ColumnDoc("The name the team chose on /join.")
+_MEMBERS = ColumnDoc("Team members, comma separated (first names or handles).")
+_KIND = ColumnDoc("`live` (main game) or `scrimmage` (practice lane); records are kept apart per kind.")
 _SLUG = ColumnDoc("Team slug (`rome`, `gaul`, ...). Your own team is the slug in your key `ccworkshop_<slug>`.")
 _ISO_TIME = "ISO 8601 UTC"
 _GAMES = ColumnDoc("Games counted.", "games")
@@ -95,7 +99,7 @@ TABLE_DOCS: Mapping[str, TableDoc] = {
         "One row per ended match.",
         {
             "match_id": ColumnDoc("Match id."),
-            "kind": ColumnDoc("`live` (the projector match) or `headless` (background tournament games)."),
+            "kind": ColumnDoc("`live` (the main game on the projector, real time), `scrimmage` (the fast headless practice lane) or `headless` (background tournament games)."),
             "tournament_id": _TOURNAMENT_ID,
             "round": ColumnDoc("Workshop round number."),
             "pairing_id": ColumnDoc("Tournament pairing this game belongs to, if any."),
@@ -230,6 +234,67 @@ TABLE_DOCS: Mapping[str, TableDoc] = {
             "closed_at": ColumnDoc("When the round closed.", _ISO_TIME),
         },
     ),
+    "workshop_teams_public": TableDoc(
+        "One row per team of people. A team joins on /join with a name and members; the game assigns it a nation (slot).",
+        {
+            "team_id": _TEAM_ID,
+            "name": _TEAM_NAME,
+            "members": _MEMBERS,
+            "nation": ColumnDoc("Nation slot it plays now (`rome`, `carthage`, ...); empty if its slot was freed."),
+            "removed": ColumnDoc("1 if the organiser removed the team (its history stays).", "0/1"),
+            "created_at": ColumnDoc("When the team joined.", _ISO_TIME),
+        },
+    ),
+    "team_match_results_public": TableDoc(
+        "One row per nation slot per ended match (main and scrimmage), tied to the team of people that played it. The unit of team statistics.",
+        {
+            "match_id": _MATCH_ID,
+            "kind": _KIND,
+            "team_id": ColumnDoc("Team of people that played (`workshop_teams_public.team_id`); empty for the house starter bot or games from before teams joined."),
+            "team_name": ColumnDoc("That team's name (empty for the house bot)."),
+            "members": _MEMBERS,
+            "slot": ColumnDoc("Nation slot played in this match (`rome`, `gaul`, ...): secondary detail, it may change between rounds."),
+            "civ": ColumnDoc("0 A.D. civilisation code played (`rome`, `spart`, ...)."),
+            "version_no": ColumnDoc("Which of the team's bots played: 1, 2, ... in order of first appearance; 0 = house starter bot."),
+            "placement": ColumnDoc("Finishing place, 1 = winner.", "rank"),
+            "result": ColumnDoc("`win`, `loss` or `eliminated`."),
+            "score": ColumnDoc("Share of rivals outlasted: 1.0 for the winner down to 0.0 for the first out.", "fraction 0..1"),
+            "eliminated_t": ColumnDoc("When the team was eliminated (empty if it was not).", "game seconds"),
+            "ended_at": ColumnDoc("When the match ended.", _ISO_TIME),
+        },
+    ),
+    "team_records": TableDoc(
+        "Each team of people's record, main game (`live`) and practice lane (`scrimmage`) on separate rows.",
+        {
+            "team_id": _TEAM_ID,
+            "name": _TEAM_NAME,
+            "members": _MEMBERS,
+            "kind": _KIND,
+            "games": _GAMES,
+            "wins": _WINS,
+            "losses": ColumnDoc("Games not won (lost or eliminated).", "games"),
+            "average_score": ColumnDoc("Mean `score` (share of rivals outlasted).", "fraction 0..1"),
+            "average_placement": ColumnDoc("Mean finishing place.", "rank"),
+            "best_placement": ColumnDoc("Best finishing place.", "rank"),
+            "nations": ColumnDoc("Nations played, comma separated, in order of first play."),
+            "last_played_at": ColumnDoc("When its latest counted match ended.", _ISO_TIME),
+        },
+    ),
+    "team_version_records": TableDoc(
+        "Each team's record per bot version and kind: did the new upload do better?",
+        {
+            "team_id": _TEAM_ID,
+            "name": _TEAM_NAME,
+            "kind": _KIND,
+            "version_no": ColumnDoc("Bot version: 1, 2, ... by first appearance; 0 = house starter bot."),
+            "games": _GAMES,
+            "wins": _WINS,
+            "losses": ColumnDoc("Games not won (lost or eliminated).", "games"),
+            "average_score": ColumnDoc("Mean share of rivals outlasted.", "fraction 0..1"),
+            "first_played_at": ColumnDoc("When this version's first counted match ended.", _ISO_TIME),
+            "last_played_at": ColumnDoc("When its latest counted match ended.", _ISO_TIME),
+        },
+    ),
 }
 
 # Replace 'gaul' with your own slug (your key is ccworkshop_<slug>).
@@ -268,6 +333,21 @@ EXAMPLE_QUERIES: tuple[ExampleQuery, ...] = (
         "WHERE m.round IS NOT NULL\n"
         "GROUP BY m.round, r.slug\n"
         "ORDER BY m.round, wins DESC, mean_place",
+    ),
+    ExampleQuery(
+        "Teams of people: main game and practice side by side",
+        "SELECT name, members, kind, games, wins, losses, ROUND(average_score, 2) AS avg_score\n"
+        "FROM team_records\n"
+        "ORDER BY kind, wins DESC, average_score DESC",
+        "`kind = 'live'` is the main game on the projector; `scrimmage` is the fast practice lane.",
+    ),
+    ExampleQuery(
+        "Did our newest bot do better? (per version, practice lane)",
+        "SELECT version_no, games, wins, ROUND(average_score, 2) AS avg_score\n"
+        "FROM team_version_records\n"
+        "WHERE name = 'Red Wolves' AND kind = 'scrimmage'\n"
+        "ORDER BY version_no",
+        "Replace `'Red Wolves'` with your team name.",
     ),
     ExampleQuery(
         "Leaderboard with my rank highlighted",

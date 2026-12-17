@@ -55,6 +55,7 @@ def empty_tournament_payload(key_record: KeyRecord) -> dict[str, Any]:
         "revision": 0, "tournament": None, "leaderboard": [], "head_to_head": [], "versions": [],
         "recent": [], "history": {}, "rounds": [], "live_matches": [], "tournaments": [],
         "quota": DEFAULT_TOURNAMENT_QUOTA,
+        "teams": {"live": [], "scrimmage": []}, "team_versions": [],
     }
 
 

@@ -34,7 +34,7 @@ def test_migrate_creates_wal_and_tables(db_path: Path) -> None:
         row["id"]
         for row in conn.execute("SELECT id FROM schema_migrations ORDER BY id")
     ]
-    assert applied == ["001_initial.sql", "002_history.sql", "003_tournament.sql", "004_measured_speed.sql"]
+    assert applied == ["001_initial.sql", "002_history.sql", "003_tournament.sql", "004_measured_speed.sql", "005_teams_and_scrimmage.sql"]
     conn.close()
 
 
@@ -42,7 +42,7 @@ def test_migrate_is_idempotent(db_path: Path) -> None:
     conn = connect(db_path)
     first = migrate(conn)
     second = migrate(conn)
-    assert first == ["001_initial.sql", "002_history.sql", "003_tournament.sql", "004_measured_speed.sql"]
+    assert first == ["001_initial.sql", "002_history.sql", "003_tournament.sql", "004_measured_speed.sql", "005_teams_and_scrimmage.sql"]
     assert second == []
     conn.close()
 
@@ -57,7 +57,7 @@ def test_cli_migrate(db_path: Path) -> None:
     conn = connect(db_path)
     assert journal_mode(conn) == "wal"
     n = conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0]
-    assert n == 4
+    assert n == 5
     conn.close()
 
 

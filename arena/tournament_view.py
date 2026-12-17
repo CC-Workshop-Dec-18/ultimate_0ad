@@ -6,7 +6,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from arena.public_sql import QueryLimits, QueryResult, run_query
+from arena.public_sql import QueryLimits, QueryRejected, QueryResult, run_query
 
 _LIMITS = QueryLimits(max_rows=200_000, timeout_s=10.0)
 
@@ -48,6 +48,25 @@ def trends(history: list[dict[str, Any]], current_round: int | None) -> dict[str
     return {slug: before[slug] - rank for slug, rank in now.items() if slug in before}
 
 
+TEAM_KINDS = ("live", "scrimmage")
+
+
+def team_boards(path: Path) -> dict[str, Any]:
+    """Teams of people: records split by kind (main `live` vs `scrimmage`) and per bot version.
+
+    An older public database without the team tables gives empty boards.
+    """
+    try:
+        records = _dicts(path, "SELECT * FROM team_records ORDER BY kind, wins DESC, average_score DESC, name")
+        versions = _dicts(path, "SELECT * FROM team_version_records ORDER BY team_id, kind, version_no")
+    except QueryRejected:
+        records, versions = [], []
+    return {
+        "teams": {kind: [row for row in records if row["kind"] == kind] for kind in TEAM_KINDS},
+        "team_versions": versions,
+    }
+
+
 def payload(public_db: str | Path, requested: str | None = None) -> dict[str, Any]:
     """Everything the tournament page shows for one tournament (``requested`` or the default)."""
     path = Path(public_db)
@@ -83,6 +102,7 @@ def payload(public_db: str | Path, requested: str | None = None) -> dict[str, An
         )
         card["teams"].append({key: row[key] for key in ("slug", "name", "placement", "kills", "losses")})
     base["live_matches"] = list(live_cards.values())[:5]
+    base.update(team_boards(path))
     if tournament_id is None:
         return {**base, "rounds": [], "leaderboard": [], "head_to_head": [], "versions": [], "recent": [], "history": {}}
 

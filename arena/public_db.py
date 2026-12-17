@@ -4,6 +4,10 @@ The file is rebuilt from the main database after each ingest and swapped in with
 atomic rename. It contains no code, prompts, strategy text, bot hashes, orders,
 rejects, events, snapshots, replays or queue state, so a query layer bug cannot leak
 them: they are simply not in the file. Live (in-progress) matches are not in it.
+
+Teams of people (`workshop_teams`, migration 005) are published by name and members with their
+records split by kind (`live` main game vs `scrimmage` practice lane). Bot versions appear as
+per-team numbers (1, 2, ... by first appearance), never as hashes.
 """
 
 from __future__ import annotations
@@ -17,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from arena import history_db
+from arena import team_records as tr
 from arena.history import MatchRecord
 from arena.ingest import public_revision
 from arena.standings import (
@@ -39,6 +44,10 @@ PUBLIC_TABLES = (
     "leaderboard",
     "leaderboard_history",
     "tournament_rounds_public",
+    "workshop_teams_public",
+    "team_match_results_public",
+    "team_records",
+    "team_version_records",
 )
 
 _DDL = {
@@ -86,6 +95,23 @@ _DDL = {
     "tournament_rounds_public": (
         "tournament_id TEXT, n INTEGER, status TEXT, opened_at TEXT, closed_at TEXT, "
         "PRIMARY KEY (tournament_id, n)"
+    ),
+    "workshop_teams_public": (
+        "team_id INTEGER PRIMARY KEY, name TEXT, members TEXT, nation TEXT, removed INTEGER, created_at TEXT"
+    ),
+    "team_match_results_public": (
+        "match_id TEXT, kind TEXT, team_id INTEGER, team_name TEXT, members TEXT, slot TEXT, civ TEXT, "
+        "version_no INTEGER, placement INTEGER, result TEXT, score REAL, eliminated_t REAL, ended_at TEXT, "
+        "PRIMARY KEY (match_id, slot)"
+    ),
+    "team_records": (
+        "team_id INTEGER, name TEXT, members TEXT, kind TEXT, games INTEGER, wins INTEGER, losses INTEGER, "
+        "average_score REAL, average_placement REAL, best_placement INTEGER, nations TEXT, last_played_at TEXT, "
+        "PRIMARY KEY (team_id, kind)"
+    ),
+    "team_version_records": (
+        "team_id INTEGER, name TEXT, kind TEXT, version_no INTEGER, games INTEGER, wins INTEGER, losses INTEGER, "
+        "average_score REAL, first_played_at TEXT, last_played_at TEXT, PRIMARY KEY (team_id, kind, version_no)"
     ),
 }
 
@@ -282,11 +308,60 @@ def build_public_db(connection: sqlite3.Connection, output_path: str | Path) -> 
                 )
             ],
         )
+        counts.update(_insert_team_tables(output, connection, set(metas)))
         output.commit()
     finally:
         output.close()
     os.replace(temporary_path, output_path)
     return PublicBuild(output_path, revision, counts)
+
+
+def members_text(members: Sequence[str]) -> str:
+    """Members as one readable, queryable string: `Ana, Bo, Chen`."""
+    return ", ".join(members)
+
+
+def team_table_rows(
+    rows: Sequence[tr.ResultRow], teams: dict[int, tr.TeamIdentity], ended_match_ids: set[str]
+) -> dict[str, list[tuple[Any, ...]]]:
+    """Rows for the four team-of-people tables. Pure; only ended matches; no hashes."""
+    ended_rows = [row for row in rows if row.match_id in ended_match_ids]
+    numbers = tr.version_numbers(ended_rows)
+    return {
+        "workshop_teams_public": [
+            (team.id, team.name, members_text(team.members), team.slot, int(team.is_removed), None)
+            for team in sorted(teams.values(), key=lambda team: team.id)
+        ],
+        "team_match_results_public": [
+            (
+                row.match_id, row.kind, row.workshop_team_id,
+                teams[row.workshop_team_id].name if row.workshop_team_id in teams else None,
+                members_text(teams[row.workshop_team_id].members) if row.workshop_team_id in teams else None,
+                row.slot, row.civ, tr.version_of(row, numbers), row.placement, row.result, row.score,
+                row.eliminated_t, row.ended_at,
+            )
+            for row in ended_rows
+        ],
+        "team_records": [
+            (
+                record.workshop_team_id, record.name, members_text(record.members), record.kind, record.games,
+                record.wins, record.losses, record.average_score, record.average_placement,
+                record.best_placement, ", ".join(record.nations), record.last_played_at,
+            )
+            for record in tr.team_records(ended_rows, teams)
+        ],
+        "team_version_records": [astuple(record) for record in tr.version_records(ended_rows, teams)],
+    }
+
+
+def _insert_team_tables(output: sqlite3.Connection, connection: sqlite3.Connection, ended_match_ids: set[str]) -> dict[str, int]:
+    teams = tr.load_teams(connection)
+    created = {}
+    if tr.has_table(connection, "workshop_teams"):
+        created = {row[0]: row[1] for row in connection.execute("SELECT id, created_at FROM workshop_teams")}
+    table_rows = team_table_rows(tr.load_result_rows(connection), teams, ended_match_ids)
+    table_rows["workshop_teams_public"] = [(*row[:5], created.get(row[0])) for row in table_rows["workshop_teams_public"]]
+    return {table: _insert(output, table, rows) for table, rows in table_rows.items()}
 
 
 def public_columns() -> dict[str, tuple[str, ...]]:

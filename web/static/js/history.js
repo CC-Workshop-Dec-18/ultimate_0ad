@@ -28,6 +28,16 @@
     r.textContent = revealed ? "Final retro: strategies open" : "Strategies hidden until final retro";
   }
 
+  // Teams of people: the team that played a slot (from the server's `people` map); the nation is secondary.
+  function personName(people, s) {
+    const p = (people || {})[s.slug];
+    return p && p.name ? p.name : s.name;
+  }
+  function nationTag(people, s) {
+    const shown = personName(people, s);
+    return String(shown).toLowerCase() === String(s.slug).toLowerCase() ? "" : ` <small class="k">${e(s.slug)}</small>`;
+  }
+
   function chips(res) {
     return `<div class="res compact">${RES.map(([k, l]) => `<div class="reschip ${k}"><span class="k">${l}</span><b>${res[k]}</b></div>`).join("")}</div>`;
   }
@@ -94,7 +104,7 @@
           <span class="mc-dur">${live ? '<span class="tag live">LIVE</span>' : dur(m.duration_s)}</span></div>
         <div class="mc-grid">${m.standings.map((s) => `
           <div class="mc-team ${s.slug === d.me ? "me" : ""} ${s.slug === f.team ? "pick" : ""}" style="--c:${e(s.color)}">
-            <span class="pl">${s.placement}</span><span class="nm">${e(s.name)}</span>
+            <span class="pl">${s.placement}</span><span class="nm">${e(personName(m.people, s))}${nationTag(m.people, s)}</span>
             <span class="st2"><b>${s.kills}</b>/${s.losses} K/L · ${s.gathered} res</span>
           </div>`).join("")}</div>
       </a>`;
@@ -229,8 +239,9 @@
     }
     document.getElementById("stand").innerHTML = teams.map((t) => `
       <div class="st ${t.slug === d.me ? "me" : ""}">
-        <div class="st-top"><span class="rank">${t.placement}</span>${sw(t.color)}<b>${link("/team/" + encodeURIComponent(t.slug), e(t.name))}</b>
-          <small>${e(t.civ)}</small><span class="res-tag ${e(t.result)}">${e(t.result)}</span></div>
+        <div class="st-top"><span class="rank">${t.placement}</span>${sw(t.color)}<b>${link("/team/" + encodeURIComponent(t.slug), e(personName(d.people, t)))}</b>
+          <small>${e(t.slug)} · ${e(t.civ)}</small><span class="res-tag ${e(t.result)}">${e(t.result)}</span></div>
+        ${(d.people || {})[t.slug] ? `<div class="k">${e(((d.people || {})[t.slug].members || []).join(", "))}</div>` : ""}
         ${chips(t)}
         <div class="st-force">
           <span class="bit">${t.kills} killed</span><span class="bit">${t.losses} lost</span>

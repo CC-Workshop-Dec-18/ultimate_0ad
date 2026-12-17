@@ -55,7 +55,7 @@ One row per ended match.
 | Column | Type | Unit | Meaning |
 |---|---|---|---|
 | `match_id` (key) | TEXT | — | Match id. |
-| `kind` | TEXT | — | `live` (the projector match) or `headless` (background tournament games). |
+| `kind` | TEXT | — | `live` (the main game on the projector, real time), `scrimmage` (the fast headless practice lane) or `headless` (background tournament games). |
 | `tournament_id` | TEXT | — | Tournament id, joins `tournaments_public.id`. Empty for scrims. |
 | `round` | INTEGER | — | Workshop round number. |
 | `pairing_id` | TEXT | — | Tournament pairing this game belongs to, if any. |
@@ -203,6 +203,75 @@ Rounds of each tournament.
 | `opened_at` | TEXT | ISO 8601 UTC | When the round opened. |
 | `closed_at` | TEXT | ISO 8601 UTC | When the round closed. |
 
+### `workshop_teams_public`
+
+One row per team of people. A team joins on /join with a name and members; the game assigns it a nation (slot).
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `team_id` (key) | INTEGER | — | Stable id of the team of people (`workshop_teams_public.team_id`). Stats follow it, whatever nation the team played. |
+| `name` | TEXT | — | The name the team chose on /join. |
+| `members` | TEXT | — | Team members, comma separated (first names or handles). |
+| `nation` | TEXT | — | Nation slot it plays now (`rome`, `carthage`, ...); empty if its slot was freed. |
+| `removed` | INTEGER | 0/1 | 1 if the organiser removed the team (its history stays). |
+| `created_at` | TEXT | ISO 8601 UTC | When the team joined. |
+
+### `team_match_results_public`
+
+One row per nation slot per ended match (main and scrimmage), tied to the team of people that played it. The unit of team statistics.
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `match_id` (key) | TEXT | — | Match id, joins `matches_public.match_id`. |
+| `kind` | TEXT | — | `live` (main game) or `scrimmage` (practice lane); records are kept apart per kind. |
+| `team_id` | INTEGER | — | Team of people that played (`workshop_teams_public.team_id`); empty for the house starter bot or games from before teams joined. |
+| `team_name` | TEXT | — | That team's name (empty for the house bot). |
+| `members` | TEXT | — | Team members, comma separated (first names or handles). |
+| `slot` (key) | TEXT | — | Nation slot played in this match (`rome`, `gaul`, ...): secondary detail, it may change between rounds. |
+| `civ` | TEXT | — | 0 A.D. civilisation code played (`rome`, `spart`, ...). |
+| `version_no` | INTEGER | — | Which of the team's bots played: 1, 2, ... in order of first appearance; 0 = house starter bot. |
+| `placement` | INTEGER | rank | Finishing place, 1 = winner. |
+| `result` | TEXT | — | `win`, `loss` or `eliminated`. |
+| `score` | REAL | fraction 0..1 | Share of rivals outlasted: 1.0 for the winner down to 0.0 for the first out. |
+| `eliminated_t` | REAL | game seconds | When the team was eliminated (empty if it was not). |
+| `ended_at` | TEXT | ISO 8601 UTC | When the match ended. |
+
+### `team_records`
+
+Each team of people's record, main game (`live`) and practice lane (`scrimmage`) on separate rows.
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `team_id` (key) | INTEGER | — | Stable id of the team of people (`workshop_teams_public.team_id`). Stats follow it, whatever nation the team played. |
+| `name` | TEXT | — | The name the team chose on /join. |
+| `members` | TEXT | — | Team members, comma separated (first names or handles). |
+| `kind` (key) | TEXT | — | `live` (main game) or `scrimmage` (practice lane); records are kept apart per kind. |
+| `games` | INTEGER | games | Games counted. |
+| `wins` | INTEGER | games | Games won. |
+| `losses` | INTEGER | games | Games not won (lost or eliminated). |
+| `average_score` | REAL | fraction 0..1 | Mean `score` (share of rivals outlasted). |
+| `average_placement` | REAL | rank | Mean finishing place. |
+| `best_placement` | INTEGER | rank | Best finishing place. |
+| `nations` | TEXT | — | Nations played, comma separated, in order of first play. |
+| `last_played_at` | TEXT | ISO 8601 UTC | When its latest counted match ended. |
+
+### `team_version_records`
+
+Each team's record per bot version and kind: did the new upload do better?
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `team_id` (key) | INTEGER | — | Stable id of the team of people (`workshop_teams_public.team_id`). Stats follow it, whatever nation the team played. |
+| `name` | TEXT | — | The name the team chose on /join. |
+| `kind` (key) | TEXT | — | `live` (main game) or `scrimmage` (practice lane); records are kept apart per kind. |
+| `version_no` (key) | INTEGER | — | Bot version: 1, 2, ... by first appearance; 0 = house starter bot. |
+| `games` | INTEGER | games | Games counted. |
+| `wins` | INTEGER | games | Games won. |
+| `losses` | INTEGER | games | Games not won (lost or eliminated). |
+| `average_score` | REAL | fraction 0..1 | Mean share of rivals outlasted. |
+| `first_played_at` | TEXT | ISO 8601 UTC | When this version's first counted match ended. |
+| `last_played_at` | TEXT | ISO 8601 UTC | When its latest counted match ended. |
+
 ## Example queries
 
 Replace `'gaul'` with your own slug (your key is `ccworkshop_<slug>`).
@@ -250,7 +319,26 @@ GROUP BY m.round, r.slug
 ORDER BY m.round, wins DESC, mean_place
 ```
 
-**5. Leaderboard with my rank highlighted**
+**5. Teams of people: main game and practice side by side**
+
+```sql
+SELECT name, members, kind, games, wins, losses, ROUND(average_score, 2) AS avg_score
+FROM team_records
+ORDER BY kind, wins DESC, average_score DESC
+```
+`kind = 'live'` is the main game on the projector; `scrimmage` is the fast practice lane.
+
+**6. Did our newest bot do better? (per version, practice lane)**
+
+```sql
+SELECT version_no, games, wins, ROUND(average_score, 2) AS avg_score
+FROM team_version_records
+WHERE name = 'Red Wolves' AND kind = 'scrimmage'
+ORDER BY version_no
+```
+Replace `'Red Wolves'` with your team name.
+
+**7. Leaderboard with my rank highlighted**
 
 ```sql
 SELECT rank, slug, score, wins, losses, draws, provisional,

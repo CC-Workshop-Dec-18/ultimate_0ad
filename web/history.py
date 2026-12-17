@@ -175,6 +175,27 @@ def team_history(
     )
 
 
+def people_by_match(connection: sqlite3.Connection | None, match_ids: Sequence[str]) -> dict[str, dict[str, dict[str, object]]]:
+    """match id -> slot -> the team of people that played it (id, name, members). Empty before migration 005."""
+    from arena import team_records as tr
+
+    if connection is None or not match_ids or not tr.has_table(connection, "team_match_results"):
+        return {}
+    teams = tr.load_teams(connection)
+    out: dict[str, dict[str, dict[str, object]]] = {}
+    for chunk_start in range(0, len(match_ids), 500):
+        chunk = list(match_ids[chunk_start:chunk_start + 500])
+        marks = ",".join("?" * len(chunk))
+        for match_id, slot, team_id in connection.execute(
+            f"SELECT match_id, slot, workshop_team_id FROM team_match_results WHERE match_id IN ({marks}) AND workshop_team_id IS NOT NULL",
+            chunk,
+        ):
+            team = teams.get(int(team_id))
+            if team is not None:
+                out.setdefault(match_id, {})[slot] = {"team_id": team.id, "name": team.name, "members": list(team.members)}
+    return out
+
+
 def choose_briefing_slug(key_record: KeyRecord, requested_slug: str) -> str | None:
     """A team key only ever gets its own briefing; spectator/admin name a team."""
     if key_record.role == "team":
@@ -261,7 +282,11 @@ def history_router(settings: Settings) -> APIRouter:
                     continue
                 full_record = hdb.load_record(connection, summary.id)
                 cards.append(card_from_record(full_record) if full_record and full_record.results else card_from_summary(summary))
-        return hdb.to_json({"revealed": is_revealed, "viewer": key_record.role, "me": viewer.slug, "matches": cards})
+            people = people_by_match(connection, [card.id for card in cards if card.status == "ended"])
+        matches = hdb.to_json(cards)
+        for match in matches:
+            match["people"] = people.get(match["id"], {})
+        return hdb.to_json({"revealed": is_revealed, "viewer": key_record.role, "me": viewer.slug, "matches": matches})
 
     @router.get("/api/history/match/{match_id}")
     async def api_match(match_id: str, key: str = Depends(request_key)):
@@ -272,10 +297,11 @@ def history_router(settings: Settings) -> APIRouter:
         with open_history(settings) as connection:
             record = hdb.load_record(connection, match_id) if connection else None
             is_revealed = hdb.is_revealed(connection) if connection else False
+            people = people_by_match(connection, [match_id]).get(match_id, {}) if record and record.status == "ended" else {}
         shown = visible_record(viewer, record, is_revealed) if record else None
         if shown is None:
             return JSONResponse({"error": "no such match"}, status_code=404)
-        return hdb.to_json({"revealed": is_revealed, "me": viewer.slug, "viewer": key_record.role, "match": shown, "highlights": match_highlights(shown)})
+        return hdb.to_json({"revealed": is_revealed, "me": viewer.slug, "viewer": key_record.role, "match": shown, "highlights": match_highlights(shown), "people": people})
 
     @router.get("/api/history/team/{slug}")
     async def api_team(slug: str, key: str = Depends(request_key)):
