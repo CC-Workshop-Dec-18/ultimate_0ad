@@ -13,6 +13,10 @@ from typing import Any, Mapping
 from web.deaths import match_id_of, new_sim, sim_t
 
 FOG_KEY = "_fog"
+# An own unit this close surely sees the spot (0.28.0: civilians see 32 m, soldiers 80 m; buildings
+# only a few metres and owned animals 6-10 m, so neither counts).
+SURE_SIGHT_M = 30.0
+ANIMAL_WORDS = ("fauna", "sheep", "goat", "pig", "cattle", "cow", "animal", "domestic")
 
 
 @dataclass(frozen=True)
@@ -139,6 +143,51 @@ def _visibility_for(snapshot: Mapping[str, Any], observer: int) -> dict[str, Any
     return {str(entity_id): mark for entity_id, mark in (raw or {}).items()}
 
 
+def defeated_players(snapshot: Mapping[str, Any]) -> frozenset[int]:
+    """Players whose defeat is public (the game announces it to everyone)."""
+    out = set()
+    for team in snapshot.get("teams") or []:
+        try:
+            if str(team.get("state") or "") == "defeated":
+                out.add(int(team["player"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return frozenset(out)
+
+
+def is_lookout(entity: Mapping[str, Any]) -> bool:
+    """An own entity whose sight we can count on: a unit that is not an animal."""
+    words = " ".join([str(entity.get("kind") or ""), *(str(c) for c in entity.get("cls") or [])]).lower()
+    return not any(word in words for word in ANIMAL_WORDS)
+
+
+def lookouts_by_observer(snapshot: Mapping[str, Any]) -> dict[int, tuple[tuple[float, float], ...]]:
+    out: dict[int, tuple[tuple[float, float], ...]] = {}
+    for team in snapshot.get("teams") or []:
+        try:
+            owner = int(team["player"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        out[owner] = tuple(
+            (float(unit.get("x") or 0), float(unit.get("z") or 0))
+            for unit in team.get("units") or [] if isinstance(unit, Mapping) and is_lookout(unit)
+        )
+    return out
+
+
+def is_known_gone(
+    sighting: LastSeen, is_present: bool, defeated: frozenset[int], lookouts: tuple[tuple[float, float], ...]
+) -> bool:
+    """Forget a sighting once the team knows it is gone: its owner was defeated (public), or it left
+    the snapshot (destroyed or changed hands) and one of the team's units stands where it can see
+    the spot empty. Until then a death the team did not see stays unknown to it."""
+    if sighting.owner in defeated:
+        return True
+    if is_present:
+        return False
+    return any((x - sighting.x) ** 2 + (z - sighting.z) ** 2 <= SURE_SIGHT_M ** 2 for x, z in lookouts)
+
+
 def with_fog(book: FogBook, snapshot: Mapping[str, Any]) -> FogBook:
     """Record live snapshots only while a rival is visible to that observer."""
     match_id = match_id_of(snapshot) or str(snapshot.get("match") or "")
@@ -154,6 +203,13 @@ def with_fog(book: FogBook, snapshot: Mapping[str, Any]) -> FogBook:
             if owner == observer or visibility.get(str(entity_id)) != "visible":
                 continue
             sightings[(observer, entity_id)] = _sighting(entity_id, owner, entity, game_seconds)
+    defeated = defeated_players(snapshot)
+    lookouts = lookouts_by_observer(snapshot)
+    sightings = {
+        (observer, entity_id): sighting
+        for (observer, entity_id), sighting in sightings.items()
+        if not is_known_gone(sighting, entity_id in entities and entities[entity_id][0] == sighting.owner, defeated, lookouts.get(observer, ()))
+    }
     return FogBook(
         match_id=book.match_id or match_id,
         game_seconds=game_seconds,
