@@ -72,7 +72,11 @@ arena_load_env() {
   : "${ARENA_BACKUP_DIR:=${HOME}/.local/share/arena/backups}"
   export ARENA_MATCHES ARENA_WEB_HOST ARENA_WEB_PORT ARENA_TUNNEL_MODE
   export PYROGENESIS ARENA_GAME_ARGS ARENA_BACKUP_KEEP ARENA_DB ARENA_BACKUP_DIR
-  export DISPLAY="${DISPLAY:-:0}"
+  : "${ARENA_ENGINE_HEADLESS:=1}"
+  export ARENA_ENGINE_HEADLESS
+  if [[ "$ARENA_ENGINE_HEADLESS" == "0" ]]; then
+    export DISPLAY="${DISPLAY:-:0}"
+  fi
   export XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
 }
 
@@ -94,6 +98,18 @@ arena_units_dir() {
 
 arena_config_dir() {
   printf '%s\n' "${HOME}/.config/arena"
+}
+
+# Engines run without a display unless ARENA_ENGINE_HEADLESS=0 (Mason, Dec 17: test engines that
+# inherited DISPLAY/WAYLAND_DISPLAY flipped his screen in and out of fullscreen). SDL's dummy video
+# driver is verified on R28: the RL interface answers and no window appears.
+arena_engine_is_headless() {
+  [[ "${ARENA_ENGINE_HEADLESS:-1}" != "0" ]]
+}
+
+arena_headless_env() {
+  unset DISPLAY WAYLAND_DISPLAY
+  export SDL_VIDEODRIVER=dummy ARENA_ENGINE_HEADLESS=1
 }
 
 arena_have_display() {

@@ -32,6 +32,8 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from runner.headless import engine_env  # noqa: E402
 BOT_SOURCES = ("_template", "starter_economy", "starter_rush", "starter_turtle")
 LOS_SLACK_M = 150.0  # generous: no R28 unit or building sees further than ~100 m
 
@@ -160,6 +162,7 @@ def write_env(home: Path, ports: Ports, args: argparse.Namespace) -> dict[str, s
         "ARENA_AUTO_NEXT": "0",
         "PYROGENESIS": args.pyrogenesis,
         "ARENA_GAME_ARGS": "-mod=user -autostart-nonvisual -autostart=scenarios/arcadia",
+        "ARENA_ENGINE_HEADLESS": "1",
         "ARENA_MATCH_MIN": f"{args.match_min:g}",
         "ARENA_REVIEW_MIN": f"{args.review_min:g}",
         "ARENA_ROUNDS": str(args.rounds),
@@ -193,19 +196,23 @@ class Stack:
         self.logs = logs
         self.processes: list[tuple[str, subprocess.Popen]] = []
 
-    def start(self, name: str, argv: list[str]) -> subprocess.Popen:
+    def environment(self) -> dict[str, str]:
+        """Our own HOME, none of the caller's ARENA_/XDG_ settings, and NO display: an engine started
+        from here must never open a window on Mason's screen (runner.headless)."""
         env = {**os.environ, "HOME": str(self.home)}
         for leaked in [k for k in env if k.startswith("ARENA_") or k.startswith("XDG_")]:
             env.pop(leaked)
+        return engine_env({**env, "ARENA_ENGINE_HEADLESS": "1"})
+
+    def start(self, name: str, argv: list[str]) -> subprocess.Popen:
+        env = self.environment()
         log = open(self.logs / f"{name}.log", "ab")
         process = subprocess.Popen(argv, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         self.processes.append((name, process))
         return process
 
     def run(self, argv: list[str], timeout_s: float = 120) -> subprocess.CompletedProcess:
-        env = {**os.environ, "HOME": str(self.home)}
-        for leaked in [k for k in env if k.startswith("ARENA_") or k.startswith("XDG_")]:
-            env.pop(leaked)
+        env = self.environment()
         return subprocess.run(argv, cwd=ROOT, env=env, capture_output=True, text=True, timeout=timeout_s)
 
     def stop(self) -> None:
@@ -376,7 +383,7 @@ def main(argv: list[str] | None = None) -> int:
         report.record("1b people join pre-named teams: pick, anywhere, full team and taken name refused",
                       sorted(team_keys) == sorted(TEAM_ORDER) and all(key == f"ccworkshop_{slug}" for slug, key in team_keys.items())
                       and full_status == 409 and (full or {}).get("code") == "team_full" and taken_status == 409
-                      and rome.get("is_full") and rome.get("people") == list(ROME_PEOPLE) and (last_join or {}).get("slack_channel") == "#athens",
+                      and rome.get("is_full") and rome.get("people") == list(ROME_PEOPLE) and (last_join or {}).get("slack_channel") == "#team-athens",
                       f"{' '.join(join_notes)}; full={full_status} taken={taken_status} rome={rome.get('people')} athens={json.dumps(last_join)[:120]}")
         if len(team_keys) != 8:
             return 1

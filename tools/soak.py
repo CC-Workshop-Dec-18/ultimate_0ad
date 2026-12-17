@@ -437,6 +437,7 @@ def write_env(home: Path, policy: SoakPolicy, args: argparse.Namespace) -> dict[
         "ARENA_BACKUP_DIR": str(data / "backups"),
         "ARENA_ROUND_COUNTDOWN": "3600",  # the soak plays the admin and starts rounds itself
         "ARENA_AUTO_NEXT": "0",
+        "ARENA_ENGINE_HEADLESS": "1",
         "PYROGENESIS": args.pyrogenesis,
         "ARENA_GAME_ARGS": "-mod=user -autostart-nonvisual -autostart=scenarios/arcadia",
         "ARENA_ROUND_LIMIT_MIN": f"{args.round_limit_min:g}",

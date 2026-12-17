@@ -75,7 +75,7 @@ start_stack() {
     return
   fi
 
-  if ! arena_have_display; then
+  if ! arena_engine_is_headless && ! arena_have_display; then
     echo "arena: no graphical display at DISPLAY=${DISPLAY:-unset}." >&2
     echo "arena: starting web/sync/tunnel/backup only. Re-run without --web-only on the desktop." >&2
     echo "arena: or export DISPLAY=:0 after the GPU session is up." >&2
