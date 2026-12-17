@@ -111,17 +111,35 @@ _SPACES = re.compile(r"\s+")
 
 
 def clean_text(text: Any) -> str:
-    """NFC, no control characters, single spaces, trimmed."""
+    """NFKC (fullwidth and other compatibility forms become plain letters), no control or
+    format characters (RTL override, zero-width), single spaces, trimmed."""
     if not isinstance(text, str):
         return ""
-    normalized = unicodedata.normalize("NFC", text)
+    normalized = unicodedata.normalize("NFKC", text)
     without_controls = "".join(character for character in normalized if unicodedata.category(character)[0] != "C")
     return _SPACES.sub(" ", without_controls).strip()
 
 
+# Greek and Cyrillic letters that look like a Latin letter in either case, after casefold.
+# Uniqueness compares these as the Latin letter, so `Νight Owls` (Greek Ν) cannot sit
+# beside `Night Owls` on the scoreboard.
+LATIN_LOOKALIKES: Mapping[str, str] = {
+    # Cyrillic
+    "а": "a", "в": "b", "е": "e", "ё": "e", "і": "i", "ї": "i", "ј": "j", "к": "k", "м": "m", "н": "h",
+    "о": "o", "р": "p", "с": "c", "т": "t", "у": "y", "х": "x", "ѕ": "s", "һ": "h", "ԁ": "d", "ԛ": "q",
+    "ԝ": "w", "ү": "y", "ӏ": "l",
+    # Greek
+    "α": "a", "β": "b", "ε": "e", "ζ": "z", "η": "h", "ι": "i", "κ": "k", "μ": "m", "ν": "n", "ο": "o",
+    "ρ": "p", "τ": "t", "υ": "y", "χ": "x", "ϲ": "c",
+}
+
+
 def fold_team_name(name: str) -> str:
-    """The case-insensitive form used for uniqueness (`Red Team` == `red  team`)."""
-    return clean_text(name).casefold()
+    """The form used for uniqueness: case, spacing, accents, compatibility forms and Greek or
+    Cyrillic look-alike letters do not make a new name (`Red Team` == `red  team` == `Rеd Team`)."""
+    decomposed = unicodedata.normalize("NFKD", clean_text(name).casefold())
+    without_marks = "".join(character for character in decomposed if not unicodedata.combining(character))
+    return "".join(LATIN_LOOKALIKES.get(character, character) for character in without_marks)
 
 
 def validate_team_name(name: Any, policy: TeamPolicy = DEFAULT_TEAM_POLICY) -> tuple[str, tuple[str, ...]]:
