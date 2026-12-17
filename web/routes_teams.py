@@ -50,14 +50,15 @@ def teams_json(registry: TeamRegistry, linear_format: str) -> list[dict[str, Any
     """Every playing team with the people on it, its size and whether it has room. No keys."""
     nations = registry.nations_by_slug
     people = registry.people()
+    size_max = registry.size_max()
     out = []
     for slug in registry.playing_teams():
         nation = nations[slug]
         names = [person.name for person in people if person.team == slug]
         out.append({
             "slug": slug, "nation": nation.name, "civ": nation.civ, "color": nation.color,
-            "people": names, "size": len(names), "size_max": registry.team_size_max,
-            "is_full": len(names) >= registry.team_size_max, **team_links(slug, nation.name, linear_format),
+            "people": names, "size": len(names), "size_max": size_max,
+            "is_full": len(names) >= size_max, **team_links(slug, nation.name, linear_format),
         })
     return out
 
@@ -67,7 +68,7 @@ def join_status_json(registry: TeamRegistry, linear_format: str) -> dict[str, An
     teams = teams_json(registry, linear_format)
     return {
         "team_count": len(teams),
-        "size_max": registry.team_size_max,
+        "size_max": registry.size_max(),
         "is_all_full": all(team["is_full"] for team in teams),
         "teams": teams,
     }
@@ -248,7 +249,7 @@ def teams_router(context: AppContext) -> APIRouter:
             "team_count": registry.team_count(),
             "team_count_max": len(registry.nations),
             "can_change_team_count": is_before_tournament(),
-            "size_max": registry.team_size_max,
+            "size_max": registry.size_max(),
             "empty_teams": list(registry.empty_teams()),
             "empty_slot_mode": registry.empty_slot_mode(),
             "empty_slot_modes": list(EMPTY_SLOT_MODES),
@@ -315,6 +316,20 @@ def teams_router(context: AppContext) -> APIRouter:
         text = f"{count} teams play: {', '.join(registry.playing_teams())}"
         director.log_action("team-count", True, text)
         return {"ok": True, "team_count": count, "teams": list(registry.playing_teams()), "text": text}
+
+    @router.post("/api/admin/team-size")
+    async def api_admin_team_size(request: Request, key: str = Depends(request_key)):
+        """Raise the people-per-team cap when every open team is full (allowed any time)."""
+        if not is_admin(key):
+            return error_json("admin key required", 403)
+        body = await admin_body(request)
+        try:
+            size_max = await asyncio.to_thread(registry.set_team_size_max, body.get("size"))
+        except RegistryError as refusal:
+            return error_json(str(refusal), refusal.http_status, ok=False)
+        text = f"teams take up to {size_max} people"
+        director.log_action("team-size", True, text)
+        return {"ok": True, "size_max": size_max, "text": text}
 
     @router.post("/api/admin/empty-slot-mode")
     async def api_admin_empty_slot_mode(request: Request, key: str = Depends(request_key)):

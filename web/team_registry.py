@@ -148,6 +148,23 @@ def playing_teams(team_count: int, order: Sequence[str] = TEAM_ORDER) -> tuple[s
     return tuple(order[: max(1, min(len(order), int(team_count)))])
 
 
+TEAM_SIZE_LIMIT = 20
+
+
+def team_size_problem(size: Any, sizes: Mapping[str, int], limit: int = TEAM_SIZE_LIMIT) -> tuple[int | None, str | None]:
+    """The new per-team size cap, or why not: a number 1..limit, not below a team's current headcount."""
+    try:
+        size_max = int(size)
+    except (TypeError, ValueError):
+        return None, f"team size must be a number 1..{limit}"
+    if not 1 <= size_max <= limit:
+        return None, f"team size must be 1..{limit}"
+    over = sorted(slug for slug, count in sizes.items() if count > size_max)
+    if over:
+        return None, f"{', '.join(over)} already have more than {size_max} people; move someone first"
+    return size_max, None
+
+
 def team_sizes(people: Iterable[Person], teams: Sequence[str]) -> dict[str, int]:
     sizes = dict.fromkeys(teams, 0)
     for person in people:
@@ -407,6 +424,23 @@ class TeamRegistry:
     def playing_teams(self) -> tuple[str, ...]:
         return playing_teams(self.team_count(), self.slot_order)
 
+    def size_max(self) -> int:
+        """People per team: the admin's setting if made, else ARENA_TEAM_SIZE_MAX (``team_size_max``)."""
+        stored = self.read_settings().get("team_size_max")
+        try:
+            return max(1, int(stored)) if stored is not None else self.team_size_max
+        except (TypeError, ValueError):
+            return self.team_size_max
+
+    def set_team_size_max(self, value: Any) -> int:
+        """Admin: raise (or lower) the cap. Lowering below a team's headcount is refused (409)."""
+        with self._lock:
+            size_max, problem = team_size_problem(value, team_sizes(self.people(), self.playing_teams()))
+            if problem is not None or size_max is None:
+                raise RegistryError(problem or "bad team size", 409 if problem and "already have" in problem else 400)
+            self.write_setting("team_size_max", size_max)
+            return size_max
+
     def people(self, include_removed: bool = False) -> tuple[Person, ...]:
         connection = self._read_connection()
         if connection is None:
@@ -482,7 +516,7 @@ class TeamRegistry:
 
     def join_person(self, raw_name: Any, raw_team: Any) -> tuple[PersonJoinDecision, Person | None]:
         """Decide and insert under one write lock (and BEGIN IMMEDIATE across processes)."""
-        teams, size_max = self.playing_teams(), self.team_size_max
+        teams, size_max = self.playing_teams(), self.size_max()
 
         def change(connection: sqlite3.Connection, people: tuple[Person, ...]):
             decision = decide_person_join(raw_name, raw_team, people, teams, size_max, self.policy)

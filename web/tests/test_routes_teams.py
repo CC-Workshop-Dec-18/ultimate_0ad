@@ -201,3 +201,15 @@ def test_cross_site_join_is_refused(app_client):
     assert app_client.get("/api/join").json()["teams"][0]["people"] == []
     same_site = app_client.post("/api/join", json=body, headers={"Origin": "http://testserver", "Sec-Fetch-Site": "same-origin"})
     assert same_site.status_code == 200
+
+
+def test_admin_team_size_route_raises_the_cap_on_join(app_client, settings):
+    join(app_client)
+    join(app_client, name="Bo")
+    assert join(app_client, name="Cy").json()["code"] == "team_full"
+    assert app_client.post("/api/admin/team-size", json={"size": 3}).status_code == 403
+    raised = app_client.post("/api/admin/team-size", json={"size": 3}, headers=admin_headers(settings))
+    assert raised.status_code == 200 and raised.json()["size_max"] == 3
+    assert app_client.get("/api/join").json()["size_max"] == 3
+    assert join(app_client, name="Cy").json()["ok"]
+    assert app_client.post("/api/admin/team-size", json={"size": 1}, headers=admin_headers(settings)).status_code == 409

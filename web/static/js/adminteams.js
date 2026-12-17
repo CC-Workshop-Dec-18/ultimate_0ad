@@ -60,6 +60,8 @@
     select.disabled = !data.can_change_team_count;
     el("tm-team-count-save").disabled = !data.can_change_team_count;
     el("tm-team-count-note").textContent = data.can_change_team_count ? "" : "fixed: the tournament has started";
+    const sizeInput = el("tm-team-size-input");
+    if (sizeInput && document.activeElement !== sizeInput) sizeInput.value = data.size_max || "";
   }
 
   function paintElsewhere() {
@@ -135,6 +137,15 @@
     const d = await post("/api/admin/team-count", { count });
     say(d.ok ? d.text : (d.error || "team count not changed"), !d.ok);
     el("tm-team-count-select").blur();
+    refresh();
+  });
+
+  el("tm-team-size").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const size = Number(el("tm-team-size-input").value);
+    const d = await post("/api/admin/team-size", { size });
+    say(d.ok ? d.text : (d.error || "team size not changed"), !d.ok);
+    el("tm-team-size-input").blur();
     refresh();
   });
 

@@ -176,3 +176,24 @@ def test_old_self_named_teams_are_retired_by_the_migration_not_deleted(tmp_path)
     migrate(connection)
     row = connection.execute("SELECT name, slot, removed_at FROM workshop_teams").fetchone()
     assert row[0] == "Night Owls" and row[1] is None and row[2]
+
+
+def test_team_size_problem_is_pure_and_refuses_shrinking_below_a_headcount():
+    assert reg.team_size_problem("3", {"rome": 2}) == (3, None)
+    assert reg.team_size_problem(0, {})[1] and reg.team_size_problem("x", {})[1]
+    size_max, problem = reg.team_size_problem(1, {"rome": 2, "gaul": 1})
+    assert size_max is None and "rome" in problem
+
+
+def test_admin_raises_the_team_size_and_a_full_team_takes_one_more(registry):
+    """WORKFLOW.md: 'every open team is full -> the facilitator raises the team size'. There was no way to."""
+    registry.set_team_count(1)
+    registry.join_person("Ana", "rome")
+    registry.join_person("Bo", "rome")
+    refused, _ = registry.join_person("Cy", "anywhere")
+    assert refused.outcome == "all_full"
+    assert registry.set_team_size_max(3) == 3 and registry.size_max() == 3
+    decision, cy = registry.join_person("Cy", "anywhere")
+    assert decision.is_joined and cy.team == "rome"
+    with pytest.raises(reg.RegistryError):
+        registry.set_team_size_max(2)

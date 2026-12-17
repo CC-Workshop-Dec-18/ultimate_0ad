@@ -93,6 +93,7 @@ Runner loopback: `POST :8200/tournament {"id"}` (the web sends it; every match i
 | `POST /api/admin/people/{id}/move` | `{"team"}` | `{ok, person, text}` (the admin may go past the size limit) |
 | `POST /api/admin/people/{id}/remove` | — | `{ok, person, text}`; the row is kept (`removed_at`) |
 | `POST /api/admin/team-count` | `{"count"}` | `{ok, team_count, teams}`; 409 once the tournament started, or while people are on a team it would drop |
+| `POST /api/admin/team-size` | `{"size"}` | `{ok, size_max, text}`; any time (raise it when every open team is full); 409 below a team's headcount |
 | `POST /api/admin/empty-slot-mode` | `{"mode": "starter" \| "sit_out"}` | stored in `<dir of ARENA_DB>/workshop_settings.json` (with `team_count`) |
 | `POST /api/admin/scrimmage/pause` · `/resume` | — | practice lane only (`ARENA_PRACTICE=1`) |
 
