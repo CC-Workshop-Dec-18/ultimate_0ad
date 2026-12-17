@@ -28,7 +28,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     s = Settings()
     keys_path = default_keys_file()
-    s.keys = load_or_mint_keys(keys_path)
+    s.keys = load_or_mint_keys(keys_path, s.key_mode, s.key_prefix)  # type: ignore[arg-type]
     if args.host:
         s.web_host = args.host
     if args.port:
@@ -45,7 +45,13 @@ def main() -> None:
     print("Arena web")
     print(f"  http://{s.web_host}:{s.web_port}")
     print(f"  runner {s.runner_ws}  fake={s.fake_mode}")
-    print(f"  keys file {keys_path}  (gitignored; URL is the password)")
+    print(f"  keys file {keys_path}  (gitignored, mode 600)")
+    if s.key_mode == "workshop":
+        print(f"  key mode  workshop: team keys are {s.key_prefix}_<slug> (guessable by design);")
+        print("            spectator and admin stay random. Keep the admin URL on this desktop.")
+    else:
+        print("  key mode  random: every key is a 24-char secret; the URL is the password")
+    print("  machine clients: send the key as  X-Team-Key: <key>  (or Authorization: Bearer <key>)")
     print(f"  spectator  /spectator/{spec.key if spec else ''}")
     print(f"  admin      /admin/{admin.key if admin else ''}")
     for rec in s.keys.values():

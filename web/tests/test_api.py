@@ -71,11 +71,16 @@ def test_guessable_keys_rejected(client):
         assert not secret_ok(guess)
 
 
-def test_keys_are_high_entropy(client):
+def test_keys_follow_mode(client):
+    """Workshop default: team keys are ccworkshop_<slug>; spectator/admin stay random."""
     for rec in client.app.state.settings.keys.values():
-        assert len(rec.key) >= MIN_KEY_LEN
-        assert secret_ok(rec.key)
-        assert not rec.key.startswith("demo-")
+        if rec.role == "team":
+            assert rec.key == f"ccworkshop_{rec.slug}"
+        else:
+            assert len(rec.key) >= MIN_KEY_LEN
+            assert secret_ok(rec.key)
+            assert not rec.key.startswith("ccworkshop")
+            assert not rec.key.startswith("demo-")
 
 
 def test_enter_redirects_to_role_url(client):
@@ -258,8 +263,7 @@ def test_admin_has_keys_and_qr(client):
     assert r.status_code == 200
     body = r.json()
     assert body["role"] == "admin"
-    assert secret_ok(body["teams"][0]["key"])
-    assert body["teams"][0]["key"] == sparta
+    assert body["teams"][0]["key"] == sparta == "ccworkshop_sparta"
     qr = client.get("/api/qr", params={"data": f"http://127.0.0.1:8000/t/{sparta}"})
     assert qr.status_code == 200
     assert b"<svg" in qr.content
