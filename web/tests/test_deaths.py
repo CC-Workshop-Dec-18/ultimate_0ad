@@ -1553,7 +1553,7 @@ def test_kill_ledger_wiped_razed_count_as_named(settings):
             t=104.5,
             kills=[
                 {"t": 104.0, "killer": "persia", "victim": "athens", "text": "Persia wiped an Athenian pack"},
-                {"t": 104.0, "killer": "rome", "victim": "britons", "text": "Rome razed a Briton house"},
+                {"t": 104.0, "killer": "rome", "victim": "britain", "text": "Rome razed a Britain house"},
             ],
         )
     )
@@ -1579,14 +1579,14 @@ def test_kill_ledger_permutes_row_order_on_every_surface():
     named = {"t": 104.0, "killer": "beta", "victim": "gamma", "text": "Beta killed 6 Gamma swordsmen"}
     blank = {"t": 103.0, "killer": "beta", "victim": "", "text": "Beta killed 8 soldiers"}
     wiped = {"t": 104.0, "killer": "persia", "victim": "athens", "text": "Persia wiped an Athenian pack"}
-    razed = {"t": 104.0, "killer": "rome", "victim": "britons", "text": "Rome razed a Briton house"}
+    razed = {"t": 104.0, "killer": "rome", "victim": "britain", "text": "Rome razed a Britain house"}
     fill_p = {"t": 103.0, "killer": "persia", "victim": "", "text": "Persia killed 16 soldiers"}
     fill_r = {"t": 103.0, "killer": "rome", "victim": "", "text": "Rome killed 10 soldiers"}
     engine = {1: 16, 2: 8, 3: 10}
     expected_named = {
         "Beta killed 6 Gamma swordsmen",
         "Persia wiped an Athenian pack",
-        "Rome razed a Briton house",
+        "Rome razed a Britain house",
     }
     feed_copies = [
         {**named, "victim": "", "team": "beta", "kind": "kill"},

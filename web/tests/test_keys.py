@@ -34,7 +34,7 @@ def test_persist_roundtrip(tmp_path: Path):
     data = json.loads(path.read_text())
     assert data["mode"] == "workshop" and data["prefix"] == "ccworkshop"
     assert data["teams"]["gaul"] == "ccworkshop_gaul"
-    assert data["teams"]["britons"] == "ccworkshop_britons"
+    assert data["teams"]["britain"] == "ccworkshop_britain"
 
 
 def test_mint_keys_unique():
@@ -185,3 +185,22 @@ def test_startup_banner_masks_privileged_keys_unless_asked():
     masked = "\n".join(startup_banner_lines(settings, Path("/k.json"), show_secrets=False))
     assert admin_key not in masked and "/t/ccworkshop_gaul" in masked and "full key in /k.json" in masked
     assert admin_key in "\n".join(startup_banner_lines(settings, Path("/k.json"), show_secrets=True))
+
+
+def test_old_people_slugs_in_keys_file_are_replaced(tmp_path, monkeypatch, caplog):
+    """A keys file from before the place-name rename (britons, mauryas) still loads."""
+    monkeypatch.delenv("ARENA_KEY_MODE", raising=False)
+    path = tmp_path / "keys.json"
+    load_or_mint_keys(path)
+    data = json.loads(path.read_text())
+    data["teams"]["britons"] = data["teams"].pop("britain").replace("britain", "britons")
+    data["teams"]["mauryas"] = data["teams"].pop("maurya").replace("maurya", "mauryas")
+    path.write_text(json.dumps(data))
+    with caplog.at_level("WARNING"):
+        keys = load_or_mint_keys(path)
+    assert "britons, mauryas" in caplog.text
+    team_keys = {key_record.slug: key_record.key for key_record in keys.values() if key_record.role == "team"}
+    assert team_keys["britain"] == "ccworkshop_britain" and team_keys["maurya"] == "ccworkshop_maurya"
+    assert "britons" not in team_keys and "mauryas" not in team_keys
+    rewritten = json.loads(path.read_text())["teams"]
+    assert set(rewritten) == set(team_keys)

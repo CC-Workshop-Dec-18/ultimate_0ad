@@ -282,7 +282,7 @@ class FakeMatch:
     def _backfill_feed(self) -> None:
         samples = [
             (2, "gaul", "github", "PR #4 merged: hold the river ford"),
-            (3, "rome", "victory", "Rome is victorious over a Briton raid"),
+            (3, "rome", "victory", "Rome is victorious over a Britain raid"),
             (6, "athens", "github", "checks green on #7 (starter_rush)"),
         ]
         t0 = self.t
@@ -299,7 +299,7 @@ class FakeMatch:
         self._reject("order", "command 'evaluate' is not allow-listed", 1, "sparta")
         self._reject("order", "entity 5120 is not owned by this player", 3, "rome")
         self._kill("sparta", "gaul", "Sparta killed 6 Gaul swordsmen", 1)
-        self._kill("rome", "britons", "Rome razed a Briton house", 3)
+        self._kill("rome", "britain", "Rome razed a Britain house", 3)
         self._kill("persia", "athens", "Persia wiped an Athenian pack", 5)
 
     def _visibility(self) -> dict[str, dict[str, str]]:

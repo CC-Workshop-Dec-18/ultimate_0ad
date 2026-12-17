@@ -39,8 +39,8 @@ PROFILES: tuple[Profile, ...] = (
     Profile("carthage", "Carthage", "#7B2D8E", "cart", 1.3, 0.5, (0.3, 0.3, 0.2, 0.2), True),
     Profile("persia", "Persia", "#D4A017", "pers", 1.2, 0.8, (0.4, 0.3, 0.1, 0.2), False),
     Profile("athens", "Athens", "#1AA6A6", "athen", 0.8, 0.7, (0.7, 0.2, 0.05, 0.05), True),
-    Profile("britons", "Britons", "#3B7A3B", "brit", 1.0, 1.0, (0.4, 0.4, 0.1, 0.1), False),
-    Profile("mauryas", "Mauryas", "#C44B8A", "maur", 1.15, 1.1, (0.3, 0.35, 0.15, 0.2), False),
+    Profile("britain", "Britain", "#3B7A3B", "brit", 1.0, 1.0, (0.4, 0.4, 0.1, 0.1), False),
+    Profile("maurya", "Maurya", "#C44B8A", "maur", 1.15, 1.1, (0.3, 0.35, 0.15, 0.2), False),
 )
 
 ROUNDS = (1, 2, 3)

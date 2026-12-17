@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import secrets
@@ -183,6 +184,8 @@ def reconcile_keys(stored: Mapping[str, Any], policy: KeyPolicy) -> tuple[dict[s
         else:
             team_keys[team_def.slug] = _new_team_key(team_def.slug, policy)
             is_changed = True
+    if stale_team_slugs(stored):
+        is_changed = True  # rewrite the file without teams that left the roster
     privileged_keys: dict[str, str] = {}
     for role in ("spectator", "admin"):
         stored_key = str(stored.get(role) or "")
@@ -193,6 +196,13 @@ def reconcile_keys(stored: Mapping[str, Any], policy: KeyPolicy) -> tuple[dict[s
             is_changed = True
     key_records = build_key_records(team_keys, privileged_keys["spectator"], privileged_keys["admin"])
     return key_records, is_changed
+
+
+def stale_team_slugs(stored: Mapping[str, Any]) -> tuple[str, ...]:
+    """Team slugs in a keys file that are no longer on the roster (e.g. `britons` after the place-name rename)."""
+    stored_teams = stored.get("teams") if isinstance(stored.get("teams"), dict) else {}
+    roster_slugs = {team_def.slug for team_def in TEAM_DEFS}
+    return tuple(sorted(slug for slug in stored_teams if slug not in roster_slugs))
 
 
 def keys_file_payload(keys: Mapping[str, KeyRecord], policy: KeyPolicy | None = None) -> dict[str, Any]:
@@ -229,6 +239,12 @@ def load_or_mint_keys(path: Path | None, policy: KeyPolicy | None = None) -> dic
     """Load secrets from a gitignored file (mode 600), fill or fix what is missing, persist."""
     policy = policy or key_policy_from_env()
     stored = _read_keys_file(path) if path and path.exists() else {}
+    stale_slugs = stale_team_slugs(stored)
+    if stale_slugs:
+        logging.getLogger("arena.web").warning(
+            "keys file %s: dropping teams no longer on the roster: %s (their keys stop working; "
+            "new roster teams get fresh keys)", path, ", ".join(stale_slugs)
+        )
     keys, is_changed = reconcile_keys(stored, policy)
     if path and (is_changed or not path.exists()):
         _write_private(path, json.dumps(keys_file_payload(keys, policy), indent=2) + "\n")

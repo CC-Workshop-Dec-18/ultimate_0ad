@@ -791,7 +791,7 @@ def drop_superseded_losses(rows: list[Any] | tuple[Any, ...] | None) -> list[Any
 
 
 def fix_soldier_plural(text: str) -> str:
-    """Turn leftover '1 Mauryas soldier(s)' into '1 Mauryas soldier'."""
+    """Turn leftover '1 Maurya soldier(s)' into '1 Maurya soldier'."""
 
     def team(m: re.Match[str]) -> str:
         n = int(m.group(1))
