@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from web.config import MIN_KEY_LEN, secret_ok
+from web.config import MIN_SECRET_CHARS, is_strong_secret
 from web.keys import by_role, by_slug
 
 
@@ -68,7 +68,7 @@ def test_guessable_keys_rejected(client):
     for guess in ("demo-sparta", "sparta", "demo-admin", "demo-spectator", "admin"):
         assert client.get(f"/t/{guess}").status_code == 403
         assert client.get("/api/state", params={"key": guess}).status_code == 403
-        assert not secret_ok(guess)
+        assert not is_strong_secret(guess)
 
 
 def test_keys_follow_mode(client):
@@ -77,8 +77,8 @@ def test_keys_follow_mode(client):
         if rec.role == "team":
             assert rec.key == f"ccworkshop_{rec.slug}"
         else:
-            assert len(rec.key) >= MIN_KEY_LEN
-            assert secret_ok(rec.key)
+            assert len(rec.key) >= MIN_SECRET_CHARS
+            assert is_strong_secret(rec.key)
             assert not rec.key.startswith("ccworkshop")
             assert not rec.key.startswith("demo-")
 

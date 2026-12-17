@@ -8,15 +8,15 @@ import pytest
 from web.config import (
     load_or_mint_keys,
     mint_keys,
-    privileged_ok,
-    secret_ok,
+    is_valid_privileged_key,
+    is_strong_secret,
     workshop_key,
 )
 from web.keys import RedactKeysFilter, key_from, redact
 
 
 def _by_role(keys, role):
-    return [r for r in keys.values() if r.role == role]
+    return [key_record for key_record in keys.values() if key_record.role == role]
 
 
 def test_persist_roundtrip(tmp_path: Path):
@@ -26,11 +26,11 @@ def test_persist_roundtrip(tmp_path: Path):
     assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
     second = load_or_mint_keys(path)
     assert set(first) == set(second)
-    for rec in first.values():
-        if rec.role == "team":
-            assert rec.key == f"ccworkshop_{rec.slug}"
+    for key_record in first.values():
+        if key_record.role == "team":
+            assert key_record.key == f"ccworkshop_{key_record.slug}"
         else:
-            assert privileged_ok(rec.key)
+            assert is_valid_privileged_key(key_record.key)
     data = json.loads(path.read_text())
     assert data["mode"] == "workshop" and data["prefix"] == "ccworkshop"
     assert data["teams"]["gaul"] == "ccworkshop_gaul"
@@ -40,27 +40,27 @@ def test_persist_roundtrip(tmp_path: Path):
 def test_mint_keys_unique():
     keys = mint_keys()
     assert len(keys) == 10  # 8 teams + spectator + admin
-    assert len({r.slug for r in keys.values()}) == 10
+    assert len({key_record.slug for key_record in keys.values()}) == 10
 
 
 def test_workshop_mode_is_default_and_privileged_keys_stay_random():
     keys = mint_keys()
     teams = _by_role(keys, "team")
-    assert {r.key for r in teams} == {workshop_key(r.slug) for r in teams}
+    assert {key_record.key for key_record in teams} == {workshop_key(key_record.slug) for key_record in teams}
     for role in ("spectator", "admin"):
-        (rec,) = _by_role(keys, role)
-        assert privileged_ok(rec.key)
-        assert not rec.key.lower().startswith("ccworkshop")
+        (key_record,) = _by_role(keys, role)
+        assert is_valid_privileged_key(key_record.key)
+        assert not key_record.key.lower().startswith("ccworkshop")
     # Two mints give the same team keys but different admin/spectator secrets.
     again = mint_keys()
-    assert {r.key for r in _by_role(again, "team")} == {r.key for r in teams}
+    assert {key_record.key for key_record in _by_role(again, "team")} == {key_record.key for key_record in teams}
     assert _by_role(again, "admin")[0].key != _by_role(keys, "admin")[0].key
 
 
 def test_custom_prefix(monkeypatch):
     monkeypatch.setenv("ARENA_KEY_PREFIX", "demo2026")
     keys = mint_keys()
-    assert {r.key for r in _by_role(keys, "team")} == {f"demo2026_{r.slug}" for r in _by_role(keys, "team")}
+    assert {key_record.key for key_record in _by_role(keys, "team")} == {f"demo2026_{key_record.slug}" for key_record in _by_role(keys, "team")}
     monkeypatch.setenv("ARENA_KEY_PREFIX", "Bad Prefix!")
     with pytest.raises(ValueError):
         mint_keys()
@@ -70,9 +70,9 @@ def test_random_mode_still_available(monkeypatch, tmp_path: Path):
     monkeypatch.setenv("ARENA_KEY_MODE", "random")
     path = tmp_path / "keys.json"
     keys = load_or_mint_keys(path)
-    for rec in keys.values():
-        assert secret_ok(rec.key)
-        assert not rec.key.startswith("ccworkshop")
+    for key_record in keys.values():
+        assert is_strong_secret(key_record.key)
+        assert not key_record.key.startswith("ccworkshop")
     assert json.loads(path.read_text())["mode"] == "random"
 
 
@@ -84,11 +84,11 @@ def test_switching_modes_rewrites_team_keys_but_keeps_admin(monkeypatch, tmp_pat
     monkeypatch.setenv("ARENA_KEY_MODE", "workshop")
     workshop = load_or_mint_keys(path)
     assert _by_role(workshop, "admin")[0].key == admin
-    assert {r.key for r in _by_role(workshop, "team")} == {f"ccworkshop_{r.slug}" for r in _by_role(workshop, "team")}
+    assert {key_record.key for key_record in _by_role(workshop, "team")} == {f"ccworkshop_{key_record.slug}" for key_record in _by_role(workshop, "team")}
     # Back to random: the guessable team keys are not kept.
     monkeypatch.setenv("ARENA_KEY_MODE", "random")
     back = load_or_mint_keys(path)
-    assert all(secret_ok(r.key) for r in _by_role(back, "team"))
+    assert all(is_strong_secret(key_record.key) for key_record in _by_role(back, "team"))
 
 
 def test_pattern_admin_in_file_is_replaced(tmp_path: Path):
@@ -96,10 +96,10 @@ def test_pattern_admin_in_file_is_replaced(tmp_path: Path):
     path.write_text(json.dumps({"teams": {}, "spectator": "ccworkshop_spectator", "admin": "ccworkshop_admin_xxxxxxxxxxxx"}))
     keys = load_or_mint_keys(path)
     for role in ("spectator", "admin"):
-        rec = _by_role(keys, role)[0]
-        assert privileged_ok(rec.key) and "ccworkshop" not in rec.key
-    assert not privileged_ok("ccworkshop_admin_xxxxxxxxxxxx")
-    assert not secret_ok("ccworkshop_gaul")
+        key_record = _by_role(keys, role)[0]
+        assert is_valid_privileged_key(key_record.key) and "ccworkshop" not in key_record.key
+    assert not is_valid_privileged_key("ccworkshop_admin_xxxxxxxxxxxx")
+    assert not is_strong_secret("ccworkshop_gaul")
 
 
 def test_redact_hides_path_and_query():
@@ -115,10 +115,10 @@ def test_redact_hides_path_and_query():
 def test_redact_filter_on_websocket_log_args():
     import logging
 
-    f = RedactKeysFilter(("ccworkshop_gaul",))
-    rec = logging.LogRecord("uvicorn.error", logging.INFO, "", 0, '%s - "WebSocket %s" [accepted]', ("127.0.0.1:5", "/ws?key=ccworkshop_gaul"), None)
-    f.filter(rec)
-    assert "ccworkshop_gaul" not in rec.getMessage()
+    redaction_filter = RedactKeysFilter(("ccworkshop_gaul",))
+    log_record = logging.LogRecord("uvicorn.error", logging.INFO, "", 0, '%s - "WebSocket %s" [accepted]', ("127.0.0.1:5", "/ws?key=ccworkshop_gaul"), None)
+    redaction_filter.filter(log_record)
+    assert "ccworkshop_gaul" not in log_record.getMessage()
 
 
 def test_key_from_prefers_headers():
@@ -157,11 +157,31 @@ def test_fixed_workshop_keys_accepted_only_for_roster_slugs(client):
 
 
 def test_random_mode_keeps_20_char_rule(monkeypatch):
-    from web.config import team_key_ok
+    from web.config import KeyPolicy, is_valid_team_key
 
     monkeypatch.setenv("ARENA_KEY_MODE", "random")
     keys = mint_keys()
-    assert all(len(r.key) >= 20 for r in keys.values())
-    assert not team_key_ok("ccworkshop_rome", "rome", "random")
-    assert team_key_ok("ccworkshop_rome", "rome", "workshop")
-    assert not team_key_ok("ccworkshop_rome", "gaul", "workshop")
+    assert all(len(key_record.key) >= 20 for key_record in keys.values())
+    assert not is_valid_team_key("ccworkshop_rome", "rome", KeyPolicy(mode="random"))
+    assert is_valid_team_key("ccworkshop_rome", "rome", KeyPolicy(mode="workshop"))
+    assert not is_valid_team_key("ccworkshop_rome", "gaul", KeyPolicy(mode="workshop"))
+
+
+def test_key_policy_from_env_is_pure():
+    from web.config import KeyPolicy, key_policy_from_env
+
+    assert key_policy_from_env({}) == KeyPolicy("workshop", "ccworkshop")
+    assert key_policy_from_env({"ARENA_KEY_MODE": "random", "ARENA_KEY_PREFIX": "lib307"}) == KeyPolicy("random", "lib307")
+    with pytest.raises(ValueError):
+        key_policy_from_env({"ARENA_KEY_MODE": "open"})
+
+
+def test_startup_banner_masks_privileged_keys_unless_asked():
+    from web.__main__ import startup_banner_lines
+    from web.config import Settings
+
+    settings = Settings()
+    admin_key = _by_role(settings.keys, "admin")[0].key
+    masked = "\n".join(startup_banner_lines(settings, Path("/k.json"), show_secrets=False))
+    assert admin_key not in masked and "/t/ccworkshop_gaul" in masked and "full key in /k.json" in masked
+    assert admin_key in "\n".join(startup_banner_lines(settings, Path("/k.json"), show_secrets=True))
