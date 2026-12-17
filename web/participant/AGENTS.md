@@ -8,7 +8,7 @@ review where every team's code and stats are revealed). You do not need 0 A.D., 
 - Server: `{{ARENA_URL}}`
 - These rules: `{{ARENA_URL}}/bot/AGENTS.md`
 - Starter bot: `{{ARENA_URL}}/bot/starter/general.py`
-- Your team: each person joins at `{{ARENA_URL}}/join` with their name and picks a nation-team with room (Rome, Athens, ...) or "put me anywhere". Everyone on a team shares one key, Slack channel `#<slug>` and Linear project.
+- Your team: each person joins at `{{ARENA_URL}}/join` with their name and picks a nation-team with room (Rome, Athens, ...) or "put me anywhere". Everyone on a team shares one key, Slack channel `#team-<slug>` and Linear project.
 - Your team key: `ccworkshop_<slug>`, shown when you join and in your team page URL (the part after `/t/`). Keep it secret. Never paste it into a file you share.
 
 ---

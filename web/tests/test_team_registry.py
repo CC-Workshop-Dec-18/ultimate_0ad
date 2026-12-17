@@ -73,7 +73,7 @@ def test_person_names_refuse_emails_markup_and_long_text():
 
 
 def test_team_links_name_the_slack_channel_and_linear_project():
-    assert reg.team_links("rome", "Rome", "Arena {name}") == {"slack_channel": "#rome", "linear_project": "Arena Rome"}
+    assert reg.team_links("rome", "Rome", "Arena {name}") == {"slack_channel": "#team-rome", "linear_project": "Arena Rome"}
 
 
 def test_empty_slot_mode_defaults_to_the_starter_bot():

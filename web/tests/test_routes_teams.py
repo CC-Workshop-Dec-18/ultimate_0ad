@@ -39,7 +39,7 @@ def test_join_answers_team_key_page_slack_linear_and_prompt(app_client):
     body = join(app_client).json()
     assert body["ok"] and body["key"] == "ccworkshop_rome" and body["nation"] == "Rome"
     assert body["person"]["name"] == "Ana" and body["team"]["people"] == ["Ana"]
-    assert body["slack_channel"] == "#rome" and body["linear_project"] == "Arena Rome"
+    assert body["slack_channel"] == "#team-rome" and body["linear_project"] == "Arena Rome"
     assert body["team_page"] == "/t/ccworkshop_rome" and body["team_url"].endswith(body["team_page"])
     assert body["key"] in body["prompt"] and "PASTE-YOUR-TEAM-KEY" not in body["prompt"]
 
@@ -75,7 +75,7 @@ def test_everyone_on_a_team_reads_the_same_team(app_client):
     key = join(app_client).json()["key"]
     join(app_client, name="Bo")
     mine = app_client.get("/api/team", headers={"X-Team-Key": key}).json()
-    assert mine["people"] == ["Ana", "Bo"] and mine["team"]["name"] == "Rome" and mine["slack_channel"] == "#rome"
+    assert mine["people"] == ["Ana", "Bo"] and mine["team"]["name"] == "Rome" and mine["slack_channel"] == "#team-rome"
     assert app_client.patch("/api/team", headers={"X-Team-Key": key}, json={"members": ["x"]}).status_code in (404, 405)
 
 

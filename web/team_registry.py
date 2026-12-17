@@ -210,7 +210,7 @@ def decide_person_join(
 
 def team_links(slug: str, nation_name: str, linear_format: str) -> dict[str, str]:
     """Where a team works together: Slack channel and Linear project name."""
-    return {"slack_channel": f"#{slug}", "linear_project": linear_format.format(name=nation_name, slug=slug)}
+    return {"slack_channel": f"#team-{slug}", "linear_project": linear_format.format(name=nation_name, slug=slug)}
 
 
 def person_from_row(row: Mapping[str, Any]) -> Person:

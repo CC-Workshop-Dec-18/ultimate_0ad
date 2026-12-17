@@ -31,7 +31,7 @@ TAG_DESCRIPTIONS: dict[str, str] = {
     TEAMS: (
         "The teams are **nations** (Rome, Athens, Sparta, ...): the organiser sets how many play. Each person "
         "joins on `/join` with their name and picks a team that still has room (or lets the game put them on "
-        "the smallest one). Everyone on a team shares its key `ccworkshop_<slug>`, its Slack channel `#<slug>` "
+        "the smallest one). Everyone on a team shares its key `ccworkshop_<slug>`, its Slack channel `#team-<slug>` "
         "and its Linear project. Stats count per team (stable `team_id`). Your team key reads your team and "
         "lists your practice-lane games (`GET /api/scrimmages`)."
     ),
@@ -224,7 +224,7 @@ class JoinTeam(BaseModel):
     size: int = Field(description="How many people are on it.")
     size_max: int = Field(description="Most people a team can have (`ARENA_TEAM_SIZE_MAX`, default 5).")
     is_full: bool = Field(description="True when `size` reached `size_max`: pick another team.")
-    slack_channel: str = Field(description="The team's Slack channel (`#carthage`).")
+    slack_channel: str = Field(description="The team's Slack channel (`#team-carthage`).")
     linear_project: str = Field(description="The team's Linear project name (`Arena Carthage`).")
 
 
@@ -250,7 +250,7 @@ class JoinResult(BaseModel):
     key: str = Field(description="Your team key (`ccworkshop_carthage`), shared by everyone on the team. Keep it out of git and chat.")
     team_page: str = Field(description="Path of your team page (`/t/<key>`).")
     team_url: str = Field(description="Full URL of your team page.")
-    slack_channel: str = Field(description="Your team's Slack channel (`#carthage`).")
+    slack_channel: str = Field(description="Your team's Slack channel (`#team-carthage`).")
     linear_project: str = Field(description="Your team's Linear project name.")
     prompt: str = Field(description="Copy-paste prompt for Claude Code, with your key filled in.")
 
@@ -304,7 +304,7 @@ class OwnTeamResponse(BaseModel):
     civ: str = Field(description="0 A.D. civ code.")
     color: str = Field(description="Nation colour.")
     people: list[str] = Field(description="Names of the people on your team.")
-    slack_channel: str = Field(description="Your team's Slack channel (`#carthage`).")
+    slack_channel: str = Field(description="Your team's Slack channel (`#team-carthage`).")
     linear_project: str = Field(description="Your team's Linear project name.")
     team: PublicTeam | None = Field(description="Your team's stats identity; null until its first person joins.")
     join_url: str = Field(description="Where people join (`/join`).")
