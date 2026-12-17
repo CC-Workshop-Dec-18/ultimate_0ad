@@ -366,3 +366,17 @@ def test_a_public_round_drops_every_members_list():
 
     view = {"match": {"id": "M"}, "teams": [{"slot": "rome", "team": {"name": "Rome", "members": ["Ana"]}}]}
     assert public_round(view)["teams"] == [{"slot": "rome", "team": {"name": "Rome"}}]
+
+
+def test_tournament_and_people_controls_refuse_everyone_but_a_same_site_admin(tournament_app, settings):
+    stand_in = tournament_app.stand_in
+    calls_before = list(stand_in.calls)
+    controls = [f"/api/admin/tournament/{action}" for action in ("start", "pause", "resume", "extend", "next", "end")]
+    controls += ["/api/admin/people/1/move", "/api/admin/people/1/remove", "/api/admin/team-count", "/api/admin/teams/rome/show-key"]
+    spectator = {"X-Team-Key": by_role(settings, "spectator").key}
+    for path in controls:
+        for headers in ({}, team_headers(settings), spectator):
+            assert tournament_app.post(path, headers=headers, json={"team": "rome", "count": 2}).status_code == 403, (path, headers)
+        cross_site = {**admin_headers(settings), "Origin": "https://evil.example", "Content-Type": "text/plain"}
+        assert tournament_app.post(path, headers=cross_site, content='{"team": "rome"}').status_code == 403, path
+    assert stand_in.calls == calls_before
