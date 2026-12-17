@@ -57,7 +57,7 @@
     const rows = teams.map((t) => `<tr>
       <td>${t.placement == null ? "—" : t.placement}</td>
       <td><span class="sw" style="background:${esc(colors[t.slot])}"></span> <b>${esc(teamName(t))}</b>
-        <span class="members">${esc(t.team ? t.team.members.join(", ") : "")} · ${esc(t.nation || t.slot)}${t.civ ? " (" + esc(t.civ) + ")" : ""}</span></td>
+        <span class="members">${esc(t.team && t.team.members ? t.team.members.join(", ") : "")} · ${esc(t.nation || t.slot)}${t.civ ? " (" + esc(t.civ) + ")" : ""}</span></td>
       <td>${esc(t.result || "—")}</td>
       <td><b>${num(t.infantry_killed)}</b></td><td><b>${num(t.civilians_killed)}</b></td><td><b>${num(t.civic_centres_destroyed)}</b></td>
       <td><b>${num(t.round_won)}</b></td><td>${num(t.points)}</td>
@@ -139,7 +139,7 @@
   function botsBlock(bots) {
     if (!bots) return "";
     const blocks = (bots.bots || []).map((b) => {
-      const who = b.team ? `${esc(b.team.name)} <span class="secondary">${esc(b.team.members.join(", "))}</span>` : `<span class="secondary">house bot</span>`;
+      const who = b.team ? `${esc(b.team.name)} <span class="secondary">${esc((b.team.members || []).join(", "))}</span>` : `<span class="secondary">house bot</span>`;
       const files = (b.files || []).map((f) => f.text == null
         ? `<div class="k">${esc(f.path)} · ${f.bytes} bytes · ${esc(f.note)}</div>`
         : `<div><b>${esc(f.path)}</b> <button type="button" data-copy="${esc(b.slot)}|${esc(f.path)}">Copy</button><pre>${esc(f.text)}</pre></div>`).join("");
