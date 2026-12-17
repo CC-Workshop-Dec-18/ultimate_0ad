@@ -1,3 +1,5 @@
+# The real workshop tunnel config is arena-workshop.yml.example (see README.md).
+# Always run cloudflared with --config ~/.config/arena/cloudflared.yml.
 # Example only. Copy to ~/.config/arena/cloudflared.yml AFTER Mason approves
 # a public workshop hostname. Do not fill real account IDs, tunnel UUIDs, or
 # credentials in git. Credentials JSON lives in ~/.config/arena/ (gitignored).

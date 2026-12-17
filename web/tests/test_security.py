@@ -1,0 +1,237 @@
+"""Public-edge hardening: header keys, per-key rate limits, headers, body caps, role checks."""
+
+from __future__ import annotations
+
+import logging
+
+import pytest
+
+from web.keys import by_role, by_slug
+from web.security import Bucket, Limit, route_class, take
+
+
+def _key(client, slug: str | None = None, role: str = "team") -> str:
+    s = client.app.state.settings
+    rec = by_slug(s, slug) if slug else by_role(s, role)
+    assert rec is not None
+    return rec.key
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture
+def clock(client) -> FakeClock:
+    c = FakeClock()
+    client.app.state.limiter.clock = c
+    client.app.state.limiter.reset()
+    return c
+
+
+TEAM_ENDPOINTS = ("/api/state", "/api/errors", "/api/rejects", "/api/logs", "/api/whoami", "/api/submissions")
+ADMIN_ENDPOINTS = (
+    ("POST", "/api/admin/action/pause"),
+    ("GET", "/api/admin/round"),
+    ("POST", "/api/admin/round/start"),
+    ("POST", "/api/admin/round/cancel"),
+    ("POST", "/api/admin/round/open"),
+    ("POST", "/api/admin/round/config"),
+    ("POST", "/api/admin/member?player=1&name=x"),
+)
+
+
+# ---- token bucket (pure) ----------------------------------------------------
+
+
+def test_take_refills_and_reports_retry_after():
+    lim = Limit(rate=2.0, burst=3.0)
+    b: Bucket | None = None
+    for _ in range(3):
+        d = take(b, 0.0, lim)
+        assert d.allowed
+        b = d.bucket
+    d = take(b, 0.0, lim)
+    assert not d.allowed and d.retry_after == pytest.approx(0.5)
+    assert take(d.bucket, 0.5, lim).allowed
+
+
+def test_route_classes():
+    assert route_class("/api/state") == "state"
+    assert route_class("/api/statex") is None
+    assert route_class("/api/data/sql") == "data"
+    assert route_class("/api/history/briefing") == "history"
+    assert route_class("/api/tournament/admin") == "admin"
+    assert route_class("/api/tournament") == "history"
+    assert route_class("/api/admin/round/start") == "admin"
+    assert route_class("/ws") == "ws"
+    assert route_class("/static/js/common.js") is None
+
+
+# ---- keys in headers --------------------------------------------------------
+
+
+@pytest.mark.parametrize("path", TEAM_ENDPOINTS)
+def test_header_and_bearer_keys_work_everywhere(client, clock, path):
+    k = _key(client, "gaul")
+    assert client.get(path, headers={"X-Team-Key": k}).status_code == 200
+    assert client.get(path, headers={"Authorization": f"Bearer {k}"}).status_code == 200
+    # ?key= is still accepted as the fallback (pages, WebSocket, old clients).
+    assert client.get(path, params={"key": k}).status_code == 200
+
+
+@pytest.mark.parametrize("path", TEAM_ENDPOINTS + ("/api/history/matches", "/api/history/briefing", "/api/tournament", "/api/data/schema"))
+def test_no_key_is_403(client, clock, path):
+    assert client.get(path).status_code == 403
+    assert client.get(path, headers={"X-Team-Key": "ccworkshop_nobody"}).status_code == 403
+
+
+@pytest.mark.parametrize("method,path", ADMIN_ENDPOINTS)
+def test_team_and_spectator_keys_cannot_do_admin_actions(client, clock, method, path):
+    for k in (_key(client, "gaul"), _key(client, role="spectator"), ""):
+        r = client.request(method, path, headers={"X-Team-Key": k} if k else {})
+        assert r.status_code == 403, (path, r.status_code)
+
+
+def test_tournament_admin_needs_admin(client, clock):
+    r = client.post("/api/tournament/admin", json={"action": "create", "id": "t1"}, headers={"X-Team-Key": _key(client, "gaul")})
+    assert r.status_code == 403
+
+
+def test_admin_header_key_works(client, clock):
+    admin = _key(client, role="admin")
+    assert client.get("/api/admin/round", headers={"Authorization": f"Bearer {admin}"}).status_code == 200
+
+
+def test_team_a_cannot_read_team_b(client, clock):
+    sparta, gaul = _key(client, "sparta"), _key(client, "gaul")
+    st = client.get("/api/state", headers={"X-Team-Key": sparta}).json()
+    assert st["role"] == "team"
+    blob = str(st)
+    assert gaul not in blob and sparta not in blob  # no keys at all in a team view
+    assert "teams" not in st or all("key" not in t for t in st.get("teams") or [])
+    # Asking for another team's private data returns your own (or nothing).
+    subs = client.get("/api/submissions", params={"team": "gaul"}, headers={"X-Team-Key": sparta}).json()
+    assert subs["scope"] == "own"
+    assert all(s.get("team") in (None, "sparta") for s in subs["submissions"])
+    brief = client.get("/api/history/briefing", params={"team": "gaul"}, headers={"X-Team-Key": sparta})
+    assert "gaul" not in str(brief.json().get("team", ""))
+    errs = client.get("/api/errors", headers={"X-Team-Key": sparta}).json()
+    assert all(e.get("team") in (None, "sparta") for e in errs.get("rejects", []) + errs.get("errors", []))
+    # A team key never opens the spectator/admin/QR views that list keys.
+    assert client.get("/api/qr", params={"data": "x"}, headers={"X-Team-Key": sparta}).status_code == 403
+
+
+def test_websocket_header_key_and_rejects_bad_key(client, clock):
+    k = _key(client, "gaul")
+    with client.websocket_connect("/ws", headers={"X-Team-Key": k}) as ws:
+        msg = ws.receive_json()
+        assert msg.get("role") == "team"
+    with client.websocket_connect("/ws") as ws:
+        assert ws.receive_json()["type"] == "error"
+
+
+# ---- rate limits ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "path,burst",
+    [("/api/state", 20), ("/api/errors", 10), ("/api/rejects", 10), ("/api/history/matches", 30), ("/api/data/schema", 40)],
+)
+def test_rate_limit_429_with_retry_after(client, clock, path, burst):
+    k = _key(client, "gaul")
+    codes = [client.get(path, headers={"X-Team-Key": k}).status_code for _ in range(burst)]
+    assert 429 not in codes
+    r = client.get(path, headers={"X-Team-Key": k})
+    assert r.status_code == 429
+    assert int(r.headers["retry-after"]) >= 1
+    # Per key: another team is unaffected; time refills the bucket.
+    assert client.get(path, headers={"X-Team-Key": _key(client, "rome")}).status_code != 429
+    clock.now += 60
+    assert client.get(path, headers={"X-Team-Key": k}).status_code != 429
+
+
+def test_admin_endpoints_are_rate_limited(client, clock):
+    admin = _key(client, role="admin")
+    codes = [client.get("/api/admin/round", headers={"X-Team-Key": admin}).status_code for _ in range(41)]
+    assert codes[-1] == 429 and 429 not in codes[:40]
+
+
+def test_websocket_connects_are_rate_limited(client, clock):
+    from starlette.websockets import WebSocketDisconnect
+
+    k = _key(client, "gaul")
+    for _ in range(10):
+        with client.websocket_connect("/ws", headers={"X-Team-Key": k}) as ws:
+            ws.receive_json()
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/ws", headers={"X-Team-Key": k}) as ws:
+            ws.receive_json()
+
+
+def test_bad_keys_are_limited_per_ip(client, clock):
+    codes = [client.get("/api/state", headers={"X-Team-Key": f"guess{i}"}).status_code for i in range(21)]
+    assert codes[:20] == [403] * 20 and codes[20] == 429
+    # A real key from the same IP still works (separate bucket).
+    assert client.get("/api/state", headers={"X-Team-Key": _key(client, "gaul")}).status_code == 200
+
+
+# ---- headers, size caps, docs ------------------------------------------------
+
+
+def test_security_headers_and_no_store(client, clock):
+    k = _key(client, "gaul")
+    r = client.get(f"/t/{k}")
+    h = r.headers
+    assert h["x-content-type-options"] == "nosniff"
+    assert h["referrer-policy"] == "no-referrer"
+    assert h["x-frame-options"] == "DENY"
+    assert "frame-ancestors 'none'" in h["content-security-policy"]
+    assert h["cache-control"] == "no-store"
+    assert client.get("/api/state", headers={"X-Team-Key": k}).headers["cache-control"] == "no-store"
+    assert "access-control-allow-origin" not in client.get("/api/state", headers={"X-Team-Key": k, "Origin": "https://evil.example"}).headers
+
+
+def test_body_cap_413(client, clock):
+    admin = _key(client, role="admin")
+    big = "x" * (70 * 1024)
+    r = client.post("/api/data/sql", content=big, headers={"X-Team-Key": admin, "Content-Type": "application/json"})
+    assert r.status_code == 413
+
+
+def test_swagger_ui_is_off(client):
+    assert client.get("/docs").status_code == 404
+    assert client.get("/redoc").status_code == 404
+
+
+def test_keys_never_in_access_logs(client, clock, caplog):
+    from web.keys import install_redaction
+
+    install_redaction(client.app.state.settings)
+    admin = _key(client, role="admin")
+    team = _key(client, "gaul")
+    logger = logging.getLogger("uvicorn.access")
+    with caplog.at_level(logging.INFO, logger="uvicorn.access"):
+        logger.info('%s - "%s %s HTTP/%s" %d', "127.0.0.1:1", "GET", f"/api/state?key={team}", "1.1", 200)
+        logger.info('%s - "%s %s HTTP/%s" %d', "127.0.0.1:1", "GET", f"/admin/{admin}", "1.1", 200)
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        logging.getLogger("uvicorn.error").info('%s - "WebSocket %s" [accepted]', "127.0.0.1:1", f"/ws?key={admin}")
+    assert admin not in caplog.text and team not in caplog.text
+
+
+@pytest.mark.parametrize("action", ["bench-x", "restore-", "starter-1e9", "bench-99"])
+def test_malformed_admin_actions_are_400_not_500(client, clock, action):
+    admin = _key(client, role="admin")
+    assert client.post(f"/api/admin/action/{action}", headers={"X-Team-Key": admin}).status_code == 400
+
+
+def test_admin_member_fields_bounded(client, clock):
+    admin = _key(client, role="admin")
+    h = {"X-Team-Key": admin}
+    assert client.post("/api/admin/member", params={"player": 1, "name": "x" * 65}, headers=h).status_code == 400
+    assert client.post("/api/admin/member", params={"player": 99, "name": "x"}, headers=h).status_code == 400
+    assert client.post("/api/admin/member", params={"player": 1, "name": "Ada"}, headers=h).status_code == 200

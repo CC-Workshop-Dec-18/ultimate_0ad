@@ -16,12 +16,12 @@ Decision already made (Mason): everything runs on **one PC** (the desktop), expo
 | G2 | `live/server_three.py` binds **`0.0.0.0:8000`** (every interface, LAN included). Web and ops docs assume loopback. | High (library Wi-Fi) | `host="127.0.0.1"` (or read `ARENA_WEB_HOST`) | 5 min |
 | G3 | **Two key systems.** The web app (`web/config.py`, 24-char keys in `web/.local-keys.json`) and the runner (`server_three.py`, 11-char `token_urlsafe(8)` keys in `/tmp/arena-duel-keys.json`, world-readable `/tmp`) mint keys separately. A team needs the web key for `/t/`, `/api/submit` and `/api/data`, and the runner key for `/api/orders`. | High (confusing; weak runner keys) | Runner reads `ARENA_KEYS_FILE` (the web file) and maps slug→player | 1–2 h |
 | G4 | **Port clash and unclear ingress.** Both web (`ARENA_WEB_PORT` default 8000) and runner (`PORT` default 8000) default to :8000. `docs/e2e-walkthrough.md` runs web on :8003. The tunnel docs point at :8000. As written, the public hostname would expose the **runner** (which has `/api/keys`), not the web app. | High | Pick one public origin (recommended: web), put the runner on loopback :8100/:8000 internal only, and proxy `/api/orders` through web (G5) | 1 h |
-| G5 | The **web app has no `POST /api/orders`**. HTTP sidecars (`factions/_template/http_agent.py`, AGENTS.md) can only order through the runner port. | Medium–High if sidecars are allowed | Add `/api/orders` to web, forwarding to the runner with the team's player id, or tell teams "upload only, no sidecars" | 1–2 h, or 0 h by decision |
+| G5 | The **web app has no `POST /api/orders`**. HTTP sidecars (`factions/_template/http_agent.py`, AGENTS.md) can only order through the runner port. | Medium–High if sidecars are allowed | Add `/api/orders` to web, forwarding to the runner with the team's player id, or tell teams "upload only, no sidecars" | 1–2 h, or 0 h by decision. **Web half done (wt/security):** `POST /api/orders` checks key → player → schema and forwards to `server_three` on loopback when `ARENA_ORDERS_URL` is set; otherwise 503 "use /api/submit". `python -m runner` has no HTTP order intake. |
 | G6 | Runner `ALLOWED_TYPES` **lacks `diplomacy` and `tribute`**, but SPEC §4.3, AGENTS.md and `_template/general.py` use them. The template's diplomacy order makes the whole POST fail with `disallowed type` (it returns `[]` for the whole batch). | Medium | Add both types to `ALLOWED_TYPES`, or drop them from the docs and template | 10 min, plus a test |
 | G7 | **Uploaded bots are not run by the live runner.** `server_three.py` never imports `factions/*/general.py` or `league/active/*`. Today it is driven by external HTTP agents (`agent_three.py` processes). The bubblewrap sandbox lives in `runner/` (WS2/WS3), which is a separate entrypoint (`python -m runner`). `docs/e2e-walkthrough.md` open item 3 says the same. | **Blocking for "upload a bot"** | Decide which runner is the Dec 18 runner (see D1) | 2–4 h to wire pins into `server_three`, or a rehearsal of `python -m runner` on the real engine |
 | G8 | `match/eight.json` uses `"victory": ["conquest"]`, not `conquest_units` (the docs' objective). Its slugs `maurya` and `briton` differ from web `TEAM_DEFS` (`mauryas`, `britons`). | Medium (wrong objective/name mismatch in 8-team rounds) | Edit the match JSON | 5 min |
-| G9 | **Keys travel in URLs** (`?key=`, `/t/<key>`). The web app redacts them in its own logs (`RedactKeysFilter`), but Cloudflare logs, browser history and `Referer` still see them. `server_three.py` has no redaction. `agent_three.py` puts keys on the command line (visible in `ps`). | Medium | Accept `X-Team-Key` / `Authorization: Bearer` everywhere (submit and data already do), document the header form, and keep `/t/<key>` only for the human page | 1–2 h |
-| G10 | **No rate limit** on `/api/state`, `/api/errors`, `/ws`, or runner `/api/orders`. Only `/api/submit` (6/min/team) and `/api/data/*` (30 queries/min/key) are limited. | Medium | Cloudflare WAF rate-limiting rule per path, plus a small token bucket per key in web | 30 min (CF rule) / 1 h (code) |
+| G9 | **Keys travel in URLs** (`?key=`, `/t/<key>`). The web app redacts them in its own logs (`RedactKeysFilter`), but Cloudflare logs, browser history and `Referer` still see them. `server_three.py` has no redaction. `agent_three.py` puts keys on the command line (visible in `ps`). | Medium | Accept `X-Team-Key` / `Authorization: Bearer` everywhere (submit and data already do), document the header form, and keep `/t/<key>` only for the human page | 1–2 h. **Web done (wt/security):** every web route takes `X-Team-Key`/Bearer, the pages' JS sends headers, `Referrer-Policy: no-referrer`, redaction now covers `uvicorn.error` (WS handshakes). `server_three.py`/`agent_three.py` unchanged. |
+| G10 | **No rate limit** on `/api/state`, `/api/errors`, `/ws`, or runner `/api/orders`. Only `/api/submit` (6/min/team) and `/api/data/*` (30 queries/min/key) are limited. | Medium | Cloudflare WAF rate-limiting rule per path, plus a small token bucket per key in web | 30 min (CF rule) / 1 h (code). **Web done (wt/security):** per-key token buckets on state/errors/data/history/orders/ws/admin, 429 + `Retry-After` (`web/security.py`). CF rule still optional. |
 | G11 | A token-mode `cloudflared` runs as **root** with `--token …` on its command line, so any local user can read the tunnel token in `ps`. Its ingress is configured remotely (dashboard), so this audit could not see where it points. | Medium | Check its public hostname → origin in the CF dashboard. Optionally move the token to `TUNNEL_TOKEN` in a root-only env file. **Do not paste the token anywhere.** | 15 min (Mason, dashboard) |
 | G12 | `ops/env.example` still says "WS0/WS2 fill these"; `ARENA_*_CMD` are empty. The systemd units cannot start web or runner without hand edits. The live stack is started by hand (`setsid …`, `/tmp/0ad-squash/…`). | Low–Medium | Fill the real commands in `~/.config/arena/env`, or write down the hand-start sequence | 30 min |
 | G13 | The live runner does **not save replays** (`g.reset(cfg)` → `save_replay=False`). | Medium (blocks replay download, §3) | `g.reset(cfg, save_replay=True)` | 5 min, plus a 30 min test |
@@ -72,6 +72,27 @@ python -m runner --fake --steps 30 --config match/two.json --no-http   -> runs, 
   - spectator → full state; admin → admin pages and round control.
 - **Runner:** its own 11-char keys (G3). Team key → own player for `/api/state`, `/api/errors`, `/api/orders`. Spectator key → full state. Plus the unauthenticated `/api/keys` (G1).
 
+### Workshop team keys are guessable by design (Mason's decision, Dec 16)
+
+`ARENA_KEY_MODE=workshop` (the default) makes every team key `ccworkshop_<slug>` with the
+roster slugs (`ccworkshop_rome`, `ccworkshop_gaul`, `ccworkshop_britons`, …). `ARENA_KEY_PREFIX`
+changes the prefix. `ARENA_KEY_MODE=random` brings back 24-char random team keys for later events.
+The **spectator and admin keys are always random** 24-char secrets and can never follow the pattern
+(`web/config.py` `privileged_ok`; a pattern-like admin key in the keys file is replaced on start).
+
+What this means on the day:
+
+- **Anyone who knows the roster can act as any team.** They can read that team's fogged live state,
+  rejects and briefing, upload a bot for it (`POST /api/submit`), and post HTTP orders for its units
+  if sidecar orders are on. The keys only stop accidents, not a determined rival.
+- Per-team isolation still holds *per key*: `ccworkshop_rome` only ever sees Rome's fog, and a team
+  key can never open spectator/admin views, admin actions, QR cards or other teams' submissions.
+- Rate limits are per key, so a rival using your key also spends your request budget.
+- Uploads are visible on the admin round panel, and each team sees its own submission history.
+  If a team says "we didn't upload that", that is the place to check. The fix is social (it's a
+  workshop), or switch to `random` keys and reprint the cards.
+- The admin URL is the only real secret. Keep it on the desktop (or block `/admin*` at Cloudflare).
+
 ### Target state (plan)
 
 1. **One public origin = the web app only.** The tunnel routes `https://<host>` to `http://127.0.0.1:<web port>`. Runner, admin (:8200) and engine (:6000) stay on loopback. Nothing else on the desktop gets an ingress rule (`http_status:404` catch-all).
@@ -81,7 +102,7 @@ python -m runner --fake --steps 30 --config match/two.json --no-http   -> runs, 
 5. **Rate limits:** a Cloudflare rate-limiting rule (e.g. 20 req/s per IP on `/api/*`, 2 req/s on `/api/submit`), plus the existing app-level limits.
 6. **Admin key never leaves the desktop.** Optionally block `/admin/*` and `/api/admin/*` at Cloudflare (WAF rule) and use the admin page only via `http://127.0.0.1`.
 7. **Cloudflare Access is not needed.** The keys are the auth. Adding Access would break `curl` clients without service tokens.
-8. **Rotate** all keys after the rehearsal (delete the keys file and restart web) so nothing used in testing is valid on the day.
+8. **Rotate** the admin and spectator keys after the rehearsal (delete the keys file and restart web) so nothing used in testing is valid on the day. Workshop-mode team keys are fixed and do not rotate.
 
 ---
 

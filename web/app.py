@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -19,11 +19,13 @@ from web.history import history_router
 from web.tournament import tournament_router
 from web.fake import FakePublisher, port_open
 from web.ingest import ingest_loop
-from web.keys import RedactKeysFilter, lookup
+from web.keys import bearer, install_redaction, key_from, lookup
 from web.deaths import sim_t
 from web.maps import map_name_of
 from web.qr import svg_response
 from web.round_director import CONTROL_ACTIONS, Reply, RoundDirector, RunnerClient
+from web.orders import OrderSink, match_player, match_players, sink_from_env, validate_orders_body
+from web.security import EdgeGuard, RateLimiter, request_key
 from web.rejects import all_rejects, team_rejects, team_rejects_to_json
 from web.store import Store
 from web.submissions import (
@@ -105,13 +107,18 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
     attempts: dict[str, tuple[float, ...]] = {}
     policy = settings.submit_policy
 
-    app = FastAPI(title="Arena web", lifespan=lifespan)
+    # No Swagger/ReDoc UI on the public origin (they pull CDN assets the CSP blocks);
+    # /openapi.json stays so a team's agent can discover the API.
+    app = FastAPI(title="Arena web", lifespan=lifespan, docs_url=None, redoc_url=None)
+    limiter = RateLimiter()
+    app.add_middleware(EdgeGuard, settings=settings, limiter=limiter)
+    app.state.limiter = limiter
+    app.state.order_sink = sink_from_env()
     app.state.store = store
     app.state.settings = settings
     app.state.vault = vault
     app.state.director = director
-    logging.getLogger("uvicorn.access").addFilter(RedactKeysFilter())
-    logging.getLogger("arena.web").addFilter(RedactKeysFilter())
+    install_redaction(settings)
 
     @app.get("/favicon.ico")
     async def favicon():
@@ -167,7 +174,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
         return page("logs.html")
 
     @app.get("/api/state")
-    async def api_state(key: str = Query("")):
+    async def api_state(key: str = Depends(request_key)):
         rec = lookup(settings, key)
         if rec is None:
             return JSONResponse({"error": "unknown key"}, status_code=403)
@@ -190,17 +197,17 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
         return JSONResponse({"error": "unknown key"}, status_code=403)
 
     @app.get("/api/rejects")
-    async def api_rejects(key: str = Query("")):
+    async def api_rejects(key: str = Depends(request_key)):
         """Per-team reject errors for humans (feed) and agents. Linear later."""
         return _errors_payload(key)
 
     @app.get("/api/errors")
-    async def api_errors(key: str = Query("")):
+    async def api_errors(key: str = Depends(request_key)):
         """Live name for reject/bot errors. Same payload as /api/rejects plus `errors`."""
         return _errors_payload(key)
 
     @app.get("/api/logs")
-    async def api_logs(key: str = Query("")):
+    async def api_logs(key: str = Depends(request_key)):
         rec = lookup(settings, key)
         if rec is None:
             return JSONResponse({"error": "unknown key"}, status_code=403)
@@ -220,7 +227,11 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
         }
 
     @app.get("/api/qr")
-    async def api_qr(data: str = Query("")):
+    async def api_qr(data: str = Query(""), key: str = Depends(request_key)):
+        """QR cards for the admin page only. The data is a key URL, so it is never public."""
+        rec = lookup(settings, key)
+        if rec is None or rec.role != "admin":
+            return JSONResponse({"error": "admin key required"}, status_code=403)
         return svg_response(data)
 
     @app.get("/api/health")
@@ -245,12 +256,14 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
         return rec
 
     @app.post("/api/admin/member")
-    async def admin_member(key: str = Query(""), player: int = Query(...), name: str = Query(""), github_login: str = Query("")):
+    async def admin_member(key: str = Depends(request_key), player: int = Query(...), name: str = Query(""), github_login: str = Query("")):
         await admin_rec(key)
         from web.models import Member
 
         if not name.strip():
             raise HTTPException(400, "name required")
+        if not 1 <= player <= 8 or len(name) > 64 or len(github_login) > 64:
+            raise HTTPException(400, "player 1..8, name and github_login up to 64 chars")
         c = store.control
         c.members.setdefault(player, []).append(Member(name=name.strip(), github_login=github_login.strip()))
         if store.full is not None:
@@ -293,7 +306,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
             c.speed = speed
 
     @app.post("/api/admin/action/{action}")
-    async def admin_action(action: str, key: str = Query("")):
+    async def admin_action(action: str, key: str = Depends(request_key)):
         await admin_rec(key)
         t = float((store.full or {}).get("t") or 0)
         c = store.control
@@ -320,16 +333,19 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
             await after_admin(reply)
             text = director.actions[0]["text"]
             return {"ok": True, "action": action, "stub": reply.stub, "text": text, "runner": reply.payload}
+        pid_text = action.split("-", 1)[1] if "-" in action else ""
+        if action.startswith(("bench-", "restore-", "starter-")) and not (pid_text.isdigit() and 1 <= int(pid_text) <= 8):
+            raise HTTPException(400, "player id must be 1..8")
         if action.startswith("bench-"):
-            pid = int(action.split("-", 1)[1])
+            pid = int(pid_text)
             c.benched.add(pid)
             text = f"benched player {pid} (stub)"
         elif action.startswith("restore-"):
-            pid = int(action.split("-", 1)[1])
+            pid = int(pid_text)
             c.benched.discard(pid)
             text = f"restored player {pid} (stub)"
         elif action.startswith("starter-"):
-            pid = int(action.split("-", 1)[1])
+            pid = int(pid_text)
             text = f"swap player {pid} to starter bot (stub)"
         else:
             raise HTTPException(404, "unknown action")
@@ -338,7 +354,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
         return {"ok": True, "action": action, "stub": True, "text": text}
 
     @app.get("/api/admin/round")
-    async def admin_round(key: str = Query("")):
+    async def admin_round(key: str = Depends(request_key)):
         await admin_rec(key)
         out = await asyncio.to_thread(director.to_json)
         runner = out.get("runner") or {}
@@ -347,7 +363,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
         return out
 
     @app.post("/api/admin/round/start")
-    async def admin_round_start(key: str = Query("")):
+    async def admin_round_start(key: str = Depends(request_key)):
         await admin_rec(key)
         reply = await asyncio.to_thread(director.start_round, "admin")
         await after_admin(reply if reply.ok else None)
@@ -356,14 +372,14 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
         return {"ok": True, "action": "start", "stub": reply.stub, "text": director.actions[0]["text"]}
 
     @app.post("/api/admin/round/cancel")
-    async def admin_round_cancel(key: str = Query("")):
+    async def admin_round_cancel(key: str = Depends(request_key)):
         await admin_rec(key)
         had = await asyncio.to_thread(director.cancel_countdown)
         await after_admin()
         return {"ok": True, "action": "cancel", "cancelled": had, "text": director.actions[0]["text"]}
 
     @app.post("/api/admin/round/open")
-    async def admin_round_open(key: str = Query("")):
+    async def admin_round_open(key: str = Depends(request_key)):
         await admin_rec(key)
         await asyncio.to_thread(director.open_next)
         await after_admin()
@@ -371,7 +387,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
 
     @app.post("/api/admin/round/config")
     async def admin_round_config(
-        key: str = Query(""),
+        key: str = Depends(request_key),
         auto_start: bool | None = Query(None),
         countdown_s: float | None = Query(None),
         auto_next_s: float | None = Query(None),
@@ -396,12 +412,11 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
         store.apply_event({**event, "player": rec.player, "team": rec.slug})
         await store.broadcast()
 
-    def submit_key(header_key: str | None, query_key: str):
-        return lookup(settings, (header_key or query_key or "").strip())
-
     @app.post("/api/submit")
-    async def api_submit(request: Request, x_team_key: str | None = Header(None)):
-        rec = lookup(settings, (x_team_key or "").strip())
+    async def api_submit(request: Request):
+        # Header only (X-Team-Key or Authorization: Bearer): uploads never carry the key in the URL.
+        header = (request.headers.get("x-team-key") or "").strip() or bearer(request.headers.get("authorization"))
+        rec = lookup(settings, header)
         if rec is None or rec.role != "team":
             return JSONResponse({"error": "team key required in X-Team-Key"}, status_code=403)
         if director.locked:
@@ -455,11 +470,10 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
 
     @app.get("/api/submissions")
     async def api_submissions(
-        key: str = Query(""),
+        key: str = Depends(request_key),
         team: str | None = Query(None),
-        x_team_key: str | None = Header(None),
     ):
-        rec = submit_key(x_team_key, key)
+        rec = lookup(settings, key)
         if rec is None:
             return JSONResponse({"error": "unknown key"}, status_code=403)
         rows = visible_submissions(vault.rows(), role=rec.role, slug=rec.slug, team=team)
@@ -468,9 +482,47 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
             "submissions": [submission_to_json(r) for r in rows],
         }
 
-    @app.websocket("/ws")
-    async def ws(w: WebSocket, key: str = ""):
+    async def post_order_reject(rec, player: int, error: str) -> None:
+        if store.full is None:
+            return
+        t = float((store.full or {}).get("t") or 0)
+        store.apply_event({"kind": "reject", "source": "order", "error": error, "t": t, "player": player, "team": rec.slug})
+        await store.broadcast()
+
+    @app.post("/api/orders")
+    async def api_orders(request: Request, key: str = Depends(request_key)):
+        """HTTP sidecar orders: key → player in this match → schema → runner (loopback)."""
         rec = lookup(settings, key)
+        if rec is None or rec.role != "team" or rec.player is None:
+            return JSONResponse({"error": "team key required (X-Team-Key header)", "accepted": 0}, status_code=403)
+        full = store.full
+        if full is None:
+            return JSONResponse({"error": "no match running yet", "accepted": 0}, status_code=503)
+        player = match_player(full, rec.slug)
+        if player is None:
+            return JSONResponse({"error": f"team {rec.slug} is not in the current match", "accepted": 0}, status_code=409)
+        if player != rec.player:
+            # Roster and runner disagree about who is who: refuse rather than move someone else's units.
+            log.error("orders refused: %s is player %s in the match but %s in the web roster", rec.slug, player, rec.player)
+            return JSONResponse({"error": "arena roster mismatch; tell the organiser", "accepted": 0}, status_code=409)
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": 'body must be JSON: {"orders": [...]}', "accepted": 0}, status_code=400)
+        check = validate_orders_body(body, player, match_players(full))
+        if not check.ok:
+            await post_order_reject(rec, player, "; ".join(check.problems[:3]))
+            return JSONResponse({"error": check.problems[0], "problems": list(check.problems[:20]), "accepted": 0}, status_code=400)
+        sink: OrderSink = app.state.order_sink
+        reply = await asyncio.to_thread(sink.submit, player, check.orders, check.note)
+        payload = {**reply.payload, "player": player, "team": rec.slug}
+        payload.pop("key", None)
+        return JSONResponse(payload, status_code=reply.status)
+
+    @app.websocket("/ws")
+    async def ws(w: WebSocket):
+        # Browsers cannot set WebSocket headers, so ?key= stays as the fallback here.
+        rec = lookup(settings, key_from(w.headers, w.query_params))
         await w.accept()
         if rec is None:
             await w.send_json({"type": "error", "error": "unknown key"})
