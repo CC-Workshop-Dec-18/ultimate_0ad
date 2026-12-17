@@ -571,3 +571,23 @@ def spectator_state(raw: Mapping[str, Any], config: Any) -> dict[str, Any]:
     if "mapSize" in raw:
         payload["mapSize"] = raw["mapSize"]
     return payload
+
+
+def published_visibility(
+    visibility_by_player: Mapping[int, Mapping[int, Los]],
+    raw: Mapping[str, Any],
+    player_ids: Sequence[int],
+) -> dict[str, dict[str, Los]]:
+    """The per-team fog the web needs to build team views: `{observer: {entity id: visible|fogged}}`.
+
+    Same engine LOS the bots get, with allied shared vision applied. JSON keys are strings.
+    The spectator envelope's per-player `visible_enemies` are omniscient, so the web must use this.
+    """
+    shared = apply_shared_los(
+        visibility_by_player,
+        player_ids=player_ids,
+        players=_players_from_raw(raw),
+        entities=raw.get("entities") or {},
+    )
+    return {str(observer): {str(entity_id): mark for entity_id, mark in marks.items()} for observer, marks in shared.items()}
+

@@ -95,6 +95,8 @@ class MatchRunner:
         self._publication: tuple[dict[str, Any], dict[int | None, dict[int, NodeSeen]]] | None = None
         # Orders from HTTP sidecars (web POST /api/orders -> runner admin /orders), per team slug.
         self._external: dict[str, list[Any]] = {}
+        # Per-team engine fog from the last decision tick, published so the web can filter team views.
+        self._published_visibility: dict[str, dict[str, str]] = {}
         self.hub.full_provider = self._full_publication
 
     # --- admin (thread-safe) -------------------------------------------------
@@ -249,6 +251,7 @@ class MatchRunner:
         )
         self.last_raw = raw
         self._load_nodes()
+        self._published_visibility = {}
         for slot in self.slots.values():
             slot.health = health_after_reset()
             slot.last_orders = []
@@ -420,6 +423,10 @@ class MatchRunner:
                 self.store.write_event(
                     self.config.id, self._t(), "runner", f"fog query failed: {exc}"
                 )
+            if hasattr(fog, "published_visibility"):
+                self._published_visibility = fog.published_visibility(
+                    vis_by_player, raw, [t.player_id for t in self.config.teams]
+                )
 
         self._refresh_nodes(self._t())
         for slot in self.slots.values():
@@ -541,6 +548,8 @@ class MatchRunner:
         rejects = [r for rows in self._rejects.values() for r in rows]
         if rejects:
             out["rejects"] = rejects
+        # The per-player views above are omniscient (spectator); the web filters team views with this.
+        out["visibility"] = self._published_visibility
         return self._with_feed_and_bots(out)
 
     def _with_feed_and_bots(self, out: dict[str, Any]) -> dict[str, Any]:
@@ -597,6 +606,7 @@ class MatchRunner:
         rejects = [r for rows in self._rejects.values() for r in rows]
         if rejects:
             out["rejects"] = rejects
+        out["visibility"] = self._published_visibility
         return out
 
     def _check_victory(self, raw: dict[str, Any], t_game: float) -> bool:
