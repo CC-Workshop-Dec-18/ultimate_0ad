@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # WAL-safe snapshot of arena.db. Intended every 5 minutes while a match is up.
+# Also runs ops/archive.sh: the permanent per-match archive (keep every game forever).
 # Skip if no match is running and the DB has no matches.status='running' row.
 set -euo pipefail
 _src="${BASH_SOURCE[0]}"
@@ -33,6 +34,12 @@ db_reports_running() {
     "SELECT COUNT(*) FROM matches WHERE status='running';" 2>/dev/null || echo 0)"
   [[ "${n// /}" != "0" && "${n// /}" != "" ]]
 }
+
+# Permanent archive first, on every tick: every ended match not archived yet (never deletes).
+# Runs even when no match is running, because that is exactly when a match has just ended.
+if ! "$(cd "$(dirname "$_src")/.." && pwd)/archive.sh" --quiet; then
+  echo "arena-backup: archive step failed (snapshot continues); run ./ops/archive.sh by hand" >&2
+fi
 
 if [[ "$FORCE" != "1" ]]; then
   if ! match_units_active && ! db_reports_running; then
@@ -68,7 +75,8 @@ fi
 mv -f "$tmp" "$dest"
 echo "arena-backup: wrote $dest"
 
-# Keep the newest ARENA_BACKUP_KEEP files.
+# Keep the newest ARENA_BACKUP_KEEP rolling snapshots. Only arena-*.db in ARENA_BACKUP_DIR;
+# the permanent archive (ARENA_ARCHIVE_DIR) is never pruned.
 keep="${ARENA_BACKUP_KEEP:-36}"
 # shellcheck disable=SC2012
 mapfile -t old < <(ls -1t "$ARENA_BACKUP_DIR"/arena-*.db 2>/dev/null | tail -n +"$((keep + 1))" || true)

@@ -3,6 +3,9 @@
 One page for Mason. Public URL: **https://arena.gameplan-science.com** (Cloudflare tunnel `arena-workshop` → web app on `127.0.0.1:8000`).
 Everything runs on the desktop. Teams only need a browser and Claude Code.
 
+**History is kept forever.** Every ended match is archived permanently (`./ops/archive.sh`, see `db/RETENTION.md`).
+Never run `--apply-retention`: `db/vacuum.sh` refuses it unless `ARENA_ALLOW_RETENTION=yes`, and the workshop DB must never get it.
+
 Keys: team keys are fixed, **`ccworkshop_<slug>`** (team page `…/t/ccworkshop_<slug>`). Admin and spectator keys are random (in `web/.local-keys.json`). **Only the admin key gets rotated.**
 
 ---
@@ -43,7 +46,7 @@ Keys: team keys are fixed, **`ccworkshop_<slug>`** (team page `…/t/ccworkshop_
 cd ~/Documents/git/ultimate_0ad
 ./ops/up.sh --dry-run     # optional: prints the units it will start
 ./ops/up.sh               # game + runner + web + tunnel + backup timer (needs the graphical session)
-./ops/status.sh           # units, web 200, tunnel connector UP, /tmp + home free space, last backup
+./ops/status.sh           # units, web 200, tunnel connector UP, /tmp + home free space, last backup, archive count
 ```
 
 **Tunnel.** In cloudflare mode, `up.sh` starts it as the user unit `arena-cloudflared` (it restarts itself; logs: `journalctl --user -u arena-cloudflared -f`). To run it by hand instead (stop the unit first: `systemctl --user stop arena-tunnel`), in a spare terminal:
@@ -57,7 +60,7 @@ Check it: `cloudflared tunnel --config ~/.config/arena/cloudflared.yml info aren
 **Projector.**
 - The 0 A.D. window (`arena-game@A`, 1920×1080, `-mod=user` camera script) goes on the projector display.
 - If you'd rather show the web map, open `https://arena.gameplan-science.com/spectator/<spectator key>` (scan the spectator card) and go fullscreen with F11.
-- Camera follow and the engine watchdog are in `ops/camera/README.md`.
+- Camera follow and the engine watchdog are in `ops/camera/README.md`. `cam_writer.py` needs `ARENA_SPECTATOR_KEY=<spectator key>` in its environment; the key is no longer in the code.
 
 **Round flow** (admin page: scan the admin card, or open `http://127.0.0.1:8000/admin/<admin key>` on the desktop):
 1. **Open round.** Uploads unlock, and each team row shows *no upload → building → test passed/failed*.
@@ -80,11 +83,13 @@ Check it: `cloudflared tunnel --config ~/.config/arena/cloudflared.yml info aren
 ## After
 
 ```bash
-./ops/backup-arena-db.sh --force      # final WAL-safe snapshot to ~/.local/share/arena/backups/
+./ops/backup-arena-db.sh --force      # final WAL-safe snapshot + archive of any match not archived yet
+./ops/archive.sh --list               # every ended match: ~/.local/share/arena/archive/<date>/<match_id>/
+./ops/archive.sh --verify             # re-hash every archived file against its manifest.json (must say 0 failed)
 ./ops/down.sh                         # stops game, runner, web, tunnel, backup timer
 ```
 
-Then copy `data/arena.db`, `~/.local/share/arena/backups/` (newest), `league/` (submissions and pins) and `~/.local/share/0ad/replays/0.28.0/` to the backup disk. Rotate the admin key again if it left the room.
+Then copy **`~/.local/share/arena/archive/`** (the permanent record: per-match `arena.db`, replay, manifest), `data/arena.db`, `league/` (submissions and pins) and `~/.local/share/0ad/replays/0.28.0/` to the backup disk. Never delete anything under `archive/`. Rotate the admin key again if it left the room.
 
 ## If X breaks
 
@@ -96,6 +101,6 @@ Then copy `data/arena.db`, `~/.local/share/arena/backups/` (newest), `league/` (
 | **Engine crash** (0 A.D. window gone, runner logs connection refused on :6000) | `systemctl --user status arena-game@A` | `arena-game@A` restarts itself (`Restart=on-failure`). Then restart the match from admin, or `systemctl --user restart arena-runner@A`. Engine at `~/.local/opt/0ad-r28/…`; reinstall with `./ops/install-0ad.sh --force` |
 | **Bot stuck** (a team never moves, red errors on its feed) | Team page feed / `GET /api/rejects?key=<team key>` | Swap it to the starter or bench it (table above). The team fixes it and re-uploads for the next round |
 | Whole match frozen | `curl -s 127.0.0.1:8200/matches` | Admin **Restart**. Last resort: `systemctl --user restart arena-runner@A` |
-| **Disk full** | `./ops/status.sh` → `disk:` (`/tmp` is a 24 GB tmpfs and also holds sandboxes) | `/tmp`: delete stale `/tmp/arena-*` logs. Home: `ls ~/.local/share/arena/backups` (lower `ARENA_BACKUP_KEEP`), `~/.cache/arena-*`, old `~/.local/opt/0ad-r28.old-*` |
+| **Disk full** | `./ops/status.sh` → `disk:` (`/tmp` is a 24 GB tmpfs and also holds sandboxes) | `/tmp`: delete stale `/tmp/arena-*` logs. Home: `ls ~/.local/share/arena/backups` (lower `ARENA_BACKUP_KEEP`), `~/.cache/arena-*`, old `~/.local/opt/0ad-r28.old-*`. **Never** prune `~/.local/share/arena/archive/` or run `--apply-retention`; move the archive to another disk instead |
 
 Logs: `journalctl --user -u arena-web -u 'arena-game@*' -u 'arena-runner@*' -u arena-tunnel -u arena-cloudflared -f`

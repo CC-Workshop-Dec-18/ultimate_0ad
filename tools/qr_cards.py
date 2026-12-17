@@ -50,7 +50,7 @@ def team_roster() -> dict[str, tuple[str, str]]:
         return {}
     finally:
         sys.path.pop(0)
-    return {d.slug: (d.name, d.color) for d in TEAM_DEFS}
+    return {team.slug: (team.name, team.color) for team in TEAM_DEFS}
 
 
 def build_cards(data: dict, base: str, roster: dict[str, tuple[str, str]]) -> list[Card]:
@@ -77,8 +77,8 @@ def qr_svg(data: str) -> str:
     return buf.getvalue().decode()
 
 
-def _esc(s: str) -> str:
-    return html.escape(s, quote=True)
+def escape_html(text: str) -> str:
+    return html.escape(text, quote=True)
 
 
 def card_html(card: Card, base: str) -> str:
@@ -87,31 +87,31 @@ def card_html(card: Card, base: str) -> str:
         steps = f"""
       <ol class="steps">
         <li><b>Scan</b> the code. It opens your team page.</li>
-        <li><b>Tell Claude Code:</b> “Our 0 A.D. Arena team page is {_esc(card.url)} — read it and write our <code>general.py</code>.”</li>
+        <li><b>Tell Claude Code:</b> “Our 0 A.D. Arena team page is {escape_html(card.url)} — read it and write our <code>general.py</code>.”</li>
         <li><b>Submit</b>: Claude Code uploads it with one <code>curl</code> (or paste it on your team page). Watch the projector!</li>
       </ol>"""
         return f"""
-  <section class="card team" style="--c:{_esc(card.color)}">
-    <header><span class="swatch"></span><h2>{_esc(card.title)}</h2><span class="host">{_esc(host)}</span></header>
+  <section class="card team" style="--c:{escape_html(card.color)}">
+    <header><span class="swatch"></span><h2>{escape_html(card.title)}</h2><span class="host">{escape_html(host)}</span></header>
     <div class="body">
       {qr_svg(card.url)}
       <div class="keylabel">Team key</div>
-      <div class="key big">{_esc(card.key)}</div>
+      <div class="key big">{escape_html(card.key)}</div>
       {steps}
     </div>
   </section>"""
-    what = ("Full map, every team. For the projector only."
+    role_description = ("Full map, every team. For the projector only."
             if card.role == "spectator" else
             "Round control: open round, start, pause, restart. Mason only.")
     return f"""
   <section class="card secret">
     <div class="ribbon">DO NOT SHARE</div>
-    <header><h2>{_esc(card.title)}</h2><span class="host">{_esc(host)}</span></header>
+    <header><h2>{escape_html(card.title)}</h2><span class="host">{escape_html(host)}</span></header>
     <div class="body">
       {qr_svg(card.url)}
-      <div class="keylabel">{_esc(card.title)} key</div>
-      <div class="key">{_esc(card.key)}</div>
-      <p class="what">{_esc(what)}</p>
+      <div class="keylabel">{escape_html(card.title)} key</div>
+      <div class="key">{escape_html(card.key)}</div>
+      <p class="what">{escape_html(role_description)}</p>
       <div class="ribbon bottom">DO NOT SHARE</div>
     </div>
   </section>"""
@@ -172,18 +172,18 @@ def write_private(path: Path, text: str) -> None:
         os.chmod(path.parent, 0o700)
     except OSError:
         pass
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
+    file_descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(file_descriptor, "w", encoding="utf-8") as output_file:
+        output_file.write(text)
     os.chmod(path, 0o600)
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--keys", type=Path, default=default_keys_file())
-    ap.add_argument("--base", default=os.environ.get("ARENA_PUBLIC_URL", DEFAULT_BASE))
-    ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
-    args = ap.parse_args(argv)
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--keys", type=Path, default=default_keys_file())
+    parser.add_argument("--base", default=os.environ.get("ARENA_PUBLIC_URL", DEFAULT_BASE))
+    parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    args = parser.parse_args(argv)
 
     if not args.keys.exists():
         print(f"qr_cards: no key file at {args.keys}. Start the web app once (python -m web) "

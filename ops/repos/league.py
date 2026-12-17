@@ -79,8 +79,8 @@ class TeamPin:
 class RetroCopy:
     slug: str
     sha: str
-    src: str
-    dest: str
+    source: str
+    destination: str
 
 
 @dataclass
@@ -95,13 +95,13 @@ class _YamlParse:
 def _strip_comment(line: str) -> str:
     in_single = False
     in_double = False
-    for i, ch in enumerate(line):
-        if ch == "'" and not in_double:
+    for index, character in enumerate(line):
+        if character == "'" and not in_double:
             in_single = not in_single
-        elif ch == '"' and not in_single:
+        elif character == '"' and not in_single:
             in_double = not in_double
-        elif ch == "#" and not in_single and not in_double:
-            return line[:i].rstrip()
+        elif character == "#" and not in_single and not in_double:
+            return line[:index].rstrip()
     return line.rstrip()
 
 
@@ -120,7 +120,7 @@ def _parse_member_list(raw: str) -> list[str]:
         inner = text[1:-1].strip()
         if not inner:
             return []
-        return [_unquote(p.strip()).lower() for p in inner.split(",") if p.strip()]
+        return [_unquote(item.strip()).lower() for item in inner.split(",") if item.strip()]
     raise ValueError(f"members must be a YAML list, got {raw!r}")
 
 
@@ -184,10 +184,13 @@ def load_roster_yaml(text: str) -> Roster:
     return roster_from_parsed(parsed)
 
 
-def roster_from_parsed(parsed: _YamlParse) -> Roster:
-    if len(parsed.teams) != EXPECTED_ATTENDEE_TEAMS + 1:
+def roster_from_parsed(
+    parsed: _YamlParse,
+    expected_attendee_teams: int = EXPECTED_ATTENDEE_TEAMS,
+) -> Roster:
+    if len(parsed.teams) != expected_attendee_teams + 1:
         raise ValueError(
-            f"roster must list {EXPECTED_ATTENDEE_TEAMS} attendee teams plus "
+            f"roster must list {expected_attendee_teams} attendee teams plus "
             f"{parsed.meta_slug!r}, got {len(parsed.teams)}"
         )
     if parsed.meta_slug not in parsed.teams:
@@ -214,9 +217,9 @@ def roster_from_parsed(parsed: _YamlParse) -> Roster:
             )
         )
     attendees = [t for t in teams if not t.is_meta]
-    if len(attendees) != EXPECTED_ATTENDEE_TEAMS:
+    if len(attendees) != expected_attendee_teams:
         raise ValueError(
-            f"need {EXPECTED_ATTENDEE_TEAMS} attendee teams, got {len(attendees)}"
+            f"need {expected_attendee_teams} attendee teams, got {len(attendees)}"
         )
     if not parsed.prefix:
         raise ValueError("repo_prefix is empty")
@@ -257,8 +260,8 @@ def plan_create(
         actions.append(Action("create_template", template))
     else:
         actions.append(Action("patch_template", template))
-    for rel in template_paths:
-        actions.append(Action("sync_file", template, path=rel))
+    for relative_path in template_paths:
+        actions.append(Action("sync_file", template, path=relative_path))
     owner_login = roster.owner.lower()
     for team in roster.teams:
         name = roster.repo_name(team.slug)
@@ -314,8 +317,8 @@ def retro_copies(
             RetroCopy(
                 slug=pin.slug,
                 sha=pin.sha,
-                src=str(active_dest(active_dir, pin.slug)),
-                dest=str(factions_dir / pin.slug),
+                source=str(active_dest(active_dir, pin.slug)),
+                destination=str(factions_dir / pin.slug),
             )
         )
     return tuple(copies)

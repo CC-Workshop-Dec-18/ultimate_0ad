@@ -99,7 +99,10 @@ Until then, `run-tunnel.sh` refuses Cloudflare.
 - skips unless a `arena-game@*.service` is active **or** `matches.status='running'` in the DB (or `--force`)
 - uses `sqlite3 .backup` (safe with WAL; do not `cp arena.db`)
 - writes `~/.local/share/arena/backups/arena-YYYYMMDD-HHMMSS.db` (mode 600)
-- keeps the newest `ARENA_BACKUP_KEEP` files (default 36 ≈ 3 hours)
+- keeps the newest `ARENA_BACKUP_KEEP` files (default 36 ≈ 3 hours); these rolling snapshots are for crash recovery only
+- first runs `ops/archive.sh`: the **permanent** per-match archive, `~/.local/share/arena/archive/<date>/<match_id>/`
+  (`arena.db` backup, replay folder, `manifest.json` with sha256s). Idempotent, never deletes. `./ops/archive.sh --list`,
+  `./ops/archive.sh --verify`. Policy: keep every game forever (`db/RETENTION.md`).
 
 ## What still needs the desktop
 
@@ -117,7 +120,7 @@ This PR cannot finish SPEC WS10's "done when" line from a cloud agent. Remaining
 
 ```
 ops/
-  up.sh down.sh status.sh check.sh backup-arena-db.sh install-0ad.sh
+  up.sh down.sh status.sh check.sh backup-arena-db.sh install-0ad.sh archive.sh archive.py
   env.example lib.sh NETWORK.md
   bin/          # unit ExecStart wrappers
   systemd/      # user units copied to ~/.config/systemd/user/
