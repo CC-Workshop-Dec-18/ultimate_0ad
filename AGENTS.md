@@ -112,7 +112,7 @@ Rejections: **`GET /api/errors`** (with `X-Team-Key`) or `state.errors` — don�
 
 ## Gotchas
 
-1. **Unit kinds, not paths** — `train(cc, "worker" | "spearman" | "cavalry" …)`; the SDK resolves them through **`arena/catalog.json`**, generated from the real 0.28.0 templates (every kind exists for every civ). Don’t hard-code template paths.
+1. **Unit kinds, not paths** — `train(cc, "worker" | "spearman" | "cavalry" …)`; the SDK resolves them through **`arena/catalog.json`**, generated from the real 0.28.0 templates. Not every civ has every kind, and a building trains only some units, some only from town phase (Rome and Iberia have no phase-1 spearman; train javelineers or swordsmen). A train order the building can't do now is **rejected with the reason** on your rejects feed, e.g. `train spearman: barracks makes infantry_spearman_b only after town phase (you are in village); it trains now: javelineer, swordsman`. Don’t hard-code template paths.
 2. **Player ids** — only ids present in the match / `view.diplomacy` (no phantom player 4 in a 2p duel).
 3. **Fog** — you never see the other team’s full positions; plan from `view.enemies()` / `visible_enemies`. Resource nodes are fogged too: only explored ones are listed, with last-seen amounts.
 4. **Keys** — team URLs/API keys are secrets; never commit. Send them as `X-Team-Key`, not `?key=`, in scripts.

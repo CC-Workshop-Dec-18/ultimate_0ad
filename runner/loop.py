@@ -495,6 +495,7 @@ class MatchRunner:
             player_id=team.player_id,
             nodes=nodes,
             players={t.player_id for t in self.config.teams},
+            train_choice=train_checker(raw, team.player_id),
         )
         for drop in drops:
             self._note_reject(team, drop.reason, self._t())
@@ -660,3 +661,24 @@ def feed_row(row: dict[str, Any]) -> dict[str, Any] | None:
     if kind == "runner" and ("bot loaded" in text or " reloaded " in text or "reload rejected" in text):
         return {**row, "kind": "github"}
     return None
+
+
+def train_checker(raw: dict[str, Any], player_id: int):
+    """`train_choice(building_id, kind, template)` for this player from the engine state, or None
+    when the catalog has no trainer data (then train orders pass through as before)."""
+    from arena.catalog import load_catalog
+    from runner.training import choose_training
+
+    catalog = load_catalog()
+    if not catalog.get("trainers"):
+        return None
+    entities = raw.get("entities") or {}
+    templates = {int(e["id"]): str(e.get("template") or "") for e in entities.values() if int(e.get("owner") or 0) == player_id}
+    players = raw.get("players") or []
+    phase = str((players[player_id] if player_id < len(players) else {}).get("phase") or "village").replace("phase_", "").split("_")[0]
+
+    def train_choice(building_id: int, kind: str | None, template: str | None):
+        return choose_training(catalog, templates.get(building_id), phase, kind, template)
+
+    return train_choice
+
