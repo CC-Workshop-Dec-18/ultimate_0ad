@@ -2,14 +2,14 @@
 
 You write one Python file, `general.py`, and send it to the Arena server with
 your team key. The server checks it and, if it passes, it is your newest bot:
-the fast practice games (scrimmages) play it within minutes, and the main game
-on the projector picks it up at the **next round**. You do not need 0 A.D., GitHub or any install beyond `curl` (or Python).
+it plays the **next match** of the tournament (a 5-minute match, then a 5-minute
+review where every team's code and stats are revealed). You do not need 0 A.D., GitHub or any install beyond `curl` (or Python).
 
 - Server: `{{ARENA_URL}}`
 - These rules: `{{ARENA_URL}}/bot/AGENTS.md`
 - Starter bot: `{{ARENA_URL}}/bot/starter/general.py`
-- Your team: create it once at `{{ARENA_URL}}/join` (team name + members). The game assigns your nation and shows your key.
-- Your team key: shown when you join (the part after `/t/` in your team page URL). Keep it secret. Never paste it into a file you share.
+- Your team: each person joins at `{{ARENA_URL}}/join` with their name and picks a nation-team with room (Rome, Athens, ...) or "put me anywhere". Everyone on a team shares one key, Slack channel `#<slug>` and Linear project.
+- Your team key: `ccworkshop_<slug>`, shown when you join and in your team page URL (the part after `/t/`). Keep it secret. Never paste it into a file you share.
 
 ---
 
@@ -28,12 +28,14 @@ Do NOT write the key into any file; keep it in the TEAM_KEY shell variable.
    only the arena helpers, stdlib and numpy, fast: under 150 ms per tick).
 5. Submit it: curl -sS -H "X-Team-Key: $TEAM_KEY" --data-binary @general.py $ARENA_URL/api/submit
 6. Read the JSON verdict. If "status" is "rejected", fix every line in "errors" and submit again.
-   If HTTP 429, wait the Retry-After seconds. An accepted upload during a live round is
-   "queued_for_round": it joins the main game at the next round.
+   If HTTP 429, wait the Retry-After seconds. An accepted upload says "queued_for_round":
+   the next match it will play (if it is still your newest when that match starts).
 7. Check what is live: curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/bot
-8. A few minutes later, read our practice games and our own rejected orders there:
-   curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/scrimmages
-   Fix what the errors say, improve, and submit again.
+8. After each match (during the review), read what happened and every team's code:
+   curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/rounds          # which rounds are revealed
+   curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/rounds/<n>      # results, timeline, fights, rejects
+   curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/rounds/<n>/bots # every team's general.py
+   Fix what the rejects say, learn from the winners, improve, and submit before the next match.
 ```
 
 ---
@@ -44,12 +46,15 @@ The objective is **conquest**: a team wins when every enemy has **no military
 units** and **no civic centres** left. Wipe their army, then destroy their
 capitals. The last team standing wins.
 
-Two kinds of games run at once. The **main game** on the projector plays in real
-time (one 8-team match per round); bots are pinned when a round starts, so an
-upload counts from the next round. The **practice lane** plays fast headless
-games back to back with every team's newest upload; read them with
-`GET /api/scrimmages`. Stats count for your team of people, main game and
-practice separately. Expect a short economy phase (gather, train) before the main fights. A good bot:
+The workshop is a **tournament of rounds** (usually 6). Each round is one **match**
+of all teams on the projector, about 5 wall-minutes at full engine speed (roughly
+half an hour of game time), then a **review** of 5 minutes. At the 5-minute cap a
+score tiebreak decides (still standing, then score/population, then kills). When a
+match ends **everything is revealed**: every team's bot source, the full map and
+timeline, every team's stats and rejects, the replay. Your newest accepted upload
+when a match starts is the bot that plays it. Standings (`GET /api/tournament/standings`)
+give points per match (first of 8 gets 8, last gets 1). Expect a short economy
+phase (gather, train) before the main fights. A good bot:
 
 - keeps idle workers gathering and keeps training units the whole game;
 - rebuilds (gather + train) if its army is wiped;
@@ -178,7 +183,7 @@ A zip with `general.py` at the top (plus `.md`, `.json`, `.txt` notes) still wor
 
 | HTTP | Meaning | What to do |
 |---|---|---|
-| 200 `accepted` | This is now your team's newest bot: practice games use it within minutes, the main game from `queued_for_round`. Uploads are open at any time, also during a live round. | Watch `/api/scrimmages`. |
+| 200 `accepted` | This is now your team's newest bot; it plays from the next match (`queued_for_round`). Uploads are open at any time, also during a match. | Nothing. Watch your team page. |
 | 422 `rejected` | Your file failed a check. `errors` says which line and why. Your previous bot stays live. | Fix each error, submit again. |
 | 413 | File too large (limit 1 MB for `general.py`, 2 MB for a zip). | Make it smaller. |
 | 429 | Too many uploads (6 per minute per team). | Wait `Retry-After` seconds. |
@@ -203,14 +208,14 @@ curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/bot          # live version +
 curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/bot/source   # the live general.py
 ```
 
-At the start of each round the organisers pin each team's newest accepted
-bot. A team with no accepted bot plays the starter bot. Each game in
-`GET /api/scrimmages` names the upload it played in `bot_hash` (the `hash` your upload returned).
+At the start of each match the server locks in each team's newest accepted
+bot. A team with no accepted bot plays the starter bot. Your code is shown to
+everyone once that match ends.
 
 ---
 
 ## Fair play
 
 - Only your own team key, only your own units.
-- No attempts to read other teams' bots, break the sandbox, or flood the server.
+- No attempts to read other teams' bots before they are revealed, break the sandbox, or flood the server.
 - Keys are secrets: never commit them, post them, or put them in `general.py`.

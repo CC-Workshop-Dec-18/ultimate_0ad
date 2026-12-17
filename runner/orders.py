@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 from runner.resources import NodeSeen, gather_target_problem
 
@@ -104,8 +104,12 @@ def validate_orders(
     player_id: int | None = None,
     nodes: Mapping[int, NodeSeen] | None = None,
     players: Iterable[int] | None = None,
+    train_choice: Callable[[int, str | None, str | None], Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[DroppedOrder]]:
     """Return (accepted engine commands, drops).
+
+    `train_choice(building_id, kind, template)` -> `runner.training.TrainChoice`: the unit the
+    building can make now, or why not (wrong building, later phase, foundation, no such unit).
 
     `visible_ids` is the set of entity ids this player may target with `attack`
     (own units plus currently visible enemies). If omitted, `attack` on a
@@ -133,7 +137,7 @@ def validate_orders(
     for order in orders:
         ok, reason, cleaned = _validate_one(
             order, owned=owned, visible=visible, player_id=player_id, nodes=nodes,
-            players=None if players is None else {int(p) for p in players},
+            players=None if players is None else {int(p) for p in players}, train_choice=train_choice,
         )
         if ok and cleaned is not None:
             accepted.append(cleaned)
@@ -196,6 +200,7 @@ def _validate_one(
     player_id: int | None,
     nodes: Mapping[int, NodeSeen] | None = None,
     players: set[int] | None = None,
+    train_choice: Callable[[int, str | None, str | None], Any] | None = None,
 ) -> tuple[bool, str, dict[str, Any] | None]:
     cmd_type = str(order.get("type") or "")
     if not cmd_type:
@@ -252,8 +257,20 @@ def _validate_one(
         if problem:
             return False, problem, None
 
+    chosen_template: str | None = None
+    if cmd_type == "train" and train_choice is not None:
+        kind = order.get("kind")
+        template = order.get("template")
+        for building_id in ids:
+            choice = train_choice(building_id, str(kind) if kind else None, str(template) if template else None)
+            if choice.problem:
+                return False, choice.problem, None
+            chosen_template = chosen_template or choice.template
+
     allowed_keys = _TYPE_KEYS.get(cmd_type, frozenset({"type"}))
     cleaned = {k: v for k, v in order.items() if k in allowed_keys}
+    if chosen_template:
+        cleaned["template"] = chosen_template
     cleaned["type"] = cmd_type
     if ids:
         cleaned["entities"] = ids

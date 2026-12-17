@@ -78,13 +78,14 @@ arena_load_env() {
 
 # Match instance "A" -> RL port 6000, "B" -> 6001, … (SPEC: ports 6000, 6001, …).
 # Not a player cap: extra letters are extra matches, not extra factions.
+# ARENA_RL_PORT_BASE moves the whole block (a soak or rehearsal on spare ports: base 6320 -> A=6320, B=6321).
 arena_rl_port() {
   local id="${1:-A}"
   local letter="${id:0:1}"
   letter="${letter^^}"
   local ord
   ord="$(printf '%d' "'$letter")"
-  echo $((6000 + ord - 65))
+  echo $(( ${ARENA_RL_PORT_BASE:-6000} + ord - 65))
 }
 
 arena_units_dir() {
@@ -112,7 +113,7 @@ arena_warn_git_ssh() {
   if [[ "$url" == git@* || "$url" == ssh://* ]]; then
     echo "arena: origin is SSH ($url)." >&2
     echo "arena: room network is git-over-HTTPS only. Switch with:" >&2
-    echo "  git -C $root remote set-url origin https://github.com/mjveilleux/ultimate_0ad.git" >&2
+    echo "  git -C $root remote set-url origin https://github.com/CC-Workshop-Dec-18/ultimate_0ad.git" >&2
   fi
 }
 

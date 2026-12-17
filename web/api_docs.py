@@ -25,7 +25,7 @@ from pydantic.json_schema import models_json_schema
 from starlette.responses import HTMLResponse
 
 from web import api_models as models
-from web.api_models import BOT_UPLOAD, DATA_SQL, HISTORY, ORDERS, PUBLIC, TEAM_VIEW, TEAMS, documented, error_responses
+from web.api_models import BOT_UPLOAD, DATA_SQL, HISTORY, ORDERS, PUBLIC, TEAM_VIEW, TEAMS, TOURNAMENT, documented, error_responses
 
 DOCS_PATH = "/docs"
 REDOC_PATH = "/redoc"
@@ -98,8 +98,9 @@ HIDDEN_PREFIXES = (
     "/logs",
     "/enter",
     "/favicon.ico",
+    "/rounds/",
 )
-HIDDEN_EXACT = frozenset({"/", "/join", "/join/"})
+HIDDEN_EXACT = frozenset({"/", "/join", "/join/", "/rounds"})
 
 
 def is_hidden_path(path: str) -> bool:
@@ -152,18 +153,35 @@ STATE_EXAMPLE = {
     "visible_enemies": [{"id": 5120, "owner": 3, "kind": "cavalry", "x": 512.0, "z": 300.0, "fogged": True, "last_seen_t": 298.0}],
 }
 
+TOURNAMENT_EXAMPLE = {
+    "id": "T-1218", "stage": "review", "round": 2, "rounds_total": 6, "review_left_s": 212.0, "is_paused": False,
+    "revealed_through": 2, "next_match_round": 3, "match_id": "R2-M1",
+}
+NOT_REVEALED = {
+    409: {"model": models.ErrorResponse, "description": "That round's match has not ended yet: everything stays hidden until it does.",
+          "content": {"application/json": {"example": {"error": "round 3 opens when its match ends; bots, rejects and the full view are hidden until then", "round": 3}}}},
+}
+
+JOIN_TEAM_EXAMPLE = {
+    "slug": "carthage", "nation": "Carthage", "civ": "cart", "color": "#7B3FA0", "people": ["Ana", "Bo", "@chen"],
+    "size": 3, "size_max": 5, "is_full": False, "slack_channel": "#carthage", "linear_project": "Arena Carthage",
+}
 JOIN_EXAMPLE = {
     "ok": True,
-    "team": {"id": 4, "name": "Red Wolves", "members": ["Ana", "Bo", "@chen"], "slot": "carthage", "nation": "Carthage", "civ": "cart", "color": "#7B3FA0", "created_at": "2026-12-18T15:02:11Z", "removed": False},
+    "person": {"id": 12, "name": "@chen", "team": "carthage", "joined_at": "2026-12-18T15:02:11Z", "moved_at": None, "removed": False},
+    "team": JOIN_TEAM_EXAMPLE,
     "nation": "Carthage", "key": "ccworkshop_carthage", "team_page": "/t/ccworkshop_carthage",
     "team_url": "https://arena.gameplan-science.com/t/ccworkshop_carthage",
+    "slack_channel": "#carthage", "linear_project": "Arena Carthage",
     "prompt": "We are playing the Arena bot game. Our team key is ccworkshop_carthage.\n...",
 }
 JOIN_REFUSALS = {
-    400: {"model": models.JoinRefusal, "description": "The name or members are not valid.",
-          "content": {"application/json": {"example": {"ok": False, "code": "invalid", "error": "list at least 1 member", "problems": ["list at least 1 member"]}}}},
-    409: {"model": models.JoinRefusal, "description": "The name is taken (`name_taken`) or every nation is taken (`arena_full`, with the teams you could join).",
-          "content": {"application/json": {"example": {"ok": False, "code": "arena_full", "error": "the arena is full: all nations are taken; join an existing team", "problems": [], "teams": []}}}},
+    400: {"model": models.JoinRefusal, "description": "The name is not valid (`invalid`) or the team does not play (`unknown_team`).",
+          "content": {"application/json": {"example": {"ok": False, "code": "invalid", "error": "your name is required", "problems": ["your name is required"]}}}},
+    409: {"model": models.JoinRefusal, "description": "Someone with that name already joined (`name_taken`: add an initial), the team "
+          "is full (`team_full`, with the teams now) or every team is full (`all_full`).",
+          "content": {"application/json": {"example": {"ok": False, "code": "team_full", "error": "carthage is full (5 people); pick another team or anywhere",
+                                                       "problems": ["carthage is full (5 people); pick another team or anywhere"], "teams": [JOIN_TEAM_EXAMPLE]}}}},
     429: {"model": models.JoinRefusal, "description": "Too many tries from this address; wait `Retry-After` seconds.",
           "headers": {"Retry-After": {"description": "Seconds to wait.", "schema": {"type": "integer"}}},
           "content": {"application/json": {"example": {"ok": False, "code": "rate_limited", "error": "too many tries; wait 5s", "retry_after": 5}}}},
@@ -172,40 +190,29 @@ JOIN_REFUSALS = {
 ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
     # ---- Teams of people
     ("GET", "/api/join"): RouteDoc(
-        TEAMS, "Who has joined, and is there room?",
-        "No key needed. The teams that joined (name, members, nation) and how many nations are still free. "
-        "Keys are never listed.",
-        models.ok(models.JoinStatus, "Join status.", {"slots_total": 8, "slots_free": 7, "is_full": False, "teams": [JOIN_EXAMPLE["team"]]}),
+        TEAMS, "The teams, who is on each, and which have room",
+        "No key needed. Every playing team in order (Rome, Athens, ...) with the people on it, its size and "
+        "whether it is full, its Slack channel and Linear project. Keys are never listed. `/join` polls this so "
+        "full teams grey out live.",
+        models.ok(models.JoinStatus, "The teams.", {"team_count": 8, "size_max": 5, "is_all_full": False, "teams": [JOIN_TEAM_EXAMPLE]}),
         needs_key=False,
     ),
     ("POST", "/api/join"): RouteDoc(
-        TEAMS, "Create your team; the game assigns your nation",
-        "No key needed: this is how a group gets its key. Send a team name and the members (first names or "
-        "handles, no emails). The game picks a free nation at random and answers with your **key**, your team page "
-        "and the copy-paste prompt for Claude Code. Save the key: it is not shown on /join again (the organiser "
-        "can show it on the admin page if you lose it).",
+        TEAMS, "Join a team",
+        "No key needed: this is how a person gets their team's key. Send your name and a team slug that still "
+        "has room, or `anywhere` for the team with the fewest people. The answer has your team's **key** "
+        "(shared by everyone on the team), team page, Slack channel, Linear project and the copy-paste prompt "
+        "for Claude Code. Teammates see the same key on your team page; the organiser can also show it.",
         {**models.ok(models.JoinResult, "You joined.", JOIN_EXAMPLE), **JOIN_REFUSALS},
-        request_body=_json_body(models.JoinRequest, {"name": "Red Wolves", "members": ["Ana", "Bo", "@chen"]}, "Your team."),
+        request_body=_json_body(models.JoinRequest, {"name": "@chen", "team": "carthage"}, "You and the team you pick."),
         needs_key=False,
     ),
     ("GET", "/api/team"): RouteDoc(
-        TEAMS, "Your team: name, members, nation and record",
-        "The team of people holding your key, with its record in the main game (`kind: live`) and the practice "
-        "lane (`kind: scrimmage`) kept apart, and per bot version.",
+        TEAMS, "Your team: people, Slack, Linear and record",
+        "The people on your team, its Slack channel and Linear project, and its record in the main game "
+        "(`kind: live`) and the practice lane (`kind: scrimmage`) kept apart, and per bot version. Only the "
+        "organiser moves or removes people.",
         documented(models.OwnTeamResponse, "Your team.", 403, 429),
-    ),
-    ("PATCH", "/api/team"): RouteDoc(
-        TEAMS, "Change your member list",
-        "Replaces your members (1-8 first names or handles, 24 characters each, no emails). Your team name is "
-        "set at join; ask the organiser to rename it. **404** if nobody joined as your nation yet.",
-        {**models.ok(models.MembersResult, "Saved.", {"ok": True, "team": JOIN_EXAMPLE["team"]}), **error_responses(400, 403, 404, 429)},
-        request_body=_json_body(models.MembersRequest, {"members": ["Ana", "Bo", "@chen", "Dee"]}, "The new member list."),
-    ),
-    ("PUT", "/api/team"): RouteDoc(
-        TEAMS, "Change your member list (PUT)",
-        "Same as `PATCH /api/team`.",
-        {**models.ok(models.MembersResult, "Saved."), **error_responses(400, 403, 404, 429)},
-        request_body=_json_body(models.MembersRequest, {"members": ["Ana", "Bo"]}, "The new member list."),
     ),
     ("GET", "/api/scrimmages"): RouteDoc(
         TEAMS, "Your latest practice games (fast lane)",
@@ -359,6 +366,43 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "`empty: true` before any game has finished.",
         documented(models.TournamentResponse, "Tournament.", 403, 429),
     ),
+    # ---- Tournament of rounds
+    ("GET", "/api/rounds"): RouteDoc(
+        TOURNAMENT, "Where the tournament is: stage, round, countdown",
+        "`stage` is `match` while a match runs (fog on) and `review` once it ended (everything about it revealed; "
+        "`review_left_s` counts down to the next match). One row per round so far, with links to its reveal.",
+        models.ok(models.RoundsResponse, "Tournament status and rounds.", {
+            "tournament": TOURNAMENT_EXAMPLE, "revealed_through": 2,
+            "rounds": [{"round": 1, "is_revealed": True, "match_id": "R1-M1", "ended_at": "2026-12-18T15:12:00Z", "ended_by": "cap", "winner": "rome", "api": "/api/rounds/1", "bots_api": "/api/rounds/1/bots"}],
+            "practice_lane": {"enabled": False, "paused": None},
+        }) | error_responses(403, 429),
+    ),
+    ("GET", "/api/rounds/{round_no}"): RouteDoc(
+        TOURNAMENT, "Everything about a finished round's match",
+        "The omniscient post-match view: every team's stats (placement, points, kills and losses of units and buildings, "
+        "resources gathered and spent by type, units trained, buildings built, peak population, elimination time), the "
+        "timeline, a map of the armies over time and the fights, every team's rejected orders, and the replay link. "
+        "**409** until that round's match has ended.",
+        models.ok(models.RoundViewResponse, "The round.") | NOT_REVEALED | error_responses(403, 404, 429),
+    ),
+    ("GET", "/api/rounds/{round_no}/bots"): RouteDoc(
+        TOURNAMENT, "The source of every bot that played a finished round",
+        "For each nation: the team (name, members), nation and civ, the upload hash, `general.py` and any other files. "
+        "Only the bots pinned for that round: an upload made later plays the next match. **409** until the match has ended.",
+        models.ok(models.RoundBotsResponse, "The bots.", {
+            "round": 1, "match_id": "R1-M1", "tournament": TOURNAMENT_EXAMPLE,
+            "bots": [{"slot": "rome", "nation": "Rome", "civ": "rome", "color": "#c0392b", "team": {"id": 4, "name": "Rome", "members": ["Ana", "Bo"]},
+                      "source": "bot", "sha": "3f2a…", "upload_id": "20261218T150201Z-3f2a…", "general_py": "import arena\n...",
+                      "files": [{"path": "general.py", "bytes": 2048, "text": "import arena\n...", "note": ""}]}],
+        }) | NOT_REVEALED | error_responses(403, 429),
+    ),
+    ("GET", "/api/tournament/standings"): RouteDoc(
+        TOURNAMENT, "Tournament standings, per team of people",
+        "Cumulative over the tournament's main matches: wins, placements, points, kills and losses (units and buildings), "
+        "resources gathered by type and spent, units trained, buildings built, peak population, elimination time, average "
+        "score and the bot versions that played. `tournament` picks another tournament id. Also in SQL as `tournament_standings`.",
+        documented(models.StandingsResponse, "Standings.", 403, 429),
+    ),
     ("GET", "/api/replays"): RouteDoc(
         HISTORY, "List replays of ended matches",
         "Replays you can download and open in 0 A.D. (same engine version, see `engine`).",
@@ -412,7 +456,7 @@ WEBSOCKET_NOTE = (
 def documented_models() -> tuple[type[BaseModel], ...]:
     return (
         models.JoinRequest, models.JoinResult, models.JoinRefusal, models.JoinStatus, models.OwnTeamResponse,
-        models.MembersRequest, models.MembersResult, models.ScrimmagesResponse,
+        models.JoinTeam, models.JoinPerson, models.ScrimmagesResponse,
         models.ErrorResponse, models.RateLimitedResponse, models.RejectedUpload, models.TeamStateDoc,
         models.RejectsResponse, models.LogsResponse, models.WhoAmI, models.UploadResult, models.SubmissionsResponse,
         models.BotResponse, models.OrdersRequest, models.OrdersAccepted, models.OrdersRejected, models.SqlResult,

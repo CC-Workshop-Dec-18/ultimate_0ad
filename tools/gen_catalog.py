@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from arena.catalog import CATALOG_PATH, catalog_from_templates  # noqa: E402
+from arena.templates import civ_trainers  # noqa: E402
 
 PREFIX = "simulation/templates/"
 
@@ -25,11 +26,31 @@ def template_names(src: Path) -> set[str]:
     return {f[len(PREFIX):-4] for f in files if f.startswith(PREFIX) and f.endswith(".xml")}
 
 
+def template_loader(src: Path):
+    """`load(name) -> xml text | None` over the zip or an unpacked mod dir."""
+    archive = zipfile.ZipFile(src) if src.is_file() else None
+    members = set(archive.namelist()) if archive else set()
+
+    def load(name: str) -> str | None:
+        member = f"{PREFIX}{name}.xml"
+        if archive is not None:
+            return archive.read(member).decode("utf-8") if member in members else None
+        path = src / member
+        return path.read_text("utf-8") if path.is_file() else None
+
+    return load
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
         return 2
-    cat = catalog_from_templates(template_names(Path(sys.argv[1]).expanduser()))
+    src = Path(sys.argv[1]).expanduser()
+    names = template_names(src)
+    load = template_loader(src)
+    cache: dict = {}
+    civs = sorted({name.split("/")[1] for name in names if name.startswith("structures/") and name.endswith("/civil_centre")})
+    cat = catalog_from_templates(names, trainers_by_civ={civ: civ_trainers(civ, load, cache) for civ in civs})
     CATALOG_PATH.write_text(json.dumps(cat, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {CATALOG_PATH}: {len(cat['civs'])} civs, {len(cat['units'])} unit kinds")
     return 0

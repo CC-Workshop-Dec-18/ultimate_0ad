@@ -17,7 +17,7 @@
     el.textContent = "Action failed: " + text;
   }
 
-  const esc = (x) => String(x == null ? "" : x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const esc = (x) => String(x == null ? "" : x).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   async function post(path, params) {
     const u = new URL(path, location.origin);
@@ -126,6 +126,9 @@
   function paintScrimmage(lane, stub) {
     const box = $("sc-status");
     if (!box) return;
+    // The practice lane is off by default (ARENA_PRACTICE=0): show its card only when the runner runs it.
+    const card = $("sc-card");
+    if (card) card.hidden = !(lane && lane.enabled);
     if (stub) { box.className = "rn-status bad"; box.textContent = "STUB MODE: no runner admin configured."; return; }
     if (!lane) { box.className = "rn-status"; box.textContent = "practice lane: the runner does not report it (off or older runner)"; return; }
     const last = lane.last ? ` · last ${lane.last.match || lane.last.id || ""}${lane.last.winner ? " won by " + lane.last.winner : ""}` : "";
@@ -166,18 +169,18 @@
   function table(s) {
     const teams = s.teams || [];
     $("lobby").innerHTML = teams.map((t) => {
-      const members = (t.members || []).map((m) => m.name + (m.github_login ? " @" + m.github_login : "")).join(", ") || "—";
-      const bot = t.bot ? `${t.bot.status} ${t.bot.sha || ""}` : "—";
+      const members = esc((t.members || []).map((m) => m.name + (m.github_login ? " @" + m.github_login : "")).join(", ") || "—");
+      const bot = t.bot ? esc(`${t.bot.status} ${t.bot.sha || ""}`) : "—";
       return `<tr>
-        <td><span class="sw" style="background:${t.color}"></span> ${t.name}</td>
-        <td>${t.civ}</td>
-        <td>${t.player}</td>
+        <td><span class="sw" style="background:${esc(t.color)}"></span> ${esc(t.name)}</td>
+        <td>${esc(t.civ)}</td>
+        <td>${esc(t.player)}</td>
         <td>${members}</td>
         <td>${bot}${t.benched ? " · benched" : ""}</td>
-        <td><code>${t.key}</code></td>
+        <td><code>${esc(t.key)}</code></td>
         <td>
-          <button data-pid="${t.player}" class="bench">${t.benched ? "restore" : "bench"}</button>
-          <button data-pid="${t.player}" class="starter">starter</button>
+          <button data-pid="${esc(t.player)}" class="bench">${t.benched ? "restore" : "bench"}</button>
+          <button data-pid="${esc(t.player)}" class="starter">starter</button>
         </td>
       </tr>`;
     }).join("");
@@ -191,7 +194,7 @@
     $("lobby").querySelectorAll(".starter").forEach((b) => {
       b.addEventListener("click", () => act("starter-" + b.getAttribute("data-pid")));
     });
-    $("player-select").innerHTML = teams.map((t) => `<option value="${t.player}">${t.name}</option>`).join("");
+    $("player-select").innerHTML = teams.map((t) => `<option value="${esc(t.player)}">${esc(t.name)}</option>`).join("");
   }
 
   function qrs(s) {

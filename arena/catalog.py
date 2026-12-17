@@ -127,8 +127,12 @@ def resolve_template(
 
 
 def resolve_unit(civ: str, kind: str) -> str:
-    """Engine template for a unit kind, e.g. ``("rome", "spearman")``. ``KeyError`` if unknown."""
-    return resolve_template(load_catalog(), "units", UNIT_PATTERNS, civ, kind)
+    """Engine template for a unit kind, e.g. ``("rome", "spearman")``. ``KeyError`` if unknown, or if
+    no building of this civ trains that kind in 0.28.0 (``catalog["untrainable"]``)."""
+    catalog = load_catalog()
+    if civ in (catalog.get("untrainable") or {}).get(kind, ()):
+        raise KeyError(f"{civ} cannot train a {kind} in 0.28.0")
+    return resolve_template(catalog, "units", UNIT_PATTERNS, civ, kind)
 
 
 def resolve_structure(civ: str, kind: str) -> str:
@@ -146,25 +150,43 @@ def write_stub(path: Path | None = None) -> Path:
 # --- generated from the real engine templates (0.28.0 public.zip) -------------------------
 # First existing template wins, so every kind resolves to something trainable for every civ.
 UNIT_CANDIDATES: dict[str, tuple[str, ...]] = {
-    "worker": ("support_female_citizen", "support_civilian"),
-    "civilian": ("support_civilian", "support_female_citizen"),
-    "female": ("support_female_citizen", "support_civilian"),
-    "spearman": ("infantry_spearman_b", "infantry_pikeman_b", "infantry_spearman_merc_b", "infantry_swordsman_b"),
-    "swordsman": ("infantry_swordsman_b", "infantry_swordsman_merc_b", "infantry_spearman_b", "infantry_pikeman_b"),
+    # Same role only: asking for a spearman never silently trains a swordsman. With trainer data,
+    # the ones a building can make in phase 1 come first (tools/gen_catalog.py).
+    "worker": ("support_civilian", "support_female_citizen", "support_civilian_house"),
+    "civilian": ("support_civilian", "support_female_citizen", "support_civilian_house"),
+    "female": ("support_civilian", "support_female_citizen", "support_civilian_house"),
+    "spearman": ("infantry_spearman_b", "infantry_pikeman_b", "infantry_spearman_conscript", "infantry_spearman_merc_b"),
+    "swordsman": ("infantry_swordsman_b", "infantry_swordsman_merc_b"),
     "pikeman": ("infantry_pikeman_b", "infantry_spearman_b"),
-    "javelineer": ("infantry_javelineer_b", "infantry_slinger_b", "infantry_archer_b"),
-    "slinger": ("infantry_slinger_b", "infantry_javelineer_b", "infantry_archer_b"),
-    "archer": ("infantry_archer_b", "infantry_javelineer_b", "infantry_slinger_b"),
-    "cavalry": ("cavalry_spearman_b", "cavalry_javelineer_b", "cavalry_swordsman_b", "cavalry_archer_b"),
-    "cavalry_spearman": ("cavalry_spearman_b", "cavalry_spearman_merc_b", "cavalry_swordsman_b", "cavalry_javelineer_b", "cavalry_archer_b"),
-    "cavalry_swordsman": ("cavalry_swordsman_b", "cavalry_spearman_b", "cavalry_spearman_merc_b", "cavalry_javelineer_b", "cavalry_archer_b"),
-    "cavalry_javelineer": ("cavalry_javelineer_b", "cavalry_javelineer_merc_b", "cavalry_archer_b", "cavalry_spearman_b"),
-    "cavalry_archer": ("cavalry_archer_b", "cavalry_javelineer_b"),
+    "javelineer": ("infantry_javelineer_b", "infantry_javelineer_merc_b"),
+    "slinger": ("infantry_slinger_b", "infantry_slinger_merc_b"),
+    "archer": ("infantry_archer_b", "infantry_archer_merc_b"),
+    "cavalry": ("cavalry_spearman_b", "cavalry_javelineer_b", "cavalry_swordsman_b", "cavalry_archer_b", "cavalry_axeman_b"),
+    "cavalry_spearman": ("cavalry_spearman_b", "cavalry_spearman_merc_b"),
+    "cavalry_swordsman": ("cavalry_swordsman_b", "cavalry_swordsman_merc_b"),
+    "cavalry_javelineer": ("cavalry_javelineer_b", "cavalry_javelineer_merc_b"),
+    "cavalry_archer": ("cavalry_archer_b", "cavalry_archer_merc_b"),
     "ram": ("siege_ram",),
     "siege": ("siege_ram", "siege_lithobolos_packed", "siege_scorpio_packed"),
     "champion": ("champion_infantry_spearman", "champion_infantry_swordsman", "champion_infantry_pikeman",
                  "champion_infantry", "champion_infantry_archer", "champion_infantry_javelineer"),
 }
+
+
+def trainable_candidates(kind: str, civ: str, trainers: dict[str, dict]) -> list[str]:
+    """This civ's units of `kind` that some building trains, soonest phase first, then candidate order."""
+    from arena.templates import phase_rank
+
+    best: dict[str, int] = {}
+    for table in trainers.values():
+        for unit, phase in table["trains"].items():
+            rank = max(phase_rank(table["phase"]), phase_rank(phase))
+            best[unit] = min(best.get(unit, rank), rank)
+    names = [f"units/{civ}/{candidate}" for candidate in UNIT_CANDIDATES[kind]]
+    if kind == "champion":
+        names += sorted(unit for unit in best if unit.startswith(f"units/{civ}/champion_infantry") and unit not in names)
+    order = {name: index for index, name in enumerate(names)}
+    return sorted((name for name in names if name in best), key=lambda name: (best[name], order[name]))
 
 
 def first_template(names: set[str], civ: str, candidates: tuple[str, ...]) -> str | None:
@@ -175,8 +197,17 @@ def first_template(names: set[str], civ: str, candidates: tuple[str, ...]) -> st
     )
 
 
-def catalog_from_templates(names: set[str], source: str = "0.28.0 public.zip") -> dict[str, Any]:
-    """Build the catalog from real template names like `units/gaul/infantry_spearman_b`."""
+def catalog_from_templates(
+    names: set[str], source: str = "0.28.0 public.zip", trainers_by_civ: dict[str, dict[str, dict]] | None = None
+) -> dict[str, Any]:
+    """Build the catalog from real template names like `units/gaul/infantry_spearman_b`.
+
+    With `trainers_by_civ` (arena.templates.civ_trainers per civ) each kind resolves to a unit the
+    civ can really train, phase 1 first, and the catalog carries `trainers` and `unit_candidates`
+    for the runner's train check (runner/training.py). A kind no building of a civ trains is left
+    out for that civ and listed in `untrainable`."""
+    if trainers_by_civ is not None:
+        return catalog_from_trainers(names, trainers_by_civ, source)
     civs = [civ for civ in CIVS if any(name.startswith(f"units/{civ}/") for name in names)]
     units: dict[str, dict[str, str]] = {}
     for kind, candidates in UNIT_CANDIDATES.items():
@@ -214,4 +245,30 @@ def catalog_from_templates(names: set[str], source: str = "0.28.0 public.zip") -
         "units": units,
         "structures": structures,
         "classes": classes,
+    }
+
+
+def catalog_from_trainers(names: set[str], trainers_by_civ: dict[str, dict[str, dict]], source: str) -> dict[str, Any]:
+    base = catalog_from_templates(names, source)
+    civs = [civ for civ in base["civs"] if civ in trainers_by_civ]
+    units: dict[str, dict[str, str]] = {}
+    candidates: dict[str, dict[str, list[str]]] = {}
+    untrainable: dict[str, list[str]] = {}
+    for kind in UNIT_CANDIDATES:
+        units[kind], candidates[kind] = {}, {}
+        for civ in civs:
+            options = trainable_candidates(kind, civ, trainers_by_civ[civ])
+            if options:
+                units[kind][civ], candidates[kind][civ] = options[0], options
+            else:
+                untrainable.setdefault(kind, []).append(civ)
+    trainers = {building: table for civ in civs for building, table in trainers_by_civ[civ].items()}
+    return {
+        **base,
+        "note": "Generated by tools/gen_catalog.py from the 0.28.0 templates: each kind is a unit the civ can train "
+                "(phase 1 first); trainers lists what every building trains and from which phase.",
+        "units": units,
+        "unit_candidates": candidates,
+        "untrainable": untrainable,
+        "trainers": trainers,
     }

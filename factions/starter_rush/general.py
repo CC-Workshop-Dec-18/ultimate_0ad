@@ -9,10 +9,16 @@ from typing import Any, Mapping
 from arena import Entity, Order, View, orders
 
 MEMORY_KEY = "rush"
+# R28 civic centres train `support_civilian`; the catalog's "worker" kind still names
+# `support_female_citizen`, which they can't train (the engine ignores that order silently).
+WORKER_KIND = "civilian"
 
 # Game data (R28 templates), not tuning.
 HOUSE_COST = {"wood": 150}
 BARRACKS_COST = {"wood": 200, "stone": 100}
+FIELD_COST = {"wood": 100}  # a farm: endless food for up to 5 workers once the berries are gone
+# The basic spearman needs town phase for these civs; their javelineer (same cost) trains from the start.
+SOLDIER_KIND_BY_CIV = {"rome": "javelineer", "iber": "javelineer"}
 UNIT_WORDS = (
     "infantry", "cavalry", "champion", "hero", "support", "female", "citizen", "civilian", "worker",
     "siege", "ship", "spearman", "swordsman", "pikeman", "archer", "javelin", "slinger", "elephant",
@@ -38,10 +44,13 @@ class RushPolicy:
     scout_radius_m: float = 250.0
     scout_step_m: float = 120.0
     scout_max_m: float = 700.0
-    scout_turn_every_game_s: float = 45.0
+    scout_give_up_game_s: float = 150.0  # try the next scouting point after this long
     arrival_radius_m: float = 40.0
     retarget_m: float = 25.0
     max_remembered: int = 40
+    workers_per_field: int = 6  # once the berries near home are gone: one field per this many workers
+    field_every_game_s: float = 30.0
+    field_ring_m: float = 80.0  # fields are big: their own ring, outside the houses
 
 
 @dataclass(frozen=True)
@@ -60,6 +69,10 @@ class RushState:
     building_slot: int = 0
     last_house_game_s: float | None = None
     last_barracks_game_s: float | None = None
+    field_slot: int = 0
+    last_field_game_s: float | None = None
+    scout_turn: int = 0
+    scout_started_game_s: float | None = None
 
     def to_memory(self) -> dict[str, Any]:
         return {
@@ -68,6 +81,10 @@ class RushState:
             "building_slot": self.building_slot,
             "last_house_game_s": self.last_house_game_s,
             "last_barracks_game_s": self.last_barracks_game_s,
+            "field_slot": self.field_slot,
+            "last_field_game_s": self.last_field_game_s,
+            "scout_turn": self.scout_turn,
+            "scout_started_game_s": self.scout_started_game_s,
         }
 
     @classmethod
@@ -83,6 +100,10 @@ class RushState:
                 building_slot=int(memory.get("building_slot") or 0),
                 last_house_game_s=optional_float(memory.get("last_house_game_s")),
                 last_barracks_game_s=optional_float(memory.get("last_barracks_game_s")),
+                field_slot=int(memory.get("field_slot") or 0),
+                last_field_game_s=optional_float(memory.get("last_field_game_s")),
+                scout_turn=int(memory.get("scout_turn") or 0),
+                scout_started_game_s=optional_float(memory.get("scout_started_game_s")),
             )
         except (TypeError, ValueError, IndexError):
             return cls()
@@ -113,6 +134,10 @@ def decide(view: View, state: RushState, policy: RushPolicy) -> tuple[RushState,
     state, build, builder_ids, is_saving = building_orders(view, state, policy)
     idle_workers = [worker for worker in view.idle_workers() if worker.id not in builder_ids]
     train = [] if is_saving else train_orders(view, capital, policy)
+    scout_turn, scout_started_game_s = advance_scouting(
+        state.scout_turn, state.scout_started_game_s, military_units, home, view.t, policy
+    )
+    state = replace(state, scout_turn=scout_turn, scout_started_game_s=scout_started_game_s)
     army, target = army_orders(military_units, visible_enemies(view), capital, state, view.t, policy)
     state = replace(state, attack_target=target)
     return state, build + gather_orders(view, idle_workers, home, policy) + train + army
@@ -145,11 +170,11 @@ def train_orders(view: View, capital: Entity | None, policy: RushPolicy) -> list
     wood = view.me.resources.get("wood", 0)
     result: list[Order] = []
     if food >= policy.worker_food_cost and len(view.units("worker")) < policy.worker_target:
-        result.append(orders.train(capital, "worker", 1))
+        result.append(orders.train(capital, WORKER_KIND, 1))
         food -= policy.worker_food_cost
     for building in [capital] + ready_barracks(view):
         if food >= policy.soldier_food_cost and wood >= policy.soldier_wood_cost:
-            result.append(orders.train(building, "spearman", 1))
+            result.append(orders.train(building, soldier_kind(view.me.civ), 1))
             food, wood = food - policy.soldier_food_cost, wood - policy.soldier_wood_cost
     return result
 
@@ -166,7 +191,7 @@ def army_orders(
     if not military_units:
         return [], None
     home = (capital.x, capital.z) if capital is not None else army_centre(military_units)
-    target = march_target(enemies_in_sight, state.enemy_buildings, military_units, home, game_s, policy)
+    target = march_target(enemies_in_sight, state.enemy_buildings, military_units, home, state.scout_turn, policy)
     stances = [orders.stance(group, "aggressive") for group in in_groups(military_units)]
     return stances + attack_orders(military_units, target, state.attack_target, policy), target
 
@@ -176,10 +201,22 @@ def visible_enemies(view: View) -> list[Entity]:
 
 
 def resource_piles(view: View, kind: str, home: tuple[float, float], radius_m: float) -> list[Any]:
-    """Piles near home, nearest first. Workers can't hunt ("game" is for cavalry): food means berries first."""
-    if kind == "food":
-        return view.resources_near("berry", home, radius_m) or view.resources_near("food", home, radius_m)
-    return view.resources_near(kind, home, radius_m)
+    """Piles near home, nearest first; for food then our finished fields; else the nearest explored
+    pile. Workers can't hunt ("game" is for cavalry): food means berries first."""
+    candidates = ("berry", "food") if kind == "food" else (kind,)
+    for candidate in candidates:
+        piles = view.resources_near(candidate, home, radius_m)
+        if piles:
+            return piles
+    if kind == "food":  # berries gone: our finished fields, nearest first
+        fields = [field for field in view.buildings("field") if field.is_complete]
+        if fields:
+            return sorted(fields, key=lambda field: distance((field.x, field.z), home))
+    for candidate in candidates:  # nothing close: the nearest explored one, however far
+        node = view.nearest(candidate, home)
+        if node is not None:
+            return [node]
+    return []
 
 
 # ---- houses and barracks (same rules as the template) --------------------------------------
@@ -212,8 +249,9 @@ def building_spot(capital: Entity, slot: int, policy: RushPolicy) -> tuple[float
 
 
 def building_orders(view: View, state: RushState, policy: RushPolicy) -> tuple[RushState, list[Order], set[int], bool]:
-    """A house when room runs low (the house is paid first), one barracks. Returns the new state,
-    the orders, the builders' ids, and whether training should wait to save wood for a house."""
+    """A house when room runs low (the house is paid first), one barracks, fields once the berries
+    near home are gone. Returns the new state, the orders, the builders' ids, and whether training
+    should wait to save wood for a house."""
     capital, workers, game_s = view.capital(), view.units("worker"), view.t
     if capital is None or not workers:
         return state, [], set(), False
@@ -226,24 +264,61 @@ def building_orders(view: View, state: RushState, policy: RushPolicy) -> tuple[R
         wanted.append(("house", HOUSE_COST))
     if needs_barracks(len(view.buildings("barracks")), state.last_barracks_game_s, game_s, policy):
         wanted.append(("barracks", BARRACKS_COST))
+    has_berries = bool(view.resources_near("berry", (capital.x, capital.z), policy.gather_radius_m))
+    wanted_fields = fields_wanted(len(workers), has_berries, policy)
+    if needs_field(len(view.buildings("field")), wanted_fields, state.last_field_game_s, game_s, policy):
+        wanted.append(("field", FIELD_COST))
     for structure_kind, cost in wanted:
         if not can_afford(budget, cost):
             is_saving = is_saving or structure_kind == "house"
             continue
-        spot = building_spot(capital, state.building_slot, policy)
+        if structure_kind == "field":
+            spot = field_spot(capital, state.field_slot, policy)
+        else:
+            spot = building_spot(capital, state.building_slot, policy)
         free = [worker for worker in workers if worker.id not in builder_ids]
         builders = sorted(free, key=lambda worker: distance((worker.x, worker.z), spot))[: policy.builders]
         result.append(orders.build(builders, structure_kind, spot[0], spot[1]))
         builder_ids |= {worker.id for worker in builders}
         budget = {resource: amount - cost.get(resource, 0) for resource, amount in budget.items()}
-        state = replace(state, building_slot=state.building_slot + 1)
-        state = replace(state, last_house_game_s=game_s) if structure_kind == "house" else replace(state, last_barracks_game_s=game_s)
+        if structure_kind == "field":
+            state = replace(state, field_slot=state.field_slot + 1, last_field_game_s=game_s)
+        elif structure_kind == "house":
+            state = replace(state, building_slot=state.building_slot + 1, last_house_game_s=game_s)
+        else:
+            state = replace(state, building_slot=state.building_slot + 1, last_barracks_game_s=game_s)
     return state, result, builder_ids, is_saving
 
 
+def fields_wanted(worker_count: int, has_berries_near_home: bool, policy: RushPolicy) -> int:
+    """No fields while berries last; then one per `workers_per_field` workers (at least one)."""
+    if has_berries_near_home:
+        return 0
+    return max(1, math.ceil(worker_count / policy.workers_per_field))
+
+
+def needs_field(field_count: int, wanted: int, last_field_game_s: float | None, game_s: float, policy: RushPolicy) -> bool:
+    if field_count >= wanted:
+        return False
+    return last_field_game_s is None or game_s - last_field_game_s >= policy.field_every_game_s
+
+
+def field_spot(capital: Entity, slot: int, policy: RushPolicy) -> tuple[float, float]:
+    """Fields on their own wider rings (8 per ring), between the house spots' directions."""
+    ring = slot // 8
+    angle = (slot % 8) * math.pi / 4 + math.pi / 8
+    radius = policy.field_ring_m + ring * 32.0
+    return (capital.x + radius * math.cos(angle), capital.z + radius * math.sin(angle))
+
+
+def soldier_kind(civ: str) -> str:
+    """The cheap soldier this civ can train from the start."""
+    return SOLDIER_KIND_BY_CIV.get(civ, "spearman")
+
+
 def ready_barracks(view: View) -> list[Entity]:
-    """Finished barracks (a foundation has low hit points until it is built)."""
-    return [building for building in view.buildings("barracks") if building.hp >= 0.99]
+    """Finished barracks: a foundation can't train yet."""
+    return [building for building in view.buildings("barracks") if building.is_complete]
 
 
 # ---- remembered enemy buildings and the march (same rules as the template) -----------------
@@ -280,7 +355,7 @@ def march_target(
     remembered: tuple[Sighting, ...],
     military_units: list[Entity],
     home: tuple[float, float],
-    game_s: float,
+    scout_turn: int,
     policy: RushPolicy,
 ) -> tuple[float, float]:
     """Nearest enemy in sight; else nearest remembered civic centre; else nearest remembered building; else scout."""
@@ -293,16 +368,34 @@ def march_target(
         if choices:
             nearest_sighting = min(choices, key=lambda sighting: distance(centre, (sighting.x, sighting.z)))
             return (nearest_sighting.x, nearest_sighting.z)
-    return scouting_point(home, game_s, policy)
+    return scouting_point(home, scout_turn, policy)
 
 
-def scouting_point(home: tuple[float, float], game_s: float, policy: RushPolicy) -> tuple[float, float]:
-    """8 directions around home, a new one every `scout_turn_every_game_s`, wider each full circle."""
-    turn = int(game_s // policy.scout_turn_every_game_s)
-    angle = (turn % 8) * math.pi / 4
-    radius = min(policy.scout_max_m, policy.scout_radius_m + (turn // 8) * policy.scout_step_m)
+def scouting_point(home: tuple[float, float], scout_turn: int, policy: RushPolicy) -> tuple[float, float]:
+    """Scouting point number `scout_turn`: 8 directions around home, each full circle
+    `scout_step_m` further out, up to `scout_max_m`."""
+    angle = (scout_turn % 8) * math.pi / 4
+    radius = min(policy.scout_max_m, policy.scout_radius_m + (scout_turn // 8) * policy.scout_step_m)
     return (home[0] + radius * math.cos(angle), home[1] + radius * math.sin(angle))
 
+
+def advance_scouting(
+    scout_turn: int,
+    scout_started_game_s: float | None,
+    military_units: list[Entity],
+    home: tuple[float, float],
+    game_s: float,
+    policy: RushPolicy,
+) -> tuple[int, float]:
+    """Go on to the next scouting point once the army has reached this one, or after
+    `scout_give_up_game_s` (the point may be off the map or blocked)."""
+    if scout_started_game_s is None or not military_units:
+        return scout_turn, game_s if scout_started_game_s is None else scout_started_game_s
+    point = scouting_point(home, scout_turn, policy)
+    is_there = distance(army_centre(military_units), point) <= 2 * policy.arrival_radius_m
+    if is_there or game_s - scout_started_game_s >= policy.scout_give_up_game_s:
+        return scout_turn + 1, game_s
+    return scout_turn, scout_started_game_s
 
 def attack_orders(
     military_units: list[Entity], target: tuple[float, float], previous_target: tuple[float, float] | None, policy: RushPolicy

@@ -35,7 +35,7 @@ must import nothing the sandbox blocks (`socket`, `subprocess`, `urllib.request`
 (1 MB cap); it is stored as a deterministic one-file `upload.zip`, so the same source always gets the same hash.
 A `strategy.py` bot is also given a `general.py` copy, because that is the name the runner loads.
 
-- Uploads are open at any time. During a live round an accepted upload answers `queued_for_round: N+1`: the practice lane plays it within minutes, the main game from the next round.
+- Uploads are open at any time. During a match an accepted upload answers `queued_for_round: N+1`: it plays from the next match.
 
 Results also show up on your team page feed and in `/api/rejects`. Your live bot and recent uploads:
 

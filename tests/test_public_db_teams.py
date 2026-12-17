@@ -81,11 +81,11 @@ def seed(path) -> sqlite3.Connection:
     connection.execute("INSERT INTO matches (id, status, kind) VALUES ('running1', 'running', 'live')")
     for r in ROWS:
         connection.execute(
-            "INSERT INTO team_match_results VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            f"INSERT INTO team_match_results ({', '.join(tr.BASE_COLUMNS)}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (r.match_id, r.slot, r.civ, r.workshop_team_id, r.kind, r.bot_sha256, r.placement, r.result, r.score, r.eliminated_t, r.ended_at),
         )
     connection.execute(
-        "INSERT INTO team_match_results VALUES ('running1', 'rome', 'rome', 1, 'live', 'a2', 1, 'win', 1.0, NULL, NULL)"
+        f"INSERT INTO team_match_results ({', '.join(tr.BASE_COLUMNS)}) VALUES ('running1', 'rome', 'rome', 1, 'live', 'a2', 1, 'win', 1.0, NULL, NULL)"
     )
     connection.commit()
     return connection

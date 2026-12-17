@@ -107,6 +107,11 @@ if [[ "$(arena_rl_port A)" == "6000" && "$(arena_rl_port B)" == "6001" && "$(are
 else
   err "arena_rl_port mapping"
 fi
+if [[ "$(ARENA_RL_PORT_BASE=6320 arena_rl_port A)" == "6320" && "$(ARENA_RL_PORT_BASE=6320 arena_rl_port B)" == "6321" ]]; then
+  ok "ARENA_RL_PORT_BASE=6320 -> A/B = 6320/6321"
+else
+  err "ARENA_RL_PORT_BASE mapping"
+fi
 
 # up.sh dry-run must succeed here.
 if ! "$OPS_DIR/up.sh" --dry-run >/dev/null; then

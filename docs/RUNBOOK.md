@@ -18,7 +18,8 @@ Keys: team keys are fixed, **`ccworkshop_<slug>`** (team page `…/t/ccworkshop_
   - `ARENA_TUNNEL_MODE=cloudflare`. If you leave it on `tailscale`, `up.sh` runs `tailscale serve --bg 8000` and replaces your current Serve mapping.
   - `ARENA_WEB_CMD`, `ARENA_RUNNER_CMD` and the web↔runner wiring are already filled in `ops/env.example` (web `127.0.0.1:8000`, runner publish `:8100`, admin and order intake `:8200`, match `match/eight.json`). If `python` is not on the systemd user PATH (mise/pyenv), replace `python` with the absolute interpreter path.
   - `./ops/install-0ad.sh` also copies the arena `user` mod (needed by `-mod=user`) into `~/.local/share/0ad/mods/user` if it is missing.
-- [ ] **Dress rehearsal** on spare ports (main engine :6020, practice engine :6021, runner :8140/:8240, web :8050, data in `~/.cache/arena-rehearsal`): `python tools/rehearse.py`. It uses these same wrappers and env commands: 8 teams join on `/join`, upload, play one main game at 1x until its time limit (`--main-min`, default 6) beside the practice lane, upload during it (queued for round 2), then checks CPU, scrimmage throughput, team roll-ups, history, data SQL, replays, archive and round 2's pins. It stops everything it started.
+- [ ] **Dress rehearsal** on spare ports (engine :6020, runner :8140/:8240, web :8050, data in `~/.cache/arena-rehearsal`): `python tools/rehearse.py` (defaults `--rounds 3 --match-min 3 --review-min 1`). It uses these same wrappers and env commands: 12 people join the pre-named teams on `/join` (5 pick Rome, the rest *anywhere*; a 6th for Rome and a taken name are refused), every team uploads, the admin starts the tournament, each match runs at full speed to a win or the cap, an upload during match 1 is pinned for match 2, review 1 reveals every bot's source and exercises pause / +2 min / next match now, then it checks game-minutes per wall-minute, CPU, per-team stats, standings, data SQL, replays and archive. It stops everything it started.
+- [ ] **Soak** (optional, ~55 min) on spare ports (engines :6320/:6321, runner :8321/:8322, web :8320, data in `~/.cache/arena-ops/soak`): `python tools/soak.py`. 8 teams join, ~30 simulated people poll state/SQL/history, every team re-uploads every 3-5 min, 12-minute main rounds turn over beside the practice lane. Reports p50/p95 and errors per endpoint, the main game's measured speed, CPU, RSS/fd/thread growth, DB/WAL/archive growth per hour, and checks uploads→rounds, history, public data and `archive.sh --verify`. Last run (Dec 17, 50 min): all green apart from engine memory, which climbs to ~2.9 GB (practice) / ~2.4 GB (main) and then holds; disk grows ~0.3 GB/h, archive included.
 - [ ] **Tunnel config** `~/.config/arena/cloudflared.yml`. Not in git. Start from `ops/cloudflare/config.example.yml`:
   ```yaml
   tunnel: 2740b0a7-41ee-44cb-be2c-7bf046339973        # arena-workshop
@@ -64,28 +65,36 @@ Check it: `cloudflared tunnel --config ~/.config/arena/cloudflared.yml info aren
 - If you'd rather show the web map, open `https://arena.gameplan-science.com/spectator/<spectator key>` (scan the spectator card) and go fullscreen with F11.
 - Camera follow and the engine watchdog are in `ops/camera/README.md`. `cam_writer.py` needs `ARENA_SPECTATOR_KEY=<spectator key>` in its environment; the key is no longer in the code.
 
-**Match format** (Mason: "fast headless games with 1 long real time game; code changes go in next rounds"):
-- **Main game**: one 8-team match at **real time** (`match/eight.json`, speed 1.0) on the projector and the spectator page. Safety limit `ARENA_ROUND_LIMIT_MIN` (default 25 unpaused wall-minutes, `0` = off): at the limit the highest score wins (still standing, then population, then kills) and the match is recorded with `ended_by = 'cap'` (a timeout).
-- **Practice lane** (`ARENA_SCRIMMAGE=1`): a second, headless engine (`arena-game@B`, `127.0.0.1:6001`, started by `up.sh` under `nice`) that the same runner drives back to back at max speed with each team's **newest** upload. Each practice match has its own limit (`ARENA_SCRIMMAGE_LIMIT_MIN`, default 6). Recorded as `matches.kind = 'scrimmage'` in the same database, replays indexed and archived like the main game. **Pause / resume practice** on the admin page (or `curl -XPOST 127.0.0.1:8200/scrimmage/pause` · `/resume`; `GET :8200/scrimmage` shows it). Pause it if the main game ever stutters.
-- **Teams of people**: groups join on `/join` (one QR card at the door), pick a team name and members, and get a random free nation, their key and team page. Stats count per team, not per nation. The admin page lists teams, members, nation and key (show key, rename, remove, free a slot), and sets what an empty slot does: the starter bot fills it (default) or it sits out (an idle bot that gives no orders, so player ids stay fixed).
+**Match format** (Mason, Dec 17: a tournament of rounds; replaces main game + practice lane):
+- **Tournament**: `ARENA_ROUNDS` rounds (default 6). Each round is a **match** then a **review**; the next match starts by itself when the review ends. The admin starts it; nothing starts on its own before that.
+- **Match**: one 8-team game on the projector and the spectator page, fog on for bots and team views, run at `ARENA_MATCH_SPEED` (default 16 = as fast as the engine sustains; it measures ~7x with 8 bots). Time cap `ARENA_MATCH_MIN` (default 5 unpaused wall-minutes). It ends at a `conquest_units` win or at the cap; at the cap the score tiebreak wins (still standing, then score/population, then kills), recorded `ended_by = 'cap'`.
+- **Review**: `ARENA_REVIEW_MIN` (default 5). From the moment the match ends **everything about it is revealed** to everyone: every team's bot source (`/api/rounds/<n>/bots`, page `/rounds/<n>`), the omniscient post-match view (timeline, armies and fights map, per-team stats), the replay zip, every team's rejects. Never earlier. The round page counts down to the next match.
+- **Uploads** are accepted any time and play in the **next** match: the newest accepted upload of each team when a match starts is pinned (`league/rounds/<N>/pins.json`).
+- **Stats** per team, per match and per tournament: `team_match_results` (points, kills/losses of units and buildings, gathered/spent per resource, trained, built, peak population, elimination time, score, bot sha) and the view `tournament_standings`; `GET /api/tournament/standings`; spectator, admin and team pages. Kept forever.
+- **Practice lane** (`ARENA_PRACTICE=1`, off by default): the old fast headless lane on a second engine. Not part of the workshop flow; the code is kept.
+- **Teams are pre-named: the nations.** `ARENA_TEAM_COUNT` (default 8) plays the first N of rome athens sparta gaul carthage persia maurya britain. Each **person** joins on `/join` (one QR card at the door): their name, then a team with room (`ARENA_TEAM_SIZE_MAX`, default 5; full teams are greyed out) or *put me anywhere* (the team with the fewest people). They see the team key `ccworkshop_<slug>`, team page, Slack channel `#<slug>` and Linear project (`ARENA_LINEAR_PROJECT`, default `Arena {name}`). Everyone on a team shares the key. A team nobody is on is played by the house starter bot (or sits out: the empty-slot setting). The admin page lists teams and their people: move or remove a person, show a team's key, and change the team count before the tournament starts.
 
-**Round flow** (admin page: scan the admin card, or open `http://127.0.0.1:8000/admin/<admin key>` on the desktop):
-1. **Open round.** Each team row shows *no upload → building → test passed/failed*. Uploads made while the last round was live already count for this one.
-2. Teams submit. When every team has a passing bot, the **countdown** starts (`ARENA_ROUND_COUNTDOWN`, default 15 s). **Cancel countdown** holds it. **Start now** starts at once; a team with no passing bot gets the starter bot.
-3. Start **pins** each team's newest accepted bot (`league/rounds/<N>/pins.json`). Uploads stay open: an upload now answers `queued for round N+1` and plays in the practice lane within minutes.
-4. After a win (or the time limit), **auto-next** starts the next match in `ARENA_AUTO_NEXT` seconds (default 10; `0` turns it off) with the same pins. **Open next round**, then **Start**, to pin the new uploads.
+**Tournament flow** (admin page: scan the admin card, or open `http://127.0.0.1:8000/admin/<admin key>` on the desktop):
+1. Teams join and upload. The team panel shows *no upload → building → test passed/failed*.
+2. **Start tournament**: match 1 starts with each team's newest passing bot (a team without one gets the starter bot).
+3. During a match: **Pause** pauses the game. **End match** (the match buttons below) ends it early; it goes to review like any other.
+4. During a review: **Pause** freezes the countdown, **+2 min** extends it, **Next match now** skips the rest of it.
+5. **End tournament** stops after the current match (a running match is ended and, like every ended match, revealed). After the last round the stage is *finished*.
 
-**Teams and practice-lane admin API** (admin key as `Authorization: Bearer` or `X-Team-Key`; hidden from the public `/docs`, like every `/api/admin/` route). Public and team endpoints (`/api/join`, `/api/team`, `/api/scrimmages`) are in `/docs`; tables in `docs/DATA.md`.
+The director's state is in `league/tournament.json`; a web restart resumes the review countdown. Admin API (admin key, hidden from `/docs`): `POST /api/admin/tournament/start` · `/pause` · `/resume` · `/extend` · `/next` · `/end`; `GET /api/admin/round` has `tournament: {id, stage, round, rounds_total, review_left_s, is_paused, revealed_through, next_match_round, match_id}`.
+Runner loopback: `POST :8200/tournament {"id"}` (the web sends it; every match is recorded with that `tournament_id`); `GET :8200/status` has `tournament`, `match_id` and `match_limit_min`.
+
+**Teams admin API** (admin key as `Authorization: Bearer` or `X-Team-Key`; hidden from the public `/docs`, like every `/api/admin/` route). Public and team endpoints (`/api/join`, `/api/team`) are in `/docs`; tables in `docs/DATA.md`.
 
 | Call | Body | Answer |
 |---|---|---|
-| `GET /api/admin/teams` | — | `{teams:[{id,name,members,slot,nation,civ,key_slug,holds_key,removed_at,...}], free_slots, empty_slot_mode, records, versions}` (no keys) |
-| `POST /api/admin/teams/{id}/show-key` | — | `{ok, team_id, key, team_page}` |
-| `POST /api/admin/teams/{id}/rename` | `{"name"}` | `{ok, action, team, text}`; 409 if the name is taken |
-| `POST /api/admin/teams/{id}/free` · `/remove` | — | free: slot emptied, team and stats kept; remove: also hidden from /join |
-| `POST /api/admin/teams/{id}/assign` | `{"slot"}` | puts a team on a free nation |
-| `POST /api/admin/empty-slot-mode` | `{"mode": "starter" \| "sit_out"}` | stored in `<dir of ARENA_DB>/workshop_settings.json` |
-| `POST /api/admin/scrimmage/pause` · `/resume` | — | forwards to the runner's `POST :8200/scrimmage/pause` · `/resume` |
+| `GET /api/admin/teams` | — | `{teams:[{slug,nation,people:[{id,name,...}],size,size_max,is_full,slack_channel,linear_project}], team_count, can_change_team_count, size_max, empty_teams, empty_slot_mode, records, versions}` (no keys) |
+| `POST /api/admin/teams/{slug}/show-key` | — | `{ok, team, key, team_page}` |
+| `POST /api/admin/people/{id}/move` | `{"team"}` | `{ok, person, text}` (the admin may go past the size limit) |
+| `POST /api/admin/people/{id}/remove` | — | `{ok, person, text}`; the row is kept (`removed_at`) |
+| `POST /api/admin/team-count` | `{"count"}` | `{ok, team_count, teams}`; 409 once the tournament started, or while people are on a team it would drop |
+| `POST /api/admin/empty-slot-mode` | `{"mode": "starter" \| "sit_out"}` | stored in `<dir of ARENA_DB>/workshop_settings.json` (with `team_count`) |
+| `POST /api/admin/scrimmage/pause` · `/resume` | — | practice lane only (`ARENA_PRACTICE=1`) |
 
 Runner loopback (`127.0.0.1:8200`, no keys): `GET /scrimmage` → `{enabled, paused, match, played, last, pinned}`; `POST /scrimmage/pins {"pins": {slot: {sha, path, source}}}` (the web pushes each slot's newest upload when it changes); `GET /status` includes `scrimmage` and `round_limit_min`.
 

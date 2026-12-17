@@ -1,4 +1,4 @@
-/* Team page: our team of people (name, members, record) and our latest practice-lane games. */
+/* Team page: our nation-team (the people on it, Slack channel, Linear project, record) and our latest practice-lane games. */
 (function () {
   const g = window;
   const el = (id) => document.getElementById(id);
@@ -7,7 +7,6 @@
   const KIND = { live: "Main game", scrimmage: "Practice" };
   const fmtT = (s) => (s == null ? "—" : Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0"));
   if (!el("team-card")) return;
-  let editing = false;
 
   function recordsTable(records) {
     if (!records.length) return "";
@@ -23,16 +22,11 @@
       if (!r.ok) return;
       d = await r.json();
     } catch (_) { return; }
-    el("team-nation").textContent = "· plays " + (d.nation || d.slot);
-    const t = d.team;
-    if (!t) {
-      el("team-who").innerHTML = `<p>No team has joined as ${esc(d.nation)} yet. <a href="/join">Join the Arena</a> to make your team.</p>`;
-      el("team-members-form").hidden = true;
-    } else {
-      el("team-who").innerHTML = `<div><b>${esc(t.name)}</b></div><div class="members-line">${(t.members || []).map(esc).join(", ") || "—"}</div>`;
-      el("team-members-form").hidden = false;
-      if (!editing) el("team-members").value = (t.members || []).join("\n");
-    }
+    el("team-nation").textContent = "· " + (d.nation || d.slot);
+    const people = d.people || [];
+    el("team-who").innerHTML =
+      `<div class="members-line">${people.length ? people.map(esc).join(", ") : `nobody yet: <a href="/join">join ${esc(d.nation)}</a>`}</div>` +
+      `<div class="k">Slack <code>${esc(d.slack_channel)}</code> · Linear <code>${esc(d.linear_project)}</code></div>`;
     const table = el("team-records");
     table.innerHTML = recordsTable(d.records || []);
     table.hidden = !(d.records || []).length;
@@ -61,23 +55,6 @@
     el("scrim-summary").textContent = rec ? `${rec.games} games · ${rec.wins} wins · avg score ${Number(rec.average_score).toFixed(2)}` : "";
     el("scrim-list").innerHTML = (d.scrimmages || []).map(gameItem).join("") || "<li class='k'>no practice games yet: upload a bot and they start within minutes</li>";
   }
-
-  el("team-members").addEventListener("focus", () => { editing = true; });
-  el("team-members-form").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const status = el("team-members-status");
-    status.textContent = "Saving…";
-    try {
-      const r = await fetch("/api/team", {
-        method: "PATCH",
-        headers: { "X-Team-Key": key(), "Content-Type": "application/json" },
-        body: JSON.stringify({ members: el("team-members").value }),
-      });
-      const d = await r.json().catch(() => ({}));
-      status.textContent = r.ok ? "Saved" : (d.error || "HTTP " + r.status);
-      if (r.ok) { editing = false; refreshTeam(); }
-    } catch (_) { status.textContent = "Could not reach the server"; }
-  });
 
   refreshTeam();
   refreshScrimmages();

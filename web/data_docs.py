@@ -65,9 +65,9 @@ VISIBILITY = (
 
 _MATCH_ID = ColumnDoc("Match id, joins `matches_public.match_id`.")
 _TOURNAMENT_ID = ColumnDoc("Tournament id, joins `tournaments_public.id`. Empty for scrims.")
-_TEAM_ID = ColumnDoc("Stable id of the team of people (`workshop_teams_public.team_id`). Stats follow it, whatever nation the team played.")
-_TEAM_NAME = ColumnDoc("The name the team chose on /join.")
-_MEMBERS = ColumnDoc("Team members, comma separated (first names or handles).")
+_TEAM_ID = ColumnDoc("Stable id of the team (`workshop_teams_public.team_id`). Stats follow it. Since teams are nations (migration 007) it is one id per nation; older self-named teams keep their own ids.")
+_TEAM_NAME = ColumnDoc("Team name: the nation (`Rome`, `Carthage`, ...); a self-named team from before migration 007 keeps the name it chose.")
+_MEMBERS = ColumnDoc("The people on the team, comma separated (the names they entered on /join).")
 _KIND = ColumnDoc("`live` (main game) or `scrimmage` (practice lane); records are kept apart per kind.")
 _SLUG = ColumnDoc("Team slug (`rome`, `gaul`, ...). Your own team is the slug in your key `ccworkshop_<slug>`.")
 _ISO_TIME = "ISO 8601 UTC"
@@ -76,6 +76,24 @@ _WINS = ColumnDoc("Games won.", "games")
 _LOSSES_GAMES = ColumnDoc("Games lost.", "games")
 _DRAWS = ColumnDoc("Games drawn (ended by the time cap with no winner).", "games")
 _PROVISIONAL = ColumnDoc("1 while the team has not yet played every rival the quota number of times (rank may move a lot), else 0.", "0/1")
+_MEASURED = " Empty when not measured (games from before the tournament statistics)."
+_ENGINE_STATS = {
+    "units_killed": ColumnDoc("Enemy units killed (engine statistics)." + _MEASURED, "units"),
+    "units_lost": ColumnDoc("Own units lost." + _MEASURED, "units"),
+    "buildings_destroyed": ColumnDoc("Enemy buildings destroyed." + _MEASURED, "buildings"),
+    "buildings_lost": ColumnDoc("Own buildings lost." + _MEASURED, "buildings"),
+    "units_trained": ColumnDoc("Units trained." + _MEASURED, "units"),
+    "buildings_built": ColumnDoc("Buildings constructed." + _MEASURED, "buildings"),
+    "food_gathered": ColumnDoc("Food gathered." + _MEASURED, "resource units"),
+    "wood_gathered": ColumnDoc("Wood gathered." + _MEASURED, "resource units"),
+    "stone_gathered": ColumnDoc("Stone gathered." + _MEASURED, "resource units"),
+    "metal_gathered": ColumnDoc("Metal gathered." + _MEASURED, "resource units"),
+    "food_spent": ColumnDoc("Food spent (training, building, research)." + _MEASURED, "resource units"),
+    "wood_spent": ColumnDoc("Wood spent." + _MEASURED, "resource units"),
+    "stone_spent": ColumnDoc("Stone spent." + _MEASURED, "resource units"),
+    "metal_spent": ColumnDoc("Metal spent." + _MEASURED, "resource units"),
+    "peak_population": ColumnDoc("Highest population reached." + _MEASURED, "units"),
+}
 
 TABLE_DOCS: Mapping[str, TableDoc] = {
     "meta": TableDoc(
@@ -235,14 +253,14 @@ TABLE_DOCS: Mapping[str, TableDoc] = {
         },
     ),
     "workshop_teams_public": TableDoc(
-        "One row per team of people. A team joins on /join with a name and members; the game assigns it a nation (slot).",
+        "One row per team. The teams are the nations: a row is created when a nation's first person joins on /join, and its members are the people on it now. Retired self-named teams (before migration 007) stay, with `removed` = 1.",
         {
             "team_id": _TEAM_ID,
             "name": _TEAM_NAME,
             "members": _MEMBERS,
-            "nation": ColumnDoc("Nation slot it plays now (`rome`, `carthage`, ...); empty if its slot was freed."),
-            "removed": ColumnDoc("1 if the organiser removed the team (its history stays).", "0/1"),
-            "created_at": ColumnDoc("When the team joined.", _ISO_TIME),
+            "nation": ColumnDoc("The team slug (`rome`, `carthage`, ...); empty for a retired team or one nobody is on."),
+            "removed": ColumnDoc("1 for a retired team (its history stays).", "0/1"),
+            "created_at": ColumnDoc("When its first person joined.", _ISO_TIME),
         },
     ),
     "team_match_results_public": TableDoc(
@@ -253,7 +271,7 @@ TABLE_DOCS: Mapping[str, TableDoc] = {
             "team_id": ColumnDoc("Team of people that played (`workshop_teams_public.team_id`); empty for the house starter bot or games from before teams joined."),
             "team_name": ColumnDoc("That team's name (empty for the house bot)."),
             "members": _MEMBERS,
-            "slot": ColumnDoc("Nation slot played in this match (`rome`, `gaul`, ...): secondary detail, it may change between rounds."),
+            "slot": ColumnDoc("Nation slot played in this match (`rome`, `gaul`, ...). Since migration 007 a team always plays its own nation."),
             "civ": ColumnDoc("0 A.D. civilisation code played (`rome`, `spart`, ...)."),
             "version_no": ColumnDoc("Which of the team's bots played: 1, 2, ... in order of first appearance; 0 = house starter bot."),
             "placement": ColumnDoc("Finishing place, 1 = winner.", "rank"),
@@ -261,6 +279,11 @@ TABLE_DOCS: Mapping[str, TableDoc] = {
             "score": ColumnDoc("Share of rivals outlasted: 1.0 for the winner down to 0.0 for the first out.", "fraction 0..1"),
             "eliminated_t": ColumnDoc("When the team was eliminated (empty if it was not).", "game seconds"),
             "ended_at": ColumnDoc("When the match ended.", _ISO_TIME),
+            "tournament_id": ColumnDoc("Tournament of rounds this match belongs to; empty for games outside a tournament."),
+            "round": ColumnDoc("Round number in the tournament (1, 2, ...)."),
+            "points": ColumnDoc("Placement points: teams in the match - placement + 1 (8 for first of 8, 1 for last).", "points"),
+            "ended_by": ColumnDoc("`win` (conquest) or `cap` (time cap: placement by the score tiebreak)."),
+            **_ENGINE_STATS,
         },
     ),
     "team_records": TableDoc(
@@ -293,6 +316,32 @@ TABLE_DOCS: Mapping[str, TableDoc] = {
             "average_score": ColumnDoc("Mean share of rivals outlasted.", "fraction 0..1"),
             "first_played_at": ColumnDoc("When this version's first counted match ended.", _ISO_TIME),
             "last_played_at": ColumnDoc("When its latest counted match ended.", _ISO_TIME),
+        },
+    ),
+    "tournament_standings": TableDoc(
+        "Cumulative standings of each tournament of rounds, one row per team of people and kind (`live` main matches; "
+        "`scrimmage` kept apart). Ranked by points, then wins, then average score, then units killed. House bots are not ranked. "
+        "The same table as `GET /api/tournament/standings`.",
+        {
+            "tournament_id": ColumnDoc("Tournament id (`team_match_results_public.tournament_id`)."),
+            "kind": _KIND,
+            "rank": ColumnDoc("Place in the standings, 1 = leader.", "rank"),
+            "team_id": _TEAM_ID,
+            "name": _TEAM_NAME,
+            "members": _MEMBERS,
+            "matches": ColumnDoc("Matches played in this tournament.", "games"),
+            "wins": _WINS,
+            "points": ColumnDoc("Placement points summed over the matches.", "points"),
+            "average_placement": ColumnDoc("Mean finishing place.", "rank"),
+            "best_placement": ColumnDoc("Best finishing place.", "rank"),
+            "average_score": ColumnDoc("Mean share of rivals outlasted.", "fraction 0..1"),
+            **{name: ColumnDoc("Summed over the matches: " + doc.meaning[0].lower() + doc.meaning[1:], doc.unit) for name, doc in _ENGINE_STATS.items() if name != "peak_population"},
+            "resources_spent": ColumnDoc("Food + wood + stone + metal spent, summed." + _MEASURED, "resource units"),
+            "peak_population": ColumnDoc("Highest population reached in any match." + _MEASURED, "units"),
+            "eliminations": ColumnDoc("Matches in which the team was eliminated.", "games"),
+            "average_eliminated_t": ColumnDoc("Mean game time of elimination, over the matches it was eliminated in.", "game seconds"),
+            "versions": ColumnDoc("Bot versions that played, comma separated (1, 2, ...; 0 = house starter bot)."),
+            "nations": ColumnDoc("Nations played, comma separated, in order of first play."),
         },
     ),
 }
@@ -350,6 +399,24 @@ EXAMPLE_QUERIES: tuple[ExampleQuery, ...] = (
         "Replace `'Red Wolves'` with your team name.",
     ),
     ExampleQuery(
+        "Tournament standings (main matches)",
+        "SELECT rank, name, members, matches, wins, points, units_killed, units_lost,\n"
+        "       food_gathered + wood_gathered + stone_gathered + metal_gathered AS gathered, versions\n"
+        "FROM tournament_standings\n"
+        "WHERE kind = 'live'\n"
+        "  AND tournament_id = (SELECT tournament_id FROM team_match_results_public\n"
+        "                       WHERE tournament_id IS NOT NULL ORDER BY ended_at DESC LIMIT 1)\n"
+        "ORDER BY rank",
+    ),
+    ExampleQuery(
+        "Round by round: our placement, points and kills",
+        "SELECT round, slot, placement, points, ended_by, units_killed, units_lost, peak_population, version_no\n"
+        "FROM team_match_results_public\n"
+        "WHERE team_name = 'Red Wolves' AND kind = 'live' AND tournament_id IS NOT NULL\n"
+        "ORDER BY ended_at",
+        "Replace `'Red Wolves'` with your team name. `ended_by = 'cap'` means the time cap decided it.",
+    ),
+    ExampleQuery(
         "Leaderboard with my rank highlighted",
         "SELECT rank, slug, score, wins, losses, draws, provisional,\n"
         "       slug = 'gaul' AS is_me\n"
@@ -365,6 +432,8 @@ REJECTED_ORDERS_RECIPE = """Rejected orders are live, per-team data, so they are
 curl -sS -H "X-Team-Key: $TEAM_KEY" "$ARENA_URL/api/errors" \\
   | python3 -c 'import json,sys; [print(e.get("t"), e.get("source"), e.get("error")) for e in json.load(sys.stdin).get("rejects", [])]'
 ```
+
+Once a round's match has ended, every team's rejects for that match are on `GET /api/rounds/<n>` (`rejects`).
 """
 
 DUCKDB_RECIPE = """Download whole tables as Parquet (or CSV) and chart them locally with DuckDB:
@@ -387,6 +456,51 @@ army.pivot(index="minute", columns="match_id", values="army").plot(title="My arm
 
 Refresh only when `GET /api/data/revision` changes. For live numbers during a match use `GET /api/state`
 (or the `/ws` stream) instead: the database only fills in when a match ends.
+"""
+
+
+TOURNAMENT_RECIPE = """Every round is a match (fog on) then a review. When a round's match ends, everything
+about it opens to every key, forever: these JSON routes (any team, spectator or admin key) and the page
+`/rounds/<n>` (or `/t/<key>/rounds/<n>`). Before its match has ended a round answers **409**.
+
+- `GET /api/rounds`: stage (`idle`, `match`, `review`, `finished`), round x of total, the review countdown,
+  and one row per round so far.
+- `GET /api/rounds/<n>`: the omniscient post-match view: each team's stats, the timeline, army positions
+  over time and the fights (where units fell), every team's rejected orders, and the replay link.
+- `GET /api/rounds/<n>/bots`: the source of every bot pinned for round n (team name, members, nation, civ,
+  upload hash, `general.py` and any other files). Uploads made later play the next match, not this one.
+- `GET /api/tournament/standings`: the cumulative standings (same numbers as `tournament_standings`).
+
+The organiser's full database (`ARENA_DB`, default `data/arena.db`) holds the same per-match rows with the
+upload hashes, for dashboards: `team_match_results` (one row per slot per ended match, migration 005 + 006
+columns) and the view `tournament_standings` (per tournament, kind and team of people). For example:
+
+```sql
+SELECT s.tournament_id, w.name, s.matches, s.wins, s.points, s.units_killed, s.resources_spent
+FROM tournament_standings AS s JOIN workshop_teams AS w ON w.id = s.workshop_team_id
+WHERE s.kind = 'live'
+ORDER BY s.tournament_id, s.points DESC, s.wins DESC, s.average_score DESC;
+```
+
+Teams and people in the full database (migration 007; not in the public database, which shows names only):
+
+- `workshop_teams`: one row per team. The teams are the nations: `name` = the nation (`Rome`), `key_slug` = `slot` =
+  the slug (`rome`, key `ccworkshop_rome`). The row is created when the nation's first person joins; its id is what
+  `team_match_results.workshop_team_id` points at. `members_json` mirrors the people on it now. `slot` is empty while
+  nobody is on it (the house bot plays it). Self-named teams from before migration 007 are kept with `removed_at` set.
+- `workshop_people`: one row per person who joined: `id`, `name`, `team_slug` (the team they are on now),
+  `joined_at`, `moved_at` (last admin move) and `removed_at` (admin removed them; the row stays). Names are unique
+  (case and look-alike letters folded) among people not removed.
+
+```sql
+SELECT team_slug, COUNT(*) AS people, GROUP_CONCAT(name, ', ') AS names
+FROM workshop_people WHERE removed_at IS NULL
+GROUP BY team_slug ORDER BY people DESC;
+```
+
+The timeline is `history_events`, the time series `history_series`, army positions `snapshots` (one row per
+team every few game seconds), and rejected orders `events` with `kind = 'bot'` and text `order rejected: ...`.
+Nothing is ever deleted.
 """
 
 
@@ -513,7 +627,10 @@ Replace `'gaul'` with your own slug (your key is `ccworkshop_<slug>`).
 {REJECTED_ORDERS_RECIPE}
 ## Build a dashboard with DuckDB
 
-{DUCKDB_RECIPE}"""
+{DUCKDB_RECIPE}
+## Tournament of rounds: reveal routes and the full database
+
+{TOURNAMENT_RECIPE}"""
 
 
 def render_openapi_tag(schema: Sequence[TableSchema], docs: Mapping[str, TableDoc] = TABLE_DOCS) -> str:

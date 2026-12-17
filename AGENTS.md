@@ -10,14 +10,16 @@ Teams ship **`general.py`** (or a zip) by keyed upload (`POST /api/submit` with 
 
 ---
 
-## Workshop pace: one real-time main game + fast practice games
+## Workshop pace: a tournament of rounds (5-min match, 5-min review)
 
-- **Main game** (projector): all 8 teams in one match at **real time** (1x). Bots are pinned when the round starts. A safety limit (default **25 wall-minutes**) ends it; then the **highest score** wins (still standing, then population, then kills).
-- **Uploads take effect next round.** Upload any time, also during the main game: the answer says **`queued for round N+1`** (`queued_for_round` in the JSON) and that bot plays from the next round.
-- **Practice games** (scrimmages): a second, headless engine plays 8-team matches back to back at max speed (~8x) with every team's **newest** upload, so you see the effect of a change within minutes. Your results and your own rejects/errors: your team page or `GET /api/scrimmages` (with `X-Team-Key`).
-- Stats count per **team of people** (the name you chose on `/join`), not per nation: the nation (and civ) you play is just this match's slot.
+- **Rounds** (default **6**). Each round: one **match** of all 8 teams on the projector, about **5 wall-minutes** at the fastest speed the engine holds (≈35–40 game-minutes: a real war), then a **review** of **5 minutes**. The next match starts by itself when the review ends.
+- **A match ends** at a `conquest_units` win or at the 5-minute cap. At the cap a **score tiebreak** decides (still standing, then score/population, then kills); it is recorded as a cap. Fog applies to your bot and your team view during the match.
+- **Everything is revealed after each match:** every team's bot **source** for that round (`GET /api/rounds/<n>/bots`, page `/rounds/<n>`), the full map view with the timeline and fights, every team's stats, the replay zip and every team's rejects. Read your rivals' code during review, then improve yours.
+- **Uploads go in the next match.** Upload any time; the answer says **`queued for round N`** (`queued_for_round` in the JSON). Your newest accepted upload when a match starts is the bot that plays it.
+- **Teams are the nations** (Rome, Athens, Sparta, …). Each person joins one on **`/join`** (pick a team with room, or *put me anywhere*) and gets the team's key `ccworkshop_<slug>`, team page, Slack channel `#<slug>` and Linear project. Everyone on a team shares the key and works on one bot together.
+- **Standings** count per team: points per match (8 for first of 8 … 1 for last), wins, kills and losses, resources gathered and spent, units trained, buildings built, peak population. `GET /api/tournament/standings`.
 
-**Your bot should:** `gather` + `train` while building army; **`gather` + `train` again if your military is wiped**; keep **`train` during combat** so you can siege civic centres after their army is gone. A real-time game is slow at the start: an economy that keeps growing beats an early rush that stalls.
+**Your bot should:** `gather` + `train` while building army; **`gather` + `train` again if your military is wiped**; keep **`train` during combat** so you can siege civic centres after their army is gone. A match is short but a full game: an economy that keeps growing beats an early rush that stalls.
 
 Copy-paste starting point: **[factions/_template/general.py](factions/_template/general.py)**.
 
@@ -112,7 +114,7 @@ Rejections: **`GET /api/errors`** (with `X-Team-Key`) or `state.errors` — don�
 
 ## Gotchas
 
-1. **Unit kinds, not paths** — `train(cc, "worker" | "spearman" | "cavalry" …)`; the SDK resolves them through **`arena/catalog.json`**, generated from the real 0.28.0 templates (every kind exists for every civ). Don’t hard-code template paths.
+1. **Unit kinds, not paths** — `train(cc, "worker" | "spearman" | "cavalry" …)`; the SDK resolves them through **`arena/catalog.json`**, generated from the real 0.28.0 templates. Not every civ has every kind, and a building trains only some units, some only from town phase (Rome and Iberia have no phase-1 spearman; train javelineers or swordsmen). A train order the building can't do now is **rejected with the reason** on your rejects feed, e.g. `train spearman: barracks makes infantry_spearman_b only after town phase (you are in village); it trains now: javelineer, swordsman`. Don’t hard-code template paths.
 2. **Player ids** — only ids present in the match / `view.diplomacy` (no phantom player 4 in a 2p duel).
 3. **Fog** — you never see the other team’s full positions; plan from `view.enemies()` / `visible_enemies`. Resource nodes are fogged too: only explored ones are listed, with last-seen amounts.
 4. **Keys** — team URLs/API keys are secrets; never commit. Send them as `X-Team-Key`, not `?key=`, in scripts.

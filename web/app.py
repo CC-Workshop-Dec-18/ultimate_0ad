@@ -2,7 +2,8 @@
 
 Routes live in `routes_pages` (HTML), `routes_team` (live state, errors, orders, /ws),
 `routes_bot` (uploads and participant files), `routes_admin` (match control),
-`routes_teams` (/join, a team's name, members and scrimmages, admin team actions) and the
+`routes_teams` (/join, a team's name, members and scrimmages, admin team actions),
+`routes_rounds` (the tournament of rounds: round status, the post-match reveal, standings) and the
 history/data/tournament/replays routers. Each route reads input, calls a pure core
 function and writes the response.
 """
@@ -32,12 +33,13 @@ from web.round_director import RoundDirector, RunnerClient
 from web.routes_admin import admin_router
 from web.routes_bot import bot_router
 from web.routes_pages import pages_router
+from web.routes_rounds import rounds_router
 from web.routes_team import team_router
 from web.routes_teams import teams_router
 from web.security import EdgeGuard, RateLimiter
 from web.store import Store
 from web.submit_store import SubmitVault
-from web.team_registry import Nation, TeamRegistry
+from web.team_registry import TEAM_ORDER, Nation, TeamRegistry
 from web.tournament import tournament_router
 
 log = logging.getLogger("arena.web")
@@ -54,8 +56,11 @@ def should_start_fake(fake_mode: str, is_runner_port_busy: bool) -> bool:
 
 
 def roster_nations() -> tuple[Nation, ...]:
-    """The nation slots a team can be assigned, in roster order."""
-    return tuple(Nation(team_def.slug, team_def.name, team_def.civ, team_def.color) for team_def in TEAM_DEFS)
+    """The teams in Mason's fixed order (rome athens sparta gaul carthage persia maurya britain);
+    ARENA_TEAM_COUNT plays the first N. Roster teams outside that list follow, in roster order."""
+    rank = {slug: index for index, slug in enumerate(TEAM_ORDER)}
+    ordered = sorted(TEAM_DEFS, key=lambda team_def: rank.get(team_def.slug, len(TEAM_ORDER)))
+    return tuple(Nation(team_def.slug, team_def.name, team_def.civ, team_def.color) for team_def in ordered)
 
 
 def create_app(settings: Settings | None = None, *, ingest: bool = True) -> FastAPI:
@@ -63,7 +68,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
     store = Store(settings)
     vault = SubmitVault(settings.league_dir)
     director = RoundDirector(settings, vault, store, RunnerClient(settings.runner_admin))
-    registry = TeamRegistry(Path(settings.history_db), roster_nations())
+    registry = TeamRegistry(Path(settings.history_db), roster_nations(), default_team_count=settings.team_count, team_size_max=settings.team_size_max)
     director.registry = registry  # round_director pins joined teams and reads the empty-slot setting
     context = AppContext(settings=settings, store=store, director=director, vault=vault, registry=registry)
     stop = asyncio.Event()
@@ -137,6 +142,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
     app.include_router(pages_router(context))
     app.include_router(team_router(context))
     app.include_router(teams_router(context))
+    app.include_router(rounds_router(context))
     app.include_router(admin_router(context))
     app.include_router(bot_router(context))
     install_api_docs(app)

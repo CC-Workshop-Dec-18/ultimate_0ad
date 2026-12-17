@@ -102,7 +102,12 @@ def _add_optional_target(order: Order, command: dict[str, Any], civ: str | None)
 
 
 def _add_training(order: Order, command: dict[str, Any], civ: str | None) -> None:
-    command["template"] = _resolved_template(order, order.unit_kind, civ, resolve_unit)
+    try:
+        command["template"] = _resolved_template(order, order.unit_kind, civ, resolve_unit)
+    except KeyError:
+        command["template"] = order.unit_kind  # this civ has no such unit: the runner rejects it with the reason
+    if order.unit_kind:
+        command["kind"] = order.unit_kind  # the runner picks the unit this building can make now
     command["count"] = int(order.count or 1)
 
 
