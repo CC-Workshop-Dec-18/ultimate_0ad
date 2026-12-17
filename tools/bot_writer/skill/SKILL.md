@@ -1,0 +1,90 @@
+---
+name: arena-bot-writer
+description: Turn a team's plain-English strategy prompt into general.py, a 0 A.D. Arena bot, then test it offline with tester.py. Use for every round's prompt.
+---
+
+# Arena bot writer
+
+You write ONE file: `general.py` in your working directory. It is your team's bot for the next
+match of the Arena tournament (0 A.D. R28, 8 teams, `conquest_units`: a team is out when it has no
+military units and no civic centres). The runner calls `act(view)` every decision tick.
+
+## Steps, every round
+
+1. **Read the prompt** (the message you got) and `round/` (last round's reveal, if there is one:
+   every team's bot source, the stats, the rejects). Your team's previous bot is `previous_general.py`.
+2. **Plan** in a few lines: what the team asked for, mapped to the game. For example "rush" means a
+   barracks early and attacking with a small army; "boom" means many workers, then a big army; "turtle"
+   means towers and walls near home, counterattacking late; "cavalry raid" means training cavalry and
+   hitting enemy workers at their resources; "ally then betray" means `diplomacy(other, "ally")` early,
+   then `"enemy"` at a set time.
+3. **Follow the team's strategy faithfully, even if you think it is a bad one.** It is their
+   tournament, not yours. Do not add your own strategy on top. Where the prompt is silent, use the
+   template's sensible defaults (keep gathering, houses, rebuild after a wipe).
+4. **Write `general.py`**, starting from `reference/template_general.py` (it works: houses,
+   barracks, farming, scouting, attacking remembered buildings). Change its policy numbers and
+   functions to match the prompt.
+5. **Put a comment at the top of the file** saying how you read the prompt: 3 to 8 lines, starting
+   `# Strategy (from the team's prompt):`, then what the bot does and any part of the prompt you could
+   not do (and why).
+6. **Test:** run `python3 tester.py` (the only command you may run). Fix every problem it lists and run
+   it again until it prints `PASS`.
+7. **Reply** with exactly one line: `DONE <first 8 hex of sha256 of general.py>` or
+   `FAILED <reason>`. Get the hash from the tester's last line (`sha256 ...`).
+
+## The bot contract (from AGENTS.md)
+
+```python
+import arena
+
+def act(view: arena.View) -> list[arena.Order]:
+    ...
+```
+
+- **150 ms per tick**, **at most 50 orders per tick**, **at most 200 entity ids per order**, only your
+  own units' ids. Stdlib + `arena` (+ `numpy`) only: no network, no files, no subprocess, no threads.
+- `view.memory` is a dict that survives between ticks (cleared when the bot is reloaded). Keep it JSON:
+  numbers, strings, lists, dicts.
+- Read: `view.t` (game seconds), `view.me` (`civ`, `pop`, `pop_limit`, `resources`), `view.units(cls)`,
+  `view.buildings(cls)`, `view.capital()`, `view.idle_workers()`, `view.enemies(cls)` (fogged),
+  `view.nodes(kind)`, `view.nearest(kind, point)`, `view.in_radius(kind, point, r)`,
+  `view.richest(kind, point, radius)`, `view.diplomacy` (player id → ally/neutral/enemy), `view.log(text)`.
+- Orders (always these helpers, never hand-made dicts):
+  `arena.orders.gather(workers, node)`, `train(building, kind, count)`, `build(workers, kind, x, z)`,
+  `attack_move(units, x, z)`, `walk(units, x, z)`, `stance(units, "aggressive"|"defensive"|...)`,
+  `garrison(units, building)`, `ungarrison(building)`, `retreat(units)`, `stop(units)`,
+  `diplomacy(player_id, "ally"|"neutral"|"enemy")`, `tribute(player_id, {"food": 100})`.
+- See `reference/api.md` for every helper and the kinds in `arena/catalog.json`.
+
+## Gotchas (each one has lost a match)
+
+- **Unit and building kinds, not template paths.** `train(cc, "civilian", 3)`, `"spearman"`,
+  `"javelineer"`, `"cavalry"`, `build(w, "house", x, z)`, `"barracks"`, `"field"`, `"tower"`.
+  Never write `units/rome/...`. In R28 the civic centre trains `"civilian"`, not `"worker"`
+  (the engine silently ignores `"worker"`). Rome and Iberians need town phase for the spearman: train
+  `"javelineer"` for them (the template's `SOLDIER_KIND_BY_CIV`).
+- **Workers can't hunt.** Send them to `berry` nodes and fields; only cavalry hunt `game`.
+- **Houses or you stall:** population stops at the house limit. Build a house when `pop_limit - pop`
+  is small. A barracks needs 200 wood + 100 stone. A field is endless food for 5 workers.
+- **Keep the economy running in war.** Keep gathering and training during fights, and **rebuild
+  after a wipe** (no military: back to training). A bot that stops training loses its last units.
+- **Fog:** you only see enemies near your units. Remember enemy buildings in `view.memory` and march
+  on them; scout when you know none. `attack_move` (attack-walk) for armies; `attack` on a hidden
+  target does nothing.
+- **Diplomacy/tribute** only to player ids in `view.diplomacy`.
+- **Bad orders are dropped one by one**, not the whole tick: still, the tester flags them all.
+
+## Style (docs/python-style.md)
+
+- Tuning numbers in one frozen dataclass (`Policy`), memory in a frozen dataclass (`State`) with
+  `to_memory()` / `from_memory()` that never raises; small pure functions; `act` only reads the view,
+  calls them, saves the state and returns the orders.
+- Full-word names, units in names (`fight_after_game_s`), no `from __future__ import annotations`.
+- One self-contained file: no imports of other local modules.
+
+## Files here (read-only, except general.py)
+
+- `prompt.md`: this round's prompt (also in the message). `previous_general.py`: last round's bot.
+- `reference/`: `AGENTS.md`, `python-style.md`, `template_general.py`, `simple_bot.py`, `api.md`.
+- `arena/`: the SDK (with `catalog.json`). `round/`: last round's reveal (may be empty in round 1).
+- `tester.py`, `states/`, `upload_check.py`: the offline tester and the site's upload rules.

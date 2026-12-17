@@ -395,3 +395,14 @@ def test_the_reveal_names_who_submitted_each_pinned_bot():
     pins = (rv.PinRecord(team="rome", sha="ab12", path="", source="bot", upload_id="u1"), rv.PinRecord(team="gaul", sha="", path="", source="starter"))
     bots = {bot["slot"]: bot for bot in rv.bots_json(1, pins, {}, {}, {}, "R1-M1", {"u1": "Ada"})["bots"]}
     assert bots["rome"]["uploaded_by"] == "Ada" and bots["gaul"]["uploaded_by"] is None
+
+
+def test_the_team_count_opens_again_once_a_tournament_has_finished(tournament_app, settings):
+    """Dec 17 live: after ending a tournament the admin could not pick the next one's team count."""
+    stand_in = tournament_app.stand_in
+    stand_in.stage = "match"
+    blocked = tournament_app.post("/api/admin/team-count", headers=admin_headers(settings), json={"count": 2})
+    assert blocked.status_code == 409
+    stand_in.stage = "finished"
+    allowed = tournament_app.post("/api/admin/team-count", headers=admin_headers(settings), json={"count": 2})
+    assert allowed.status_code == 200 and allowed.json()["team_count"] == 2

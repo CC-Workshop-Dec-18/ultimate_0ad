@@ -25,6 +25,7 @@ from pydantic.json_schema import models_json_schema
 from starlette.responses import HTMLResponse
 
 from web import api_models as models
+from web.prompt_docs import prompt_route_docs
 from web.api_models import BOT_UPLOAD, DATA_SQL, HISTORY, ORDERS, PUBLIC, TEAM_VIEW, TEAMS, TOURNAMENT, documented, error_responses
 
 DOCS_PATH = "/docs"
@@ -460,6 +461,8 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         {**_text("text/x-python", "submit.py", "#!/usr/bin/env python3\n..."), **error_responses(429)},
     ),
 }
+
+ROUTE_DOCS = {**ROUTE_DOCS, **prompt_route_docs(RouteDoc, _json_body, _text, NOT_REVEALED)}
 
 # Key parameters that the security schemes already cover (shown by Authorize instead).
 KEY_PARAMETERS = frozenset({("header", "x-team-key"), ("header", "authorization")})

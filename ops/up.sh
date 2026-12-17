@@ -40,6 +40,10 @@ BASE_UNITS="arena-web.service arena-tunnel.service arena-backup.timer"
 if [[ -n "${ARENA_SYNC_CMD:-}" ]]; then
   BASE_UNITS="arena-web.service arena-sync.service arena-tunnel.service arena-backup.timer"
 fi
+# The team watcher (prompt tournament) only when the team engineers are in use.
+if [[ "${ARENA_TEAM_WATCHER:-0}" == "1" ]]; then
+  BASE_UNITS="${BASE_UNITS} arena-team-watcher.timer"
+fi
 
 install_units() {
   mkdir -p "$CFG" "$UNIT_DST" "${HOME}/.local/share/arena/backups"

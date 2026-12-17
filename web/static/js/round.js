@@ -139,9 +139,26 @@
         ? `<div class="k">${esc(f.path)} · ${f.bytes} bytes · ${esc(f.note)}</div>`
         : `<div><b>${esc(f.path)}</b> <button type="button" data-copy="${esc(b.slot)}|${esc(f.path)}">Copy</button><pre>${esc(f.text)}</pre></div>`).join("");
       const kind = b.source === "starter" ? "house starter bot" : b.source === "idle" ? "sat out" : "upload " + esc((b.sha || "").slice(0, 10));
-      return `<details><summary>${esc(b.nation || b.slot)} · ${who} · ${kind}</summary>${files || "<div class='k'>no files</div>"}</details>`;
+      return `<details id="bot-${esc(b.slot)}"><summary>${esc(b.nation || b.slot)} · ${who} · ${kind}</summary>${files || "<div class='k'>no files</div>"}</details>`;
     }).join("");
     return `<div class="card bots"><h2>Every bot that played this round</h2>${blocks}</div>`;
+  }
+
+  // Every team's prompt for the round (public once the match ends; GET /api/rounds/<n>/prompts).
+  function promptsBlock(prompts) {
+    if (!prompts || !(prompts.teams || []).length) return "";
+    const rows = prompts.teams.map((p) => {
+      const made = p.played === "prompt" ? "its engineer wrote the bot from this prompt" : esc(p.played);
+      const sent = p.sent ? ` · ${esc(p.by || "someone")} at ${esc(String(p.sent).slice(11, 16))} UTC` : "";
+      const body = p.prompt == null ? `<div class="k">no prompt for this round</div>` : `<pre class="prompt-text">${esc(p.prompt)}</pre>`;
+      return `<details${p.prompt ? " open" : ""}><summary><b>${esc(p.team)}</b>${sent} · ${made} · <a href="#bot-${esc(p.team)}" data-bot="${esc(p.team)}">the code</a></summary>${body}</details>`;
+    }).join("");
+    return `<div class="card prompts"><h2>Prompts</h2><p class="k">What each team asked its engineer for this round.</p>${rows}</div>`;
+  }
+
+  async function getPrompts(n) {
+    const r = await fetch(`/api/rounds/${n}/prompts`, { cache: "no-store" });
+    return { status: r.status, body: await r.json().catch(() => ({})) };
   }
 
   async function downloadReplay(path, matchId) {
@@ -167,10 +184,11 @@
       $("rp-body").innerHTML = `<div class="card round-hidden"><h2>Round ${roundNo}</h2><p>Everything about this round opens here when its match ends.</p></div>`;
       return;
     }
-    const [view, bots] = await Promise.all([get(`/api/rounds/${roundNo}`), get(`/api/rounds/${roundNo}/bots`)]);
+    const [view, bots, prompts] = await Promise.all([get(`/api/rounds/${roundNo}`), get(`/api/rounds/${roundNo}/bots`), getPrompts(roundNo)]);
+    const promptsHtml = prompts.status === 200 ? promptsBlock(prompts.body) : "";
     if (view.status === 409 || view.status === 404 && !view.body.match) {
       shownRound = null;
-      $("rp-body").innerHTML = `<div class="card round-hidden"><h2>Round ${roundNo}</h2><p>${esc(view.body.error || "not available yet")}</p></div>` + (bots.status === 200 ? botsBlock(bots.body) : "");
+      $("rp-body").innerHTML = `<div class="card round-hidden"><h2>Round ${roundNo}</h2><p>${esc(view.body.error || "not available yet")}</p></div>` + promptsHtml + (bots.status === 200 ? botsBlock(bots.body) : "");
       return;
     }
     if (view.status !== 200) { $("rp-body").innerHTML = `<p class="k">${esc(view.body.error || "HTTP " + view.status)}</p>`; return; }
@@ -183,10 +201,15 @@
         ${resultsTable(v.teams || [], colors)}
         <p class="tourney-links"><a href="#" id="rp-replay">Download the replay (.zip)</a> <span class="k">open it in 0 A.D. 0.28.0</span></p></div>
       <div class="round-grid">${armiesMap(v, colors)}${timeline(v)}</div>
+      ${promptsHtml}
       ${botsBlock(bots.status === 200 ? bots.body : null)}
       ${rejectsBlock(v, v.teams || [])}`;
     wireSlider(v, colors);
     $("rp-replay").addEventListener("click", (ev) => { ev.preventDefault(); downloadReplay(v.replay, match.id); });
+    document.querySelectorAll("[data-bot]").forEach((link) => link.addEventListener("click", () => {
+      const bot = document.getElementById("bot-" + link.dataset.bot);
+      if (bot) bot.open = true;
+    }));
     document.querySelectorAll("[data-copy]").forEach((button) => button.addEventListener("click", () => {
       const pre = button.parentElement.querySelector("pre");
       if (pre && navigator.clipboard) navigator.clipboard.writeText(pre.textContent).then(() => { button.textContent = "Copied"; });
