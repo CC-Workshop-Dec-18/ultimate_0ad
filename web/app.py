@@ -24,6 +24,7 @@ from web.deaths import sim_t
 from web.maps import map_name_of
 from web.qr import svg_response
 from web.round_director import CONTROL_ACTIONS, Reply, RoundDirector, RunnerClient
+from web.orders import OrderSink, match_player, match_players, sink_from_env, validate_orders_body
 from web.security import EdgeGuard, RateLimiter, request_key
 from web.rejects import all_rejects, team_rejects, team_rejects_to_json
 from web.store import Store
@@ -112,6 +113,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
     limiter = RateLimiter()
     app.add_middleware(EdgeGuard, settings=settings, limiter=limiter)
     app.state.limiter = limiter
+    app.state.order_sink = sink_from_env()
     app.state.store = store
     app.state.settings = settings
     app.state.vault = vault
@@ -474,6 +476,43 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
             "scope": "own" if rec.role == "team" else "all",
             "submissions": [submission_to_json(r) for r in rows],
         }
+
+    async def post_order_reject(rec, player: int, error: str) -> None:
+        if store.full is None:
+            return
+        t = float((store.full or {}).get("t") or 0)
+        store.apply_event({"kind": "reject", "source": "order", "error": error, "t": t, "player": player, "team": rec.slug})
+        await store.broadcast()
+
+    @app.post("/api/orders")
+    async def api_orders(request: Request, key: str = Depends(request_key)):
+        """HTTP sidecar orders: key → player in this match → schema → runner (loopback)."""
+        rec = lookup(settings, key)
+        if rec is None or rec.role != "team" or rec.player is None:
+            return JSONResponse({"error": "team key required (X-Team-Key header)", "accepted": 0}, status_code=403)
+        full = store.full
+        if full is None:
+            return JSONResponse({"error": "no match running yet", "accepted": 0}, status_code=503)
+        player = match_player(full, rec.slug)
+        if player is None:
+            return JSONResponse({"error": f"team {rec.slug} is not in the current match", "accepted": 0}, status_code=409)
+        if player != rec.player:
+            # Roster and runner disagree about who is who: refuse rather than move someone else's units.
+            log.error("orders refused: %s is player %s in the match but %s in the web roster", rec.slug, player, rec.player)
+            return JSONResponse({"error": "arena roster mismatch; tell the organiser", "accepted": 0}, status_code=409)
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": 'body must be JSON: {"orders": [...]}', "accepted": 0}, status_code=400)
+        check = validate_orders_body(body, player, match_players(full))
+        if not check.ok:
+            await post_order_reject(rec, player, "; ".join(check.problems[:3]))
+            return JSONResponse({"error": check.problems[0], "problems": list(check.problems[:20]), "accepted": 0}, status_code=400)
+        sink: OrderSink = app.state.order_sink
+        reply = await asyncio.to_thread(sink.submit, player, check.orders, check.note)
+        payload = {**reply.payload, "player": player, "team": rec.slug}
+        payload.pop("key", None)
+        return JSONResponse(payload, status_code=reply.status)
 
     @app.websocket("/ws")
     async def ws(w: WebSocket):
