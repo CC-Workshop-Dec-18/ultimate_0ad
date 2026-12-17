@@ -310,6 +310,17 @@ class Service:
             log.warning("public db rebuild failed: %s", exc)
 
 
+def roster_mismatch(config: MatchConfig) -> str | None:
+    """The web serves team state by roster player id; a different numbering here would leak views."""
+    from web.config import load_roster
+
+    roster = {d.slug: d.player for d in load_roster()}
+    for t in config.teams:
+        if roster.get(t.slug) != t.player_id:
+            return f"{config.id}: {t.slug} is player {t.player_id} here but {roster.get(t.slug)} in the web roster (ARENA_ROSTER)"
+    return None
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--config", default=str(ROOT / "match" / "two.json"))
@@ -334,6 +345,10 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     args = build_parser().parse_args(argv)
     base = load_match(args.config)
+    problem = roster_mismatch(base)
+    if problem:
+        print(f"refusing to start: {problem}", file=sys.stderr)
+        return 3
     if args.game_port:
         base = replace(base, game_port=args.game_port, game_host=args.game_host)
     if args.fake:

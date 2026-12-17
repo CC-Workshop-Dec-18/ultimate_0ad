@@ -46,16 +46,26 @@ class KeyRecord:
     player: int | None = None
 
 
-TEAM_DEFS: tuple[TeamDef, ...] = (
-    TeamDef("sparta", "Sparta", "#D9561F", "spart", 1),
-    TeamDef("gaul", "Gaul", "#2F6FDE", "gaul", 2),
-    TeamDef("rome", "Rome", "#C41E3A", "rome", 3),
-    TeamDef("carthage", "Carthage", "#7B2D8E", "cart", 4),
-    TeamDef("persia", "Persia", "#D4A017", "pers", 5),
-    TeamDef("athens", "Athens", "#1AA6A6", "athen", 6),
-    TeamDef("britons", "Britons", "#3B7A3B", "brit", 7),
-    TeamDef("mauryas", "Mauryas", "#C44B8A", "maur", 8),
-)
+def roster_path() -> Path:
+    """ONE source of truth for slug -> player id: the roster match JSON the runner also loads.
+
+    `ARENA_ROSTER` overrides; default `match/eight.json`. Every other match file must agree
+    (tests/test_roster.py) and the web refuses team state if a runner snapshot disagrees.
+    """
+    env = os.environ.get("ARENA_ROSTER", "").strip()
+    return Path(env) if env else Path(__file__).resolve().parent.parent / "match" / "eight.json"
+
+
+def load_roster(path: Path | None = None) -> tuple[TeamDef, ...]:
+    data = json.loads((path or roster_path()).read_text())
+    rows = sorted(data["teams"], key=lambda t: int(t["player_id"]))
+    defs = tuple(TeamDef(str(t["slug"]), str(t["name"]), str(t.get("color") or "#888888"), str(t["civ"]), int(t["player_id"])) for t in rows)
+    if len({d.slug for d in defs}) != len(defs) or len({d.player for d in defs}) != len(defs):
+        raise ValueError(f"roster {path or roster_path()}: duplicate slug or player id")
+    return defs
+
+
+TEAM_DEFS: tuple[TeamDef, ...] = load_roster()
 
 # Back-compat alias for the fake match roster (no secrets on these rows).
 DEMO_TEAMS = TEAM_DEFS
