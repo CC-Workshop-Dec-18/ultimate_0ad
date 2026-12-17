@@ -32,9 +32,19 @@ mkdir -p "${_data}/replays/0.28.0" "${_data}/saves" "${_data}/logs" \
 
 # The practice (scrimmage) engine: headless, lower CPU priority, so it never slows the main game.
 if [[ "${ARENA_SCRIMMAGE:-0}" == "1" && "$MATCH" == "${ARENA_SCRIMMAGE_MATCH:-B}" ]]; then
+  arena_drop_display
   cd "$ARENA_ROOT"
   # shellcheck disable=SC2086
   exec nice -n "${ARENA_SCRIMMAGE_NICE:-10}" "$PYROGENESIS" -rl-interface=127.0.0.1:"$PORT" -mod=public ${ARENA_SCRIMMAGE_GAME_ARGS:--mod=user -autostart-nonvisual -autostart=scenarios/arcadia}
+fi
+
+# A headless engine (ARENA_HEADLESS=1, or -autostart-nonvisual in ARENA_GAME_ARGS: tests, soaks, rehearsals)
+# must never reach the desktop: with DISPLAY/WAYLAND_DISPLAY set, pyrogenesis still opens a window there.
+if arena_is_headless_engine; then
+  arena_drop_display
+  cd "$ARENA_ROOT"
+  # shellcheck disable=SC2086
+  exec "$PYROGENESIS" -rl-interface=127.0.0.1:"$PORT" -mod=public ${ARENA_GAME_ARGS}
 fi
 
 if ! arena_have_display; then

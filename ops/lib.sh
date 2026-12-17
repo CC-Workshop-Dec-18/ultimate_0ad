@@ -96,6 +96,18 @@ arena_config_dir() {
   printf '%s\n' "${HOME}/.config/arena"
 }
 
+# True for an engine that must run without a display: ARENA_HEADLESS=1, or -autostart-nonvisual in ARENA_GAME_ARGS.
+arena_is_headless_engine() {
+  [[ "${ARENA_HEADLESS:-0}" == "1" || " ${ARENA_GAME_ARGS:-} " == *" -autostart-nonvisual "* ]]
+}
+
+# Cut the engine off from the desktop: no X11/Wayland display, SDL's dummy video driver
+# (ARENA_SDL_VIDEODRIVER=offscreen if dummy ever fails). Verified: the RL interface still comes up.
+arena_drop_display() {
+  unset DISPLAY WAYLAND_DISPLAY XAUTHORITY
+  export SDL_VIDEODRIVER="${ARENA_SDL_VIDEODRIVER:-dummy}"
+}
+
 arena_have_display() {
   local d="${DISPLAY:-:0}"
   local n="${d#:}"
