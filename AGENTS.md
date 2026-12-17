@@ -122,6 +122,7 @@ Rejections: **`GET /api/errors?team=<slug>`** or `state.errors` — don’t gues
 4. **`attack-walk`** for advancing armies; blind `attack` on hidden targets is a no-op.
 5. **Workers can't hunt.** `"food"` includes `game` (animals); civilians/women sent to hunt do nothing, silently. Send workers to `berry` (or fields) and hunt with cavalry.
 6. **`diplomacy` / `tribute`** work; the target must be another player in this match (`view.diplomacy` keys). A bad order is rejected **alone** (see `/api/errors?team=<slug>`); the rest of your orders that tick still run.
+7. **Builds the engine can't place.** The runner checks every `build` first: a spot blocked by a building, tree or rock moves to the nearest valid spot within 40 m (a note on your feed); with no valid spot, not enough resources, the building limit reached or a phase missing, the order is **rejected with the reason**. Don't pull builders off a foundation the next tick: an unfinished house is still a foundation, adds no population room, and `is_complete` stays `False`.
 
 ---
 

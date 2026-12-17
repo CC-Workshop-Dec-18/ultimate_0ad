@@ -20,6 +20,7 @@ from runner.bench import (
 )
 from runner.orders import MAX_ORDERS_PER_TICK, validate_orders
 from runner.pacing import Clock, Pacer
+from runner.placement import check_constructs
 from runner.publish import SnapshotHub
 from runner.resources import (
     NodeSeen,
@@ -204,7 +205,7 @@ class MatchRunner:
 
                 commands: list[tuple[int, dict[str, Any]]] = []
                 if self.step % self.config.decision_interval_steps == 0:
-                    commands = self._decision(raw)
+                    commands = self._checked_builds(self._decision(raw))
                     self._maybe_reload()
 
                 raw = self.game.step(commands)
@@ -299,6 +300,18 @@ class MatchRunner:
             for player_id in pids
         }
         self._node_spectator = observe_spectator(self._node_statics, obs.amounts, game_s)
+
+    def _checked_builds(self, commands: list[tuple[int, dict[str, Any]]]) -> list[tuple[int, dict[str, Any]]]:
+        """Construct orders the engine would drop silently: moved to a valid spot, or rejected with the reason."""
+        outcome = check_constructs(getattr(self.game, "evaluate", None), commands)
+        teams = {team.player_id: team for team in self.config.teams}
+        for player, reason in outcome.rejects:
+            if player in teams:
+                self._note_reject(teams[player], reason, self._t())
+        for player, note in outcome.moved:
+            if player in teams:
+                self.store.write_event(self.config.id, self._t(), "runner", note, team=teams[player].slug)
+        return list(outcome.commands)
 
     def _note_reject(self, team: TeamConfig, reason: str, game_s: float) -> None:
         rows = self._rejects.setdefault(team.slug, [])
