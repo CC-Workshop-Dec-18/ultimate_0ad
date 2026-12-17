@@ -37,3 +37,10 @@ def test_games_are_newest_first_limited_and_live_games_excluded():
     assert [game.match_id for game in games] == ["s3", "s2"]
     assert games[0].version_no == 2 and games[0].reject_count == 1 and games[0].error_count == 1
     assert games[0].teams_in_match == 8 and games[0].ended_by == "cap"
+
+
+def test_each_game_names_the_upload_it_played():
+    """Regression: a team could not tell whether a practice game used its newest upload."""
+    rows = [row("s1", "rome", 7, sha="hash-one"), row("s2", "rome", 7, ended_at="2026-12-18T15:10:00Z", sha="")]
+    games = build_scrimmage_games(rows, 7, "rome", {}, {}, {})
+    assert [(game.match_id, game.bot_hash) for game in games] == [("s2", None), ("s1", "hash-one")]

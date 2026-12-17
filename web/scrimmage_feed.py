@@ -38,6 +38,7 @@ class ScrimmageGame:
     slot: str
     civ: str | None
     version_no: int
+    bot_hash: str | None  # the upload hash this game played (as /api/submit and /api/bot show it); None = starter
     placement: int
     teams_in_match: int
     result: str
@@ -76,7 +77,9 @@ def build_scrimmage_games(
         games.append(
             ScrimmageGame(
                 match_id=row.match_id, ended_at=row.ended_at, slot=row.slot, civ=row.civ,
-                version_no=tr.version_of(row, numbers), placement=row.placement,
+                version_no=tr.version_of(row, numbers),
+                bot_hash=None if tr.is_starter_bot(row.bot_sha256) else row.bot_sha256,
+                placement=row.placement,
                 teams_in_match=teams_per_match.get(row.match_id, 0), result=row.result, score=row.score,
                 eliminated_t=row.eliminated_t, duration_s=duration_s, ended_by=ended_by,
                 reject_count=sum(1 for event in game_events if event.is_reject),

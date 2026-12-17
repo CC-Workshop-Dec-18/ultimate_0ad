@@ -292,6 +292,7 @@ class ScrimmageGameRow(BaseModel):
     slot: str = Field(description="Nation you played.")
     civ: str | None = Field(description="0 A.D. civ code.")
     version_no: int = Field(description="Your bot version that played (0 = house starter bot).")
+    bot_hash: str | None = Field(description="Hash of the upload that played, as `/api/submit` and `/api/bot` show it (null = starter bot).")
     placement: int = Field(description="Finishing place, 1 = winner.")
     teams_in_match: int = Field(description="Teams in that game.")
     result: str = Field(description="`win`, `loss` or `eliminated`.")
