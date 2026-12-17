@@ -150,10 +150,10 @@ def context_tokens(transcript_rows: Iterable[Mapping[str, Any]]) -> int:
 
 def upload_name(sender: str | None) -> str:
     """Who the upload shows as: "<sender>'s prompt" when it fits the site's name rules, else "engineer"."""
-    from web.routes_bot import uploader_name
+    from web.team_registry import parse_person_name  # stdlib only: the watcher and CI run without fastapi
 
     for candidate in (f"{(sender or '').strip()}'s prompt" if (sender or "").strip() else "", (sender or "").strip(), "engineer"):
-        if candidate and uploader_name(candidate)[1] is None:
+        if candidate and not parse_person_name(candidate)[1]:
             return candidate
     return "engineer"
 
