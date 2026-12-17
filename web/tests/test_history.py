@@ -40,11 +40,13 @@ def key_of(s: Settings, role: str, slug: str = "") -> str:
 
 
 def test_pages_need_a_key(hc, hs) -> None:
-    assert hc.get("/history/nope").status_code == 403
+    """No team secrets: history is public; a team slug where a key went reads as that team."""
+    assert hc.get("/history/rome").status_code == 200
     assert hc.get(f"/history/{key_of(hs, 'team', 'rome')}").status_code == 200
     assert hc.get(f"/history/{key_of(hs, 'spectator')}/match/R1A").status_code == 200
-    assert hc.get("/api/history/matches?key=nope").status_code == 403
-    assert hc.get("/api/history/briefing").status_code == 403
+    assert hc.get("/api/history/matches?key=nope").status_code == 200
+    assert hc.get("/api/history/briefing").status_code == 400  # which team?
+    assert hc.get("/api/whoami?key=rome").json()["slug"] == "rome"
 
 
 def test_team_sees_ended_matches_only(hc, hs) -> None:
@@ -128,13 +130,13 @@ def test_whoami_and_nav_on_every_page(hc, hs) -> None:
     tk, sk, ak = key_of(hs, "team", "rome"), key_of(hs, "spectator"), key_of(hs, "admin")
     assert hc.get(f"/api/whoami?key={tk}").json() == {"role": "team", "slug": "rome", "name": "Rome"}
     assert hc.get(f"/api/whoami?key={sk}").json()["role"] == "spectator"
-    assert hc.get("/api/whoami?key=bad").status_code == 403
+    assert hc.get("/api/whoami?key=bad").json()["role"] == "spectator"
     pages = [f"/t/{tk}", f"/spectator/{sk}", f"/admin/{ak}", f"/history/{tk}", f"/history/{tk}/season",
              f"/history/{tk}/match/R1A", f"/history/{tk}/team/rome", f"/history/{ak}/season"]
     for url in pages:
         r = hc.get(url)
         assert r.status_code == 200 and "/static/js/nav.js" in r.text and "/static/css/nav.css" in r.text, url
-    assert hc.get("/history/bad/season").status_code == 403
+    assert hc.get("/history/bad/season").status_code == 200
 
 
 def test_season_api(hc, hs) -> None:
@@ -147,7 +149,7 @@ def test_season_api(hc, hs) -> None:
     assert top["wins"] >= s["teams"][-1]["wins"] and top["match_ids"]
     text = json.dumps(d)
     assert "bot_sha" not in text and "rush_v3" not in text
-    assert hc.get("/api/history/season?key=bad").status_code == 403
+    assert hc.get("/api/history/season?key=bad").status_code == 200
 
 
 def test_season_excludes_live_for_everyone_but_counts_ended(hc, hs) -> None:

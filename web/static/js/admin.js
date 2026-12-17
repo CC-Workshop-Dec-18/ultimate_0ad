@@ -178,7 +178,7 @@
         <td>${esc(t.player)}</td>
         <td>${members}</td>
         <td>${bot}${t.benched ? " · benched" : ""}</td>
-        <td><code>${esc(t.key)}</code></td>
+        <td><a href="/team/${esc(t.team)}" target="_blank" rel="noopener">/team/${esc(t.team)}</a></td>
         <td>
           <button data-pid="${esc(t.player)}" class="bench">${t.benched ? "restore" : "bench"}</button>
           <button data-pid="${esc(t.player)}" class="starter">starter</button>
@@ -203,7 +203,7 @@
     if (chosen) select.value = chosen;
   }
 
-  function qrs(s) {
+  function qrs() {
     const origin = location.origin;
     const cards = [{
       label: "Join (the door)",
@@ -211,19 +211,11 @@
       sub: "/join",
       note: "public · one QR at the door: groups make their team here"
     }, {
-      label: "Spectator",
-      href: origin + "/spectator/" + s.spectator_key,
-      sub: "/spectator/" + s.spectator_key,
-      note: "projector secret · do not share"
+      label: "Live map",
+      href: origin + "/live",
+      sub: "/live",
+      note: "public · the full live map, for the projector or anyone"
     }];
-    (s.teams || []).forEach((t) => {
-      cards.push({
-        label: t.name + (t.slug && t.name !== t.slug ? " · " + t.slug : ""),
-        href: origin + "/t/" + t.key,
-        sub: "/t/" + t.key,
-        note: "private URL = password · do not share"
-      });
-    });
     // This runs on every snapshot: rebuild the cards only when they change (rebuilding made the
     // page flicker), and fetch each QR once; a failed fetch is retried at most every 10 s.
     const signature = cards.map((c) => c.href).join("|");
@@ -260,7 +252,7 @@
     const st = d.status === "ended" ? "ended" : (d.paused ? "paused" : (d.status || "running"));
     $("clock").textContent = fmt(gameTime(d)) + " · " + st + " · " + (d.speed || 1) + "x";
     table(d);
-    qrs(d);
+    qrs();
     ready();
   });
 })();

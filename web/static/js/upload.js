@@ -55,12 +55,13 @@
       : (body.uploads_open ? "uploads open" : "round live · locked");
     el("up-open").className = "tag " + (body.uploads_open !== false ? "live" : "rejected");
     el("up-live").innerHTML = cur
-      ? `<span class="k">live bot</span> <code>${esc(short(cur.hash))}</code> · ${when(cur.time)} · ${esc((cur.files || []).join(", "))}`
+      ? `<span class="k">live bot</span> <code>${esc(short(cur.hash))}</code> · ${when(cur.time)} · ${esc((cur.files || []).join(", "))}` +
+        (body.current_note ? `<div>${esc(body.current_note)}</div>` : "")
       : `<span class="k">live bot</span> none yet: the starter bot plays for you`;
     el("up-load").hidden = !cur;
     el("up-hist").innerHTML = (body.history || []).map((h) =>
       `<li class="${h.status === "accepted" ? "ok" : "bad"}"><time>${when(h.time)}</time>` +
-      `<code>${esc(short(h.hash))}</code> <span class="tag ${h.status === "accepted" ? "live" : "rejected"}">${esc(h.status)}</span>` +
+      `<code>${esc(short(h.hash))}</code>${h.uploaded_by ? " · " + esc(h.uploaded_by) : ""} <span class="tag ${h.status === "accepted" ? "live" : "rejected"}">${esc(h.status)}</span>` +
       (h.errors && h.errors.length ? `<div class="up-err">${esc(h.errors[0])}${h.errors.length > 1 ? ` (+${h.errors.length - 1} more)` : ""}</div>` : "") +
       "</li>").join("") || "<li class='k'>no uploads yet</li>";
   }

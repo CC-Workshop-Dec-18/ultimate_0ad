@@ -243,9 +243,12 @@ def test_nothing_is_revealed_while_round_one_is_playing(tournament_app, settings
     assert listing["rounds"][0]["is_revealed"] is False and listing["rounds"][0]["match_id"] is None
 
 
-def test_every_route_needs_a_key(tournament_app):
-    for path in ("/api/rounds", "/api/rounds/1", "/api/rounds/1/bots", "/api/tournament/standings"):
-        assert tournament_app.get(path).status_code == 403, path
+def test_no_route_needs_a_key_but_the_reveal_still_waits_for_the_match(tournament_app):
+    """No team secrets: anyone reads the rounds; a round still opens only once its match ended."""
+    assert tournament_app.get("/api/rounds").status_code == 200
+    assert tournament_app.get("/api/tournament/standings").status_code == 200
+    for path in ("/api/rounds/1", "/api/rounds/1/bots"):
+        assert tournament_app.get(path).status_code == 409, path
 
 
 def test_after_the_match_every_team_sees_every_bot_pinned_for_that_round(tournament_app, settings):
@@ -298,7 +301,9 @@ def test_standings_rank_every_nation_slot_without_keys_or_hashes(tournament_app,
 def test_round_pages_need_the_right_key(tournament_app, settings):
     team_key = by_slug(settings, "gaul").key
     assert tournament_app.get(f"/t/{team_key}/rounds/1").status_code == 200
-    assert tournament_app.get(f"/spectator/{team_key}/rounds/1").status_code == 403
+    assert tournament_app.get("/t/gaul/rounds/1").status_code == 200
+    assert tournament_app.get(f"/spectator/{team_key}/rounds/1").status_code == 200
+    assert tournament_app.get(f"/admin/{team_key}/rounds/1").status_code == 403
     assert tournament_app.get("/rounds/1").status_code == 200
 
 
@@ -355,7 +360,7 @@ def test_a_public_round_opens_only_after_its_match_and_without_names(tournament_
     assert reply.status_code == 200 and reply.json()["match"]["id"] == "R1-M1"
     assert "Ana" not in reply.text and "round two secret" not in reply.text
     assert tournament_app.get("/api/public/rounds/2").status_code == 409
-    assert tournament_app.get("/api/rounds/1/bots").status_code == 403  # the bots' source still needs a key
+    assert tournament_app.get("/api/rounds/1/bots").status_code == 200  # after its match, every bot is public
 
 
 def test_public_routes_share_a_room_sized_per_ip_bucket():
@@ -376,7 +381,7 @@ def test_tournament_and_people_controls_refuse_everyone_but_a_same_site_admin(to
     stand_in = tournament_app.stand_in
     calls_before = list(stand_in.calls)
     controls = [f"/api/admin/tournament/{action}" for action in ("start", "pause", "resume", "extend", "next", "end")]
-    controls += ["/api/admin/people/1/move", "/api/admin/people/1/remove", "/api/admin/team-count", "/api/admin/teams/rome/show-key"]
+    controls += ["/api/admin/people/1/move", "/api/admin/people/1/remove", "/api/admin/team-count"]
     spectator = {"X-Team-Key": by_role(settings, "spectator").key}
     for path in controls:
         for headers in ({}, team_headers(settings), spectator):
@@ -384,3 +389,9 @@ def test_tournament_and_people_controls_refuse_everyone_but_a_same_site_admin(to
         cross_site = {**admin_headers(settings), "Origin": "https://evil.example", "Content-Type": "text/plain"}
         assert tournament_app.post(path, headers=cross_site, content='{"team": "rome"}').status_code == 403, path
     assert stand_in.calls == calls_before
+
+
+def test_the_reveal_names_who_submitted_each_pinned_bot():
+    pins = (rv.PinRecord(team="rome", sha="ab12", path="", source="bot", upload_id="u1"), rv.PinRecord(team="gaul", sha="", path="", source="starter"))
+    bots = {bot["slot"]: bot for bot in rv.bots_json(1, pins, {}, {}, {}, "R1-M1", {"u1": "Ada"})["bots"]}
+    assert bots["rome"]["uploaded_by"] == "Ada" and bots["gaul"]["uploaded_by"] is None

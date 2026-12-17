@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import socket
+import sys
 import threading
 import time
 from pathlib import Path
@@ -13,10 +14,12 @@ import uvicorn
 
 from web.app import create_app
 from web.config import Settings
+from web.keys import by_role
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("arena_submit_tool", ROOT / "tools" / "submit.py")
 tool = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = tool  # dataclasses look their module up here
 spec.loader.exec_module(tool)  # type: ignore[union-attr]
 
 
@@ -41,8 +44,8 @@ def server(settings: Settings, tmp_path):
     thread.join(timeout=5)
 
 
-def team_key(settings: Settings) -> str:
-    return next(r.key for r in settings.keys.values() if r.slug == "sparta")
+def admin_key(settings: Settings) -> str:
+    return by_role(settings, "admin").key
 
 
 def test_submit_tool_accept_and_reject(server, settings, tmp_path, monkeypatch, capsys):
@@ -51,21 +54,51 @@ def test_submit_tool_accept_and_reject(server, settings, tmp_path, monkeypatch, 
     bad = tmp_path / "broken.py"
     bad.write_text("def act(view)\n    return []\n")
     monkeypatch.setenv("ARENA_URL", server)
-    monkeypatch.setenv("TEAM_KEY", team_key(settings))
+    monkeypatch.setenv("TEAM", "sparta")
+    monkeypatch.setenv("NAME", "Ada")
+    monkeypatch.setenv("ARENA_ADMIN_KEY", admin_key(settings))
     assert tool.main(["submit.py", str(good)]) == 0
-    assert "ACCEPTED" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "ACCEPTED" in out and "Submitted by Ada" in out
     assert tool.main(["submit.py", str(bad)]) == 1
     out = capsys.readouterr().out
     assert "REJECTED" in out and "general.py:1:" in out
-    monkeypatch.setenv("TEAM_KEY", "wrong")
+
+
+def test_submit_tool_takes_team_and_name_flags(server, settings, tmp_path, monkeypatch, capsys):
+    good = tmp_path / "general.py"
+    good.write_text("def act(view):\n    return [] # flags\n")
+    monkeypatch.setenv("ARENA_URL", server)
+    monkeypatch.delenv("TEAM", raising=False)
+    monkeypatch.delenv("NAME", raising=False)
+    monkeypatch.setenv("ARENA_ADMIN_KEY", admin_key(settings))
+    assert tool.main(["submit.py", "--team", "sparta", "--name", "Grace", str(good)]) == 0
+    assert "Submitted by Grace" in capsys.readouterr().out
+
+
+def test_submit_tool_without_the_admin_key_is_refused(server, tmp_path, monkeypatch, capsys):
+    good = tmp_path / "general.py"
+    good.write_text("def act(view):\n    return []\n")
+    monkeypatch.setenv("ARENA_URL", server)
+    monkeypatch.setenv("TEAM", "sparta")
+    monkeypatch.setenv("NAME", "Ada")
+    monkeypatch.setenv("ARENA_ADMIN_KEY", "not-the-admin-key")
     assert tool.main(["submit.py", str(good)]) == 1
-    assert "team key" in capsys.readouterr().out
+    assert "prompt" in capsys.readouterr().out
 
 
 def test_submit_tool_usage(monkeypatch, tmp_path):
-    monkeypatch.delenv("TEAM_KEY", raising=False)
+    for variable in ("TEAM", "NAME", "ARENA_ADMIN_KEY"):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setenv("ARENA_URL", "http://127.0.0.1:9")
     assert tool.main(["submit.py"]) == 2
-    assert tool.main(["submit.py", str(tmp_path / "x.py")]) == 2
+    good = tmp_path / "general.py"
+    good.write_text("def act(view):\n    return []\n")
+    assert tool.main(["submit.py", str(good)]) == 2
+    monkeypatch.setenv("TEAM", "rome")
+    monkeypatch.setenv("NAME", "Ada")
+    monkeypatch.setenv("ARENA_ADMIN_KEY", "k")
+    assert tool.main(["submit.py", str(tmp_path / "missing.py")]) == 2
 
 
 def test_verdict_lines_rate_limit():

@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from web.app import create_app
+from web.tests.conftest import admin_upload
 from web.config import Settings
 from web.submissions import (
     DEFAULT_POLICY,
@@ -170,16 +171,16 @@ def key_of(settings: Settings, slug: str) -> str:
 
 
 def post(web, key, data, name="bot.zip"):
-    headers = {"X-Team-Key": key} if key is not None else {}
-    return web.post("/api/submit", files={"bot": (name, data, "application/zip")}, headers=headers)
+    """Upload a file for the team of `key` (as the organiser: file uploads take the admin key)."""
+    return web.post("/api/submit", files={"bot": (name, data, "application/zip")}, **admin_upload(web.app.state.settings, key))
 
 
-def test_submit_requires_team_key(web, settings):
+def test_a_file_upload_needs_the_admin_key(web, settings):
     z = make_zip({"general.py": GOOD})
-    assert post(web, None, z).status_code == 403
-    assert post(web, "nope-nope-nope-nope-nope", z).status_code == 403
-    assert post(web, key_of(settings, "spectator"), z).status_code == 403
-    assert web.post("/api/submit", files={"bot": ("b.zip", z)}, params={"key": key_of(settings, "sparta")}).status_code == 403
+    for headers in ({}, {"X-Team-Key": "nope-nope-nope-nope-nope"}, {"X-Team-Key": key_of(settings, "spectator")}, {"X-Team-Key": key_of(settings, "sparta")}):
+        refused = web.post("/api/submit", files={"bot": ("b.zip", z)}, data={"team": "sparta"}, headers=headers)
+        assert refused.status_code == 403 and "send a prompt instead" in refused.text
+    assert web.post("/api/submit", files={"bot": ("b.zip", z)}, params={"team": "sparta", "key": key_of(settings, "admin")}).status_code == 403
 
 
 def test_accept_stores_immutably_and_points_active(web, settings, league):
@@ -227,7 +228,7 @@ def test_oversize_upload_413_and_logged(web, settings, league):
 
 def test_missing_field_400(web, settings):
     key = key_of(settings, "sparta")
-    r = web.post("/api/submit", files={"other": ("b.zip", b"x")}, headers={"X-Team-Key": key})
+    r = web.post("/api/submit", files={"other": ("b.zip", b"x")}, **admin_upload(web.app.state.settings, key))
     assert r.status_code == 400
 
 
@@ -255,8 +256,8 @@ def test_list_scoping(web, settings):
     assert everything["scope"] == "all" and {r["team"] for r in everything["submissions"]} == {"sparta", "gaul"}
     admin = web.get("/api/submissions", params={"key": key_of(settings, "admin"), "team": "gaul"}).json()
     assert {r["team"] for r in admin["submissions"]} == {"gaul"}
-    assert web.get("/api/submissions").status_code == 403
-    assert web.get("/api/submissions", headers={"X-Team-Key": "bad"}).status_code == 403
+    assert web.get("/api/submissions").json()["scope"] == "all"
+    assert {r["team"] for r in web.get("/api/submissions", params={"team": "gaul"}).json()["submissions"]} == {"gaul"}
 
 
 def test_results_reach_team_rejects_and_feed_privately(web, settings):
@@ -338,7 +339,7 @@ def test_looks_like_zip():
 
 def test_submit_py_as_file_field(web, settings, league):
     key = key_of(settings, "sparta")
-    r = web.post("/api/submit", files={"bot": ("general.py", GOOD, "text/x-python")}, headers={"X-Team-Key": key})
+    r = web.post("/api/submit", files={"bot": ("general.py", GOOD, "text/x-python")}, **admin_upload(web.app.state.settings, key))
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["status"] == "accepted" and body["files"] == ["general.py"]
@@ -349,29 +350,31 @@ def test_submit_py_as_file_field(web, settings, league):
 
 @pytest.mark.parametrize("ctype", ["text/x-python", "text/plain", "application/x-www-form-urlencoded", None])
 def test_submit_py_as_raw_body(web, settings, league, ctype):
-    headers = {"X-Team-Key": key_of(settings, "sparta")}
+    upload = admin_upload(web.app.state.settings, key_of(settings, "sparta"))
+    headers = dict(upload["headers"])
     if ctype:
         headers["Content-Type"] = ctype
-    r = web.post("/api/submit", content=GOOD, headers=headers)
+    r = web.post("/api/submit", content=GOOD, params=upload["params"], headers=headers)
     assert r.status_code == 200, r.text
     assert (league / "active" / "sparta" / "general.py").read_bytes() == GOOD
 
 
 def test_submit_py_as_text_field(web, settings, league):
-    r = web.post("/api/submit", data={"bot": GOOD.decode()}, files={"x": ("x", b"")}, headers={"X-Team-Key": key_of(settings, "sparta")})
+    r = web.post("/api/submit", data={"bot": GOOD.decode()}, files={"x": ("x", b"")}, **admin_upload(web.app.state.settings, key_of(settings, "sparta")))
     assert r.status_code == 200, r.text
 
 
 def test_submit_zip_as_raw_body(web, settings, league):
     z = make_zip({"general.py": GOOD, "notes.md": "x"})
-    r = web.post("/api/submit", content=z, headers={"X-Team-Key": key_of(settings, "sparta"), "Content-Type": "application/zip"})
+    upload = admin_upload(web.app.state.settings, key_of(settings, "sparta"))
+    r = web.post("/api/submit", content=z, params=upload["params"], headers={**upload["headers"], "Content-Type": "application/zip"})
     assert r.status_code == 200 and sorted(r.json()["files"]) == ["general.py", "notes.md"]
 
 
 def test_submit_broken_py_422_keeps_previous(web, settings, league):
     key = key_of(settings, "sparta")
-    good = web.post("/api/submit", content=GOOD, headers={"X-Team-Key": key}).json()
-    bad = web.post("/api/submit", content=b"def act(view)\n    return []\n", headers={"X-Team-Key": key})
+    good = web.post("/api/submit", content=GOOD, **admin_upload(web.app.state.settings, key)).json()
+    bad = web.post("/api/submit", content=b"def act(view)\n    return []\n", **admin_upload(web.app.state.settings, key))
     assert bad.status_code == 422
     assert bad.json()["status"] == "rejected" and bad.json()["errors"][0].startswith("general.py:1:")
     assert os.path.realpath(league / "active" / "sparta").endswith(f"{good['id']}/bot")
@@ -379,7 +382,7 @@ def test_submit_broken_py_422_keeps_previous(web, settings, league):
 
 def test_submit_raw_py_oversize_413(web, settings):
     big = b"#" * (DEFAULT_POLICY.max_zip_bytes + 10)
-    r = web.post("/api/submit", content=big, headers={"X-Team-Key": key_of(settings, "sparta")})
+    r = web.post("/api/submit", content=big, **admin_upload(web.app.state.settings, key_of(settings, "sparta")))
     assert r.status_code == 413 and r.json()["status"] == "rejected"
 
 
@@ -387,7 +390,7 @@ def test_submit_general_py_over_its_1_mb_cap_is_413_as_the_rules_say(web, settin
     """Regression: a 1-2 MB general.py got 422; AGENTS.md promises 413 (1 MB for general.py)."""
     big = b"def act(view):\n    return []\n" + b"#" * DEFAULT_POLICY.max_file_bytes + b"\n"
     assert len(big) < DEFAULT_POLICY.max_zip_bytes
-    r = web.post("/api/submit", content=big, headers={"X-Team-Key": key_of(settings, "sparta")})
+    r = web.post("/api/submit", content=big, **admin_upload(web.app.state.settings, key_of(settings, "sparta")))
     assert r.status_code == 413 and r.json()["status"] == "rejected"
     assert "general.py too large" in r.json()["errors"][0]
 
@@ -412,27 +415,27 @@ def test_allowed_imports_still_pass():
 
 
 def test_submit_blocked_import_422(web, settings):
-    r = web.post("/api/submit", content=b"import socket\n\ndef act(view):\n    return []\n", headers={"X-Team-Key": key_of(settings, "sparta")})
+    r = web.post("/api/submit", content=b"import socket\n\ndef act(view):\n    return []\n", **admin_upload(web.app.state.settings, key_of(settings, "sparta")))
     assert r.status_code == 422 and "socket" in r.json()["errors"][0]
 
 
 def test_submit_during_live_round_is_queued_for_the_next_round(web, settings, monkeypatch):
     director = web.app.state.director
     monkeypatch.setattr(type(director), "locked", property(lambda self: True))
-    r = web.post("/api/submit", content=GOOD, headers={"X-Team-Key": key_of(settings, "sparta")})
+    r = web.post("/api/submit", content=GOOD, **admin_upload(web.app.state.settings, key_of(settings, "sparta")))
     body = r.json()
     assert r.status_code == 200 and body["status"] == "accepted"
     assert body["queued_for_round"] == director.state.round_no + 1
-    assert f"queued for round {director.state.round_no + 1}" in body["note"]
+    assert f"This is your team's bot for round {director.state.round_no + 1} unless someone on your team submits again" in body["note"]
 
 
 def test_submit_raw_py_rate_limited(settings, league, full_snap):
     settings.league_dir = league
     settings.submit_policy = replace(DEFAULT_POLICY, rate_max=1, rate_window_s=60)
     with TestClient(create_app(settings, ingest=False)) as c:
-        h = {"X-Team-Key": key_of(settings, "sparta")}
-        assert c.post("/api/submit", content=GOOD, headers=h).status_code == 200
-        assert c.post("/api/submit", content=GOOD, headers=h).status_code == 429
+        upload = admin_upload(settings, key_of(settings, "sparta"))
+        assert c.post("/api/submit", content=GOOD, **upload).status_code == 200
+        assert c.post("/api/submit", content=GOOD, **upload).status_code == 429
 
 
 # --- GET /api/bot -------------------------------------------------------
@@ -441,27 +444,30 @@ def test_submit_raw_py_rate_limited(settings, league, full_snap):
 def test_api_bot_current_and_history(web, settings):
     key = key_of(settings, "sparta")
     h = {"X-Team-Key": key}
+    upload = admin_upload(web.app.state.settings, key, "Bo")
     empty = web.get("/api/bot", headers=h).json()
     assert empty["current"] is None and empty["history"] == [] and empty["uploads_open"] is True
     assert web.get("/api/bot/source", headers=h).status_code == 404
-    ok = web.post("/api/submit", content=GOOD, headers=h).json()
-    web.post("/api/submit", content=b"oops(\n", headers=h)
+    ok = web.post("/api/submit", content=GOOD, **upload).json()
+    web.post("/api/submit", content=b"oops(\n", **upload)
     body = web.get("/api/bot", headers=h).json()
     assert body["team"] == "sparta"
     assert body["current"]["id"] == ok["id"] and body["current"]["hash"] == ok["hash"]
     assert [r["status"] for r in body["history"]] == ["rejected", "accepted"]
-    assert set(body["history"][0]) == {"id", "hash", "status", "errors", "time"}
+    assert set(body["history"][0]) == {"id", "hash", "status", "errors", "time", "uploaded_by"}
+    assert body["current"]["uploaded_by"] == "Bo" and body["current_note"].startswith("Submitted by Bo at ")
+    assert web.get("/api/bot", params={"team": "sparta"}).json()["current"]["id"] == ok["id"]
     assert body["history"][0]["errors"]
     src = web.get("/api/bot/source", params={"key": key})
     assert src.status_code == 200 and src.text == GOOD.decode()
     assert web.get("/api/bot", params={"limit": 1}, headers=h).json()["history"][0]["status"] == "rejected"
 
 
-def test_api_bot_is_team_only_and_private(web, settings):
-    web.post("/api/submit", content=GOOD, headers={"X-Team-Key": key_of(settings, "sparta")})
-    assert web.get("/api/bot").status_code == 403
-    assert web.get("/api/bot", headers={"X-Team-Key": key_of(settings, "spectator")}).status_code == 403
-    assert web.get("/api/bot/source", headers={"X-Team-Key": key_of(settings, "admin")}).status_code == 403
+def test_api_bot_reads_one_team(web, settings):
+    web.post("/api/submit", content=GOOD, **admin_upload(web.app.state.settings, key_of(settings, "sparta")))
+    assert web.get("/api/bot").status_code == 400  # which team?
+    assert web.get("/api/bot", headers={"X-Team-Key": key_of(settings, "spectator")}).status_code == 400
+    assert web.get("/api/bot/source", params={"team": "sparta"}).text == GOOD.decode()
     gaul = web.get("/api/bot", headers={"X-Team-Key": key_of(settings, "gaul")}).json()
     assert gaul["current"] is None and gaul["history"] == []
 
@@ -474,7 +480,7 @@ def test_public_rules_and_starter(web):
     assert rules.status_code == 200 and rules.headers["content-type"].startswith("text/markdown")
     assert "{{ARENA_URL}}" not in rules.text
     assert "https://arena.example.org/bot/starter/general.py" in rules.text
-    assert "Tell Claude Code:" in rules.text and "/api/submit" in rules.text
+    assert "Tell Claude Code:" in rules.text and "X-Team-Key" not in rules.text
     starter = web.get("/bot/starter/general.py")
     assert starter.status_code == 200 and validate_bot_py(starter.content).ok
     tool = web.get("/bot/submit.py")
@@ -483,7 +489,7 @@ def test_public_rules_and_starter(web):
 
 def test_team_and_home_pages_link_participant_files(web, settings):
     home = web.get("/").text
-    team = web.get(f"/t/{key_of(settings, 'sparta')}").text
+    team = web.get("/team/sparta").text
     for page in (home, team):
         assert "/bot/AGENTS.md" in page and "/bot/starter/general.py" in page
     assert 'id="upload"' in team
@@ -494,7 +500,8 @@ def test_read_endpoints_take_header_key(web, settings):
     for path in ("/api/state", "/api/errors", "/api/rejects", "/api/logs"):
         assert web.get(path, headers={"X-Team-Key": key}).status_code == 200, path
         assert web.get(path, params={"key": key}).status_code == 200, path
-        assert web.get(path).status_code == 403, path
+        assert web.get(path, params={"team": "sparta"}).status_code == 200, path
+        assert web.get(path).status_code == 200, path  # the public view
 
 
 def test_vault_uses_injected_clock(tmp_path):

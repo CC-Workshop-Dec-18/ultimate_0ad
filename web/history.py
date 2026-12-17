@@ -27,7 +27,7 @@ from arena.season import build_season, match_highlights
 from arena.history import MatchRecord, MatchSummary, TeamResult
 from arena.visibility import Viewer, can_see_bot_sha, can_see_match, visible_record
 from web.config import KeyRecord, Settings
-from web.keys import lookup
+from web.keys import viewer_of
 from web.security import request_key
 
 TEMPLATES = Path(__file__).resolve().parent / "templates"
@@ -386,13 +386,8 @@ def history_router(settings: Settings, cache: HistoryCache | None = None) -> API
     router = APIRouter()
     cache = cache or HistoryCache(settings)
 
-    def denied() -> JSONResponse:
-        return JSONResponse({"error": "unknown key"}, status_code=403)
-
     def page(key: str) -> FileResponse:
-        key_record = lookup(settings, key)
-        if key_record is None:
-            return FileResponse(TEMPLATES / "denied.html", status_code=403, media_type="text/html")
+        """Public (no team secrets): the path part is an old key or a team slug, read by the page's script."""
         return FileResponse(TEMPLATES / "history.html", media_type="text/html")
 
     @router.get("/history/{key}")
@@ -413,17 +408,13 @@ def history_router(settings: Settings, cache: HistoryCache | None = None) -> API
 
     @router.get("/api/whoami")
     async def api_whoami(key: str = Depends(request_key)):
-        key_record = lookup(settings, key)
-        if key_record is None:
-            return denied()
+        key_record = viewer_of(settings, key)
         return {"role": key_record.role, "slug": key_record.slug if key_record.role == "team" else "", "name": key_record.name}
 
     @router.get("/api/history/season")
     async def api_season(key: str = Depends(request_key)):
         """All ended matches, aggregated. Team keys see every team's stats (comparison view)."""
-        key_record = lookup(settings, key)
-        if key_record is None:
-            return denied()
+        key_record = viewer_of(settings, key)
         viewer = viewer_for(key_record)
         ended = await cache.ended_records()
         records = tuple(r for r in ended.records if can_see_match(viewer, r.status))
@@ -431,18 +422,14 @@ def history_router(settings: Settings, cache: HistoryCache | None = None) -> API
 
     @router.get("/api/history/matches")
     async def api_matches(key: str = Depends(request_key)):
-        key_record = lookup(settings, key)
-        if key_record is None:
-            return denied()
+        key_record = viewer_of(settings, key)
         viewer = viewer_for(key_record)
         listing = await cache.match_listing()
         return {"revealed": listing.is_revealed, "viewer": key_record.role, "me": viewer.slug, "matches": visible_cards(listing, viewer)}
 
     @router.get("/api/history/match/{match_id}")
     async def api_match(match_id: str, key: str = Depends(request_key)):
-        key_record = lookup(settings, key)
-        if key_record is None:
-            return denied()
+        key_record = viewer_of(settings, key)
         viewer = viewer_for(key_record)
         with open_history(settings) as connection:
             record = hdb.load_record(connection, match_id) if connection else None
@@ -456,9 +443,7 @@ def history_router(settings: Settings, cache: HistoryCache | None = None) -> API
 
     @router.get("/api/history/team/{slug}")
     async def api_team(slug: str, key: str = Depends(request_key)):
-        key_record = lookup(settings, key)
-        if key_record is None:
-            return denied()
+        key_record = viewer_of(settings, key)
         viewer = viewer_for(key_record)
         ended = await cache.ended_records()
         history = team_history(slug, ended.records, viewer, ended.is_revealed)
@@ -471,9 +456,7 @@ def history_router(settings: Settings, cache: HistoryCache | None = None) -> API
         key: str = Depends(request_key), round: int | None = Query(None), team: str = Query("")
     ):
         """Round briefing JSON for a team's agent. Stats only; own team only for team keys."""
-        key_record = lookup(settings, key)
-        if key_record is None:
-            return denied()
+        key_record = viewer_of(settings, key)
         slug = choose_briefing_slug(key_record, team)
         if slug is None:
             return JSONResponse({"error": "team required"}, status_code=400)

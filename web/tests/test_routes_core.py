@@ -5,7 +5,10 @@ from __future__ import annotations
 from web.app import should_start_fake
 from web.config import KeyRecord
 from web.routes_admin import AdminAction, apply_runner_control, apply_stub_action, parse_admin_action
-from web.routes_bot import newest_accepted, queued_for_round, upload_refusal
+from types import SimpleNamespace
+
+from web.routes_bot import may_upload_files, newest_accepted, queue_note, queued_for_round, upload_team, uploader_name
+from web.submissions import Submission
 from web.routes_pages import entry_redirect_path
 from web.routes_team import health_payload, logs_payload
 from web.store import ControlBus
@@ -41,10 +44,28 @@ def test_control_bus_updates():
     assert control.speed == 4.0
 
 
-def test_upload_refusal():
-    assert upload_refusal(None).http_status == 403
-    assert upload_refusal(ADMIN).http_status == 403
-    assert upload_refusal(GAUL) is None
+def test_a_file_upload_names_its_team_and_needs_the_admin_key():
+    settings = SimpleNamespace(keys={GAUL.key: GAUL, ADMIN.key: ADMIN})
+    assert upload_team(settings, "gaul") is GAUL and upload_team(settings, "GAUL") is GAUL
+    assert upload_team(settings, "atlantis") is None and upload_team(settings, "") is None
+    assert may_upload_files(settings, ADMIN.key)
+    assert not any(may_upload_files(settings, key) for key in (GAUL.key, "gaul", "", "nope"))
+
+
+def test_uploader_name_is_optional_but_must_be_a_name():
+    assert uploader_name("") == ("", None)
+    assert uploader_name("  Ada ") == ("Ada", None)
+    assert uploader_name("ada@example.com")[1] is not None
+    assert uploader_name("<b>Ada</b>")[1] is not None
+
+
+def test_the_upload_reply_says_it_plays_unless_someone_submits_again():
+    row = Submission("u1", "gaul", "2026-12-18T17:41:05Z", "ab", 3, ("general.py",), "accepted", uploaded_by="Ada")
+    note = queue_note(row, 4)
+    assert note.startswith("Submitted by Ada at ") and note.endswith(
+        "This is your team's bot for round 4 unless someone on your team submits again before it starts.")
+    assert "someone" in queue_note(Submission("u2", "gaul", "2026-12-18T17:41:05Z", "ab", 3, (), "accepted"), 4)
+    assert queue_note(Submission("u3", "gaul", "2026-12-18T17:41:05Z", "", 3, (), "rejected"), 4).startswith("not queued")
 
 
 def test_upload_during_a_live_round_waits_for_the_next_round():
@@ -63,7 +84,7 @@ def test_newest_accepted_skips_rejected():
 
 
 def test_entry_redirect_and_payloads():
-    assert entry_redirect_path(GAUL) == "/t/ccworkshop_gaul"
+    assert entry_redirect_path(GAUL) == "/team/gaul"
     assert entry_redirect_path(ADMIN) == "/admin/" + "a" * 24
     assert health_payload(None, 0)["has_snap"] is False
     assert health_payload({"match": "A", "map": {"name": "Valley", "size": 320}}, 2)["mapSize"] == 320

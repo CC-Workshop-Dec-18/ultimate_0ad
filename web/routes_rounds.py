@@ -11,8 +11,8 @@
   `/standings` and `/spectate` pages (no people's names, no bot sources).
 - Pages: `/rounds/<n>` and `/{t|spectator|admin}/<key>/rounds/<n>`.
 
-Every `/api/rounds` and `/api/tournament` route needs a valid key (team, spectator or admin); the rule for what is open is
-`web.round_reveal.is_round_revealed`, fed by the director's `revealed_through()`.
+No key is needed (no team secrets). The rule for what is open is `web.round_reveal.is_round_revealed`,
+fed by the director's `revealed_through()`: nothing about a match before it ends.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Callable
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse, JSONResponse
 
 from arena import team_records as tr
@@ -33,7 +33,6 @@ from web import round_reveal as rv
 from web.app_context import AppContext, error_json, page
 from web.keys import lookup
 from web.routes_bot import STARTER_BOT
-from web.security import request_key
 
 log = logging.getLogger("arena.web")
 
@@ -129,12 +128,6 @@ def rounds_router(context: AppContext) -> APIRouter:
     sources = SmallCache()
     runner_cache: dict[str, Any] = {"at": -1e9, "status": None}
 
-    def viewer_ok(key: str) -> bool:
-        return lookup(settings, key) is not None
-
-    def denied() -> JSONResponse:
-        return error_json("a team, spectator or admin key is required", 403)
-
     def cached_runner_status() -> dict[str, Any] | None:
         now = time.monotonic()
         if now - runner_cache["at"] > RUNNER_STATUS_TTL_S:
@@ -173,8 +166,9 @@ def rounds_router(context: AppContext) -> APIRouter:
     # ---- pages ----------------------------------------------------------------------
 
     def keyed_page(key: str, role: str) -> FileResponse:
+        """Only the admin path needs its key; team and spectator paths are public like /rounds/<n>."""
         key_record = lookup(settings, key)
-        if key_record is None or key_record.role != role:
+        if role == "admin" and (key_record is None or key_record.role != "admin"):
             return page("denied.html", 403)
         return page("round.html")
 
@@ -213,9 +207,7 @@ def rounds_router(context: AppContext) -> APIRouter:
         }
 
     @router.get("/api/rounds")
-    async def api_rounds(key: str = Depends(request_key)):
-        if not viewer_ok(key):
-            return denied()
+    async def api_rounds():
         return await rounds_payload()
 
     async def round_payload(round_no: int) -> dict[str, Any] | JSONResponse:
@@ -242,15 +234,11 @@ def rounds_router(context: AppContext) -> APIRouter:
         return {"round": round_no, "tournament": status, **view}
 
     @router.get("/api/rounds/{round_no}")
-    async def api_round(round_no: int, key: str = Depends(request_key)):
-        if not viewer_ok(key):
-            return denied()
+    async def api_round(round_no: int):
         return await round_payload(round_no)
 
     @router.get("/api/rounds/{round_no}/bots")
-    async def api_round_bots(round_no: int, key: str = Depends(request_key)):
-        if not viewer_ok(key):
-            return denied()
+    async def api_round_bots(round_no: int):
         status = tournament_status(director)
         refused = refusal(round_no, status)
         if refused is not None:
@@ -275,7 +263,9 @@ def rounds_router(context: AppContext) -> APIRouter:
                 return pins, {pin.team: rv.read_bot_files(pin, league_root, STARTER_BOT) for pin in pins}
 
             pins, files = sources.get((round_no, stamp), read_sources)
-            return rv.bots_json(round_no, pins, files, people, nations(), match["id"] if match else None)
+            pinned = {pin.upload_id for pin in pins if pin.upload_id}
+            uploader_of = {row.id: row.uploaded_by for row in context.vault.rows() if row.id in pinned and row.uploaded_by}
+            return rv.bots_json(round_no, pins, files, people, nations(), match["id"] if match else None, uploader_of)
 
         return {**(await asyncio.to_thread(build)), "tournament": status}
 
@@ -310,9 +300,7 @@ def rounds_router(context: AppContext) -> APIRouter:
         return await asyncio.to_thread(build)
 
     @router.get("/api/tournament/standings")
-    async def api_tournament_standings(key: str = Depends(request_key), tournament: str = Query("", max_length=64)):
-        if not viewer_ok(key):
-            return denied()
+    async def api_tournament_standings(tournament: str = Query("", max_length=64)):
         return await standings_payload(tournament)
 
     # ---- public, no key: only what is already revealed --------------------------------

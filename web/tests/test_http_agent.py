@@ -1,4 +1,4 @@
-"""factions/_template/http_agent.py sends X-Team-Key and falls back to ?key= once per path."""
+"""factions/_template/http_agent.py is a read-only watcher: ?team=<slug> reads, no key, no orders."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import importlib.util
 import io
 import json
 import sys
-import urllib.error
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,34 +23,42 @@ class Reply(io.BytesIO):
         return False
 
 
-def test_header_first_then_query_fallback(monkeypatch):
+def test_reader_sends_the_team_in_the_query_and_no_key(monkeypatch):
     seen = []
 
-    def fake_urlopen(req, timeout=10):
-        seen.append((req.full_url, req.get_header("X-team-key")))
-        if "/api/orders" in req.full_url and "key=" not in req.full_url:
-            raise urllib.error.HTTPError(req.full_url, 422, "missing key", {}, io.BytesIO(b"{}"))
+    def fake_urlopen(request, timeout=10):
+        seen.append((request.full_url, request.get_method(), request.header_items()))
         return Reply(json.dumps({"ok": True}).encode())
 
     monkeypatch.setattr(agent.urllib.request, "urlopen", fake_urlopen)
-    client = agent.ArenaClient(agent.Config("http://arena", "SECRET"))
-    assert client.get("/api/state") == {"ok": True}
-    assert seen[-1] == ("http://arena/api/state", "SECRET")
-    assert client.post("/api/orders", {"orders": []}) == {"ok": True}
-    assert seen[-2] == ("http://arena/api/orders", "SECRET")
-    assert seen[-1][0] == "http://arena/api/orders?key=SECRET"
-    client.post("/api/orders", {"orders": []})
-    assert seen[-1][0] == "http://arena/api/orders?key=SECRET"
-    assert client.get("/api/errors", since=3)["ok"]
-    assert seen[-1][0] == "http://arena/api/errors?since=3"
-    assert agent.ArenaClient(agent.Config("http://arena", "SECRET")).query_key_paths == set()
+    reader = agent.ArenaReader(agent.Config("http://arena", "rome"))
+    assert reader.get("/api/state") == {"ok": True}
+    assert seen[-1][:2] == ("http://arena/api/state?team=rome", "GET")
+    assert reader.get("/api/errors", since=3)["ok"]
+    assert seen[-1][0] == "http://arena/api/errors?team=rome&since=3"
+    assert all(not headers for _, _, headers in seen)
 
 
-def test_decide_is_pure_and_paced():
-    state = {"t": 10, "units": [{"id": i, "cls": ["infantry"]} for i in range(30)] + [{"id": 99, "cls": ["worker"]}]}
-    assert agent.decide(state, 1) == []
-    [order] = agent.decide(state, 5)
-    assert order["entities"] == list(range(20)) and order["x"] == 410.0
-    assert agent.decide({"units": []}, 0) == []
-    old_layout = {"me": {"player": 1}, "factions": {"1": {"units": [{"id": 7, "c": "cavalry"}, {"id": 8, "c": "worker"}]}}}
-    assert agent.my_unit_ids(old_layout) == [7]
+def test_watcher_never_posts_orders():
+    source = (ROOT / "factions" / "_template" / "http_agent.py").read_text()
+    assert "POST" not in source.replace("`POST /api/orders` answers 410", "")
+    assert "X-Team-Key" not in source and "TEAM_KEY" not in source
+
+
+def test_summary_line_is_pure():
+    state = {
+        "t": 61.4,
+        "me": {"res": {"wood": 120.0, "food": 300}, "pop": 12, "popLimit": 20},
+        "units": [{"id": 1}, {"id": 2}],
+        "buildings": [{"id": 9}],
+        "visible_enemies": [{"id": 50}],
+    }
+    assert agent.summary_line(state) == "t=61s pop=12/20 units=2 buildings=1 enemies_seen=1 food=300 wood=120"
+    assert agent.summary_line({}).startswith("t=0s pop=?/?")
+
+
+def test_new_rejects_only_reports_each_reject_once():
+    errors = [{"id": 4, "kind": "order", "text": "gather 77: unknown node"}, {"id": 5, "kind": "bot", "text": "timeout"}]
+    feed, lines = agent.new_rejects(agent.RejectFeed(), errors)
+    assert feed.last_seen_id == 5 and lines == ["reject: order gather 77: unknown node", "reject: bot timeout"]
+    assert agent.new_rejects(feed, errors) == (feed, [])

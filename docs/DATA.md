@@ -9,8 +9,8 @@ Ask questions about finished games with read-only SQL. Same data in your browser
 ## How to query
 
 ```bash
-export ARENA_URL=https://arena.gameplan-science.com TEAM_KEY=ccworkshop_gaul_4821
-curl -sS -H "X-Team-Key: $TEAM_KEY" -H 'Content-Type: application/json' \
+export ARENA_URL=https://arena.gameplan-science.com
+curl -sS -H 'Content-Type: application/json' \
   -d '{"sql": "SELECT slug, wins, score FROM leaderboard ORDER BY rank", "format": "json"}' \
   "$ARENA_URL/api/data/sql"
 ```
@@ -75,7 +75,7 @@ One row per team per ended match: the final score line.
 | `match_id` (key) | TEXT | — | Match id, joins `matches_public.match_id`. |
 | `kind` | TEXT | — | Copy of `matches_public.kind`. |
 | `tournament_id` | TEXT | — | Tournament id, joins `tournaments_public.id`. Empty for scrims. |
-| `slug` (key) | TEXT | — | Team slug (`rome`, `gaul`, ...). Your own team is the slug in your key `ccworkshop_<slug>_<PIN>`. |
+| `slug` (key) | TEXT | — | Team slug (`rome`, `gaul`, ...). Your own team is the slug on your team page `/team/<slug>`. |
 | `name` | TEXT | — | Team display name. |
 | `civ` | TEXT | — | 0 A.D. civilisation code (`rome`, `gaul`, `spart`, ...). |
 | `version_no` | INTEGER | — | Which of the team's accepted bot uploads played (1 = first). |
@@ -101,7 +101,7 @@ Time series per team per ended match, one row per sample. Counters (`food` ... `
 | Column | Type | Unit | Meaning |
 |---|---|---|---|
 | `match_id` (key) | TEXT | — | Match id, joins `matches_public.match_id`. |
-| `slug` (key) | TEXT | — | Team slug (`rome`, `gaul`, ...). Your own team is the slug in your key `ccworkshop_<slug>_<PIN>`. |
+| `slug` (key) | TEXT | — | Team slug (`rome`, `gaul`, ...). Your own team is the slug on your team page `/team/<slug>`. |
 | `t_game` (key) | REAL | game seconds | Game time of the sample. |
 | `food` | INTEGER | resource units | Food gathered so far. |
 | `wood` | INTEGER | resource units | Wood gathered so far. |
@@ -123,7 +123,7 @@ How each accepted bot version of each team did in a tournament.
 | Column | Type | Unit | Meaning |
 |---|---|---|---|
 | `tournament_id` (key) | TEXT | — | Tournament id, joins `tournaments_public.id`. Empty for scrims. |
-| `slug` (key) | TEXT | — | Team slug (`rome`, `gaul`, ...). Your own team is the slug in your key `ccworkshop_<slug>_<PIN>`. |
+| `slug` (key) | TEXT | — | Team slug (`rome`, `gaul`, ...). Your own team is the slug on your team page `/team/<slug>`. |
 | `version` (key) | INTEGER | — | Bot version number (1 = first accepted upload). |
 | `accepted_at` | TEXT | ISO 8601 UTC | When that upload was accepted. |
 | `games` | INTEGER | games | Games counted. |
@@ -142,7 +142,7 @@ Old round-robin league: each team against each rival (not used to score the work
 | Column | Type | Unit | Meaning |
 |---|---|---|---|
 | `tournament_id` (key) | TEXT | — | Tournament id, joins `tournaments_public.id`. Empty for scrims. |
-| `slug` (key) | TEXT | — | Team slug (`rome`, `gaul`, ...). Your own team is the slug in your key `ccworkshop_<slug>_<PIN>`. |
+| `slug` (key) | TEXT | — | Team slug (`rome`, `gaul`, ...). Your own team is the slug on your team page `/team/<slug>`. |
 | `rival` (key) | TEXT | — | The other team's slug. |
 | `my_version` | INTEGER | — | This team's bot version counted. |
 | `rival_version` | INTEGER | — | The rival's bot version counted. |
@@ -163,7 +163,7 @@ The old round-robin league table (practice data, not the workshop tournament). T
 |---|---|---|---|
 | `tournament_id` (key) | TEXT | — | Tournament id, joins `tournaments_public.id`. Empty for scrims. |
 | `rank` | INTEGER | rank | Position, 1 = top. |
-| `slug` (key) | TEXT | — | Team slug (`rome`, `gaul`, ...). Your own team is the slug in your key `ccworkshop_<slug>_<PIN>`. |
+| `slug` (key) | TEXT | — | Team slug (`rome`, `gaul`, ...). Your own team is the slug on your team page `/team/<slug>`. |
 | `name` | TEXT | — | Team display name. |
 | `version` | INTEGER | — | Bot version the standings use (the newest accepted). |
 | `score` | REAL | fraction 0..1 | Mean pair_rate over all rivals. |
@@ -186,7 +186,7 @@ The leaderboard after each ended match, for rank-over-time charts.
 | `match_id` | TEXT | — | Match id, joins `matches_public.match_id`. |
 | `round` | INTEGER | — | Workshop round of that match. |
 | `ended_at` | TEXT | ISO 8601 UTC | When that match ended. |
-| `slug` (key) | TEXT | — | Team slug (`rome`, `gaul`, ...). Your own team is the slug in your key `ccworkshop_<slug>_<PIN>`. |
+| `slug` (key) | TEXT | — | Team slug (`rome`, `gaul`, ...). Your own team is the slug on your team page `/team/<slug>`. |
 | `rank` | INTEGER | rank | Rank at that step. |
 | `score` | REAL | fraction 0..1 | Score at that step. |
 | `provisional` | INTEGER | 0/1 | 1 while the team has not yet played every rival the quota number of times (rank may move a lot), else 0. |
@@ -340,7 +340,7 @@ Cumulative standings of each tournament of rounds, one row per team (nation slot
 
 ## Example queries
 
-Replace `'gaul'` with your own slug (your key is `ccworkshop_<slug>_<PIN>`).
+Replace `'gaul'` with your own team's slug (the one in `/team/<slug>`).
 
 **1. My army over time (last match)**
 
@@ -438,10 +438,10 @@ ORDER BY tournament_id, rank
 **Timeline of rejected orders**
 
 Rejected orders are live, per-team data, so they are **not** in this database
-(it only holds ended matches). Read your own from the live API instead:
+(it only holds ended matches). Read your team's from the live API instead (`TEAM=rome`):
 
 ```bash
-curl -sS -H "X-Team-Key: $TEAM_KEY" "$ARENA_URL/api/errors" \
+curl -sS "$ARENA_URL/api/errors?team=$TEAM" \
   | python3 -c 'import json,sys; [print(e.get("t"), e.get("source"), e.get("error")) for e in json.load(sys.stdin).get("rejects", [])]'
 ```
 
@@ -452,9 +452,9 @@ Once a round's match has ended, every team's rejects for that match are on `GET 
 Download whole tables as Parquet (or CSV) and chart them locally with DuckDB:
 
 ```bash
-export ARENA_URL=https://arena.gameplan-science.com TEAM_KEY=ccworkshop_gaul_4821
-curl -sS -H "X-Team-Key: $TEAM_KEY" -o team_series.parquet  "$ARENA_URL/api/data/export/team_series.parquet"
-curl -sS -H "X-Team-Key: $TEAM_KEY" -o team_results.parquet "$ARENA_URL/api/data/export/team_results.parquet"
+export ARENA_URL=https://arena.gameplan-science.com
+curl -sS -o team_series.parquet  "$ARENA_URL/api/data/export/team_series.parquet"
+curl -sS -o team_results.parquet "$ARENA_URL/api/data/export/team_results.parquet"
 ```
 
 ```python
@@ -502,7 +502,7 @@ ORDER BY s.tournament_id, s.infantry_killed DESC, s.civilians_killed DESC,
 Teams and people in the full database (migration 007; not in the public database, which shows names only):
 
 - `workshop_teams`: one row per team. The teams are the nations: `name` = the nation (`Rome`), `key_slug` = `slot` =
-  the slug (`rome`, key `ccworkshop_rome_4821`). The row is created when the nation's first person joins; its id is what
+  the slug (`rome`, team page `/team/rome`). The row is created when the nation's first person joins; its id is what
   `team_match_results.workshop_team_id` points at. `members_json` mirrors the people on it now. `slot` is empty while
   nobody is on it (the house bot plays it). Self-named teams from before migration 007 are kept with `removed_at` set.
 - `workshop_people`: one row per person who joined: `id`, `name`, `team_slug` (the team they are on now),
