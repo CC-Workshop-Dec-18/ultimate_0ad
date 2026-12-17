@@ -262,6 +262,8 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
 
         if not name.strip():
             raise HTTPException(400, "name required")
+        if not 1 <= player <= 8 or len(name) > 64 or len(github_login) > 64:
+            raise HTTPException(400, "player 1..8, name and github_login up to 64 chars")
         c = store.control
         c.members.setdefault(player, []).append(Member(name=name.strip(), github_login=github_login.strip()))
         if store.full is not None:
@@ -331,16 +333,19 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
             await after_admin(reply)
             text = director.actions[0]["text"]
             return {"ok": True, "action": action, "stub": reply.stub, "text": text, "runner": reply.payload}
+        pid_text = action.split("-", 1)[1] if "-" in action else ""
+        if action.startswith(("bench-", "restore-", "starter-")) and not (pid_text.isdigit() and 1 <= int(pid_text) <= 8):
+            raise HTTPException(400, "player id must be 1..8")
         if action.startswith("bench-"):
-            pid = int(action.split("-", 1)[1])
+            pid = int(pid_text)
             c.benched.add(pid)
             text = f"benched player {pid} (stub)"
         elif action.startswith("restore-"):
-            pid = int(action.split("-", 1)[1])
+            pid = int(pid_text)
             c.benched.discard(pid)
             text = f"restored player {pid} (stub)"
         elif action.startswith("starter-"):
-            pid = int(action.split("-", 1)[1])
+            pid = int(pid_text)
             text = f"swap player {pid} to starter bot (stub)"
         else:
             raise HTTPException(404, "unknown action")

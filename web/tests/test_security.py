@@ -221,3 +221,17 @@ def test_keys_never_in_access_logs(client, clock, caplog):
     with caplog.at_level(logging.INFO, logger="uvicorn.error"):
         logging.getLogger("uvicorn.error").info('%s - "WebSocket %s" [accepted]', "127.0.0.1:1", f"/ws?key={admin}")
     assert admin not in caplog.text and team not in caplog.text
+
+
+@pytest.mark.parametrize("action", ["bench-x", "restore-", "starter-1e9", "bench-99"])
+def test_malformed_admin_actions_are_400_not_500(client, clock, action):
+    admin = _key(client, role="admin")
+    assert client.post(f"/api/admin/action/{action}", headers={"X-Team-Key": admin}).status_code == 400
+
+
+def test_admin_member_fields_bounded(client, clock):
+    admin = _key(client, role="admin")
+    h = {"X-Team-Key": admin}
+    assert client.post("/api/admin/member", params={"player": 1, "name": "x" * 65}, headers=h).status_code == 400
+    assert client.post("/api/admin/member", params={"player": 99, "name": "x"}, headers=h).status_code == 400
+    assert client.post("/api/admin/member", params={"player": 1, "name": "Ada"}, headers=h).status_code == 200
