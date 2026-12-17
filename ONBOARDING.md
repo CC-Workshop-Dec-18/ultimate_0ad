@@ -26,7 +26,7 @@ git clone https://github.com/CC-Workshop-Dec-18/ultimate_0ad.git
 cd ultimate_0ad
 ```
 
-If the clone asks for a login, accept the GitHub invite to the **CC-Workshop-Dec-18** org first. Look for it in your email or at <https://github.com/CC-Workshop-Dec-18>.
+The repo is public, so you don't need a login to clone it.
 
 You don't need a GitHub account to play. You can upload bots with your team key (see "On the day").
 
