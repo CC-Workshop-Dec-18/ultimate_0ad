@@ -55,17 +55,21 @@ def fake_view(
     pop_limit: int = 50,
     resources: dict[str, float] | None = None,
     buildings: list[dict[str, Any]] | None = None,
+    civ: str = "athen",
+    nodes: list[dict[str, Any]] | None = None,
 ) -> View:
     return View.from_state(
         {
             "t": game_s,
-            "me": {"player": 1, "civ": "rome", "res": resources if resources is not None else {"food": 500, "wood": 500}, "pop": pop, "popLimit": pop_limit},
+            "me": {"player": 1, "civ": civ, "res": resources if resources is not None else {"food": 500, "wood": 500}, "pop": pop, "popLimit": pop_limit},
             "diplomacy": {"2": "enemy", "3": "neutral"},
             "units": (workers if workers is not None else [worker(11), worker(12)]) + (military or []),
             "buildings": ([{"id": 301, "kind": "civic_centre", "cls": ["civic"], "x": HOME[0], "z": HOME[1]}] if has_capital else [])
             + (buildings or []),
             "visible_enemies": enemies or [],
-            "nodes": [
+            "nodes": nodes
+            if nodes is not None
+            else [
                 {"id": 900, "kind": "berry", "x": 120, "z": 110, "amount": 200, "visible": True},
                 {"id": 901, "kind": "tree", "x": 80, "z": 90, "amount": 200, "visible": True},
             ],
@@ -140,7 +144,7 @@ def test_boom_phase_gathers_and_trains_without_attacking():
     assert {order.target for order in gathers} == {900, 901}
     assert sorted(i for order in gathers for i in order.entities) == [11, 12]
     trains = [order for order in orders if order.type == "train"]
-    assert {order.unit_kind for order in trains} == {"worker", "spearman"}
+    assert {order.unit_kind for order in trains} == {template.WORKER_KIND, "spearman"}
     assert state.assigned_worker_ids == (11, 12)
 
 
@@ -201,7 +205,7 @@ def test_late_game_fights_with_a_small_army():
 
 def target_for(enemies, state=template.StarterState(), game_s=30.0, units=None):
     view = fake_view(game_s=game_s, military=units or army(4), enemies=enemies)
-    return template.choose_attack_target(view.enemies(), template.military_of(view), view.capital(), state, game_s, POLICY)
+    return template.choose_attack_target(view.enemies(), template.military_of(view), view.capital(), state, POLICY)
 
 
 def test_target_is_nearest_visible_enemy():
@@ -217,13 +221,13 @@ def test_target_ignores_fogged_enemies_and_uses_remembered_civic():
 def test_target_falls_back_to_scouting_point():
     point = target_for([])
     assert point == pytest.approx((HOME[0] + POLICY.scout_radius_m, HOME[1]))
-    quarter = target_for([], game_s=2 * POLICY.scout_turn_every_game_s)
+    quarter = target_for([], replace(template.StarterState(), scout_turn=2))
     assert quarter == pytest.approx((HOME[0], HOME[1] + POLICY.scout_radius_m))
 
 
 def test_no_target_without_army():
     view = fake_view(enemies=[enemy(1, 150, 150)])
-    assert template.choose_attack_target(view.enemies(), [], view.capital(), template.StarterState(), 30.0, POLICY) is None
+    assert template.choose_attack_target(view.enemies(), [], view.capital(), template.StarterState(), POLICY) is None
 
 
 def test_enemy_civic_is_remembered_then_forgotten_when_reached_and_gone():
@@ -313,7 +317,7 @@ def test_one_barracks_once_affordable_and_none_while_one_stands():
 def test_spearmen_train_at_finished_barracks_not_at_foundations():
     buildings = [
         {"id": 302, "kind": "barracks", "x": 140, "z": 100, "hp": 1.0},
-        {"id": 303, "kind": "barracks", "x": 60, "z": 100, "hp": 0.3},
+        {"id": 303, "kind": "barracks", "x": 60, "z": 100, "hp": 1.0, "foundation": True},
     ]
     view = fake_view(resources={"food": 2000, "wood": 2000, "stone": 0}, buildings=buildings)
     _, orders = template.train_orders(view, template.StarterState(), dict(view.me.resources), POLICY)
@@ -335,7 +339,66 @@ def test_keeps_training_workers_during_the_war():
     view = fake_view(game_s=700.0, military=army(30), enemies=[enemy(5000, 300, 300)])
     state, orders = template.decide(view, template.StarterState(is_fighting=True), POLICY)
     assert state.is_fighting
-    assert {order.unit_kind for order in orders if order.type == "train"} == {"worker", "spearman"}
+    assert {order.unit_kind for order in orders if order.type == "train"} == {template.WORKER_KIND, "spearman"}
+
+
+def test_workers_are_trained_as_a_kind_every_civ_can_train():
+    """R28 civic centres train support_civilian; the catalog's "worker" names a unit they can't."""
+    from arena.catalog import load_catalog, resolve_unit
+
+    for civ in load_catalog()["civs"]:
+        assert resolve_unit(civ, template.WORKER_KIND) == f"units/{civ}/support_civilian"
+
+
+def test_each_civ_trains_a_soldier_it_can_train_from_the_start():
+    assert template.soldier_kind("athen") == "spearman"
+    assert template.soldier_kind("rome") == "javelineer"  # rome's spearman needs town phase
+    view = fake_view(civ="rome", resources={"food": 2000, "wood": 2000})
+    _, orders = template.train_orders(view, template.StarterState(), dict(view.me.resources), POLICY)
+    assert [order.unit_kind for order in orders if order.unit_kind != template.WORKER_KIND] == ["javelineer"]
+
+
+# ---- farming ------------------------------------------------------------------------------
+
+ONLY_TREES = [{"id": 901, "kind": "tree", "x": 80, "z": 90, "amount": 200, "visible": True}]
+FAR_BERRIES = ONLY_TREES + [{"id": 905, "kind": "berry", "x": 600, "z": 100, "amount": 200, "visible": True}]
+
+
+def test_fields_wanted_only_once_the_berries_near_home_are_gone():
+    assert template.fields_wanted(20, True, POLICY) == 0
+    assert template.fields_wanted(3, False, POLICY) == 1
+    assert template.fields_wanted(25, False, POLICY) == 5  # one per 6 workers
+    assert not template.needs_field(2, 2, None, 100.0, POLICY)
+    assert template.needs_field(1, 2, None, 100.0, POLICY)
+    assert not template.needs_field(1, 2, 90.0, 100.0, POLICY)  # one was just ordered
+
+
+def test_a_field_is_built_when_berries_run_out():
+    view = fake_view(game_s=200.0, nodes=FAR_BERRIES)
+    state, orders = template.decide(view, template.StarterState(), POLICY)
+    fields = [order for order in orders if order.type == "construct" and order.structure_kind == "field"]
+    assert len(fields) == 1
+    assert (fields[0].x, fields[0].z) == pytest.approx(template.field_spot(view.capital(), 0, POLICY))
+    assert state.field_slot == 1 and state.last_field_game_s == 200.0
+    with_berries = fake_view(game_s=200.0)
+    assert "construct" not in types_of(template.decide(with_berries, template.StarterState(), POLICY)[1])
+
+
+def test_field_spots_stay_clear_of_the_house_rings():
+    capital = fake_view().capital()
+    fields = [template.field_spot(capital, slot, POLICY) for slot in range(8)]
+    houses = [template.building_spot(capital, slot, POLICY) for slot in range(16)]
+    assert all(template.distance(field, house) > 20 for field in fields for house in houses)
+
+
+def test_food_goes_to_berries_then_our_finished_field_then_far_berries():
+    field = {"id": 320, "kind": "field", "x": 160, "z": 100}
+    unfinished = {"id": 321, "kind": "field", "x": 110, "z": 100, "foundation": True}
+    home = fake_view().capital()
+    assert template.choose_food_target(fake_view(buildings=[field]), home, POLICY).id == 900  # berries near
+    farmed = fake_view(nodes=FAR_BERRIES, buildings=[field, unfinished])
+    assert template.choose_food_target(farmed, home, POLICY).id == 320
+    assert template.choose_food_target(fake_view(nodes=FAR_BERRIES), home, POLICY).id == 905
 
 
 # ---- remembering enemy buildings -----------------------------------------------------------
@@ -384,12 +447,30 @@ def test_decide_marches_on_a_remembered_civic_centre_when_nothing_is_in_sight():
 
 
 def test_scouting_widens_after_each_full_circle():
-    first = template.scouting_point(HOME, 0.0, POLICY)
-    second = template.scouting_point(HOME, 8 * POLICY.scout_turn_every_game_s, POLICY)
+    first = template.scouting_point(HOME, 0, POLICY)
+    second = template.scouting_point(HOME, 8, POLICY)
     assert template.distance(HOME, second) == pytest.approx(POLICY.scout_radius_m + POLICY.scout_step_m)
     assert template.distance(HOME, first) == pytest.approx(POLICY.scout_radius_m)
-    far = template.scouting_point(HOME, 1000 * POLICY.scout_turn_every_game_s, POLICY)
+    far = template.scouting_point(HOME, 1000, POLICY)
     assert template.distance(HOME, far) == pytest.approx(POLICY.scout_max_m)
+
+
+def test_scouting_moves_on_only_when_the_army_arrives_or_gives_up():
+    point = template.scouting_point(HOME, 0, POLICY)
+    far_army = fake_view(military=[spearman(1, HOME[0], HOME[1])]).units("infantry")
+    there = fake_view(military=[spearman(1, point[0], point[1])]).units("infantry")
+    assert template.advance_scouting(0, None, far_army, HOME, 100.0, POLICY) == (0, 100.0)  # starts the clock
+    assert template.advance_scouting(0, 100.0, far_army, HOME, 160.0, POLICY) == (0, 100.0)  # still walking
+    assert template.advance_scouting(0, 100.0, there, HOME, 160.0, POLICY) == (1, 160.0)  # arrived
+    give_up = 100.0 + POLICY.scout_give_up_game_s
+    assert template.advance_scouting(0, 100.0, far_army, HOME, give_up, POLICY) == (1, give_up)
+
+
+def test_scouting_turn_is_saved_while_fighting():
+    view = fake_view(game_s=700.0, military=army(10))
+    state, _ = template.decide(view, template.StarterState(is_fighting=True), POLICY)
+    assert state.scout_turn == 0 and state.scout_started_game_s == 700.0
+    assert template.StarterState.from_memory(json.loads(json.dumps(state.to_memory()))) == state
 
 
 def test_same_target_only_reorders_idle_units():
