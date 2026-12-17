@@ -179,7 +179,22 @@ class HistorySink:
             self.last_t = t_game
             return True
 
-    def end_match(self, winner_slug: str | None) -> bool:
+    def record_speed(self, requested_speed: float) -> bool:
+        """The admin changed the sim speed: matches.speed holds the speed requested for this match."""
+        if not self.active:
+            return False
+        with self._lock:
+            try:
+                conn = self._connect()
+                conn.execute("UPDATE matches SET speed = ? WHERE id = ?", (float(requested_speed), self.match_id))
+                conn.commit()
+                return True
+            except Exception as exc:  # noqa: BLE001
+                self._rollback()
+                self._fail("record_speed", exc)
+                return False
+
+    def end_match(self, winner_slug: str | None, measured_speed: float | None = None) -> bool:
         """status running->ended with the final rows already committed, then derive history."""
         if not self.active:
             return False
@@ -189,8 +204,8 @@ class HistorySink:
             try:
                 conn = self._connect()
                 conn.execute(
-                    "UPDATE matches SET status = 'ended', ended_at = ?, winner_team = ? WHERE id = ?",
-                    (_utc(), winner_slug, match_id),
+                    "UPDATE matches SET status = 'ended', ended_at = ?, winner_team = ?, measured_speed = ? WHERE id = ?",
+                    (_utc(), winner_slug, None if measured_speed is None else round(float(measured_speed), 2), match_id),
                 )
                 conn.commit()
             except Exception as exc:  # noqa: BLE001

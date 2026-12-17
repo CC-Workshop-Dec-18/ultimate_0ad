@@ -263,6 +263,7 @@ class Service:
         th.start()
         started = False
         shown = (controller.paused, controller.speed)
+        pace = match_control.PaceTally()
         while th.is_alive():
             self.control.beat()
             self.control.tick()
@@ -272,6 +273,7 @@ class Service:
                 started = True
             if started:
                 self.control.progress(runner._t())
+                pace = match_control.tally_after(pace, time.monotonic(), shown[0])
             cursor = self.control.snapshot()
             if self.control.has_pending_reset() or cursor.phase == "ended":
                 runner.end_match()
@@ -279,6 +281,8 @@ class Service:
                 runner.pause() if cursor.paused else runner.resume()
                 if cursor.speed != shown[1]:
                     runner.set_speed(cursor.speed)
+                    if self.sink.active:
+                        self.sink.record_speed(cursor.speed)
                 shown = (cursor.paused, cursor.speed)
             time.sleep(0.1)
         th.join()
@@ -291,7 +295,7 @@ class Service:
         replay = new_replay_dir(before, self.replay_root)
         self.write_index(config.id, replay, True)
         if self.sink.active:
-            self.sink.end_match(winner)
+            self.sink.end_match(winner, match_control.measured_speed(pace, runner._t()))
         self.rebuild_public()
 
     def rebuild_public(self) -> None:

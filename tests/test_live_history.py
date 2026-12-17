@@ -193,6 +193,15 @@ class SinkTests(unittest.TestCase):
         self.assertEqual(by, {"gaul": 28, "sparta": 7})
         self.assertEqual(len(rows), 5)
 
+    def test_records_requested_and_measured_speed(self) -> None:
+        """matches.speed said 1.0 when 16x was requested mid-match (dress rehearsal follow-up)."""
+        self.sink.start_match("R1-M1", 1, map_name="m", map_size=1, seed=1, speed=1.0, teams=TEAMS, pins={})
+        self.assertTrue(self.sink.record_speed(16.0))
+        self.assertTrue(self.sink.end_match("sparta", measured_speed=8.734))
+        self.assertEqual(self.errors, [])
+        row = self.rows("SELECT speed, measured_speed FROM matches WHERE id = 'R1-M1'")[0]
+        self.assertEqual((row[0], row[1]), (16.0, 8.73))
+
     def test_writes_from_two_threads(self) -> None:
         import threading
 
