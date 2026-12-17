@@ -10,20 +10,34 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from arena import public_export, public_sql
-from web.config import Settings
+from web.config import KeyRecord, Settings
 from web.keys import bearer, lookup
 from web.security import request_key
 
 TEMPLATES = Path(__file__).resolve().parent / "templates"
-QUERIES_PER_MINUTE = 30
+
+
+@dataclass(frozen=True)
+class DataPolicy:
+    """Guards on the read-only SQL endpoint, per key."""
+
+    queries_per_window: int = 30
+    window_s: float = 60.0
+
+
+DEFAULT_DATA_POLICY = DataPolicy()
+# Back-compat name used in messages and docs.
+QUERIES_PER_MINUTE = DEFAULT_DATA_POLICY.queries_per_window
+EXPORT_FORMATS = ("csv", "parquet")
 
 
 class SqlBody(BaseModel):
@@ -36,55 +50,84 @@ def bearer_or_key(authorization: str | None, key: str) -> str:
     return bearer(authorization) or key.strip()
 
 
-def data_router(settings: Settings) -> APIRouter:
-    router = APIRouter()
-    history: dict[str, tuple[float, ...]] = {}
-    busy: dict[str, threading.Lock] = {}
-    guard = threading.Lock()
+@dataclass(frozen=True)
+class DataRefusal:
+    http_status: int
+    error: str
 
-    def db_path() -> Path | None:
+
+def data_access_refusal(key_record: KeyRecord | None, has_database: bool) -> DataRefusal | None:
+    """Any valid key may read ended-match data; nothing to read before the first game ends."""
+    if key_record is None:
+        return DataRefusal(403, "unknown key")
+    if not has_database:
+        return DataRefusal(503, "no data yet: no game has finished")
+    return None
+
+
+@dataclass(frozen=True)
+class ExportRequest:
+    table: str
+    file_format: str
+
+
+def parse_export_name(name: str, is_public_table: Callable[[str], bool]) -> ExportRequest | None:
+    """`team_series.parquet` -> ExportRequest, or None for anything not a public table export."""
+    table, _, file_format = name.rpartition(".")
+    if file_format not in EXPORT_FORMATS or not is_public_table(table):
+        return None
+    return ExportRequest(table, file_format)
+
+
+def data_router(settings: Settings, policy: DataPolicy = DEFAULT_DATA_POLICY) -> APIRouter:
+    router = APIRouter()
+    query_times_by_key: dict[str, tuple[float, ...]] = {}
+    running_query_locks: dict[str, threading.Lock] = {}
+    registry_lock = threading.Lock()
+
+    def database_path() -> Path | None:
         path = Path(settings.public_db)
         return path if path.is_file() else None
 
-    def error(message: str, status: int) -> JSONResponse:
-        return JSONResponse({"error": message}, status_code=status)
+    def error_response(message: str, http_status: int) -> JSONResponse:
+        return JSONResponse({"error": message}, status_code=http_status)
 
-    def gate(key: str) -> tuple[Any, JSONResponse | None]:
-        rec = lookup(settings, key)
-        if rec is None:
-            return None, error("unknown key", 403)
-        if db_path() is None:
-            return rec, error("no data yet: no game has finished", 503)
-        return rec, None
+    def check_access(key: str) -> tuple[KeyRecord | None, JSONResponse | None]:
+        key_record = lookup(settings, key)
+        refusal = data_access_refusal(key_record, database_path() is not None)
+        if refusal is not None:
+            return key_record, error_response(refusal.error, refusal.http_status)
+        return key_record, None
 
-    async def execute(rec: Any, sql: str, fmt: str) -> Response:
-        with guard:
-            lock = busy.setdefault(rec.key, threading.Lock())
-            ok, history[rec.key] = public_sql.allow_query(
-                history.get(rec.key, ()), time.monotonic(), limit=QUERIES_PER_MINUTE
+    async def execute(key_record: KeyRecord, sql: str, output_format: str) -> Response:
+        with registry_lock:
+            query_lock = running_query_locks.setdefault(key_record.key, threading.Lock())
+            is_allowed, query_times_by_key[key_record.key] = public_sql.allow_query(
+                query_times_by_key.get(key_record.key, ()),
+                time.monotonic(),
+                limit=policy.queries_per_window,
+                window_s=policy.window_s,
             )
-        if not ok:
-            return error(f"rate limit: {QUERIES_PER_MINUTE} queries per minute", 429)
-        if not lock.acquire(blocking=False):
-            return error("another query from this key is still running", 429)
+        if not is_allowed:
+            return error_response(f"rate limit: {policy.queries_per_window} queries per minute", 429)
+        if not query_lock.acquire(blocking=False):
+            return error_response("another query from this key is still running", 429)
         try:
-            result = await asyncio.to_thread(public_sql.run_query, db_path(), sql)
-        except public_sql.QueryRejected as exc:
-            return error(str(exc), 400)
+            result = await asyncio.to_thread(public_sql.run_query, database_path(), sql)
+        except public_sql.QueryRejected as rejection:
+            return error_response(str(rejection), 400)
         finally:
-            lock.release()
-        if fmt == "csv":
+            query_lock.release()
+        if output_format == "csv":
             return Response(public_sql.to_csv(result), media_type="text/csv")
         return JSONResponse(public_sql.to_json(result))
 
     @router.post("/api/data/sql")
-    async def sql_post(
-        body: SqlBody, key: str = Depends(request_key)
-    ):
-        rec, err = gate(key)
-        if err:
-            return err
-        return await execute(rec, body.sql, body.format)
+    async def sql_post(body: SqlBody, key: str = Depends(request_key)):
+        key_record, refusal = check_access(key)
+        if refusal:
+            return refusal
+        return await execute(key_record, body.sql, body.format)
 
     @router.get("/api/data/query")
     async def sql_get(
@@ -92,44 +135,45 @@ def data_router(settings: Settings) -> APIRouter:
         format: str = Query("json"),
         key: str = Depends(request_key),
     ):
-        rec, err = gate(key)
-        if err:
-            return err
-        return await execute(rec, q, format)
+        key_record, refusal = check_access(key)
+        if refusal:
+            return refusal
+        return await execute(key_record, q, format)
 
     @router.get("/api/data/schema")
     async def schema(key: str = Depends(request_key)):
-        _, err = gate(key)
-        if err:
-            return err
-        return JSONResponse(await asyncio.to_thread(public_sql.schema, db_path()))
+        _, refusal = check_access(key)
+        if refusal:
+            return refusal
+        return JSONResponse(await asyncio.to_thread(public_sql.schema, database_path()))
 
     @router.get("/api/data/revision")
     async def revision(key: str = Depends(request_key)):
-        _, err = gate(key)
-        if err:
-            return err
-        return {"revision": await asyncio.to_thread(public_sql.revision, db_path())}
+        _, refusal = check_access(key)
+        if refusal:
+            return refusal
+        return {"revision": await asyncio.to_thread(public_sql.revision, database_path())}
 
     @router.get("/api/data/export/{name}")
     async def export(name: str, key: str = Depends(request_key)):
-        _, err = gate(key)
-        if err:
-            return err
-        table, _, ext = name.rpartition(".")
-        if ext not in ("csv", "parquet") or not public_export.is_public_table(table):
-            return error("unknown export; use <table>.csv or <table>.parquet", 404)
-        if ext == "csv":
-            text = await asyncio.to_thread(public_export.table_csv, db_path(), table)
+        _, refusal = check_access(key)
+        if refusal:
+            return refusal
+        export_request = parse_export_name(name, public_export.is_public_table)
+        if export_request is None:
+            return error_response("unknown export; use <table>.csv or <table>.parquet", 404)
+        table = export_request.table
+        if export_request.file_format == "csv":
+            text = await asyncio.to_thread(public_export.table_csv, database_path(), table)
             return Response(text, media_type="text/csv")
-        rev = await asyncio.to_thread(public_sql.revision, db_path())
-        out = db_path().parent / "export" / f"rev{rev}" / f"{table}.parquet"
+        revision_number = await asyncio.to_thread(public_sql.revision, database_path())
+        parquet_path = database_path().parent / "export" / f"rev{revision_number}" / f"{table}.parquet"
         try:
-            if not out.is_file():
-                await asyncio.to_thread(public_export.table_parquet, db_path(), table, out)
-        except RuntimeError as exc:
-            return error(str(exc), 501)
-        return FileResponse(out, media_type="application/octet-stream", filename=f"{table}.parquet")
+            if not parquet_path.is_file():
+                await asyncio.to_thread(public_export.table_parquet, database_path(), table, parquet_path)
+        except RuntimeError as failure:
+            return error_response(str(failure), 501)
+        return FileResponse(parquet_path, media_type="application/octet-stream", filename=f"{table}.parquet")
 
     @router.get("/data/{key}")
     async def data_page(key: str):
