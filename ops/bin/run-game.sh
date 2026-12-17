@@ -20,7 +20,7 @@ export ARENA_MATCH="$MATCH" ARENA_RL_PORT="$PORT"
 
 if ! command -v "$PYROGENESIS" >/dev/null 2>&1 && [[ ! -x "$PYROGENESIS" ]]; then
   echo "arena-game@${MATCH}: pyrogenesis not found (PYROGENESIS=$PYROGENESIS)." >&2
-  echo "WS1 owns install: wait for ops/install-0ad.sh on the desktop (R28 AppImage or package)." >&2
+  echo "Install it with ./ops/install-0ad.sh --write-env (extracts R28 to ~/.local/opt/0ad-r28)." >&2
   exit 127
 fi
 

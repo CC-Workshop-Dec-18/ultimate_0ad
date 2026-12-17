@@ -1,5 +1,14 @@
 # Cloudflare Tunnel — workshop only, gated on Mason
 
+> **Status (Dec 16, 2026): approved by Mason for the Dec 18 workshop.** Tunnel **`arena-workshop`**
+> (`2740b0a7-41ee-44cb-be2c-7bf046339973`) serves `https://arena.gameplan-science.com` → web on `127.0.0.1:8000`.
+> Day-of steps are in [docs/RUNBOOK.md](../../docs/RUNBOOK.md). Always pass `--config ~/.config/arena/cloudflared.yml`:
+> the default `~/.cloudflared/config.yml` on the desktop belongs to a different tunnel.
+>
+> In cloudflare mode `arena-tunnel.service` (a oneshot) starts `cloudflared` as a transient user unit,
+> **`arena-cloudflared.service`** (`Restart=always`). Logs: `journalctl --user -u arena-cloudflared -f`.
+> `ops/status.sh` reports the connector state.
+
 **Do not create a Cloudflare public tunnel from this repo, an agent, or `ops/up.sh`.**
 
 Dev and rehearsal traffic stays on Mason's tailnet via `tailscale serve --bg 8000` (`arena-tunnel.service`). A Cloudflare hostname is a **public internet URL**. SPEC and the swarm rules treat that as Mason's decision (money / public links). Until he approves it in person or in the tracker, leave `ARENA_TUNNEL_MODE=tailscale`.

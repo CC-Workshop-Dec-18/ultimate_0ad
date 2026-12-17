@@ -63,6 +63,55 @@ if [[ "${ARENA_TUNNEL_MODE}" == "cloudflare" ]]; then
   fi
 fi
 
+# Cloudflare tunnel connector. Always pass --config explicitly: the default
+# ~/.cloudflared/config.yml belongs to another tunnel, and cloudflared would
+# silently report that one instead.
+CF_TUNNEL="${ARENA_CF_TUNNEL:-arena-workshop}"
+CF_CONFIG="${ARENA_CF_CONFIG:-${HOME}/.config/arena/cloudflared.yml}"
+echo "  cloudflare (${CF_TUNNEL}, --config ${CF_CONFIG}):"
+if ! command -v cloudflared >/dev/null 2>&1; then
+  ok connector "cloudflared not on PATH"
+elif [[ ! -f "$CF_CONFIG" ]]; then
+  ok config "MISSING ${CF_CONFIG} (set ARENA_CF_CONFIG)"
+else
+  grep -E '^\s*(-\s*)?(hostname|service):' "$CF_CONFIG" | sed 's/^/      /'
+  cf_json="$(timeout 15 cloudflared tunnel --config "$CF_CONFIG" info --output json "$CF_TUNNEL" 2>/dev/null)"
+  if [[ -z "$cf_json" ]]; then
+    ok connector "UNKNOWN (cloudflared tunnel info failed: offline, or no cert.pem)"
+  else
+    conns="$(printf '%s' "$cf_json" | python3 -c 'import json,sys
+try:
+    d = json.load(sys.stdin)
+    cs = d.get("conns") or []
+    edges = sorted({c.get("colo_name", "?") for k in cs for c in (k.get("conns") or [])})
+    print(len(cs), ",".join(edges))
+except Exception:
+    print("?")' 2>/dev/null)"
+    case "$conns" in
+      0*|"") ok connector "DOWN — no active connector (start the tunnel, see docs/RUNBOOK.md)" ;;
+      \?*)   ok connector "UNKNOWN (could not parse tunnel info)" ;;
+      *)     ok connector "UP — ${conns%% *} connector(s), edges ${conns#* }" ;;
+    esac
+  fi
+  if pgrep -f -- "cloudflared.*--config ${CF_CONFIG}" >/dev/null 2>&1; then
+    ok local "cloudflared process running with this config"
+  else
+    ok local "no local cloudflared process with this config"
+  fi
+fi
+
+echo
+echo "disk:"
+tmp_avail_kb="$(df -Pk /tmp 2>/dev/null | awk 'NR==2 {print $4}')"
+tmp_line="$(df -Ph /tmp 2>/dev/null | awk 'NR==2 {print $4 " free of " $2 " (" $5 " used)"}')"
+if [[ -n "$tmp_avail_kb" && "$tmp_avail_kb" -lt 2097152 ]]; then
+  ok /tmp "LOW — ${tmp_line} (tmpfs; quota'd)"
+else
+  ok /tmp "${tmp_line:-unknown}"
+fi
+home_line="$(df -Ph "$HOME" 2>/dev/null | awk 'NR==2 {print $4 " free of " $2 " (" $5 " used)"}')"
+ok home "${home_line:-unknown}"
+
 echo
 echo "database:"
 if [[ -f "$ARENA_DB" ]]; then

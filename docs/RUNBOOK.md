@@ -1,0 +1,101 @@
+# Workshop runbook (Fri Dec 18, 2026)
+
+One page for Mason. Public URL: **https://arena.gameplan-science.com** (Cloudflare tunnel `arena-workshop` → web app on `127.0.0.1:8000`).
+Everything runs on the desktop. Teams only need a browser and Claude Code.
+
+Keys: team keys are fixed, **`ccworkshop_<slug>`** (team page `…/t/ccworkshop_<slug>`). Admin and spectator keys are random (in `web/.local-keys.json`). **Only the admin key gets rotated.**
+
+---
+
+## Before the 18th
+
+- [ ] **Merge** the worker branches (ops, platform, …) into `main`. On the desktop: `git pull` over HTTPS. Then run `python -m pytest -q tests web/tests` and `./ops/check.sh`; both must pass.
+- [ ] **Engine** (persistent, survives reboot): `./ops/install-0ad.sh --write-env`. It should print `Pyrogenesis 0.28.0` and `PYROGENESIS=~/.local/opt/0ad-r28/squashfs-root/usr/bin/pyrogenesis`. Don't use `/tmp/0ad-squash`, because `/tmp` is wiped on reboot.
+- [ ] **Env** `~/.config/arena/env` (mode 600; `up.sh` creates it from `ops/env.example`). Set:
+  - `ARENA_TUNNEL_MODE=cloudflare`. If you leave it on `tailscale`, `up.sh` runs `tailscale serve --bg 8000` and replaces your current Serve mapping.
+  - `ARENA_WEB_CMD`, `ARENA_RUNNER_CMD`: the start commands from the platform branch (web on `127.0.0.1:8000`, runner publish `:8100`, runner admin `:8200`, `ARENA_RUNNER_ADMIN=http://127.0.0.1:8200`). Confirm them against `docs/e2e-walkthrough.md` after merging.
+- [ ] **Tunnel config** `~/.config/arena/cloudflared.yml`. Not in git. Start from `ops/cloudflare/config.example.yml`:
+  ```yaml
+  tunnel: 2740b0a7-41ee-44cb-be2c-7bf046339973        # arena-workshop
+  credentials-file: /home/mason/.cloudflared/2740b0a7-41ee-44cb-be2c-7bf046339973.json
+  ingress:
+    - hostname: arena.gameplan-science.com
+      service: http://127.0.0.1:8000
+    - service: http_status:404
+  ```
+  Then write the gate file: `echo ARENA_CLOUDFLARE_APPROVED=yes > ~/.config/arena/cloudflare-approved`.
+  Always pass `--config`: the default `~/.cloudflared/config.yml` belongs to a different tunnel.
+- [ ] **Keys**: start web once so `web/.local-keys.json` exists. Check that every team key is `ccworkshop_<slug>`.
+- [ ] **Cards**: `python3 tools/qr_cards.py`, then open `~/.cache/arena-ops/cards.html` and print at 100% on Letter (4 per sheet). Team cards are for the tables. Keep the red **DO NOT SHARE** admin and spectator cards in your pocket. Never commit the HTML.
+- [ ] **Linear invite**: invite the participants or the team leads to the workshop project.
+- [ ] **Email**: send participants the time, room, "bring a laptop with Claude Code signed in", and the public URL. No keys in the email; keys come on the cards.
+- [ ] **Rehearsal** (Thu 17th, full loop):
+  1. `./ops/up.sh`, then `./ops/status.sh`. Web should be `200` and the connector `UP`.
+  2. From a phone **on cellular**, scan a team card. The team page should load.
+  3. Submit the template bot with the curl shown on the team page. It should appear in the admin round panel as *test passed*.
+  4. Open a round, start it, then pause, resume, restart, and swap a bot to the starter (see below). Let auto-next run once.
+  5. `./ops/down.sh`, reboot, `./ops/up.sh`. The engine should come back from `~/.local/opt`.
+  6. **Rotate the admin key** (it was used during the rehearsal). Generate one with `python3 -c "import secrets; print(secrets.token_urlsafe(18))"`, put it in the `"admin"` field of `web/.local-keys.json`, restart web with `systemctl --user restart arena-web`, and reprint the admin card (`python3 tools/qr_cards.py`). Team keys stay the same.
+
+## Day of
+
+```bash
+cd ~/Documents/git/ultimate_0ad
+./ops/up.sh --dry-run     # optional: prints the units it will start
+./ops/up.sh               # game + runner + web + tunnel + backup timer (needs the graphical session)
+./ops/status.sh           # units, web 200, tunnel connector UP, /tmp + home free space, last backup
+```
+
+**Tunnel.** In cloudflare mode, `up.sh` starts it as the user unit `arena-cloudflared` (it restarts itself; logs: `journalctl --user -u arena-cloudflared -f`). To run it by hand instead (stop the unit first: `systemctl --user stop arena-tunnel`), in a spare terminal:
+
+```bash
+cloudflared tunnel --config ~/.config/arena/cloudflared.yml run arena-workshop
+```
+
+Check it: `cloudflared tunnel --config ~/.config/arena/cloudflared.yml info arena-workshop`, then `curl -sI https://arena.gameplan-science.com/api/health`.
+
+**Projector.**
+- The 0 A.D. window (`arena-game@A`, 1920×1080, `-mod=user` camera script) goes on the projector display.
+- If you'd rather show the web map, open `https://arena.gameplan-science.com/spectator/<spectator key>` (scan the spectator card) and go fullscreen with F11.
+- Camera follow and the engine watchdog are in `ops/camera/README.md`.
+
+**Round flow** (admin page: scan the admin card, or open `http://127.0.0.1:8000/admin/<admin key>` on the desktop):
+1. **Open round.** Uploads unlock, and each team row shows *no upload → building → test passed/failed*.
+2. Teams submit. When every team has a passing bot, the **countdown** starts (`ARENA_ROUND_COUNTDOWN`, default 15 s). **Cancel countdown** holds it. **Start now** starts at once; a team with no passing bot gets the starter bot.
+3. Start **pins** each team's newest accepted bot (`league/rounds/<N>/pins.json`) and locks uploads (HTTP 423).
+4. After a win, **auto-next** starts the next match in `ARENA_AUTO_NEXT` seconds (default 10). **Open next round** unlocks uploads again.
+
+**Pause, restart, swap.** Use the admin page buttons first; every action shows on the feed. Loopback fallbacks:
+
+| Action | Admin API (web, admin key) | Runner admin `127.0.0.1:8200` (`python -m runner`) |
+|---|---|---|
+| Pause / resume | `POST /api/admin/action/pause` · `/resume` `?key=<admin>` | `curl -XPOST :8200/matches/<id>/pause` · `/resume` |
+| Restart match | `POST /api/admin/action/restart` | `curl -XPOST :8200/matches/<id>/restart` |
+| End match | `POST /api/admin/action/end` | `curl -XPOST :8200/matches/<id>/end` |
+| Bad bot → starter | — | `curl -XPOST :8200/matches/<id>/swap-starter -d '{"team":"gaul"}'` |
+| Bench a bot | — | `curl -XPOST :8200/matches/<id>/bench -d '{"team":"gaul","seconds":60}'` |
+
+`<id>` comes from `curl -s 127.0.0.1:8200/matches`. If the live runner is `live/server_three.py`, use `python3 live/ctl.py pause|resume|restart|end|status` instead. A swapped team uploads a fixed bot, and it is pinned at the next **Open round** / **Start**.
+
+## After
+
+```bash
+./ops/backup-arena-db.sh --force      # final WAL-safe snapshot to ~/.local/share/arena/backups/
+./ops/down.sh                         # stops game, runner, web, tunnel, backup timer
+```
+
+Then copy `data/arena.db`, `~/.local/share/arena/backups/` (newest), `league/` (submissions and pins) and `~/.local/share/0ad/replays/0.28.0/` to the backup disk. Rotate the admin key again if it left the room.
+
+## If X breaks
+
+| Symptom | Check | Fix |
+|---|---|---|
+| **Wi-Fi**: participants can't load the URL | Phone on cellular: does `https://arena.gameplan-science.com` load? | If it loads on cellular, the room network is the problem: tables use phone hotspots. If the desktop has no internet, tether the desktop to a phone (USB). The tunnel reconnects by itself (`ops/NETWORK.md`). |
+| **Tunnel**: browser shows Cloudflare **530/1033** | `./ops/status.sh` → connector `DOWN` | `systemctl --user restart arena-tunnel`, or run it by hand with `--config` (above). If it's still down, use `cloudflared tunnel --url http://127.0.0.1:8000` (a temporary `trycloudflare.com` URL). Write it on the board; teams add `/t/ccworkshop_<slug>`. |
+| Cloudflare **502** | Connector `UP`, but local web is not `200` in status | Web is down: `systemctl --user restart arena-web`, then `journalctl --user -u arena-web -n 50` |
+| **Engine crash** (0 A.D. window gone, runner logs connection refused on :6000) | `systemctl --user status arena-game@A` | `arena-game@A` restarts itself (`Restart=on-failure`). Then restart the match from admin, or `systemctl --user restart arena-runner@A`. Engine at `~/.local/opt/0ad-r28/…`; reinstall with `./ops/install-0ad.sh --force` |
+| **Bot stuck** (a team never moves, red errors on its feed) | Team page feed / `GET /api/rejects?key=<team key>` | Swap it to the starter or bench it (table above). The team fixes it and re-uploads for the next round |
+| Whole match frozen | `curl -s 127.0.0.1:8200/matches` | Admin **Restart**. Last resort: `systemctl --user restart arena-runner@A` |
+| **Disk full** | `./ops/status.sh` → `disk:` (`/tmp` is a 24 GB tmpfs and also holds sandboxes) | `/tmp`: delete stale `/tmp/arena-*` logs. Home: `ls ~/.local/share/arena/backups` (lower `ARENA_BACKUP_KEEP`), `~/.cache/arena-*`, old `~/.local/opt/0ad-r28.old-*` |
+
+Logs: `journalctl --user -u arena-web -u 'arena-game@*' -u 'arena-runner@*' -u arena-tunnel -u arena-cloudflared -f`
