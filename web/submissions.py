@@ -150,8 +150,10 @@ def syntax_error(path: str, data: bytes) -> str | None:
     except UnicodeDecodeError:
         return f"{path}: not valid UTF-8"
     except SyntaxError as exc:
-        return f"{path}:{exc.lineno}: {exc.msg}"
-    except (ValueError, RecursionError, MemoryError) as exc:
+        return f"{path}:{exc.lineno}: {exc.msg}" if exc.lineno else f"{path}: {exc.msg}"
+    except ValueError as exc:
+        return f"{path}: cannot parse ({exc})"
+    except (RecursionError, MemoryError) as exc:
         return f"{path}: cannot parse ({exc.__class__.__name__})"
     return None
 

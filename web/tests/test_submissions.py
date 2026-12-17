@@ -17,9 +17,12 @@ from web.submissions import (
     DEFAULT_POLICY,
     BotFile,
     Submission,
+    looks_like_zip,
     rate_decision,
+    validate_bot_py,
     validate_bot_zip,
     visible_submissions,
+    wrap_bot_py,
 )
 
 GOOD = b"def act(view):\n    return []\n"
@@ -268,3 +271,183 @@ def test_results_reach_team_rejects_and_feed_privately(web, settings):
     assert any("bot upload accepted" in (e.get("text") or "") for e in feed)
     gfeed = web.get("/api/logs", params={"key": gaul}).json()["feed"]
     assert not any("bot upload accepted" in (e.get("text") or "") for e in gfeed)
+
+
+# --- single general.py --------------------------------------------------
+
+
+def test_validate_bot_py_accepts_and_names_it_general():
+    v = validate_bot_py(GOOD)
+    assert v.ok and v.entry == "general.py"
+    assert [(f.path, f.data) for f in v.files] == [("general.py", GOOD)]
+
+
+def test_wrap_bot_py_is_deterministic():
+    assert wrap_bot_py(GOOD) == wrap_bot_py(GOOD)
+    assert wrap_bot_py(GOOD) != wrap_bot_py(GOOD + b"# x\n")
+    assert looks_like_zip(wrap_bot_py(GOOD))
+
+
+@pytest.mark.parametrize(
+    ("source", "needle"),
+    [
+        (b"", "empty upload"),
+        (b"  \n", "empty upload"),
+        (b"def act(:\n", "general.py:1"),
+        (b"\xff\xfe junk", "not valid UTF-8"),
+        (b"x = 1\0\n", "null bytes"),
+        (b"def helper(view):\n    return []\n", "no top-level act"),
+        (b"if True:\n    def act(view):\n        return []\n", "no top-level act"),
+    ],
+)
+def test_validate_bot_py_rejects(source, needle):
+    v = validate_bot_py(source)
+    assert not v.ok and any(needle in e for e in v.errors), v.errors
+
+
+def test_validate_bot_py_size_cap():
+    v = validate_bot_py(b"#" * (DEFAULT_POLICY.max_file_bytes + 1))
+    assert not v.ok and "too large" in v.errors[0]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        b"\xef\xbb\xbfdef act(view):\n    return []\n",
+        b"def act(view):\r\n    return []\r\n",
+        b"from helpers import act\n",
+        b"act = lambda view: []\n",
+        b"async def act(view):\n    return []\n",
+    ],
+)
+def test_validate_bot_py_tolerates(source):
+    assert validate_bot_py(source).ok
+
+
+def test_zip_entry_must_define_act():
+    v = validate_bot_zip(make_zip({"general.py": "x = 1\n"}))
+    assert not v.ok and "act" in v.errors[0]
+
+
+def test_looks_like_zip():
+    assert looks_like_zip(make_zip({"general.py": GOOD}))
+    assert looks_like_zip(b"garbage", "bot.ZIP")
+    assert not looks_like_zip(GOOD, "general.py")
+    assert not looks_like_zip(GOOD)
+
+
+def test_submit_py_as_file_field(web, settings, league):
+    key = key_of(settings, "sparta")
+    r = web.post("/api/submit", files={"bot": ("general.py", GOOD, "text/x-python")}, headers={"X-Team-Key": key})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "accepted" and body["files"] == ["general.py"]
+    sub_dir = league / "submissions" / "sparta" / body["id"]
+    assert (sub_dir / "upload.zip").read_bytes() == wrap_bot_py(GOOD)
+    assert (league / "active" / "sparta" / "general.py").read_bytes() == GOOD
+
+
+@pytest.mark.parametrize("ctype", ["text/x-python", "text/plain", "application/x-www-form-urlencoded", None])
+def test_submit_py_as_raw_body(web, settings, league, ctype):
+    headers = {"X-Team-Key": key_of(settings, "sparta")}
+    if ctype:
+        headers["Content-Type"] = ctype
+    r = web.post("/api/submit", content=GOOD, headers=headers)
+    assert r.status_code == 200, r.text
+    assert (league / "active" / "sparta" / "general.py").read_bytes() == GOOD
+
+
+def test_submit_py_as_text_field(web, settings, league):
+    r = web.post("/api/submit", data={"bot": GOOD.decode()}, files={"x": ("x", b"")}, headers={"X-Team-Key": key_of(settings, "sparta")})
+    assert r.status_code == 200, r.text
+
+
+def test_submit_zip_as_raw_body(web, settings, league):
+    z = make_zip({"general.py": GOOD, "notes.md": "x"})
+    r = web.post("/api/submit", content=z, headers={"X-Team-Key": key_of(settings, "sparta"), "Content-Type": "application/zip"})
+    assert r.status_code == 200 and sorted(r.json()["files"]) == ["general.py", "notes.md"]
+
+
+def test_submit_broken_py_422_keeps_previous(web, settings, league):
+    key = key_of(settings, "sparta")
+    good = web.post("/api/submit", content=GOOD, headers={"X-Team-Key": key}).json()
+    bad = web.post("/api/submit", content=b"def act(view)\n    return []\n", headers={"X-Team-Key": key})
+    assert bad.status_code == 422
+    assert bad.json()["status"] == "rejected" and bad.json()["errors"][0].startswith("general.py:1:")
+    assert os.path.realpath(league / "active" / "sparta").endswith(f"{good['id']}/bot")
+
+
+def test_submit_raw_py_oversize_413(web, settings):
+    big = b"#" * (DEFAULT_POLICY.max_zip_bytes + 10)
+    r = web.post("/api/submit", content=big, headers={"X-Team-Key": key_of(settings, "sparta")})
+    assert r.status_code == 413 and r.json()["status"] == "rejected"
+
+
+def test_submit_raw_py_locked_423(web, settings, monkeypatch):
+    director = web.app.state.director
+    monkeypatch.setattr(type(director), "locked", property(lambda self: True))
+    r = web.post("/api/submit", content=GOOD, headers={"X-Team-Key": key_of(settings, "sparta")})
+    assert r.status_code == 423 and "pinned" in r.json()["errors"][0]
+
+
+def test_submit_raw_py_rate_limited(settings, league, full_snap):
+    settings.league_dir = league
+    settings.submit_policy = replace(DEFAULT_POLICY, rate_max=1, rate_window_s=60)
+    with TestClient(create_app(settings, ingest=False)) as c:
+        h = {"X-Team-Key": key_of(settings, "sparta")}
+        assert c.post("/api/submit", content=GOOD, headers=h).status_code == 200
+        assert c.post("/api/submit", content=GOOD, headers=h).status_code == 429
+
+
+# --- GET /api/bot -------------------------------------------------------
+
+
+def test_api_bot_current_and_history(web, settings):
+    key = key_of(settings, "sparta")
+    h = {"X-Team-Key": key}
+    empty = web.get("/api/bot", headers=h).json()
+    assert empty["current"] is None and empty["history"] == [] and empty["uploads_open"] is True
+    assert web.get("/api/bot/source", headers=h).status_code == 404
+    ok = web.post("/api/submit", content=GOOD, headers=h).json()
+    web.post("/api/submit", content=b"oops(\n", headers=h)
+    body = web.get("/api/bot", headers=h).json()
+    assert body["team"] == "sparta"
+    assert body["current"]["id"] == ok["id"] and body["current"]["hash"] == ok["hash"]
+    assert [r["status"] for r in body["history"]] == ["rejected", "accepted"]
+    assert set(body["history"][0]) == {"id", "hash", "status", "errors", "time"}
+    assert body["history"][0]["errors"]
+    src = web.get("/api/bot/source", params={"key": key})
+    assert src.status_code == 200 and src.text == GOOD.decode()
+    assert web.get("/api/bot", params={"limit": 1}, headers=h).json()["history"][0]["status"] == "rejected"
+
+
+def test_api_bot_is_team_only_and_private(web, settings):
+    web.post("/api/submit", content=GOOD, headers={"X-Team-Key": key_of(settings, "sparta")})
+    assert web.get("/api/bot").status_code == 403
+    assert web.get("/api/bot", headers={"X-Team-Key": key_of(settings, "spectator")}).status_code == 403
+    assert web.get("/api/bot/source", headers={"X-Team-Key": key_of(settings, "admin")}).status_code == 403
+    gaul = web.get("/api/bot", headers={"X-Team-Key": key_of(settings, "gaul")}).json()
+    assert gaul["current"] is None and gaul["history"] == []
+
+
+# --- public participant files -------------------------------------------
+
+
+def test_public_rules_and_starter(web):
+    rules = web.get("/bot/AGENTS.md", headers={"X-Forwarded-Proto": "https", "Host": "arena.example.org"})
+    assert rules.status_code == 200 and rules.headers["content-type"].startswith("text/markdown")
+    assert "{{ARENA_URL}}" not in rules.text
+    assert "https://arena.example.org/bot/starter/general.py" in rules.text
+    assert "Tell Claude Code:" in rules.text and "/api/submit" in rules.text
+    starter = web.get("/bot/starter/general.py")
+    assert starter.status_code == 200 and validate_bot_py(starter.content).ok
+    tool = web.get("/bot/submit.py")
+    assert tool.status_code == 200 and "def main" in tool.text
+
+
+def test_team_and_home_pages_link_participant_files(web, settings):
+    home = web.get("/").text
+    team = web.get(f"/t/{key_of(settings, 'sparta')}").text
+    for page in (home, team):
+        assert "/bot/AGENTS.md" in page and "/bot/starter/general.py" in page
+    assert 'id="upload"' in team
