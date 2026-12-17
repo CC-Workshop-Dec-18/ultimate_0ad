@@ -509,6 +509,41 @@ def _meta_for(config: Any, player_id: int) -> Any:
     return TeamMeta(player=int(player_id), slug=str(player_id), civ="")
 
 
+# Every player's start (its first civic centre), per match: public map facts, given to every team so
+# scouting can never miss (the maps are symmetric). Kept from the first tick each player has a CC.
+_STARTS: dict[str, dict[int, tuple[float, float]]] = {}
+MAX_REMEMBERED_MATCHES = 16
+
+
+def start_positions(entities: Mapping[Any, Mapping[str, Any]], player_ids: Sequence[int]) -> dict[int, tuple[float, float]]:
+    """Each player's civic centre with the lowest entity id (its starting one), as (x, z). Pure."""
+    found: dict[int, tuple[int, tuple[float, float]]] = {}
+    for raw_id, entity in entities.items():
+        template = str(entity.get("template") or "").lower()
+        if "civil_centre" not in template and "civic_centre" not in template or template.startswith("foundation"):
+            continue
+        try:
+            owner, entity_id = int(entity.get("owner", -1)), int(raw_id)
+        except (TypeError, ValueError):
+            continue
+        position = entity_position(entity)
+        if owner in player_ids and position is not None and (owner not in found or entity_id < found[owner][0]):
+            found[owner] = (entity_id, (round(float(position[0]), 1), round(float(position[1]), 1)))
+    return {owner: position for owner, (_, position) in found.items()}
+
+
+def remembered_starts(match_id: str, entities: Mapping[Any, Mapping[str, Any]], player_ids: Sequence[int]) -> dict[int, tuple[float, float]]:
+    known = _STARTS.get(match_id)
+    if known is None:
+        if len(_STARTS) >= MAX_REMEMBERED_MATCHES:
+            _STARTS.clear()
+        known = _STARTS[match_id] = {}
+    if any(player not in known for player in player_ids):
+        for player, position in start_positions(entities, player_ids).items():
+            known.setdefault(player, position)
+    return known
+
+
 def team_state(
     raw: Mapping[str, Any],
     player_id: int,
@@ -542,7 +577,8 @@ def team_state(
         feed=None,
     )
     _set_hook(with_last_vis(tick.fog, vis_map))
-    return tick.payload
+    starts = remembered_starts(str(getattr(config, "id", "A")), raw.get("entities") or {}, [int(p) for p in player_ids])
+    return {**tick.payload, "starts": {str(player): {"x": x, "z": z} for player, (x, z) in sorted(starts.items())}}
 
 
 def spectator_state(raw: Mapping[str, Any], config: Any) -> dict[str, Any]:

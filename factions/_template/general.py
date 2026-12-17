@@ -7,7 +7,8 @@ How it is built (copy this shape):
 - `act(view)` only reads the view, calls them, saves the state and returns the orders.
 
 The war plan: attack the nearest enemy in sight; else march on the nearest enemy civic
-centre we have seen (then any other enemy building); else scout in a widening circle.
+centre we have seen (then any other enemy building); else march on each enemy start in turn
+(`view.enemy_starts()`: public, fog or not); else scout in a widening circle.
 Gathering, houses and training never stop, even during the war.
 
 Orders: gather, build, train and attack_move only. No diplomacy or tribute.
@@ -179,11 +180,12 @@ def decide(view: View, state: StarterState, policy: StarterPolicy) -> tuple[Star
     if state.is_fighting:
         capital = view.capital()
         home = (capital.x, capital.z) if capital is not None else (military_units[0].x, military_units[0].z)
+        starts = view.enemy_starts()
         scout_turn, scout_started_game_s = advance_scouting(
-            state.scout_turn, state.scout_started_game_s, military_units, home, game_s, policy
+            state.scout_turn, state.scout_started_game_s, military_units, home, game_s, policy, starts
         )
         state = replace(state, scout_turn=scout_turn, scout_started_game_s=scout_started_game_s)
-        target = choose_attack_target(view.enemies(), military_units, capital, state, policy)
+        target = choose_attack_target(view.enemies(), military_units, capital, state, policy, starts)
         if target is not None:
             orders += attack_orders(military_units, target, state.attack_target, policy)
             state = replace(state, attack_target=target)
@@ -458,9 +460,10 @@ def choose_attack_target(
     capital: Entity | None,
     state: StarterState,
     policy: StarterPolicy,
+    enemy_starts: list[tuple[float, float]] = (),
 ) -> tuple[float, float] | None:
     """Nearest visible enemy; else the nearest remembered civic centre; else the nearest
-    remembered building; else a scouting point."""
+    remembered building; else the enemy starts in turn; else a scouting point."""
     if not military_units:
         return None
     centre = army_centre(military_units)
@@ -474,7 +477,16 @@ def choose_attack_target(
             nearest_sighting = min(choices, key=lambda sighting: distance(centre, (sighting.x, sighting.z)))
             return (nearest_sighting.x, nearest_sighting.z)
     home = (capital.x, capital.z) if capital is not None else centre
-    return scouting_point(home, state.scout_turn, policy)
+    return scouting_target(home, state.scout_turn, policy, enemy_starts)
+
+
+def scouting_target(
+    home: tuple[float, float], scout_turn: int, policy: StarterPolicy, enemy_starts: list[tuple[float, float]] = ()
+) -> tuple[float, float]:
+    """Where to look next: the enemy starts in turn (their civic centres began there), else a scouting point."""
+    if enemy_starts:
+        return tuple(enemy_starts[scout_turn % len(enemy_starts)])
+    return scouting_point(home, scout_turn, policy)
 
 
 def scouting_point(home: tuple[float, float], scout_turn: int, policy: StarterPolicy) -> tuple[float, float]:
@@ -492,12 +504,13 @@ def advance_scouting(
     home: tuple[float, float],
     game_s: float,
     policy: StarterPolicy,
+    enemy_starts: list[tuple[float, float]] = (),
 ) -> tuple[int, float]:
     """Go on to the next scouting point once the army has reached this one, or after
     `scout_give_up_game_s` (the point may be off the map or blocked)."""
     if scout_started_game_s is None or not military_units:
         return scout_turn, game_s if scout_started_game_s is None else scout_started_game_s
-    point = scouting_point(home, scout_turn, policy)
+    point = scouting_target(home, scout_turn, policy, enemy_starts)
     is_there = distance(army_centre(military_units), point) <= 2 * policy.arrival_radius_m
     if is_there or game_s - scout_started_game_s >= policy.scout_give_up_game_s:
         return scout_turn + 1, game_s

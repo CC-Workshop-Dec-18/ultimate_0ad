@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from web.app import create_app
 from web.tests.conftest import admin_upload
 from web.config import Settings
+from web import rounds
 from web.submissions import (
     DEFAULT_POLICY,
     BotFile,
@@ -422,11 +423,13 @@ def test_submit_blocked_import_422(web, settings):
 def test_submit_during_live_round_is_queued_for_the_next_round(web, settings, monkeypatch):
     director = web.app.state.director
     monkeypatch.setattr(type(director), "locked", property(lambda self: True))
+    live = director.state.round_no  # the live round has pinned its bots: the round is counted from those pins
+    director.write_pins(live, (rounds.Pin(team="rome", sha="ab", path="p", source="starter", upload_id="u-rome"),))
     r = web.post("/api/submit", content=GOOD, **admin_upload(web.app.state.settings, key_of(settings, "sparta")))
     body = r.json()
     assert r.status_code == 200 and body["status"] == "accepted"
-    assert body["queued_for_round"] == director.state.round_no + 1
-    assert f"This is your team's bot for round {director.state.round_no + 1} unless someone on your team submits again" in body["note"]
+    assert body["queued_for_round"] == live + 1
+    assert f"This is your team's bot for round {live + 1} unless someone on your team submits again" in body["note"]
 
 
 def test_submit_raw_py_rate_limited(settings, league, full_snap):

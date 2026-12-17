@@ -113,6 +113,7 @@ def act(view: View) -> list[Order]:
 | `view.diplomacy` | `{player_id: "ally" / "neutral" / "enemy"}` |
 | `view.nodes(kind)` | resource nodes your team has explored: `tree`, `berry`, `fish`, `game`, `stone`, `metal` (also `"wood"`, `"food"`, `"rock"`) |
 | `view.nearest(kind, point)` / `view.richest(kind, point, radius)` / `view.in_radius(kind, point, radius)` | pick a resource node |
+| `view.enemy_starts()` / `view.my_start()` / `view.starts()` | every player's start position `(x, z)` (their first civic centre): public map facts, fog or not; enemies nearest first |
 
 Units and buildings have `id`, `kind`, `x`, `z`, `hp`, `idle`. A point is a
 unit, a building, a dict `{"x": .., "z": ..}` or a tuple `(x, z)`.

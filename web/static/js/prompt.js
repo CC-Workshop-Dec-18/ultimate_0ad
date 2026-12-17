@@ -40,14 +40,20 @@
     return `<span class="tag ${generation.status === "ready" ? "ok" : generation.status === "failed" ? "bad" : ""}">${esc(STATUS[generation.status] || generation.status)}</span>${extra}${reason}`;
   }
 
+  // One rule for everyone: a bot's code shows once the match it plays has ended (409 until then).
   async function showCode(prompt) {
-    const box = el("pr-code-box");
-    if (!prompt || !prompt.generation || prompt.generation.status !== "ready") { box.hidden = true; return; }
+    const box = el("pr-code-box"), later = el("pr-code-later");
+    if (!prompt || !prompt.generation || prompt.generation.status !== "ready") { box.hidden = true; later.hidden = true; return; }
     if (shownCodeFor === prompt.id) return;
     const r = await api(`/api/prompts/code?team=${encodeURIComponent(team)}&prompt_id=${encodeURIComponent(prompt.id)}`);
+    if (r.status === 409) {
+      box.hidden = true; later.hidden = false;
+      later.textContent = `Your bot is ready. Its code appears after the match (round ${prompt.round}), for everyone at the same time.`;
+      return;
+    }
     if (r.status !== 200) return;
     el("pr-code").textContent = r.body;
-    box.hidden = false;
+    box.hidden = false; later.hidden = true;
     shownCodeFor = prompt.id;
   }
 
@@ -84,6 +90,7 @@
       if (r.status === 200) {
         const mine = sentHere(); mine[r.body.id] = text.value;
         localStorage.setItem("arena_prompts_" + team, JSON.stringify(mine));
+        text.value = "";  // the sent prompt now shows read-only above; a new one starts empty
         await refresh();
       }
     } finally { send.disabled = false; }

@@ -43,7 +43,7 @@ import urllib.request
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, Sequence
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -87,12 +87,64 @@ def next_step(team_state: Mapping[str, Any], newest: Mapping[str, Any] | None) -
     return Step("none")
 
 
-def round_message(prompt: Mapping[str, Any], revealed_round: int) -> str:
+STUCK_FLAT_S = 180  # population flat this long is worth a warning
+STUCK_UNSPENT = 1500  # resources gathered but never spent
+
+
+MAP_FACTS = ("Map facts: every player's start is public (the maps are symmetric). In the bot, view.enemy_starts() "
+             "lists each enemy's start (x, z), nearest first, from the first tick, fog or not; view.my_start() is ours. "
+             "Scout and attack-move there when view.enemies() is empty, and never cap a search radius below that distance.")
+
+
+def map_facts(round_view: Mapping[str, Any], team: str) -> list[str]:
+    """Last round's starts from its reveal (frame 0's civic centres), ours first, in world metres. Pure."""
+    frames = ((round_view.get("map") or {}).get("frames") or [])
+    first = (frames[0].get("teams") if frames else None) or {}
+    starts = {slug: (info.get("centres") or [None])[0] for slug, info in first.items()}
+    mine = starts.get(team)
+    lines = [f"our start (x, z): {mine[0]:.0f}, {mine[1]:.0f}"] if mine else []
+    for slug, point in sorted(starts.items()):
+        if slug != team and point:
+            far = f", {((point[0] - mine[0]) ** 2 + (point[1] - mine[1]) ** 2) ** 0.5:.0f} m from ours" if mine else ""
+            lines.append(f"{slug} start (x, z): {point[0]:.0f}, {point[1]:.0f}{far}")
+    return lines
+
+
+def flat_runs(series: Sequence[Sequence[float]], min_s: float = STUCK_FLAT_S) -> list[tuple[float, float, int]]:
+    """(start t, end t, pop) for each stretch of at least `min_s` game seconds with the population unchanged. Pure."""
+    runs, start = [], 0
+    for index in range(1, len(series) + 1):
+        if index == len(series) or series[index][1] != series[start][1]:
+            begin, end = series[start][0], series[index - 1][0]
+            if end - begin >= min_s and series[start][1] > 0:
+                runs.append((begin, end, int(series[start][1])))
+            start = index
+    return runs
+
+
+def stuck_warnings(round_view: Mapping[str, Any], team: str) -> list[str]:
+    """What looked stuck for `team` last round: a flat population, resources left unspent. Pure."""
+    warnings = []
+    runs = flat_runs((round_view.get("series") or {}).get(team) or [])
+    if runs:
+        begin, end, pop = max(runs, key=lambda run: run[1] - run[0])
+        warnings.append(f"population stayed at {pop} from game minute {begin / 60:.0f} to {end / 60:.0f} "
+                        f"({(end - begin) / 60:.0f} min): build houses before the cap and keep training")
+    row = next((row for row in round_view.get("teams") or [] if row.get("slot") == team), {})
+    unspent = sum(int(row.get(f"{kind}_gathered") or 0) - int(row.get(f"{kind}_spent") or 0) for kind in ("food", "wood", "stone", "metal"))
+    if unspent > STUCK_UNSPENT:
+        warnings.append(f"{unspent} resources gathered but never spent: spend the stockpile (more barracks, more training)")
+    return warnings
+
+
+def round_message(prompt: Mapping[str, Any], revealed_round: int, facts: Sequence[str] = (), warnings: Sequence[str] = ()) -> str:
     reveal = f"round/ holds round {revealed_round}'s public reveal (every team's bot, stats, rejects)." if revealed_round else "There is no earlier round to look at yet (round/ is empty)."
+    last = (f"Last round's starts: {'; '.join(facts)}. A new match may use another map: read the starts from the view.\n" if facts else "")
+    stuck = (f"Your bot looked stuck last round (keep the team's plan, but fix this): {'; '.join(warnings)}.\n" if warnings else "")
     return (
         f"Round {prompt['round']}: your team's prompt (from {prompt.get('name') or 'your team'}) is below and in prompt.md.\n"
         f"---\n{prompt['text'].strip()}\n---\n"
-        f"Your previous bot is previous_general.py. {reveal}\n"
+        f"Your previous bot is previous_general.py. {reveal}\n{MAP_FACTS}\n{last}{stuck}"
         "Use the arena-bot-writer skill: write general.py, run python3 tester.py until it prints PASS, "
         "then reply with one line: DONE <sha8> or FAILED <reason>."
     )
@@ -240,23 +292,27 @@ def write_file(path: Path, data: bytes | str) -> None:
     path.write_bytes(data.encode() if isinstance(data, str) else data)
 
 
-def copy_reveal(site: Site, folder: Path, round_no: int) -> None:
-    """Last round's public reveal into round/: the round view, the prompts and every team's bot."""
+def copy_reveal(site: Site, folder: Path, round_no: int) -> dict[str, Any]:
+    """Last round's public reveal into round/: the round view, the prompts and every team's bot. Returns the round view."""
     target = folder / "round"
     if target.exists():
         team_agents.make_writable(target)
         shutil.rmtree(target)
     target.mkdir()
+    round_view: dict[str, Any] = {}
     if round_no < 1:
-        return
+        return round_view
     for name, path in (("round.json", f"/api/rounds/{round_no}"), ("prompts.json", f"/api/rounds/{round_no}/prompts"), ("bots.json", f"/api/rounds/{round_no}/bots")):
         status, payload = site.json("GET", path)
         if status == 200:
             write_file(target / name, json.dumps(payload, indent=1))
+            if name == "round.json" and isinstance(payload, dict):
+                round_view = payload
             if name == "bots.json":
                 for bot in (payload or {}).get("bots") or []:
                     if bot.get("slot") and isinstance(bot.get("general_py"), str):
                         write_file(target / "bots" / f"{bot['slot']}.py", bot["general_py"])
+    return round_view
 
 
 def transcript_rows(folder: team_agents.TeamFolder) -> list[dict[str, Any]]:
@@ -379,11 +435,13 @@ def start(site: Site, team: str, team_state: dict[str, Any], prompt: Mapping[str
     if status == 200:
         write_file(folder.path / "previous_general.py", source)
     write_file(folder.path / "prompt.md", str(prompt.get("text") or ""))
-    copy_reveal(site, folder.path, revealed)
+    round_view = copy_reveal(site, folder.path, revealed)
+    facts, warnings = map_facts(round_view, team), stuck_warnings(round_view, team)
+    write_file(folder.path / "map_facts.txt", "\n".join([MAP_FACTS, *facts, *(f"stuck last round: {w}" for w in warnings)]) + "\n")
     team_state.pop("first_iso", None)  # an older watcher's cost start (it was never reset: costs added up)
     team_state.update(status="writing", prompt_id=prompt["id"], round=prompt["round"], by=prompt.get("name"), attempt=1,
                       started=time.time(), sent=time.time(), sent_iso=iso_now(), pending=None, reason=None)
-    if not send(team, round_message(prompt, revealed)):
+    if not send(team, round_message(prompt, revealed, facts, warnings)):
         team_state.update(status="failed", reason="could not reach the team's session (herdr agent prompt failed)")
         site.report(team, team_state, "failed", reason=team_state["reason"])
         notify(note(team, prompt["round"], "FAILED: " + team_state["reason"]))
@@ -434,7 +492,7 @@ def progress(site: Site, team: str, team_state: dict[str, Any], root: Path) -> N
         name = upload_name(team_state.get("by"))
         status, payload = site.upload(team, name, source)
         if status == 200 and (payload or {}).get("status") == "accepted":
-            sha = hashlib.sha256(source).hexdigest()
+            sha = str(payload.get("hash") or hashlib.sha256(source).hexdigest())  # the upload's own hash: one hash per bot everywhere
             finish(site, team, team_state, "ready", root, upload_id=payload.get("id"), sha=sha, reason=None)
             notify(note(team, team_state["round"], f"ready ({sha[:8]}, passed tests, {team_state['seconds']:.0f}s, ${team_state['usd']:.2f})"))
             return
