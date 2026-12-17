@@ -6,7 +6,7 @@
   <title>Arena — team</title>
   <link rel="icon" href="/favicon.ico" type="image/svg+xml">
   <link rel="stylesheet" href="/static/css/arena.css?v=ui37">
-  <link rel="stylesheet" href="/static/css/upload.css?v=u1">
+  <link rel="stylesheet" href="/static/css/upload.css?v=u3">
   <link rel="stylesheet" href="/static/css/teams.css?v=t4">
   <link rel="stylesheet" href="/static/css/rounds.css?v=r1">
   <link rel="stylesheet" href="/static/css/nav.css?v=n2">
@@ -18,7 +18,7 @@
     <span class="pill on" id="who">team</span>
     <span id="live" class="live live-only"></span>
     <span id="clock" class="live-only"></span>
-    <a class="btn acc upload-jump" href="#upload" id="upload-jump">Upload bot</a>
+    <a class="btn acc upload-jump" href="#upload" id="upload-jump">Send prompt</a>
   </header>
   <main class="team">
     <ol class="killfeed" id="killfeed" aria-label="Kill feed"></ol>
@@ -38,27 +38,28 @@
         <p class="k" id="waiting-note">The map, army and kills appear here when your match starts.</p>
         <p id="waiting-bot" class="waiting-bot"></p>
       </div>
-      <div class="card upload" id="upload">
-        <h2>Upload bot</h2>
+      <div class="card upload prompt-card" id="upload">
+        <h2>Your team's prompt</h2>
+        <p class="k">Describe your strategy in plain words. Your team's engineer (a Claude Code session) turns your team's
+          newest prompt into its bot, tests it and plays it in the next match. Send another to replace it; the last one wins.
+          Everyone sees every team's prompt and code once that match ends.</p>
         <p class="up-links">
-          <a href="/bot/AGENTS.md" target="_blank" rel="noopener">Rules for Claude Code</a>
-          <a href="/bot/starter/general.py" target="_blank" rel="noopener">Starter general.py</a>
-          <a href="/bot/submit.py" target="_blank" rel="noopener">submit.py</a>
+          <a href="/bot/AGENTS.md" target="_blank" rel="noopener">What your engineer knows (the bot rules)</a>
+          <a href="/bot/starter/general.py" target="_blank" rel="noopener">The starter bot it builds on</a>
         </p>
-        <p class="up-status"><span id="up-open" class="tag"></span></p>
-        <label class="k" for="up-code">Paste general.py</label>
-        <textarea id="up-code" spellcheck="false" autocomplete="off" placeholder="def act(view):&#10;    return []"></textarea>
-        <input type="file" id="up-file" accept=".py,.zip,text/x-python,application/zip">
-        <div class="up-fname" id="up-fname"></div>
+        <p class="up-status"><span id="pr-round" class="tag"></span></p>
+        <label class="k" for="pr-name">Your name</label>
+        <input id="pr-name" maxlength="40" autocomplete="name" placeholder="Ada">
+        <label class="k" for="pr-text">Prompt</label>
+        <textarea id="pr-text" spellcheck="true" maxlength="8000" placeholder="Boom the economy for the first 8 minutes, then mass cavalry and raid their workers. Rebuild if we lose the army."></textarea>
         <div class="btnrow">
-          <button type="button" class="acc" id="up-send">Submit</button>
-          <button type="button" onclick="document.getElementById('up-file').click()">Choose file…</button>
-          <button type="button" id="up-starter">Load starter</button>
-          <button type="button" id="up-load" hidden>Load live bot</button>
+          <button type="button" class="acc" id="pr-send">Send prompt</button>
+          <button type="button" id="pr-reuse" hidden>Edit our current prompt</button>
         </div>
-        <div class="up-verdict" id="up-verdict" aria-live="polite"></div>
-        <div class="up-live" id="up-live"></div>
-        <ul class="up-hist" id="up-hist" aria-label="Upload history"></ul>
+        <div class="up-verdict" id="pr-verdict" aria-live="polite"></div>
+        <div class="up-live" id="pr-current"></div>
+        <details id="pr-code-box" hidden><summary>The code your prompt became</summary><pre id="pr-code"></pre></details>
+        <ul class="up-hist" id="pr-hist" aria-label="Your team's prompts"></ul>
       </div>
       <div class="card team-card" id="team-card">
         <h2>Your team <span class="nation" id="team-nation"></span></h2>
@@ -112,7 +113,7 @@
   <script src="/static/js/briefing.js?v=h2"></script>
   <script src="/static/js/teambrief.js?v=h2"></script>
   <script src="/static/js/team.js?v=ui37"></script>
-  <script src="/static/js/upload.js?v=u4"></script>
+  <script src="/static/js/prompt.js?v=p1"></script>
   <script src="/static/js/teamcard.js?v=t3"></script>
   <script src="/static/js/tourney.js?v=r2"></script>
   <script src="/static/js/teamwait.js?v=w1"></script>

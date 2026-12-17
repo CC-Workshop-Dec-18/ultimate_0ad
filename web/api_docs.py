@@ -25,6 +25,7 @@ from pydantic.json_schema import models_json_schema
 from starlette.responses import HTMLResponse
 
 from web import api_models as models
+from web.prompt_docs import prompt_route_docs
 from web.api_models import BOT_UPLOAD, DATA_SQL, HISTORY, ORDERS, PUBLIC, TEAM_VIEW, TEAMS, TOURNAMENT, documented, error_responses
 
 DOCS_PATH = "/docs"
@@ -283,8 +284,9 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
     ),
     ("GET", "/api/bot/source"): RouteDoc(
         BOT_UPLOAD, "Download a team's newest bot's general.py",
-        "The source of a team's (`?team=<slug>`) newest accepted bot, as text. **404** before its first accepted upload.",
-        {**_text("text/x-python", "general.py", "import arena\n\ndef act(view):\n    ..."), **error_responses(400, 404, 429)},
+        "The source of a team's (`?team=<slug>`) newest accepted bot, as text, once a revealed round played it "
+        "(**409** until then: sources are revealed after each match on `/api/rounds/<n>/bots`). **404** before its first accepted upload.",
+        {**_text("text/x-python", "general.py", "import arena\n\ndef act(view):\n    ..."), **error_responses(400, 404, 409, 429)},
         takes_team=True,
     ),
     ("GET", "/api/submissions"): RouteDoc(
@@ -459,6 +461,8 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         {**_text("text/x-python", "submit.py", "#!/usr/bin/env python3\n..."), **error_responses(429)},
     ),
 }
+
+ROUTE_DOCS = {**ROUTE_DOCS, **prompt_route_docs(RouteDoc, _json_body, _text, NOT_REVEALED)}
 
 # Key parameters that the security schemes already cover (shown by Authorize instead).
 KEY_PARAMETERS = frozenset({("header", "x-team-key"), ("header", "authorization")})

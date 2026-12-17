@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from web import round_publish
 from web import rounds as rd
 from web import tournament_flow as tf
 from web.config import TEAM_DEFS, Settings
@@ -415,6 +416,7 @@ class RoundDirector:
             step = tf.next_step(self.tournament, self.clock())
             round_no = tf.next_round(self.tournament)
         if ended is not None:
+            round_publish.launch(ended.id, ended.round, self.vault.dirs.root.parent / "round-publish.log")  # in the background
             winner = status.payload.get("winner")
             if ended.stage == "finished":
                 self.log_action("tournament-finished", True, f"round {ended.round} over (winner {winner or 'none'}); tournament finished")
