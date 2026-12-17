@@ -64,15 +64,19 @@ def test_the_standings_script_reads_the_public_api_when_the_page_has_no_key():
 # ---- 5. one scoring rule ----------------------------------------------------------------------
 
 
-def test_one_scoring_rule_the_four_main_metrics_then_placement_points():
-    script = text(STATIC / "tourney.js")
-    assert "rounds won, then points, then infantry killed, then civilians killed, then civic centres destroyed" in script
-    assert "8 for first of 8 down to 1 for last" in script
+def test_one_ranking_rule_word_for_word_on_every_standings_view():
+    """1v1 walkthrough #17/#23: the team page said 'points by placement', /live said 'infantry first'."""
+    from arena.team_records import RANKING_RULE
+
+    assert RANKING_RULE.startswith("How ranking works: rounds won, then points")
+    tourney = text(STATIC / "tourney.js")
+    assert RANKING_RULE.split(", then infantry")[0].replace("How ranking works: ", "") in tourney
+    assert "d.ranking_rule" in tourney and "SCORING_RULE" not in tourney
+    assert "board.ranking_rule" in text(STATIC / "spectate.js")
     projector = text(STATIC / "spectate.js")
     assert projector.index("Infantry kills") < projector.index("Civilian kills") < projector.index("CCs destroyed") < projector.index("Rounds won")
-    old = text(STATIC / "tournament.js")
-    for gone in ("average win rate against every rival", "games per pair", "does not count toward the standings", "demo match"):
-        assert gone not in old, gone
+    versions = {name: text(TEMPLATES / name).split("tourney.js?v=")[1].split('"')[0] for name in ("team.html", "admin.html", "spectator.html", "standings.html")}
+    assert len(set(versions.values())) == 1, versions  # one copy of the rule in every browser cache
 
 
 # ---- 6. the Rounds tab never asks for the key again -------------------------------------------

@@ -296,6 +296,10 @@ def test_standings_rank_every_nation_slot_without_keys_or_hashes(tournament_app,
     assert rome["name"] == "Rome" and rome["members"] == ["Ana", "Bo"] and rome["points"] == 2 and rome["versions"] == [1]
     assert {"infantry_killed", "civilians_killed", "civic_centres_destroyed", "rounds_won"} <= set(rome)
     assert "gaul" in rows and "sparta" in rows  # house-bot slots are teams too
+    from arena.team_records import RANKING_RULE
+
+    assert body["ranking_rule"] == RANKING_RULE  # the one rule every standings view shows
+    assert tournament_app.get("/api/public/tournament").json()["ranking_rule"] == RANKING_RULE
     assert "ab12" not in json.dumps(body) and "ccworkshop_" not in json.dumps(body)
 
 

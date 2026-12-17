@@ -62,4 +62,4 @@ def test_the_rounds_tab_opens_from_an_old_key_link_and_never_asks(live_server, s
 def test_the_projector_renders_without_a_key(live_server, tmp_path):
     dom = dump_dom(f"{live_server}/spectate", tmp_path / "chrome")
     assert "<title>Arena: live</title>" in dom and 'id="sp-stage">Waiting for round 1' in dom
-    assert "Ranked by rounds won, then points" in dom
+    assert "How ranking works: rounds won, then points" in dom

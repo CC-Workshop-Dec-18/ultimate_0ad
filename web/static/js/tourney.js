@@ -11,9 +11,9 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const num = (v) => (v == null ? "—" : Number(v).toLocaleString());
   const clock = (s) => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
-  const SCORING_RULE = "Ranking: rounds won, then points, then infantry killed, then civilians killed, then civic centres destroyed, summed over the rounds. " +
-    "Points: each match gives points by placement, 8 for first of 8 down to 1 for last. " +
-    "A match ends when one side has conquered the rest, or at the time cap, where teams still standing rank first, then by score and population, then kills.";
+  // The one ranking rule (arena/team_records.RANKING_RULE); the standings payload carries it, this is the fallback.
+  const RANKING_RULE = "How ranking works: rounds won, then points (each match: 8 for 1st of 8 down to 1 for last), then infantry " +
+    "kills, civilian kills, civic centres destroyed. A kill counts whoever made it, units, towers or a civic centre's arrows.";
   const STAGE = { idle: "Not started", match: "Match", review: "Review", finished: "Finished" };
   let status = null, statusAt = 0, mySlot = "";
 
@@ -31,7 +31,7 @@
         <button data-tn="end" data-confirm="End the tournament?">End tournament</button>
       </div></div>` : ""}
     <div class="standings-wrap main-7" id="tn-wrap"><table class="standings-table" id="tn-table"></table></div>
-    <p class="k scoring-rule">${SCORING_RULE}</p>
+    <p class="k scoring-rule" id="tn-rule">${RANKING_RULE}</p>
     <div class="k" id="tn-scrim"></div>`;
 
   function headers() { return isPublic ? {} : { "X-Team-Key": key() }; }
@@ -125,6 +125,7 @@
 
   function paintStandings(d) {
       const rows = d.standings || [];
+      if (d.ranking_rule) document.getElementById("tn-rule").textContent = d.ranking_rule;
       document.getElementById("tn-table").innerHTML = rows.length ? standingsRows(rows) : "<tr><td class='k'>no team has played a tournament match yet</td></tr>";
       if (rows.length) wireColumns(document.getElementById("tn-wrap"));
       const scrim = d.scrimmage || [];

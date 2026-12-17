@@ -293,6 +293,7 @@ def rounds_router(context: AppContext) -> APIRouter:
                 "tournament_id": tournament_id,
                 "tournament": status,
                 "kind": "live",
+                "ranking_rule": tr.RANKING_RULE,
                 "standings": [tr.standing_to_json(row) for row in main],
                 "scrimmage": [tr.standing_to_json(row) for row in practice],
             }
@@ -314,6 +315,7 @@ def rounds_router(context: AppContext) -> APIRouter:
             "tournament": rounds["tournament"],
             "revealed_through": rounds["revealed_through"],
             "rounds": [{**row, "bots_api": None} for row in rounds["rounds"]],
+            "ranking_rule": standings["ranking_rule"],
             "standings": [public_standing(row) for row in standings["standings"]],
         }
 

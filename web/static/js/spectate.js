@@ -41,9 +41,8 @@
           `<td class="num">${row.points}</td></tr>`).join("")
       : "<tr><td class='k'>No match has finished yet.</td></tr>";
     const t = board.tournament || {};
-    $("sp-note").textContent = t.stage === "match"
-      ? "Fog is on while the match plays: the map, fights and every team's stats open here when it ends."
-      : "Ranked by rounds won, then points (8 for first of 8 down to 1 for last), then infantry, civilian and civic centre kills.";
+    const rule = board.ranking_rule || "How ranking works: rounds won, then points, then infantry kills, civilian kills, civic centres destroyed.";
+    $("sp-note").textContent = rule + (t.stage === "match" ? " Fog is on while the match plays: the map, fights and every team's stats open here when it ends." : "");
   }
 
   function paintRound() {

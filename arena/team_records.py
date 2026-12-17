@@ -75,6 +75,11 @@ SUMMED_STATS = (
 STAT_COLUMNS = (*SUMMED_STATS, "peak_population")
 # The main standings metrics, in display order (Mason, Dec 17); rounds won is the count of wins.
 MAIN_METRICS = ("infantry_killed", "civilians_killed", "civic_centres_destroyed")
+# The one ranking rule, shown word for word on every standings view (the payloads carry it).
+RANKING_RULE = (
+    "How ranking works: rounds won, then points (each match: 8 for 1st of 8 down to 1 for last), then infantry "
+    "kills, civilian kills, civic centres destroyed. A kill counts whoever made it, units, towers or a civic centre's arrows."
+)
 RESULT_COLUMNS = (*BASE_COLUMNS, *TOURNAMENT_COLUMNS, *STAT_COLUMNS, *MAIN_METRICS)
 
 
