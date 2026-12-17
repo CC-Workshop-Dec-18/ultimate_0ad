@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from web.deaths import drop_superseded_losses, fix_soldier_plural, is_kill_credit_line, is_loss_line, recase_team_names, sim_t
-from web.fog import FOG_KEY, fold_fog, last_seen_for
+from web.fog import FOG_KEY, LastSeen, fold_fog, last_seen_for
 from web.feed import is_rare_feed, rare_feed_items, team_may_see_feed
 from web.events import FEED_KINDS, ArenaEvent, event_to_json, events_for_player
 from web.labels import (
@@ -87,32 +87,35 @@ def match_winner_name(full: dict[str, Any]) -> str:
 
 
 def _team(full: dict[str, Any], player: int) -> dict[str, Any] | None:
-    for t in _teams(full):
-        if int(t["player"]) == player:
-            return t
+    for team in _teams(full):
+        if int(team["player"]) == player:
+            return team
     return None
 
 
-def _vis_for(full: dict[str, Any], player: int) -> dict[str, str]:
-    vis = full.get("visibility") or {}
-    raw = vis.get(str(player))
+def _visibility_for(full: dict[str, Any], player: int) -> dict[str, str]:
+    """entity id (string) -> "visible" | "fogged" for what `player` can see."""
+    all_visibility = full.get("visibility") or {}
+    raw = all_visibility.get(str(player))
     if raw is None:
-        raw = vis.get(player)
+        raw = all_visibility.get(player)
     if not raw:
         return {}
-    return {str(k): v for k, v in raw.items()}
+    return {str(entity_id): mark for entity_id, mark in raw.items()}
+
+
+MILITARY_CLASSES = frozenset({"infantry", "cavalry", "siege", "ship", "ranged", "melee"})
+MILITARY_KINDS = frozenset({"infantry", "cavalry", "siege"})
 
 
 def _military(team: dict[str, Any]) -> int:
-    n = 0
-    for u in team.get("units") or []:
-        cls = u.get("cls") or []
-        kind = u.get("kind") or ""
-        if any(c in ("infantry", "cavalry", "siege", "ship", "ranged", "melee") for c in cls):
-            n += 1
-        elif kind in ("infantry", "cavalry", "siege"):
-            n += 1
-    return n
+    military_units = 0
+    for unit in team.get("units") or []:
+        classes = unit.get("cls") or []
+        kind = unit.get("kind") or ""
+        if any(class_name in MILITARY_CLASSES for class_name in classes) or kind in MILITARY_KINDS:
+            military_units += 1
+    return military_units
 
 
 def _team_aliases(team: dict[str, Any]) -> set[str]:
@@ -258,8 +261,8 @@ def _feed_for_player(full: dict[str, Any], player: int, slug: str) -> list[FeedI
     """Kills, rejects, PRs, victory. Marching and other tick chatter stay off the feed."""
     out: list[FeedItem] = []
     seen: set[tuple[Any, Any]] = set()
-    me_t = _team(full, player)
-    name = str((me_t or {}).get("name") or "")
+    own_team = _team(full, player)
+    name = str((own_team or {}).get("name") or "")
     roster = _teams(full)
     ended = match_status(full) == "ended"
 
@@ -390,8 +393,8 @@ def _events_json(full: dict[str, Any], player: int | None = None, slug: str = ""
                 step=step,
             )
         )
-    me_t = _team(full, player) if player is not None else None
-    name = str((me_t or {}).get("name") or "")
+    own_team = _team(full, player) if player is not None else None
+    name = str((own_team or {}).get("name") or "")
     return [
         event_to_json(e)
         for e in events_for_player(parsed, player, slug, name, match_ended=match_status(full) == "ended")
@@ -405,126 +408,142 @@ def _bot(team: dict[str, Any]) -> BotStatus | None:
     return BotStatus.model_validate(raw)
 
 
-def _visible_enemy_from_mem(mem: Any, *, fogged: bool) -> VisibleEnemy:
+def _visible_enemy_from_memory(sighting: LastSeen, *, is_fogged: bool) -> VisibleEnemy:
     return VisibleEnemy(
-        id=int(mem.id),
-        owner=int(mem.owner),
-        kind=mem.kind or "unknown",
-        x=float(mem.x),
-        z=float(mem.z),
-        fogged=fogged,
-        cls=list(mem.cls or []),
-        hp=mem.hp,
+        id=int(sighting.id),
+        owner=int(sighting.owner),
+        kind=sighting.kind or "unknown",
+        x=float(sighting.x),
+        z=float(sighting.z),
+        fogged=is_fogged,
+        cls=list(sighting.classes or []),
+        hp=sighting.hp,
         vx=0.0,
         vz=0.0,
-        last_seen_t=float(mem.t or 0),
+        last_seen_t=float(sighting.seen_at_s or 0),
+    )
+
+
+def _visible_enemy_live(entity: dict[str, Any], owner: int, now_s: float) -> VisibleEnemy:
+    return VisibleEnemy(
+        id=int(entity["id"]),
+        owner=owner,
+        kind=entity.get("kind") or "unknown",
+        x=float(entity.get("x") or 0),
+        z=float(entity.get("z") or 0),
+        fogged=False,
+        cls=list(entity.get("cls") or []),
+        hp=entity.get("hp"),
+        vx=float(entity.get("vx") or 0),
+        vz=float(entity.get("vz") or 0),
+        last_seen_t=now_s,
+    )
+
+
+def rival_enemies_for(
+    rival: dict[str, Any], visibility: dict[str, str], memory: dict[int, LastSeen], now_s: float
+) -> list[VisibleEnemy]:
+    """One rival's units as one observer may see them.
+
+    Visible: live position. Fogged: the last sighting, never the live value. Gone from
+    the snapshot (died unseen) but remembered: the last sighting too.
+    """
+    owner = int(rival["player"])
+    enemies: list[VisibleEnemy] = []
+    served_ids: set[int] = set()
+    present_ids: set[int] = set()
+    for entity in list(rival.get("units") or []) + list(rival.get("buildings") or []):
+        try:
+            present_ids.add(int(entity["id"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        mark = visibility.get(str(entity.get("id")))
+        entity_id = int(entity["id"])
+        if mark == "visible":
+            enemies.append(_visible_enemy_live(entity, owner, now_s))
+            served_ids.add(entity_id)
+        elif mark == "fogged":
+            sighting = memory.get(entity_id)
+            if sighting is None:
+                continue
+            enemies.append(_visible_enemy_from_memory(sighting, is_fogged=True))
+            served_ids.add(entity_id)
+    for entity_id, sighting in memory.items():
+        if sighting.owner != owner or entity_id in served_ids:
+            continue
+        mark = visibility.get(str(entity_id))
+        if mark == "visible":
+            continue
+        if mark == "fogged" or entity_id not in present_ids:
+            enemies.append(_visible_enemy_from_memory(sighting, is_fogged=True))
+            served_ids.add(entity_id)
+    return enemies
+
+
+def scoreboard_row(team: dict[str, Any], is_hidden: bool) -> ScoreboardRow:
+    """Rivals' pop, military, phase and state are hidden from a team view."""
+    player = int(team["player"])
+    return ScoreboardRow(
+        player=player,
+        team=team.get("team") or team.get("slug") or f"p{player}",
+        name=team.get("name") or f"Player {player}",
+        color=team.get("color") or "#888",
+        hidden=is_hidden,
+        pop=None if is_hidden else int(team.get("pop") or 0),
+        military=None if is_hidden else _military(team),
+        phase=None if is_hidden else team.get("phase"),
+        state=None if is_hidden else team.get("state"),
     )
 
 
 def team_state(full: dict[str, Any], player: int) -> TeamState:
     """SPEC 4.4 view for one player. Rival pop/military/resources are stripped."""
-    me_t = _team(full, player)
-    if me_t is None:
+    own_team = _team(full, player)
+    if own_team is None:
         raise KeyError(f"no team for player {player}")
-    vis = _vis_for(full, player)
-    fog = fold_fog(full)
-    memory = last_seen_for(fog, player)
-    now_t = sim_t(full)
+    visibility = _visibility_for(full, player)
+    memory = last_seen_for(fold_fog(full), player)
+    now_s = sim_t(full)
     enemies: list[VisibleEnemy] = []
     scoreboard: list[ScoreboardRow] = []
-    served: set[int] = set()
-    for other in _teams(full):
-        pid = int(other["player"])
-        hidden = pid != player
-        row = ScoreboardRow(
-            player=pid,
-            team=other.get("team") or other.get("slug") or f"p{pid}",
-            name=other.get("name") or f"Player {pid}",
-            color=other.get("color") or "#888",
-            hidden=hidden,
-            pop=None if hidden else int(other.get("pop") or 0),
-            military=None if hidden else _military(other),
-            phase=None if hidden else other.get("phase"),
-            state=None if hidden else other.get("state"),
-        )
-        scoreboard.append(row)
-        if pid == player:
-            continue
-        entities = list(other.get("units") or []) + list(other.get("buildings") or [])
-        present: set[int] = set()
-        for u in entities:
-            try:
-                present.add(int(u["id"]))
-            except (KeyError, TypeError, ValueError):
-                continue
-            mark = vis.get(str(u.get("id")))
-            if mark == "visible":
-                uid = int(u["id"])
-                enemies.append(
-                    VisibleEnemy(
-                        id=uid,
-                        owner=pid,
-                        kind=u.get("kind") or "unknown",
-                        x=float(u.get("x") or 0),
-                        z=float(u.get("z") or 0),
-                        fogged=False,
-                        cls=list(u.get("cls") or []),
-                        hp=u.get("hp"),
-                        vx=float(u.get("vx") or 0),
-                        vz=float(u.get("vz") or 0),
-                        last_seen_t=now_t,
-                    )
-                )
-                served.add(uid)
-            elif mark == "fogged":
-                uid = int(u["id"])
-                mem = memory.get(uid)
-                if mem is None:
-                    continue
-                enemies.append(_visible_enemy_from_mem(mem, fogged=True))
-                served.add(uid)
-        for uid, mem in memory.items():
-            if mem.owner != pid or uid in served:
-                continue
-            mark = vis.get(str(uid))
-            if mark == "visible":
-                continue
-            if mark == "fogged" or uid not in present:
-                enemies.append(_visible_enemy_from_mem(mem, fogged=True))
-                served.add(uid)
+    for team in _teams(full):
+        is_rival = int(team["player"]) != player
+        scoreboard.append(scoreboard_row(team, is_hidden=is_rival))
+        if is_rival:
+            enemies.extend(rival_enemies_for(team, visibility, memory, now_s))
     me = Me(
         player=player,
-        team=me_t.get("team") or me_t.get("slug") or f"p{player}",
-        civ=me_t.get("civ") or "",
-        res=Resources.model_validate(me_t.get("res") or {}),
-        pop=int(me_t.get("pop") or 0),
-        popLimit=int(me_t.get("popLimit") or 0),
-        phase=me_t.get("phase") or "village",
+        team=own_team.get("team") or own_team.get("slug") or f"p{player}",
+        civ=own_team.get("civ") or "",
+        res=Resources.model_validate(own_team.get("res") or {}),
+        pop=int(own_team.get("pop") or 0),
+        popLimit=int(own_team.get("popLimit") or 0),
+        phase=own_team.get("phase") or "village",
     )
-    stats = dict(me_t.get("stats") or {})
-    seen_counts, fogged_n = counted_seen(enemies)
+    stats = dict(own_team.get("stats") or {})
+    seen_counts, fogged_count = counted_seen(enemies)
     return TeamState(
         match=str(full.get("match") or "A"),
         t=sim_t(full),
         step=int(full.get("step") or 0),
         status=match_status(full),
         me=me,
-        diplomacy={str(k): v for k, v in (me_t.get("diplomacy") or {}).items()},
-        units=[Unit.model_validate(u) for u in me_t.get("units") or []],
-        buildings=[Building.model_validate(b) for b in me_t.get("buildings") or []],
+        diplomacy={str(other_player): stance for other_player, stance in (own_team.get("diplomacy") or {}).items()},
+        units=[Unit.model_validate(unit) for unit in own_team.get("units") or []],
+        buildings=[Building.model_validate(building) for building in own_team.get("buildings") or []],
         visible_enemies=enemies,
         stats=stats,
         feed=_feed_for_player(full, player, me.team),
         rejects=_errors_of(full, player, me.team),
         errors=_errors_of(full, player, me.team),
         events=_events_json(full, player, me.team),
-        kills=_kills_for(full, player, me.team, str(me_t.get("name") or "")),
-        bot=_bot(me_t),
+        kills=_kills_for(full, player, me.team, str(own_team.get("name") or "")),
+        bot=_bot(own_team),
         scoreboard=scoreboard,
         map=_map_public(full, scenery=False, scenery_rows=team_scenery(full, player)),
-        force=force_to_json(counted_force(me_t.get("units") or [], me_t.get("buildings") or [])),
+        force=force_to_json(counted_force(own_team.get("units") or [], own_team.get("buildings") or [])),
         seen=force_to_json(seen_counts),
-        fogged=fogged_n,
+        fogged=fogged_count,
         legend=legend_to_json(),
         resource_labels=resource_labels_to_json(),
         hq_badges=collect_hq_badges(_teams(full), player=player),
