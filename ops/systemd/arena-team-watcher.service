@@ -1,0 +1,17 @@
+[Unit]
+Description=One pass of the team watcher: team prompts to their engineers, checked bots uploaded
+Documentation=file:ops/README.md
+ConditionUser=!root
+
+[Service]
+Type=oneshot
+Nice=5
+UMask=0077
+EnvironmentFile=-%h/.config/arena/arena-root.env
+EnvironmentFile=-%h/.config/arena/env
+ExecStart=%h/.config/arena/bin/run-team-watcher.sh
+TimeoutStartSec=10min
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=arena-team-watcher
+NoNewPrivileges=yes

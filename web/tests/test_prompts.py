@@ -1,0 +1,107 @@
+"""Team prompts: the store (web/prompt_store.py), the routes (web/routes_prompts.py) and the reveal.
+
+A team's prompt stays hidden from the other teams until its round's match ends; then everyone sees
+every team's prompt on /api/rounds/<n>/prompts (and /rounds/<n>). A team always sees its own.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from web.keys import by_role, by_slug
+from web.prompt_store import Generation, Prompt, PromptStore, newest_by_team, prompt_problem, prompt_round, team_panel, total_usd
+from web.tests.test_round_reveal import admin_headers, team_headers, tournament_app  # noqa: F401 - the shared fixture
+
+ROME_PROMPT = "Rush: ten swordsmen at minute four, straight at the nearest civic centre. Our wolves' secret plan."
+
+
+# ---- pure ------------------------------------------------------------------------------------
+
+
+def test_a_prompt_is_for_the_next_match_until_the_review_cutoff():
+    assert prompt_round(is_locked=False, round_no=3, stage="review", review_left_s=280, review_s=300, cutoff_s=120) == 3
+    assert prompt_round(is_locked=True, round_no=3, stage="match", review_left_s=None, review_s=300, cutoff_s=120) == 4
+    assert prompt_round(is_locked=False, round_no=3, stage="review", review_left_s=150, review_s=300, cutoff_s=120) == 4  # past the cutoff
+
+
+def test_the_last_prompt_for_a_round_wins_per_team():
+    def prompt(team, time, round_no=2, tournament="T1"):
+        return Prompt(f"{team}-{time}", team, "Ada", tournament, round_no, time, "x", "s")
+
+    newest = newest_by_team([prompt("rome", "10:00"), prompt("rome", "10:05"), prompt("gaul", "10:01"), prompt("gaul", "10:09", round_no=3),
+                             prompt("athens", "10:02", tournament="T0")], 2, "T1")
+    assert {team: p.id for team, p in newest.items()} == {"rome": "rome-10:05", "gaul": "gaul-10:01"}
+
+
+def test_prompt_problems():
+    assert prompt_problem("   ") and prompt_problem("x" * 9000) and prompt_problem("Turtle and tower up.") is None
+
+
+def test_the_admin_panel_has_a_row_per_team_and_the_cost_counts_each_prompt_once():
+    prompt = Prompt("P1", "rome", "Ada", "T1", 2, "t", "x", "s")
+    rows = [Generation("P1", "rome", 2, "writing", "t1", usd=0.02), Generation("P1", "rome", 2, "ready", "t2", sha="ab" * 32, usd=0.05),
+            Generation("P2", "gaul", 2, "failed", "t3", reason="tester: boom", usd=0.04)]
+    panel = {row["team"]: row for row in team_panel(["rome", "gaul", "athens"], {"rome": prompt}, {"P1": rows[1]}, 2)}
+    assert panel["rome"]["status"] == "ready" and panel["athens"]["status"] == "waiting"
+    assert total_usd(rows) == 0.09
+
+
+# ---- routes: submit, own prompts, reveal ---------------------------------------------------------
+
+
+def store_of(settings) -> PromptStore:
+    return PromptStore(settings.league_dir)
+
+
+def test_anyone_can_send_a_prompt_for_a_team_without_a_key(tournament_app, settings):
+    reply = tournament_app.post("/api/submit", data={"team": "rome", "name": "Ada", "prompt": ROME_PROMPT})
+    assert reply.status_code == 200, reply.text
+    body = reply.json()
+    assert body["status"] == "accepted" and body["team"] == "rome" and body["queued_for_round"] >= 1
+    assert store_of(settings).prompts()[-1].text == ROME_PROMPT
+    assert tournament_app.post("/api/prompt", json={"team": "nowhere", "name": "x", "prompt": "y"}).status_code == 400
+    assert tournament_app.post("/api/prompt", json={"team": "rome", "name": "x", "prompt": " "}).status_code == 422
+
+
+def test_prompts_are_hidden_from_other_teams_during_the_match_and_revealed_after(tournament_app, settings):
+    store = store_of(settings)
+    sent = store.record("rome", "Ada", ROME_PROMPT, "T1", 1, datetime(2026, 12, 18, 15, 2, tzinfo=timezone.utc))
+    store.report(Generation(sent.id, "rome", 1, "ready", "", upload_id="u1", sha="ab12"))
+
+    # During round 1's match: hidden from everyone but Rome.
+    for headers in ({}, team_headers(settings, "gaul")):
+        reply = tournament_app.get("/api/rounds/1/prompts", headers=headers)
+        assert reply.status_code == 409 and "secret plan" not in reply.text
+    for path in ("/api/prompts", "/api/prompts?team=rome"):
+        assert "secret plan" not in tournament_app.get(path, headers=team_headers(settings, "gaul")).text
+        assert tournament_app.get(path).status_code == 403
+    own = tournament_app.get("/api/prompts", headers=team_headers(settings, "rome"))
+    assert own.status_code == 200 and own.json()["prompts"][0]["text"] == ROME_PROMPT
+    assert own.json()["prompts"][0]["generation"]["status"] == "ready"
+    code = tournament_app.get(f"/api/prompts/code?prompt_id={sent.id}", headers=team_headers(settings, "rome"))
+    assert code.status_code == 200 and "red wolves secret plan" in code.text
+    assert tournament_app.get(f"/api/prompts/code?prompt_id={sent.id}", headers=team_headers(settings, "gaul")).status_code == 404
+
+    # The match ended: everyone, with no key, sees every team's prompt for round 1.
+    tournament_app.stand_in.through, tournament_app.stand_in.stage = 1, "review"
+    reply = tournament_app.get("/api/rounds/1/prompts")
+    assert reply.status_code == 200
+    teams = {row["team"]: row for row in reply.json()["teams"]}
+    assert teams["rome"]["prompt"] == ROME_PROMPT and teams["rome"]["by"] == "Ada" and teams["rome"]["sent"].startswith("2026-12-18T15:02")
+    assert teams["rome"]["played"] == "prompt" and teams["rome"]["code"] == "/rounds/1#bot-rome"
+    assert teams["gaul"]["prompt"] is None and teams["gaul"]["played"] == "starter"
+    assert "ccworkshop_" not in reply.text
+    assert tournament_app.get("/api/rounds/2/prompts").status_code == 409  # round 2 still to play
+
+
+def test_the_admin_uploads_as_a_team_and_reads_the_watchers_view(tournament_app, settings):
+    admin = {"X-Team-Key": by_role(settings, "admin").key}
+    reply = tournament_app.post("/api/submit", headers=admin, data={"team": "gaul", "name": "engineer"},
+                                files={"bot": ("general.py", b"def act(view):\n    return []\n", "text/x-python")})
+    assert reply.status_code == 200 and reply.json()["status"] == "accepted", reply.text
+    assert tournament_app.get("/api/admin/bot/source?team=gaul", headers=admin).text.startswith("def act")
+    watcher = tournament_app.get("/api/admin/prompts", headers=admin).json()
+    assert "gaul" in watcher["teams"] and "upcoming_round" in watcher
+    assert tournament_app.get("/api/admin/prompts", headers={"X-Team-Key": by_slug(settings, "gaul").key}).status_code == 403
+    assert tournament_app.post("/api/admin/generations", headers=admin, json={"prompt_id": "P9", "team": "gaul", "round": 1, "status": "ready", "usd": 0.03}).status_code == 200
+    assert tournament_app.get("/api/admin/generations", headers=admin).json()["total_usd"] == 0.03

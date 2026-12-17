@@ -28,6 +28,7 @@ from web.keys import lookup
 from web.prompt_store import (
     MAX_PROMPT_CHARS,
     Generation,
+    Prompt,
     PromptStore,
     generation_for_upload,
     generation_from_json,
@@ -39,6 +40,7 @@ from web.prompt_store import (
     team_panel,
     total_usd,
 )
+from web.round_reveal import reveal_refusal
 from web.security import request_key
 from web.submissions import RUNNER_ENTRY, rate_decision, visible_submissions
 
@@ -123,10 +125,21 @@ def prompts_router(context: AppContext) -> APIRouter:
             return JSONResponse({"status": "rejected", "errors": ["send team, name and prompt as form fields (curl -F) or JSON"]}, status_code=400)
         return await submit_prompt(fields.get("team", "").strip().lower(), clean_name(fields.get("name")), fields.get("prompt", ""))
 
+    def own_team(key: str, team: str | None) -> str | None:
+        """The team whose prompts this key may read: its own (a team key), any (the admin key)."""
+        record = lookup(settings, key)
+        if record is None:
+            return None
+        if record.role == "admin":
+            return team if team in team_slugs() else None
+        return record.slug if record.role == "team" and (team in (None, "", record.slug)) else None
+
     @router.get("/api/prompts")
-    async def api_prompts(team: str = Query(...), limit: int = Query(20, ge=1, le=100)):
-        if team not in team_slugs():
-            return error_json("unknown team", 404)
+    async def api_prompts(key: str = Depends(request_key), team: str | None = Query(None), limit: int = Query(20, ge=1, le=100)):
+        """Your team's prompts, newest first, and what became of each. Other teams' prompts open with their round."""
+        team = own_team(key, team)
+        if team is None:
+            return error_json("your team key is required (other teams' prompts show on /rounds/<n> once that match ends)", 403)
         prompts = [p for p in store.prompts() if p.team == team][::-1][:limit]
         generations = latest_generations(store.generations())
         _, _, round_no, _, _ = tournament_now()
@@ -140,10 +153,11 @@ def prompts_router(context: AppContext) -> APIRouter:
                 "prompts": rows}
 
     @router.get("/api/prompts/code")
-    async def api_prompt_code(team: str = Query(...), prompt_id: str = Query(...)):
-        """The general.py a prompt became (the team page shows it once it is made)."""
+    async def api_prompt_code(prompt_id: str = Query(...), key: str = Depends(request_key), team: str | None = Query(None)):
+        """The general.py your prompt became (the team page shows it once it is made)."""
+        team = own_team(key, team)
         generation = latest_generations(store.generations()).get(prompt_id)
-        if team not in team_slugs() or generation is None or generation.team != team or generation.status != "ready" or not generation.upload_id:
+        if team is None or generation is None or generation.team != team or generation.status != "ready" or not generation.upload_id:
             return error_json("no code for this prompt yet", 404)
         path = vault.dirs.team_dir(team) / generation.upload_id / "bot" / RUNNER_ENTRY
         if not path.is_file():
@@ -152,19 +166,13 @@ def prompts_router(context: AppContext) -> APIRouter:
 
     @router.get("/api/rounds/{round_no}/prompts")
     async def api_round_prompts(round_no: int):
-        if round_no > int(director.revealed_through()):
-            return error_json(f"round {round_no} is not revealed yet: prompts show once its match ends", 403)
+        """Public once round n's match ended (409 before, like the bots): each team's prompt and the bot it became."""
+        refused = reveal_refusal(round_no, int(director.revealed_through()), None)
+        if refused is not None:
+            return error_json(refused[1].replace("bots, rejects", "prompts, bots, rejects"), refused[0], round=round_no)
         pins_path = vault.dirs.root / "rounds" / str(round_no) / "pins.json"
-        pins = json.loads(pins_path.read_text()).get("pins") or [] if pins_path.exists() else []
-        generations = store.generations()
-        out = []
-        for pin in pins:
-            generation = generation_for_upload(generations, pin.get("upload_id"), None)
-            prompt = store.prompt(generation.prompt_id) if generation else None
-            out.append({"team": pin.get("team"), "sha": pin.get("sha"), "source": pin.get("source"),
-                        "prompt": prompt_to_json(prompt) if prompt else None,
-                        "made_by": "prompt" if prompt else ("organiser" if pin.get("source") == "bot" else pin.get("source"))})
-        return {"round": round_no, "teams": out}
+        pins = (json.loads(pins_path.read_text()).get("pins") or []) if pins_path.exists() else []
+        return {"round": round_no, "teams": round_prompt_rows(round_no, pins, store.prompts(), store.generations(), team_slugs())}
 
     @router.get("/api/admin/prompts")
     async def admin_prompts(key: str = Depends(request_key)):
@@ -209,6 +217,26 @@ def prompts_router(context: AppContext) -> APIRouter:
         return PlainTextResponse(path.read_text("utf-8", errors="replace"), media_type="text/x-python; charset=utf-8")
 
     return router
+
+
+def round_prompt_rows(round_no: int, pins: list[dict[str, Any]], prompts: list[Prompt], generations: list[Generation], teams: list[str]) -> list[dict[str, Any]]:
+    """Each team's prompt for a round: the one behind its pinned bot, else its newest prompt for that round. Pure."""
+    by_id = {prompt.id: prompt for prompt in prompts}
+    newest = {prompt.team: prompt for prompt in sorted(prompts, key=lambda p: p.time) if prompt.round == round_no}  # the last one sent wins
+    pinned = {str(pin.get("team")): pin for pin in pins}
+    rows = []
+    for team in sorted(set(teams) | set(pinned)):
+        pin = pinned.get(team) or {}
+        generation = generation_for_upload(generations, pin.get("upload_id"), None) if pin.get("upload_id") else None
+        prompt = by_id.get(generation.prompt_id) if generation else newest.get(team)
+        played = "prompt" if generation else ("organiser upload" if pin.get("source") == "bot" else (pin.get("source") or "no bot"))
+        rows.append({
+            "team": team, "played": played, "sha": pin.get("sha") or None,
+            "prompt": prompt.text if prompt else None, "by": prompt.name if prompt else None, "sent": prompt.time if prompt else None,
+            "prompt_id": prompt.id if prompt else None,
+            "code": f"/rounds/{round_no}#bot-{team}", "code_api": f"/api/rounds/{round_no}/bots",
+        })
+    return rows
 
 
 def generation_json(generation: Generation | None) -> dict[str, Any] | None:

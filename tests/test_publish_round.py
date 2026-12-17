@@ -91,7 +91,20 @@ def test_rounds_to_publish_only_revealed_and_untagged():
 
 def test_names():
     assert pr.tag_name("T20261218-090000", 3) == "T20261218-090000-round-3"
-    assert pr.branch_name("T20261218-090000") == "tournament/T20261218-090000"
+    assert pr.branch_name("T20261218-090000", 3) == "tournament/T20261218-090000/round-3"
+    assert pr.start_point(1, [], "origin/main", "T1") == "origin/main"
+    assert pr.start_point(3, [1, 2, 4], "origin/main", "T1") == "tournament/T1/round-2"
+
+
+def test_prompt_md_only_for_a_generated_upload():
+    prompts = pr.prompts_by_upload_id(
+        [{"id": "P1", "team": "rome", "name": "Ada", "time": "2026-12-18T10:00:00Z", "round": 2, "text": "Rush with cavalry."}],
+        [{"prompt_id": "P1", "status": "writing"}, {"prompt_id": "P1", "status": "ready", "upload_id": "U2"}],
+    )
+    pins = (pr.Pin("rome", "2" * 64, "/x", "bot", "U2"), pr.Pin("gaul", "3" * 64, "/y", "bot", "U9"))
+    writes = pr.prompt_writes(pins, ["factions/rome", "factions/gaul"], prompts, 2)
+    assert [w.target for w in writes] == ["factions/rome/PROMPT.md"]
+    assert "Rush with cavalry." in writes[0].text and "from Ada" in writes[0].text
     assert pr.is_valid_tournament_id("T20261218-090000") and not pr.is_valid_tournament_id("../x") and not pr.is_valid_tournament_id("")
 
 
@@ -113,6 +126,9 @@ def make_league(tmp_path: Path, revealed_through: int) -> Path:
         (league / "rounds" / str(round_no)).mkdir(parents=True)
         (league / "rounds" / str(round_no) / "pins.json").write_text(json.dumps(pins))
     (league / "submissions" / "manifest.jsonl").write_text(json.dumps({"id": "U1", "team": "rome", "uploader": "Ada"}) + "\n")
+    (league / "prompts").mkdir()
+    (league / "prompts" / "manifest.jsonl").write_text(json.dumps({"id": "P2", "team": "rome", "name": "Bo", "time": "t", "round": 2, "text": "Turtle."}) + "\n")
+    (league / "prompts" / "generations.jsonl").write_text(json.dumps({"prompt_id": "P2", "team": "rome", "round": 2, "status": "ready", "upload_id": "U2"}) + "\n")
     (league / "tournament.json").write_text(json.dumps({"id": "T1", "stage": "review", "round": 2, "revealed_through": revealed_through}))
     return league
 
@@ -136,7 +152,8 @@ def test_publishes_each_revealed_round_once_in_its_own_worktree(tmp_path, repos,
     assert pr.main(args) == 0
     worktree = tmp_path / "wt" / "T1"
     assert (worktree / "factions" / "rome" / "general.py").read_text() == "# round one\n"
-    assert git(origin, "log", "-1", "--format=%s", "tournament/T1") == f"Round 1 (match R1-M?): rome {'1' * 8} by Ada, gaul starter"
+    assert git(origin, "log", "-1", "--format=%s", "tournament/T1/round-1") == f"Round 1 (match R1-M?): rome {'1' * 8} by Ada, gaul starter"
+    assert not (worktree / "factions" / "rome" / "PROMPT.md").exists()
     assert git(origin, "tag", "--list") == "T1-round-1"
     assert git(server, "status", "--porcelain") == "" and git(server, "branch", "--show-current") == "main"
     assert git(origin, "log", "-1", "--format=%s", "main") == "base"
@@ -145,8 +162,13 @@ def test_publishes_each_revealed_round_once_in_its_own_worktree(tmp_path, repos,
     (league / "tournament.json").write_text(json.dumps({**tournament, "revealed_through": 2}))
     assert pr.main(args) == 0  # round 1 is not redone; round 2 is added
     assert (worktree / "factions" / "rome" / "general.py").read_text() == "# round two\n"
+    assert "Turtle." in (worktree / "factions" / "rome" / "PROMPT.md").read_text()
     assert sorted(git(origin, "tag", "--list").split()) == ["T1-round-1", "T1-round-2"]
-    assert git(origin, "rev-list", "--count", "tournament/T1") == "3"
+    assert git(origin, "rev-list", "--count", "tournament/T1/round-1") == "2"
+    assert git(origin, "rev-list", "--count", "tournament/T1/round-2") == "3"  # round 2 grows from round 1
+    assert git(origin, "merge-base", "tournament/T1/round-1", "tournament/T1/round-2") == git(origin, "rev-parse", "tournament/T1/round-1")
+    assert "Bo's prompt" in git(origin, "log", "-1", "--format=%s", "tournament/T1/round-2")
+    assert "refs/heads/tournament/T1\n" not in git(origin, "for-each-ref", "--format=%(refname)") + "\n"  # no bare tournament/<id> branch
 
 
 def test_dry_run_changes_nothing(tmp_path, repos, capsys):

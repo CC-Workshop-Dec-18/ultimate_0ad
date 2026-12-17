@@ -25,3 +25,6 @@
 .upload .up-hist time { color: var(--dim); margin-right: 6px; }
 .upload .up-hist .tag { margin-left: 6px; }
 .upload .up-err { color: var(--bad); word-break: break-word; }
+.prompt-card input#pr-name { width: 100%; max-width: 20em; margin-bottom: 8px; }
+.prompt-card textarea#pr-text { min-height: 9em; font-family: inherit; }
+.prompt-card pre.prompt-text, .prompt-card pre#pr-code { white-space: pre-wrap; background: #101012; border: 1px solid var(--line); border-radius: 8px; padding: 10px; max-height: 360px; overflow: auto; font-size: 12.5px; }

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import time
+from urllib.parse import parse_qs
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -14,6 +15,8 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from web.app_context import WEB_DIR, AppContext, error_json
 from web.config import KeyRecord
 from web.keys import bearer, lookup
+from web.prompt_store import MAX_PROMPT_CHARS
+from web.routes_prompts import DESKS, clean_name
 from web.security import SUBMIT_FORM_OVERHEAD_BYTES, request_key, retry_after_header_s
 from web.submissions import (
     RUNNER_ENTRY,
@@ -75,6 +78,42 @@ def upload_refusal(key_record: KeyRecord | None) -> UploadRefusal | None:
     if key_record is None or key_record.role != "team":
         return UploadRefusal(403, {"error": "team key required in X-Team-Key"})
     return None
+
+
+def organiser_for_team(admin: KeyRecord, team: str, teams: Sequence[str]) -> KeyRecord | None:
+    """The admin key uploading as a team (the organiser's override, or the team engineer's watcher)."""
+    if team not in teams:
+        return None
+    return replace(admin, role="team", slug=team, player=None)
+
+
+async def prompt_fields(request: Request) -> dict[str, str] | None:
+    """The small text fields of a multipart or JSON submit (team, name, prompt); None for a raw body."""
+    content_type = request.headers.get("content-type", "").lower()
+    if content_type.startswith("application/json"):
+        try:
+            body = await request.json()
+        except ValueError:
+            return None
+        return {k: str(v) for k, v in body.items() if k in ("team", "name", "prompt")} if isinstance(body, dict) else None
+    if content_type.startswith("application/x-www-form-urlencoded"):
+        # body() is cached, so a raw general.py posted with curl --data-binary still reaches read_upload.
+        parsed = parse_qs((await request.body())[: MAX_PROMPT_CHARS * 4 + 1024].decode("utf-8", errors="replace"))
+        return {k: v[0] for k, v in parsed.items() if k in ("team", "name", "prompt") and v} if "prompt" in parsed else None
+    if not content_type.startswith("multipart/form-data"):
+        return None
+    try:
+        form = await request.form(max_files=1, max_fields=4)
+    except Exception:  # noqa: BLE001 - read_upload reports a bad form
+        return None
+    fields = {}
+    for key in ("team", "name", "prompt"):
+        value = form.get(key)
+        if isinstance(value, str):
+            fields[key] = value
+        elif value is not None and key == "prompt":  # curl -F prompt=@strategy.md
+            fields[key] = (await value.read(MAX_PROMPT_CHARS * 4 + 1)).decode("utf-8", errors="replace")
+    return fields
 
 
 def queued_for_round(is_locked: bool, round_number: int) -> int:
@@ -150,6 +189,13 @@ def bot_router(context: AppContext) -> APIRouter:
         # Header only (X-Team-Key or Authorization: Bearer): uploads never carry the key in the URL.
         header_key = (request.headers.get("x-team-key") or "").strip() or bearer(request.headers.get("authorization"))
         key_record = lookup(settings, header_key)
+        fields = await prompt_fields(request)
+        if fields is not None and "prompt" in fields and (key_record is None or key_record.role != "admin"):
+            submit_prompt = DESKS.get(id(context))  # web/routes_prompts.py: prompts need no key
+            if submit_prompt is not None:
+                return await submit_prompt(fields.get("team", "").strip().lower(), clean_name(fields.get("name")), fields["prompt"])
+        if key_record is not None and key_record.role == "admin" and fields is not None and fields.get("team"):
+            key_record = organiser_for_team(key_record, fields["team"].strip().lower(), [slug for slug, _ in director.teams()])
         refusal = upload_refusal(key_record)
         if refusal is not None:
             return JSONResponse(refusal.payload, status_code=refusal.http_status)

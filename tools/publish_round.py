@@ -6,10 +6,14 @@
 
 For each round it reads the round's pins (<league>/rounds/<N>/pins.json, frozen when the match
 started) and copies each team's pinned upload (the unpacked folder, entry general.py) to
-factions/<slug>/. It works in its own git worktree on branch `tournament/<tournament_id>`, never
-in the server's checkout, makes the commit "Round N (match R?-M?): rome <sha8> by Ada, ...", tags it
-`<tournament_id>-round-N` and, with --push, pushes the branch and the tags to origin. main is never
-touched: open a pull request from the branch if you want the bots there.
+factions/<slug>/, with the team's prompt beside it as factions/<slug>/PROMPT.md when an engineer
+wrote the bot from one. Each round gets its own branch, `tournament/<tournament_id>/round-<N>`,
+based on the previous round's branch (round 1 on --base, origin/main), so a round's branch holds
+every team's bot as it was in that match and its history shows how the bots changed. It works in its
+own git worktree, never in the server's checkout, makes the commit "Round N (match R?-M?): rome
+<sha8> by Ada, ...", tags it `<tournament_id>-round-N` and, with --push, pushes the round branches
+and the tags to origin. main is never touched. (There is no bare `tournament/<id>` branch: git
+cannot have both it and `tournament/<id>/round-N`.)
 
 Only rounds whose match has ended are published (`revealed_through` in tournament.json): a bot's
 source stays secret while its match runs. A run publishes every revealed round that has no tag yet,
@@ -65,13 +69,32 @@ class FileCopy:
 
 
 @dataclass(frozen=True)
+class FileText:
+    target: str  # repo-relative, e.g. factions/rome/PROMPT.md
+    text: str
+
+
+@dataclass(frozen=True)
+class TeamPrompt:
+    """The prompt an engineer turned into a team's pinned upload."""
+
+    team: str
+    name: str
+    time: str
+    round: int
+    text: str
+
+
+@dataclass(frozen=True)
 class RoundPlan:
     round_no: int
     match_id: str
     tag: str
+    branch: str
     replaced_folders: tuple[str, ...]  # factions/<slug>, emptied before the copies
     copies: tuple[FileCopy, ...]
     message: str
+    writes: tuple[FileText, ...] = ()
 
 
 def pins_from_json(raw: Mapping[str, Any]) -> tuple[Pin, ...]:
@@ -135,6 +158,35 @@ def file_plan(pins: Iterable[Pin], files_by_team: Mapping[str, Iterable[str]]) -
     return tuple(folders), tuple(copies)
 
 
+def prompts_by_upload_id(prompt_rows: Iterable[Mapping[str, Any]], generation_rows: Iterable[Mapping[str, Any]]) -> dict[str, TeamPrompt]:
+    """Upload id -> the prompt it was generated from (web/prompt_store.py's two files)."""
+    prompts = {str(row.get("id")): row for row in prompt_rows if row.get("id")}
+    found: dict[str, TeamPrompt] = {}
+    for row in generation_rows:
+        prompt = prompts.get(str(row.get("prompt_id")))
+        if row.get("status") == "ready" and row.get("upload_id") and prompt is not None:
+            found[str(row["upload_id"])] = TeamPrompt(str(prompt.get("team") or ""), str(prompt.get("name") or ""), str(prompt.get("time") or ""),
+                                                      int(prompt.get("round") or 0), str(prompt.get("text") or ""))
+    return found
+
+
+def prompt_markdown(prompt: TeamPrompt, round_no: int) -> str:
+    by = f" from {prompt.name}" if prompt.name else ""
+    return (f"# {prompt.team}: the prompt behind round {round_no}'s bot\n\n"
+            f"Sent{by} at {prompt.time}. The team's engineer (a Claude Code session) turned it into general.py.\n\n"
+            f"---\n\n{prompt.text.strip()}\n")
+
+
+def prompt_writes(pins: Iterable[Pin], folders: Iterable[str], prompts: Mapping[str, TeamPrompt], round_no: int) -> tuple[FileText, ...]:
+    replaced = set(folders)
+    writes = []
+    for pin in pins:
+        prompt = prompts.get(pin.upload_id or "")
+        if prompt is not None and f"factions/{pin.team}" in replaced:
+            writes.append(FileText(f"factions/{pin.team}/PROMPT.md", prompt_markdown(prompt, round_no)))
+    return tuple(writes)
+
+
 def team_note(pin: Pin, uploaders: Mapping[str, str]) -> str:
     if not pin.is_upload:
         return f"{pin.team} {pin.source or 'starter'}"
@@ -158,8 +210,14 @@ def tag_name(tournament_id: str, round_no: int) -> str:
     return f"{tournament_id}-round-{round_no}"
 
 
-def branch_name(tournament_id: str) -> str:
-    return f"tournament/{tournament_id}"
+def branch_name(tournament_id: str, round_no: int) -> str:
+    return f"tournament/{tournament_id}/round-{round_no}"
+
+
+def start_point(round_no: int, existing_round_branches: Iterable[int], base: str, tournament_id: str) -> str:
+    """Where round N's branch starts: the newest earlier round's branch, else the base."""
+    earlier = [r for r in existing_round_branches if r < round_no]
+    return branch_name(tournament_id, max(earlier)) if earlier else base
 
 
 def rounds_to_publish(revealed_through: int, rounds_with_pins: Iterable[int], tagged: Iterable[int], only_round: int | None) -> tuple[int, ...]:
@@ -220,12 +278,27 @@ def round_numbers(league: Path) -> list[int]:
     return sorted(int(p.name) for p in rounds.iterdir() if p.name.isdigit() and (p / "pins.json").exists()) if rounds.exists() else []
 
 
+def read_jsonl(path: Path) -> list[dict[str, Any]]:
+    rows = []
+    if path.exists():
+        for line in path.read_text().splitlines():
+            try:
+                rows.append(json.loads(line))
+            except ValueError:
+                continue
+    return rows
+
+
 def plan_round(league: Path, db: Path, tournament_id: str, round_no: int, manifest: list[dict[str, Any]]) -> RoundPlan:
     pins = pins_from_json(read_json(league / "rounds" / str(round_no) / "pins.json"))
     match_id = match_id_of(db, tournament_id, round_no)
     folders, copies = file_plan(pins, {pin.team: files_of(pin) for pin in pins})
-    message = commit_message(round_no, match_id, tournament_id, pins, uploaders_by_upload_id(manifest))
-    return RoundPlan(round_no, match_id, tag_name(tournament_id, round_no), folders, copies, message)
+    prompts = prompts_by_upload_id(read_jsonl(league / "prompts" / "manifest.jsonl"), read_jsonl(league / "prompts" / "generations.jsonl"))
+    uploaders = uploaders_by_upload_id(manifest)
+    uploaders.update({upload_id: f"{p.name or p.team}'s prompt" for upload_id, p in prompts.items()})
+    message = commit_message(round_no, match_id, tournament_id, pins, uploaders)
+    return RoundPlan(round_no, match_id, tag_name(tournament_id, round_no), branch_name(tournament_id, round_no), folders, copies, message,
+                     prompt_writes(pins, folders, prompts, round_no))
 
 
 # ---- impure: git ---------------------------------------------------------------------------
@@ -239,19 +312,29 @@ def has_ref(repo: Path, ref: str) -> bool:
     return git(repo, "rev-parse", "-q", "--verify", ref, check=False).returncode == 0
 
 
+def round_branches(repo: Path, tournament_id: str) -> set[int]:
+    listed = git(repo, "for-each-ref", "--format=%(refname:short)", f"refs/heads/tournament/{tournament_id}/").stdout.split()
+    return {int(name.rsplit("-", 1)[1]) for name in listed if name.rsplit("/", 1)[-1].startswith("round-") and name.rsplit("-", 1)[1].isdigit()}
+
+
 def tagged_rounds(repo: Path, tournament_id: str) -> set[int]:
     listed = git(repo, "tag", "--list", f"{tournament_id}-round-*").stdout.split()
     return {int(tag.rsplit("-", 1)[1]) for tag in listed if tag.rsplit("-", 1)[1].isdigit()}
 
 
-def ensure_worktree(repo: Path, worktree: Path, branch: str, base: str) -> None:
+def ensure_worktree(repo: Path, worktree: Path, base: str) -> None:
+    """The tournament's own checkout (detached; each round switches it to that round's branch)."""
     if (worktree / ".git").exists():
         return
     worktree.parent.mkdir(parents=True, exist_ok=True)
-    if has_ref(repo, f"refs/heads/{branch}"):
-        git(repo, "worktree", "add", str(worktree), branch)
+    git(repo, "worktree", "add", "--detach", str(worktree), base)
+
+
+def switch_to_round(repo: Path, worktree: Path, plan: RoundPlan, start: str) -> None:
+    if has_ref(repo, f"refs/heads/{plan.branch}"):
+        git(worktree, "switch", "-q", "--discard-changes", plan.branch)
     else:
-        git(repo, "worktree", "add", "-b", branch, str(worktree), base)
+        git(worktree, "switch", "-q", "--discard-changes", "-c", plan.branch, start)
 
 
 def apply_plan(worktree: Path, plan: RoundPlan) -> None:
@@ -262,6 +345,10 @@ def apply_plan(worktree: Path, plan: RoundPlan) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(copy.source, target)
         target.chmod(0o644)  # the upload vault is read-only; the repo copy is not
+    for write in plan.writes:
+        target = worktree / write.target
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(write.text)
 
 
 def identity_args(worktree: Path) -> list[str]:
@@ -280,9 +367,10 @@ def commit_round(worktree: Path, plan: RoundPlan) -> None:
 
 
 def describe(plan: RoundPlan) -> str:
-    lines = [f"--- round {plan.round_no}: tag {plan.tag}", plan.message.rstrip(), "files:"]
+    lines = [f"--- round {plan.round_no}: branch {plan.branch}, tag {plan.tag}", plan.message.rstrip(), "files:"]
     lines += [f"  replace {folder}/" for folder in plan.replaced_folders]
     lines += [f"  {copy.target}  <-  {copy.source}" for copy in plan.copies]
+    lines += [f"  {write.target}  (the team's prompt)" for write in plan.writes]
     return "\n".join(lines)
 
 
@@ -292,12 +380,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--db", default=os.environ.get("ARENA_DB") or str(DATA_DIR / "arena.db"))
     parser.add_argument("--repo", default=str(ROOT), help="the git repository to branch from (only its refs are used)")
     parser.add_argument("--worktree-root", default=os.environ.get("ARENA_ROUND_PUBLISH_DIR") or str(DATA_DIR / "tournament-git"))
-    parser.add_argument("--base", default="origin/main", help="what a new tournament branch starts from")
+    parser.add_argument("--base", default="origin/main", help="what round 1's branch starts from")
     parser.add_argument("--remote", default="origin")
     parser.add_argument("--tournament", help="tournament id (default: the league's tournament.json)")
     parser.add_argument("--round", type=int, help="publish only this round (backfill)")
     parser.add_argument("--dry-run", action="store_true", help="print the commits it would make; change nothing")
-    parser.add_argument("--push", action="store_true", help="push the branch and the round tags to the remote")
+    parser.add_argument("--push", action="store_true", help="push the round branches and tags to the remote")
     args = parser.parse_args(argv)
     league, db, repo = Path(args.league_dir), Path(args.db), Path(args.repo)
 
@@ -310,7 +398,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"publish_round: the league's pins belong to tournament {tournament.get('id')!r}, not {args.tournament!r}", file=sys.stderr)
         return 2
     revealed_through = int(tournament.get("revealed_through") or 0)
-    branch = branch_name(tournament_id)
     already = set() if args.dry_run else tagged_rounds(repo, tournament_id)
     todo = rounds_to_publish(revealed_through, round_numbers(league), already, args.round)
     if args.round is not None and not todo:
@@ -318,7 +405,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     manifest = read_manifest(league)
     plans = [plan_round(league, db, tournament_id, round_no, manifest) for round_no in todo]
-    print(f"tournament {tournament_id}, branch {branch}, revealed through round {revealed_through}; to publish: {list(todo) or 'nothing'}")
+    print(f"tournament {tournament_id}, branches tournament/{tournament_id}/round-<N>, revealed through round {revealed_through}; to publish: {list(todo) or 'nothing'}")
     if args.dry_run:
         for plan in plans:
             print(describe(plan))
@@ -329,21 +416,24 @@ def main(argv: list[str] | None = None) -> int:
     with open(worktree.parent / f"{tournament_id}.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # one publisher at a time; a later round waits its turn
         if plans:
-            ensure_worktree(repo, worktree, branch, args.base)
+            ensure_worktree(repo, worktree, args.base)
         for plan in plans:
             if has_ref(repo, f"refs/tags/{plan.tag}"):
                 continue
+            switch_to_round(repo, worktree, plan, start_point(plan.round_no, round_branches(repo, tournament_id), args.base, tournament_id))
             apply_plan(worktree, plan)
             commit_round(worktree, plan)
             git(worktree, *identity_args(worktree), "tag", "-a", plan.tag, "-m", plan.message.splitlines()[0])
-            print(f"committed and tagged {plan.tag}")
-        if args.push and has_ref(repo, f"refs/heads/{branch}"):
-            tags = [f"refs/tags/{tag_name(tournament_id, r)}" for r in sorted(tagged_rounds(repo, tournament_id))]
-            pushed = git(worktree, "push", args.remote, f"refs/heads/{branch}:refs/heads/{branch}", *tags, check=False)
+            print(f"committed {plan.branch} and tagged {plan.tag}")
+        published = sorted(round_branches(repo, tournament_id))
+        if args.push and published:
+            refs = [f"refs/heads/{branch_name(tournament_id, r)}:refs/heads/{branch_name(tournament_id, r)}" for r in published]
+            refs += [f"refs/tags/{tag_name(tournament_id, r)}" for r in sorted(tagged_rounds(repo, tournament_id))]
+            pushed = git(worktree, "push", args.remote, *refs, check=False)
             if pushed.returncode != 0:
                 print(f"publish_round: push failed (the next run retries): {pushed.stderr.strip()}", file=sys.stderr)
                 return 1
-            print(f"pushed {branch} and {len(tags)} tag(s) to {args.remote}")
+            print(f"pushed {len(published)} round branch(es) and their tags to {args.remote}")
     return 0
 
 
