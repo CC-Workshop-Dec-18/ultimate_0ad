@@ -18,8 +18,8 @@ PLAYERS = frozenset(range(1, 9))
 
 def _key(client, slug: str | None = None, role: str = "team") -> str:
     s = client.app.state.settings
-    rec = by_slug(s, slug) if slug else by_role(s, role)
-    return rec.key
+    key_record = by_slug(s, slug) if slug else by_role(s, role)
+    return key_record.key
 
 
 @pytest.fixture

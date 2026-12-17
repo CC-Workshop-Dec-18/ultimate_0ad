@@ -21,9 +21,9 @@ from web.security import (
 
 def _key(client, slug: str | None = None, role: str = "team") -> str:
     s = client.app.state.settings
-    rec = by_slug(s, slug) if slug else by_role(s, role)
-    assert rec is not None
-    return rec.key
+    key_record = by_slug(s, slug) if slug else by_role(s, role)
+    assert key_record is not None
+    return key_record.key
 
 
 class FakeClock:

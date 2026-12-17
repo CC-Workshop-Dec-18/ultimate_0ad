@@ -505,13 +505,13 @@ class Store:
             self._save_deaths()
         return out
 
-    def view_for(self, rec: KeyRecord) -> dict[str, Any] | None:
+    def view_for(self, key_record: KeyRecord) -> dict[str, Any] | None:
         full = self.full
         if not full:
             return None
-        if rec.role == "spectator":
+        if key_record.role == "spectator":
             return {"type": "snap", "role": "spectator", **dump_spectator(spectator_state(full))}
-        if rec.role == "admin":
+        if key_record.role == "admin":
             spec = spectator_record(self.settings)
             return {
                 "type": "snap",
@@ -528,36 +528,36 @@ class Store:
                     )
                 ),
             }
-        if rec.role == "team" and rec.player is not None:
-            problem = roster_problem(full, rec.player, rec.slug)
+        if key_record.role == "team" and key_record.player is not None:
+            problem = roster_problem(full, key_record.player, key_record.slug)
             if problem:
                 # Never serve another team's fogged view: the runner's player ids disagree with the roster.
-                log.error("refusing team state for %s: %s", rec.slug, problem)
+                log.error("refusing team state for %s: %s", key_record.slug, problem)
                 return None
-            return {"type": "snap", "role": "team", **dump_team(team_state(full, rec.player))}
+            return {"type": "snap", "role": "team", **dump_team(team_state(full, key_record.player))}
         return None
 
-    async def register(self, ws: WebSocket, rec: KeyRecord) -> None:
-        self.clients[ws] = rec
-        view = self.view_for(rec)
+    async def register(self, websocket: WebSocket, key_record: KeyRecord) -> None:
+        self.clients[websocket] = key_record
+        view = self.view_for(key_record)
         if view:
-            await ws.send_json(view)
+            await websocket.send_json(view)
 
-    def drop(self, ws: WebSocket) -> None:
-        self.clients.pop(ws, None)
+    def drop(self, websocket: WebSocket) -> None:
+        self.clients.pop(websocket, None)
 
     async def broadcast(self) -> None:
-        dead: list[WebSocket] = []
-        for ws, rec in list(self.clients.items()):
-            view = self.view_for(rec)
+        closed_websockets: list[WebSocket] = []
+        for websocket, key_record in list(self.clients.items()):
+            view = self.view_for(key_record)
             if view is None:
                 continue
             try:
-                await ws.send_json(view)
+                await websocket.send_json(view)
             except Exception:
-                dead.append(ws)
-        for ws in dead:
-            self.clients.pop(ws, None)
+                closed_websockets.append(websocket)
+        for websocket in closed_websockets:
+            self.clients.pop(websocket, None)
 
 
 def _normalize_runner_snap(msg: dict[str, Any]) -> dict[str, Any]:
