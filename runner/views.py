@@ -143,6 +143,8 @@ def team_state(
         if tmpl.startswith("structures/") or "civil_centre" in tmpl:
             buildings.append(item)
         else:
+            # AIProxy gives unitAIState like "INDIVIDUAL.IDLE"; without it view.idle_workers() is always empty.
+            item["idle"] = bool(ent["idle"]) if "idle" in ent else str(ent.get("unitAIState") or "").upper().endswith("IDLE")
             units.append(item)
 
     visible_enemies: list[dict[str, Any]] = []

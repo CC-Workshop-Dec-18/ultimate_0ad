@@ -211,19 +211,20 @@ def test_sdk_has_no_evaluate():
         )
 
 
-def test_catalog_r28_stub_resolves_kinds():
+def test_catalog_r28_resolves_kinds_to_real_templates():
     catalog = load_catalog()
-    assert catalog["source"] == "R28-stub"
+    assert catalog["source"].startswith("R28")
     assert "germ" in catalog["civs"]
     assert len(catalog["civs"]) == 15
     for civ in CIVS:
         worker = resolve_unit(civ, "worker")
-        assert worker.endswith("/civilian")
-        assert "female_citizen" not in worker
+        assert worker.startswith(f"units/{civ}/support_")
         spear = resolve_unit(civ, "spearman")
-        assert "infantry_spearman" in spear
+        assert "infantry_" in spear and spear.startswith(f"units/{civ}/")
         cc = resolve_structure(civ, "civic_centre")
         assert cc == f"structures/{civ}/civil_centre"
+    # Gaul has no spear cavalry in 0.28.0; the catalog must not invent one.
+    assert resolve_unit("gaul", "cavalry") == "units/gaul/cavalry_javelineer_b"
 
 
 def test_orders_map_to_allowlisted_engine_commands():
@@ -390,7 +391,7 @@ class ToyWorld:
                     continue
                 template = str(cmd.get("template") or "")
                 count = int(cmd.get("count") or 1)
-                unit = "worker" if "civilian" in template or "worker" in template else "spearman"
+                unit = "worker" if any(w in template for w in ("civilian", "female", "worker")) else "spearman"
                 cost_food, cost_wood = (50.0, 0.0) if unit == "worker" else (50.0, 50.0)
                 for _ in range(min(count, 1)):
                     if self.pop >= self.pop_limit:
