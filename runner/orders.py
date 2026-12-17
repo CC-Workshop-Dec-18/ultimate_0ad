@@ -214,11 +214,11 @@ def _validate_one(
         return False, f"too many entities ({len(entities)} > {MAX_ENTITIES_PER_ORDER})", None
 
     ids: list[int] = []
-    for ent in entities:
+    for entity in entities:
         try:
-            ids.append(int(ent))
+            ids.append(int(entity))
         except (TypeError, ValueError):
-            return False, f"bad entity id {ent!r}", None
+            return False, f"bad entity id {entity!r}", None
         if ids[-1] not in owned:
             return False, f"entity {ids[-1]} not owned by this player", None
 

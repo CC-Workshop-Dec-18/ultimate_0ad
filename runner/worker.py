@@ -27,12 +27,12 @@ class DictView(dict):
             self[name] = value
 
 
-def _wrap(obj: Any) -> Any:
-    if isinstance(obj, dict):
-        return DictView({k: _wrap(v) for k, v in obj.items()})
-    if isinstance(obj, list):
-        return [_wrap(v) for v in obj]
-    return obj
+def _wrap(value: Any) -> Any:
+    if isinstance(value, dict):
+        return DictView({k: _wrap(v) for k, v in value.items()})
+    if isinstance(value, list):
+        return [_wrap(v) for v in value]
+    return value
 
 
 def _load_act(path: Path):
@@ -41,9 +41,9 @@ def _load_act(path: Path):
     spec = importlib.util.spec_from_file_location("faction_general", path)
     if spec is None or spec.loader is None:
         raise SystemExit(f"cannot load {path}")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    act = getattr(mod, "act", None)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    act = getattr(module, "act", None)
     if not callable(act):
         raise SystemExit(f"{path} has no act()")
     return act
@@ -62,10 +62,10 @@ def main(argv: list[str] | None = None) -> int:
     stdout = sys.stdout.buffer
     while True:
         try:
-            msg = read_msg(stdin)
+            message = read_msg(stdin)
         except EOFError:
             return 0
-        op = msg.get("op")
+        op = message.get("op")
         if op == "shutdown":
             return 0
         if op == "reset_memory":
@@ -75,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
         if op != "act":
             write_msg(stdout, {"orders": [], "error": f"unknown op {op!r}"})
             continue
-        view = _wrap(msg.get("view") or {})
+        view = _wrap(message.get("view") or {})
         view["memory"] = memory
         log: list[str] = []
 

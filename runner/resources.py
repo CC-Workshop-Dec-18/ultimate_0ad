@@ -96,11 +96,11 @@ class NodesDelta:
 
 
 def kind_of_template(template: str) -> str | None:
-    t = f"/{template.lower().strip('/')}/"
-    if "/gaia/" not in t:
+    padded_template = f"/{template.lower().strip('/')}/"
+    if "/gaia/" not in padded_template:
         return None
     for token, kind in _KIND_TOKENS:
-        if token in t:
+        if token in padded_template:
             return kind
     return None
 
@@ -157,12 +157,12 @@ def parse_statics(raw: Any) -> tuple[NodeStatic, ...]:
         return ()
     for row in raw:
         try:
-            eid, template, x, z = int(row[0]), str(row[1]), float(row[2]), float(row[3])
+            entity_id, template, x, z = int(row[0]), str(row[1]), float(row[2]), float(row[3])
         except (IndexError, TypeError, ValueError):
             continue
         kind = kind_of_template(template)
         if kind is not None:
-            out.append(NodeStatic(eid, kind, x, z))
+            out.append(NodeStatic(entity_id, kind, x, z))
     return tuple(out)
 
 

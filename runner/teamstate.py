@@ -71,14 +71,14 @@ class TeamMeta:
     name: str = ""
 
 
-def is_building(ent: Mapping[str, Any], template: str) -> bool:
-    classes = ent.get("classes") or ent.get("cls")
+def is_building(entity: Mapping[str, Any], template: str) -> bool:
+    classes = entity.get("classes") or entity.get("cls")
     if isinstance(classes, (list, tuple)) and any(
         str(c).lower() in {"structure", "structures", "building"} for c in classes
     ):
         return True
-    t = template.lower()
-    return any(m in t for m in _BUILDING_MARKERS)
+    lowered_template = template.lower()
+    return any(m in lowered_template for m in _BUILDING_MARKERS)
 
 
 def kind_from_template(template: str) -> str:
@@ -93,18 +93,18 @@ def kind_from_template(template: str) -> str:
 
 
 def classes_from_template(template: str, *, building: bool) -> list[str]:
-    t = template.lower()
-    found = [c for c in _CLASS_MARKERS if c in t]
+    lowered_template = template.lower()
+    found = [c for c in _CLASS_MARKERS if c in lowered_template]
     if building and "civic_centre" in kind_from_template(template):
         if "civic" not in found:
             found.insert(0, "civic")
-    if "javelin" in t or "archer" in t or "slinger" in t:
+    if "javelin" in lowered_template or "archer" in lowered_template or "slinger" in lowered_template:
         if "ranged" not in found:
             found.append("ranged")
-    if "spear" in t or "sword" in t or "pike" in t:
+    if "spear" in lowered_template or "sword" in lowered_template or "pike" in lowered_template:
         if "melee" not in found:
             found.append("melee")
-    if "female" in t or "citizen" in t or "civilian" in t:  # R28 support_civilian works too
+    if "female" in lowered_template or "citizen" in lowered_template or "civilian" in lowered_template:  # R28 support_civilian works too
         if "worker" not in found:
             found.append("worker")
     return found
@@ -143,25 +143,25 @@ def diplomacy_for(observer: int, players: Mapping[int, Mapping[str, Any]]) -> di
     ally = me.get("isAlly") or []
     enemy = me.get("isEnemy") or []
     neutral = me.get("isNeutral") or []
-    for pid in players:
-        if pid == int(observer) or pid == 0:
+    for player_id in players:
+        if player_id == int(observer) or player_id == 0:
             continue
         relation = "neutral"
-        if pid < len(enemy) and enemy[pid]:
+        if player_id < len(enemy) and enemy[player_id]:
             relation = "enemy"
-        elif pid < len(ally) and ally[pid]:
+        elif player_id < len(ally) and ally[player_id]:
             relation = "ally"
-        elif pid < len(neutral) and neutral[pid]:
+        elif player_id < len(neutral) and neutral[player_id]:
             relation = "neutral"
-        out[str(pid)] = relation
+        out[str(player_id)] = relation
     return out
 
 
 def _me(observer: int, players: Mapping[int, Mapping[str, Any]], meta: TeamMeta | None) -> dict[str, Any]:
-    p = players.get(int(observer), {})
-    res_raw = p.get("resourceCounts") or p.get("res") or {}
+    player_row = players.get(int(observer), {})
+    res_raw = player_row.get("resourceCounts") or player_row.get("res") or {}
     res = {str(k): round(float(v)) for k, v in dict(res_raw).items()} if isinstance(res_raw, Mapping) else {}
-    civ = (meta.civ if meta else None) or p.get("civ") or ""
+    civ = (meta.civ if meta else None) or player_row.get("civ") or ""
     slug = (meta.slug if meta else None) or civ or str(observer)
     return {
         "player": int(observer),
@@ -173,14 +173,14 @@ def _me(observer: int, players: Mapping[int, Mapping[str, Any]], meta: TeamMeta 
             "stone": int(res.get("stone", 0)),
             "metal": int(res.get("metal", 0)),
         },
-        "pop": int(p.get("popCount") or p.get("pop") or 0),
-        "popLimit": int(p.get("popLimit") or 0),
-        "phase": str(p.get("phase") or "village"),
+        "pop": int(player_row.get("popCount") or player_row.get("pop") or 0),
+        "popLimit": int(player_row.get("popLimit") or 0),
+        "phase": str(player_row.get("phase") or "village"),
     }
 
 
 def _unit_entry(
-    eid: int,
+    entity_id: int,
     owner: int,
     template: str,
     x: float,
@@ -192,7 +192,7 @@ def _unit_entry(
 ) -> dict[str, Any]:
     kind = kind_from_template(template)
     entry: dict[str, Any] = {
-        "id": eid,
+        "id": entity_id,
         "kind": kind,
         "x": _coord(x),
         "z": _coord(z),
@@ -228,36 +228,36 @@ def _filter_feed(
     if not feed:
         return []
     out: list[dict[str, Any]] = []
-    for ev in feed:
-        team = ev.get("team", ev.get("player"))
+    for event in feed:
+        team = event.get("team", event.get("player"))
         if not spectator and team not in (None, 0, "all", observer, str(observer)):
             continue
         item = {
-            "t": ev.get("t", ev.get("t_game", 0)),
-            "kind": ev.get("kind", "game"),
-            "text": ev.get("text", ""),
+            "t": event.get("t", event.get("t_game", 0)),
+            "kind": event.get("kind", "game"),
+            "text": event.get("text", ""),
         }
         out.append(item)
     return out
 
 
-def _record_from_entity(eid: int, ent: Mapping[str, Any]) -> SeenRecord | None:
-    pos = entity_position(ent)
-    if pos is None:
+def _record_from_entity(entity_id: int, entity: Mapping[str, Any]) -> SeenRecord | None:
+    position = entity_position(entity)
+    if position is None:
         return None
-    template = str(ent.get("template") or "")
+    template = str(entity.get("template") or "")
     try:
-        owner = int(ent["owner"])
+        owner = int(entity["owner"])
     except (KeyError, TypeError, ValueError):
         return None
     return SeenRecord(
-        entity_id=eid,
+        entity_id=entity_id,
         owner=owner,
         template=template,
-        x=pos[0],
-        z=pos[1],
-        hp=entity_hp(ent),
-        is_building=is_building(ent, template),
+        x=position[0],
+        z=position[1],
+        hp=entity_hp(entity),
+        is_building=is_building(entity, template),
     )
 
 
@@ -267,76 +267,76 @@ def _emit_own(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     units: list[dict[str, Any]] = []
     buildings: list[dict[str, Any]] = []
-    for eid, ent in entities.items():
+    for entity_id, entity in entities.items():
         try:
-            if int(ent.get("owner", -1)) != int(observer):
+            if int(entity.get("owner", -1)) != int(observer):
                 continue
         except (TypeError, ValueError):
             continue
-        rec = _record_from_entity(eid, ent)
-        if rec is None:
+        record = _record_from_entity(entity_id, entity)
+        if record is None:
             continue
         entry = _unit_entry(
-            rec.entity_id,
-            rec.owner,
-            rec.template,
-            rec.x,
-            rec.z,
-            rec.hp,
-            building=rec.is_building,
+            record.entity_id,
+            record.owner,
+            record.template,
+            record.x,
+            record.z,
+            record.hp,
+            building=record.is_building,
         )
-        if not rec.is_building:
+        if not record.is_building:
             # Own units only: AIProxy's `idle` (or unitAIState). Without it view.idle_workers() is empty
             # and no bot economy ever starts.
-            entry["idle"] = bool(ent["idle"]) if "idle" in ent else str(ent.get("unitAIState") or "").upper().endswith("IDLE")
-        (buildings if rec.is_building else units).append(entry)
+            entry["idle"] = bool(entity["idle"]) if "idle" in entity else str(entity.get("unitAIState") or "").upper().endswith("IDLE")
+        (buildings if record.is_building else units).append(entry)
     return units, buildings
 
 
 def _emit_other(
     observer: int,
-    eid: int,
+    entity_id: int,
     status: Los,
-    ent: Mapping[str, Any] | None,
+    entity: Mapping[str, Any] | None,
     fog: FogState,
 ) -> tuple[dict[str, Any] | None, FogState]:
-    rec = fog.record_of(observer, eid)
-    live = _record_from_entity(eid, ent) if ent is not None else None
+    record = fog.record_of(observer, entity_id)
+    live = _record_from_entity(entity_id, entity) if entity is not None else None
 
     if status == VISIBLE:
-        src = live or rec
-        if src is None:
+        source = live or record
+        if source is None:
             return None, fog
         return (
             _unit_entry(
-                src.entity_id,
-                src.owner,
-                src.template,
-                src.x,
-                src.z,
-                src.hp,
-                building=src.is_building,
+                source.entity_id,
+                source.owner,
+                source.template,
+                source.x,
+                source.z,
+                source.hp,
+                building=source.is_building,
                 fogged=False,
             ),
             fog,
         )
 
     # Fogged: never use a live position we did not previously see.
-    if rec is None:
+    if record is None:
         if live is not None and live.is_building:
-            rec = live
-            fog = with_seen(fog, observer, rec)
+            record = live
+            fog = with_seen(fog, observer, record)
         else:
             return None, fog
     return (
         _unit_entry(
-            rec.entity_id,
-            rec.owner,
-            rec.template,
-            rec.x,
-            rec.z,
-            rec.hp,
-            building=rec.is_building,
+            record.entity_id,
+            record.owner,
+            record.template,
+            record.x,
+            record.z,
+            record.hp,
+            building=record.is_building,
             fogged=True,
         ),
         fog,
@@ -375,21 +375,21 @@ def build_team_state(
     units, buildings = _emit_own(observer, ents)
     visible_enemies: list[dict[str, Any]] = []
     revealed = vis.get(observer, {})
-    for eid, status in revealed.items():
+    for entity_id, status in revealed.items():
         if status not in (VISIBLE, FOGGED):
             continue
-        ent = ents.get(eid)
+        entity = ents.get(entity_id)
         owner = None
-        if ent is not None:
+        if entity is not None:
             try:
-                owner = int(ent["owner"])
+                owner = int(entity["owner"])
             except (KeyError, TypeError, ValueError):
                 owner = None
         if owner == observer:
             continue
         if owner == 0:
             continue
-        entry, fog = _emit_other(observer, eid, status, ent, fog)
+        entry, fog = _emit_other(observer, entity_id, status, entity, fog)
         if entry is not None:
             visible_enemies.append(entry)
 
@@ -429,38 +429,38 @@ def build_spectator_state(
     player_ids = sorted(p for p in plist if p != 0)
 
     views: dict[str, Any] = {}
-    for pid in player_ids:
-        units, buildings = _emit_own(pid, ents)
+    for player_id in player_ids:
+        units, buildings = _emit_own(player_id, ents)
         others: list[dict[str, Any]] = []
-        for eid, ent in ents.items():
+        for entity_id, entity in ents.items():
             try:
-                owner = int(ent.get("owner", -1))
+                owner = int(entity.get("owner", -1))
             except (TypeError, ValueError):
                 continue
-            if owner in (0, pid):
+            if owner in (0, player_id):
                 continue
-            rec = _record_from_entity(eid, ent)
-            if rec is None:
+            record = _record_from_entity(entity_id, entity)
+            if record is None:
                 continue
             others.append(
                 _unit_entry(
-                    rec.entity_id,
-                    rec.owner,
-                    rec.template,
-                    rec.x,
-                    rec.z,
-                    rec.hp,
-                    building=rec.is_building,
+                    record.entity_id,
+                    record.owner,
+                    record.template,
+                    record.x,
+                    record.z,
+                    record.hp,
+                    building=record.is_building,
                     fogged=False,
                 )
             )
-        views[str(pid)] = {
-            "me": _me(pid, plist, metas.get(pid)),
-            "diplomacy": diplomacy_for(pid, plist),
+        views[str(player_id)] = {
+            "me": _me(player_id, plist, metas.get(player_id)),
+            "diplomacy": diplomacy_for(player_id, plist),
             "units": units,
             "buildings": buildings,
             "visible_enemies": others,
-            "stats": _pick_stats(dict(stats_by_player.get(pid) or {})),
+            "stats": _pick_stats(dict(stats_by_player.get(player_id) or {})),
         }
 
     return {

@@ -100,8 +100,8 @@ def open_store() -> MemoryStore:
     ):
         mod_name, cls_name = target.rsplit(".", 1)
         try:
-            mod = __import__(mod_name, fromlist=[cls_name])
-            cls = getattr(mod, cls_name)
+            module = __import__(mod_name, fromlist=[cls_name])
+            cls = getattr(module, cls_name)
             return cls()
         except (ImportError, AttributeError):
             continue

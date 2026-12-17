@@ -77,14 +77,14 @@ def _ws_accept(key: str) -> str:
     return b64encode(digest).decode("ascii")
 
 
-def _recv_exact(sock: Any, n: int) -> bytes:
-    buf = b""
-    while len(buf) < n:
-        chunk = sock.recv(n - len(buf))
+def _recv_exact(sock: Any, size: int) -> bytes:
+    buffer = b""
+    while len(buffer) < size:
+        chunk = sock.recv(size - len(buffer))
         if not chunk:
             raise ConnectionError("closed")
-        buf += chunk
-    return buf
+        buffer += chunk
+    return buffer
 
 
 def _ws_serve(sock: Any, hub: "SnapshotHub") -> None:
@@ -96,13 +96,13 @@ def _ws_serve(sock: Any, hub: "SnapshotHub") -> None:
     try:
         while True:
             b0, b1 = _recv_exact(sock, 2)
-            opcode, n = b0 & 0x0F, b1 & 0x7F
-            if n == 126:
-                n = int.from_bytes(_recv_exact(sock, 2), "big")
-            elif n == 127:
-                n = int.from_bytes(_recv_exact(sock, 8), "big")
+            opcode, payload_length = b0 & 0x0F, b1 & 0x7F
+            if payload_length == 126:
+                payload_length = int.from_bytes(_recv_exact(sock, 2), "big")
+            elif payload_length == 127:
+                payload_length = int.from_bytes(_recv_exact(sock, 8), "big")
             mask = _recv_exact(sock, 4) if b1 & 0x80 else b""
-            data = _recv_exact(sock, n) if n else b""
+            data = _recv_exact(sock, payload_length) if payload_length else b""
             if mask:
                 data = bytes(c ^ mask[i % 4] for i, c in enumerate(data))
             if opcode == 0x8:
@@ -118,13 +118,13 @@ def _ws_serve(sock: Any, hub: "SnapshotHub") -> None:
 
 def _ws_send(sock: Any, text: str) -> None:
     data = text.encode("utf-8")
-    n = len(data)
-    if n < 126:
-        header = bytes([0x81, n])
-    elif n < 65536:
-        header = bytes([0x81, 126]) + n.to_bytes(2, "big")
+    payload_length = len(data)
+    if payload_length < 126:
+        header = bytes([0x81, payload_length])
+    elif payload_length < 65536:
+        header = bytes([0x81, 126]) + payload_length.to_bytes(2, "big")
     else:
-        header = bytes([0x81, 127]) + n.to_bytes(8, "big")
+        header = bytes([0x81, 127]) + payload_length.to_bytes(8, "big")
     sock.sendall(header + data)
 
 

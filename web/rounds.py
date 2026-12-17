@@ -184,20 +184,20 @@ def open_next_round(state: RoundState, now_iso: str) -> RoundState:
     return replace(state, round_no=state.round_no + 1, phase="open", opened_at=now_iso, pins=(), cancelled_fp=None, countdown_deadline=None, last_error=None)
 
 
-def pin_to_json(p: Pin) -> dict[str, Any]:
-    return {"team": p.team, "sha": p.sha, "path": p.path, "source": p.source, "upload_id": p.upload_id}
+def pin_to_json(pin: Pin) -> dict[str, Any]:
+    return {"team": pin.team, "sha": pin.sha, "path": pin.path, "source": pin.source, "upload_id": pin.upload_id}
 
 
-def team_round_to_json(t: TeamRound) -> dict[str, Any]:
+def team_round_to_json(team_round: TeamRound) -> dict[str, Any]:
     return {
-        "slug": t.slug,
-        "name": t.name,
-        "status": t.status,
-        "updated": t.updated,
-        "upload_id": t.upload_id,
-        "hash": t.hash[:12] if t.hash else None,
-        "errors": list(t.errors),
-        "external": t.external,
+        "slug": team_round.slug,
+        "name": team_round.name,
+        "status": team_round.status,
+        "updated": team_round.updated,
+        "upload_id": team_round.upload_id,
+        "hash": team_round.hash[:12] if team_round.hash else None,
+        "errors": list(team_round.errors),
+        "external": team_round.external,
     }
 
 

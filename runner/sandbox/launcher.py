@@ -44,7 +44,7 @@ def build_bwrap_command(
 
     sdk_dest = "/sdk/arena"
     bot_dest = "/bot"
-    cmd: list[str] = [
+    command: list[str] = [
         bwrap,
         "--unshare-net",
         "--unshare-pid",
@@ -104,28 +104,28 @@ def build_bwrap_command(
         "ARENA_MEMORY_BYTES",
         str(memory_bytes),
     ]
-    for src in ("/usr", "/bin", "/lib", "/lib64", "/sbin", "/etc"):
-        cmd.extend(_ro_bind(src))
+    for source in ("/usr", "/bin", "/lib", "/lib64", "/sbin", "/etc"):
+        command.extend(_ro_bind(source))
     # The interpreter may live outside /usr (mise, pyenv, uv, venv). Without this bind the
     # sandbox has no python and every bot dies with "pipe closed" before act() runs.
     for prefix in _python_prefixes(python):
-        cmd.extend(_ro_bind(prefix))
-    cmd.extend(_ro_bind(str(arena_package_dir()), sdk_dest))
-    cmd.extend(_ro_bind(str(faction_dir), bot_dest))
+        command.extend(_ro_bind(prefix))
+    command.extend(_ro_bind(str(arena_package_dir()), sdk_dest))
+    command.extend(_ro_bind(str(faction_dir), bot_dest))
 
     numpy_root = _numpy_root()
     if numpy_root is not None:
         # Bind the site-packages parent if it lives outside /usr (user install).
         site = str(numpy_root.parent)
         if site not in {"/usr", "/usr/lib", "/usr/local"} and not site.startswith("/usr/"):
-            cmd.extend(_ro_bind(site, site))
+            command.extend(_ro_bind(site, site))
 
     for key, value in (extra_env or {}).items():
-        cmd.extend(["--setenv", key, value])
+        command.extend(["--setenv", key, value])
 
     prlimit = shutil.which("prlimit")
     worker = [python, "-u", "-m", "arena.worker"]
-    inner = cmd + worker
+    inner = command + worker
     if prlimit:
         # Do not set nproc here: a tight RLIMIT_NPROC prevents bwrap from
         # creating namespaces ("Resource temporarily unavailable").

@@ -14,7 +14,7 @@ from runner.config import MatchConfig, TeamConfig
 
 
 def kind_of(template: str) -> str:
-    t = template.lower()
+    lowered_template = template.lower()
     for token in (
         "civil_centre",
         "civic_centre",
@@ -39,41 +39,41 @@ def kind_of(template: str) -> str:
         "forge",
         "field",
     ):
-        if token in t:
+        if token in lowered_template:
             return token
-    if "structures/" in t:
+    if "structures/" in lowered_template:
         return "building"
-    if "units/" in t:
+    if "units/" in lowered_template:
         return "unit"
     return "other"
 
 
 def classes_of(template: str) -> list[str]:
-    t = template.lower()
+    lowered_template = template.lower()
     cls: list[str] = []
-    if "units/" in t:
-        if any(x in t for x in ("female", "citizen", "support")):
+    if "units/" in lowered_template:
+        if any(x in lowered_template for x in ("female", "citizen", "support")):
             cls.append("worker")
-        if "infantry" in t:
+        if "infantry" in lowered_template:
             cls.append("infantry")
-        if "cavalry" in t:
+        if "cavalry" in lowered_template:
             cls.append("cavalry")
-        if any(x in t for x in ("archer", "javelin", "sling")):
+        if any(x in lowered_template for x in ("archer", "javelin", "sling")):
             cls.append("ranged")
-        if any(x in t for x in ("spear", "sword", "pike", "melee", "infantry", "cavalry")):
+        if any(x in lowered_template for x in ("spear", "sword", "pike", "melee", "infantry", "cavalry")):
             if "ranged" not in cls:
                 cls.append("melee")
-        if "siege" in t:
+        if "siege" in lowered_template:
             cls.append("siege")
-        if "ship" in t:
+        if "ship" in lowered_template:
             cls.append("ship")
-    if "civil_centre" in t or "civic_centre" in t:
+    if "civil_centre" in lowered_template or "civic_centre" in lowered_template:
         cls.append("civic")
     return cls
 
 
-def _hp(ent: dict[str, Any]) -> float:
-    hp = ent.get("hitpoints")
+def _hp(entity: dict[str, Any]) -> float:
+    hp = entity.get("hitpoints")
     if hp is None:
         return 1.0
     try:
@@ -85,9 +85,9 @@ def _hp(ent: dict[str, Any]) -> float:
     return min(1.0, val / 100.0)
 
 
-def _pos(ent: dict[str, Any]) -> tuple[float, float]:
-    pos = ent.get("position") or [0, 0]
-    return float(pos[0]), float(pos[1] if len(pos) > 1 else 0)
+def _pos(entity: dict[str, Any]) -> tuple[float, float]:
+    position = entity.get("position") or [0, 0]
+    return float(position[0]), float(position[1] if len(position) > 1 else 0)
 
 
 def diplomacy_for(player_row: dict[str, Any], teams: list[TeamConfig]) -> dict[str, str]:
@@ -95,21 +95,21 @@ def diplomacy_for(player_row: dict[str, Any], teams: list[TeamConfig]) -> dict[s
     allies = player_row.get("isAlly") or []
     enemies = player_row.get("isEnemy") or []
     for team in teams:
-        pid = team.player_id
-        rel = "neutral"
-        if pid < len(enemies) and enemies[pid]:
-            rel = "enemy"
-        if pid < len(allies) and allies[pid]:
-            rel = "ally"
-        out[str(pid)] = rel
+        player_id = team.player_id
+        stance = "neutral"
+        if player_id < len(enemies) and enemies[player_id]:
+            stance = "enemy"
+        if player_id < len(allies) and allies[player_id]:
+            stance = "ally"
+        out[str(player_id)] = stance
     return out
 
 
 def owned_entity_ids(raw: dict[str, Any], player_id: int) -> set[int]:
     ids: set[int] = set()
-    for ent in (raw.get("entities") or {}).values():
-        if int(ent.get("owner") or 0) == player_id:
-            ids.add(int(ent["id"]))
+    for entity in (raw.get("entities") or {}).values():
+        if int(entity.get("owner") or 0) == player_id:
+            ids.add(int(entity["id"]))
     return ids
 
 
@@ -127,42 +127,42 @@ def team_state(
     t_game = float(raw.get("timeElapsed") or 0) / 1000.0
     units: list[dict[str, Any]] = []
     buildings: list[dict[str, Any]] = []
-    for ent in (raw.get("entities") or {}).values():
-        if int(ent.get("owner") or 0) != team.player_id:
+    for entity in (raw.get("entities") or {}).values():
+        if int(entity.get("owner") or 0) != team.player_id:
             continue
-        tmpl = str(ent.get("template") or "")
-        x, z = _pos(ent)
+        template = str(entity.get("template") or "")
+        x, z = _pos(entity)
         item = {
-            "id": int(ent["id"]),
-            "kind": kind_of(tmpl),
-            "cls": classes_of(tmpl),
+            "id": int(entity["id"]),
+            "kind": kind_of(template),
+            "cls": classes_of(template),
             "x": round(x, 1),
             "z": round(z, 1),
-            "hp": round(_hp(ent), 3),
+            "hp": round(_hp(entity), 3),
         }
-        if tmpl.startswith("structures/") or "civil_centre" in tmpl:
+        if template.startswith("structures/") or "civil_centre" in template:
             buildings.append(item)
         else:
             # AIProxy gives unitAIState like "INDIVIDUAL.IDLE"; without it view.idle_workers() is always empty.
-            item["idle"] = bool(ent["idle"]) if "idle" in ent else str(ent.get("unitAIState") or "").upper().endswith("IDLE")
+            item["idle"] = bool(entity["idle"]) if "idle" in entity else str(entity.get("unitAIState") or "").upper().endswith("IDLE")
             units.append(item)
 
     visible_enemies: list[dict[str, Any]] = []
     if vis:
-        for ent in (raw.get("entities") or {}).values():
-            owner = int(ent.get("owner") or 0)
+        for entity in (raw.get("entities") or {}).values():
+            owner = int(entity.get("owner") or 0)
             if owner in (0, team.player_id):
                 continue
-            mark = vis.get(str(ent["id"])) or vis.get(int(ent["id"]))  # type: ignore[arg-type]
+            mark = vis.get(str(entity["id"])) or vis.get(int(entity["id"]))  # type: ignore[arg-type]
             if mark not in {"visible", "fogged"}:
                 continue
-            tmpl = str(ent.get("template") or "")
-            x, z = _pos(ent)
+            template = str(entity.get("template") or "")
+            x, z = _pos(entity)
             visible_enemies.append(
                 {
-                    "id": int(ent["id"]),
+                    "id": int(entity["id"]),
                     "owner": owner,
-                    "kind": kind_of(tmpl),
+                    "kind": kind_of(template),
                     "x": round(x, 1),
                     "z": round(z, 1),
                     "fogged": mark == "fogged",
@@ -226,11 +226,11 @@ def spectator_state(
 def visible_target_ids(view: dict[str, Any]) -> set[int]:
     ids: set[int] = set()
     for key in ("units", "buildings"):
-        for ent in view.get(key) or []:
-            ids.add(int(ent["id"]))
-    for ent in view.get("visible_enemies") or []:
-        if not ent.get("fogged"):
-            ids.add(int(ent["id"]))
+        for entity in view.get(key) or []:
+            ids.add(int(entity["id"]))
+    for entity in view.get("visible_enemies") or []:
+        if not entity.get("fogged"):
+            ids.add(int(entity["id"]))
     return ids
 
 

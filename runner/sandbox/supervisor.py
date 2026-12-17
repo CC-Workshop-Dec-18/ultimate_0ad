@@ -205,13 +205,13 @@ class BotSandbox:
         if kind == "error":
             # Exception inside act(): drop the call, keep the process.
             self._health = after_act_error(self._health)
-            err = str(reply.get("error") or "act() raised")
+            error = str(reply.get("error") or "act() raised")
             return DecideResult(
                 dropped=True,
-                reason=err,
+                reason=error,
                 elapsed_ms=elapsed_ms,
                 used_bwrap=self.use_bwrap,
-                events=[self._event("bot", f"player {self.player_id} raised: {err}")],
+                events=[self._event("bot", f"player {self.player_id} raised: {error}")],
             )
         if kind != "result":
             self._note_crash(f"unexpected reply {kind!r}")
@@ -219,9 +219,9 @@ class BotSandbox:
 
         orders = reply.get("orders") or []
         logs = [str(x) for x in (reply.get("logs") or [])]
-        mem = reply.get("memory")
-        if isinstance(mem, dict):
-            self.memory = mem
+        memory = reply.get("memory")
+        if isinstance(memory, dict):
+            self.memory = memory
 
         if not isinstance(orders, list):
             return DecideResult(
@@ -297,7 +297,7 @@ class BotSandbox:
             "ARENA_PLAYER_ID": str(self.settings.player_id),
         }
         if self.settings.use_bwrap:
-            cmd = build_bwrap_command(
+            command = build_bwrap_command(
                 faction_dir=self.settings.faction_dir,
                 python=self.settings.python,
                 memory_bytes=self.settings.memory_bytes,
@@ -306,14 +306,14 @@ class BotSandbox:
             env = os.environ.copy()
             cwd = None
         else:
-            cmd, env, cwd = build_fallback_command(
+            command, env, cwd = build_fallback_command(
                 faction_dir=self.settings.faction_dir,
                 python=self.settings.python,
                 memory_bytes=self.settings.memory_bytes,
                 extra_env=extra_env,
             )
         proc = subprocess.Popen(
-            cmd,
+            command,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -344,10 +344,10 @@ class BotSandbox:
             self._kill()
             raise SandboxLaunchError(f"bot did not send ready: {hello!r}")
 
-    def _drain_stderr(self, fp: Any) -> None:
+    def _drain_stderr(self, stream: Any) -> None:
         """Read stderr in small chunks so a huge write cannot stall the tick."""
         try:
-            fd = fp.fileno()
+            fd = stream.fileno()
             while True:
                 chunk = os.read(fd, 4096)
                 if not chunk:
