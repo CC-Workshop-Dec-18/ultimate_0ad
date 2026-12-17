@@ -187,3 +187,52 @@ def test_order_policy_is_an_argument():
     tight = OrderPolicy(max_orders=1)
     assert not validate_orders_body({"orders": [WALK, WALK]}, 1, PLAYERS, tight).is_ok
     assert validate_orders_body({"orders": [WALK, WALK]}, 1, PLAYERS).is_ok
+
+
+def test_service_sink_against_real_runner_service(tmp_path: Path):
+    """web /api/orders → runner.service loopback intake (python -m runner.service --fake)."""
+    import socket
+    import subprocess
+    import sys
+    import time
+    import urllib.request
+
+    from web.orders import ServiceRunnerSink, sink_from_env
+
+    def free_port() -> int:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            return sock.getsockname()[1]
+
+    admin_port, publish_port = free_port(), free_port()
+    root = Path(__file__).resolve().parents[2]
+    process = subprocess.Popen(
+        [sys.executable, "-m", "runner.service", "--fake", "--config", "match/two.json",
+         "--admin-port", str(admin_port), "--publish-port", str(publish_port),
+         "--replay-index", str(tmp_path / "index.json")],
+        cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    base = f"http://127.0.0.1:{admin_port}"
+    try:
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(base + "/status", timeout=0.5)
+                break
+            except OSError:
+                time.sleep(0.1)
+        sink = sink_from_env({"ARENA_ORDERS_URL": base})
+        assert isinstance(sink, ServiceRunnerSink)
+        idle = sink.submit(1, (WALK,), None)
+        assert idle.http_status == 409 and idle.payload["accepted"] == 0
+        start = urllib.request.Request(base + "/start", data=b'{"round": 1, "pins": {}}', method="POST")
+        urllib.request.urlopen(start, timeout=5)
+        reply = sink.submit(1, (WALK,), "test")
+        for _ in range(50):
+            if reply.http_status == 200:
+                break
+            time.sleep(0.1)
+            reply = sink.submit(1, (WALK,), "test")
+        assert reply.http_status == 200 and reply.payload["accepted"] == 1
+    finally:
+        process.terminate()
+        process.wait(timeout=10)

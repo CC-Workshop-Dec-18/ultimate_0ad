@@ -281,6 +281,42 @@ class LiveRunnerSink:
             return SinkReply(503, {"error": "runner is not reachable; try again in a few seconds", "accepted": 0})
 
 
+@dataclass(frozen=True)
+class ServiceRunnerSink:
+    """Forward to the workshop runner's loopback intake: `python -m runner.service` `POST /orders`.
+
+    Contract (docs/WORKSHOP_READINESS.md §7): body `{"player", "orders", "note"}` →
+    `{"ok", "queued", "dropped", "player", "note"}`; 409 when no match is running.
+    """
+
+    base_url: str
+    timeout_s: float = 2.0
+    name: str = "runner"
+
+    def submit(self, player: int, orders: tuple[dict[str, Any], ...], note: str | None) -> SinkReply:
+        url = f"{self.base_url.rstrip('/')}/orders"
+        body = json.dumps({"player": player, "orders": list(orders), "note": note or ""}).encode()
+        request = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout_s) as response:
+                reply = _json_object_or_empty(response.read())
+                return SinkReply(
+                    response.status,
+                    {
+                        "ok": bool(reply.get("ok")),
+                        "accepted": int(reply.get("queued") or 0),
+                        "dropped": int(reply.get("dropped") or 0),
+                        "note": "queued for the next decision tick; rejects show in /api/errors",
+                    },
+                )
+        except urllib.error.HTTPError as error:
+            payload = _json_object_or_empty(error.read())
+            http_status = error.code if error.code in PASSED_THROUGH_STATUSES else 502
+            return SinkReply(http_status, {"error": str(payload.get("error") or f"runner returned {error.code}"), "accepted": 0})
+        except (urllib.error.URLError, TimeoutError, OSError):
+            return SinkReply(503, {"error": "runner is not reachable; try again in a few seconds", "accepted": 0})
+
+
 def _json_object_or_empty(raw: bytes) -> dict[str, Any]:
     try:
         parsed = json.loads(raw or b"{}")
@@ -290,11 +326,15 @@ def _json_object_or_empty(raw: bytes) -> dict[str, Any]:
 
 
 def sink_from_env(environ: Mapping[str, str] = os.environ) -> OrderSink:
-    """`ARENA_ORDERS_URL=http://127.0.0.1:<runner port>` turns on forwarding (loopback only)."""
+    """`ARENA_ORDERS_URL=http://127.0.0.1:<runner admin port>` turns on forwarding (loopback only)."""
     url = environ.get("ARENA_ORDERS_URL", "").strip()
     if not url:
         return NoSink()
     if not is_loopback_url(url):
         raise ValueError("ARENA_ORDERS_URL must be http://127.0.0.1:<port> (the runner stays on loopback)")
-    runner_keys_file = Path(environ.get("ARENA_RUNNER_KEYS_FILE", "/tmp/arena-duel-keys.json"))
-    return LiveRunnerSink(url, runner_keys_file)
+    legacy_keys_file = environ.get("ARENA_RUNNER_KEYS_FILE", "").strip()
+    if legacy_keys_file:
+        # Deprecated live/server_three.py runner (its own per-player keys).
+        return LiveRunnerSink(url, Path(legacy_keys_file))
+    # The workshop runner (`python -m runner.service`): point at its admin port, e.g. http://127.0.0.1:8200.
+    return ServiceRunnerSink(url)
