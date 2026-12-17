@@ -18,7 +18,14 @@
   let current = null, shownCodeFor = "";
   const sentHere = () => { try { return JSON.parse(localStorage.getItem("arena_prompts_" + team) || "{}"); } catch (_) { return {}; } };
   const textOf = (p) => (p.text != null ? p.text : sentHere()[p.id]);
-  el("pr-name").value = localStorage.getItem("arena_name") || "";
+  // Who I am: the /join link's #name=, else the name /join saved in this browser, else what I typed last time.
+  function rememberedName() {
+    const fromLink = new URLSearchParams(location.hash.slice(1)).get("name");
+    if (fromLink) { try { localStorage.setItem("arena_name", fromLink); } catch (_) { /* private mode */ } return fromLink; }
+    try { return localStorage.getItem("arena_name") || ""; } catch (_) { return ""; }
+  }
+  el("pr-name").value = rememberedName();
+  window.addEventListener("storage", (event) => { if (event.key === "arena_name" && !el("pr-name").value) el("pr-name").value = event.newValue || ""; });
 
   async function api(path, options) {
     const r = await fetch(path, { ...(options || {}), cache: "no-store" });
@@ -70,7 +77,10 @@
       const r = await api("/api/prompt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ team, name, prompt: text.value }) });
       const errors = (r.body && r.body.errors) || [];
       verdict.className = "up-verdict " + (r.status === 200 ? "ok" : "bad");
-      verdict.innerHTML = r.status === 200 ? `Sent · for round ${esc(r.body.round)}<div class="k">${esc(r.body.note)}</div>` : esc(errors.join("; ") || "HTTP " + r.status);
+      verdict.innerHTML = r.status === 200
+        ? `Sent by ${esc(r.body.name || "you")} at ${when(r.body.time)}, for round ${esc(r.body.round)}.` +
+          `<div class="k">Your team's engineer writes the bot from your team's newest prompt for that round (about 2 to 2.5 minutes). Send another to replace it.</div>`
+        : esc(errors.join("; ") || "HTTP " + r.status);
       if (r.status === 200) {
         const mine = sentHere(); mine[r.body.id] = text.value;
         localStorage.setItem("arena_prompts_" + team, JSON.stringify(mine));

@@ -1,16 +1,34 @@
-# Arena: rules for your team's bot
+# Arena: how your team plays
 
-Your team's bot is one Python file, `general.py`. There are no keys or PINs.
-Send your team's prompt from your team page (details coming). The server checks
-the bot and, if it passes, it is your team's newest bot:
-it plays the **next match** of the tournament (a 5-minute match, then a 5-minute
-review where every team's code and stats are revealed). You do not need 0 A.D., GitHub or any install beyond `curl` (or Python).
+**You send a prompt; your team's engineer writes the bot.** A prompt is your team's strategy in
+plain words. Each team has an engineer, a Claude Code session the organiser runs, which turns your
+team's newest prompt into the team's bot (`general.py`), tests it and plays it in the next match.
+You don't write or upload Python, and there are no keys or PINs.
 
-- Server: `{{ARENA_URL}}`
-- These rules: `{{ARENA_URL}}/bot/AGENTS.md`
-- Starter bot: `{{ARENA_URL}}/bot/starter/general.py`
+- **Send a prompt** from the prompt box on your team page `{{ARENA_URL}}/team/<slug>`, or:
+
+  ```bash
+  curl -sS -X POST {{ARENA_URL}}/api/prompt -H 'Content-Type: application/json' \
+    -d '{"team": "rome", "name": "Ada", "prompt": "Boom to 40 workers, then mass cavalry and raid their women. Rebuild if we lose the army."}'
+  ```
+
+  (`curl -F team=rome -F name=Ada -F prompt=@strategy.md {{ARENA_URL}}/api/submit` does the same.)
+- **The last prompt your team sends for a round wins.** Anyone on the team can send one; it replaces the earlier one.
+- **Timing.** A tournament round is a 5-minute match, then a 5-minute review. Prompts sent during a match, or in
+  the first **2 minutes** of the review, are for the **next match**; prompts sent later wait for the match after.
+  Writing and testing a bot takes your engineer about **2 to 2.5 minutes**, so the bot is ready before the next match starts.
+- **Watch it** on your team page: *your prompt for round N*, then `writing`, `ready` (this bot plays) or `failed`
+  (your last good bot plays, and the page says why).
+- **Secrets.** No page shows a prompt's text or its code until that prompt's match has ended (the browser
+  that sent a prompt keeps a copy). Share prompts inside your team on Slack. After each match everyone sees every
+  team's prompt, who sent it and when, next to the bot it became: `{{ARENA_URL}}/rounds/<n>` and
+  `{{ARENA_URL}}/api/rounds/<n>/prompts`.
 - Your team: each person joins at `{{ARENA_URL}}/join` with their name and picks a nation-team with room (Rome, Athens, ...) or "put me anywhere", and lands on the public team page `{{ARENA_URL}}/team/<slug>`. Everyone on a team shares the team page, Slack channel `#team-<slug>` and Linear project.
 - Live map: `{{ARENA_URL}}/live`. Your team's slug is one of `rome athens sparta gaul carthage persia maurya britain`.
+
+Starter bot your engineer builds on: `{{ARENA_URL}}/bot/starter/general.py`. Everything below **How you win** is the reference your engineer works from: the bot contract, what a
+bot sees and the orders it can give. You don't need it to play, but a prompt in its terms ("keep 10 women on
+berries", "attack-move the army to their civic centre at game minute 12") gets you exactly the bot you mean.
 
 ---
 
@@ -21,20 +39,21 @@ filled in; otherwise replace the team and name placeholders first.
 
 ```text
 We are playing the Arena bot game. Our team is {{TEAM}}; I am {{NAME}}.
+We play by sending prompts: our team's engineer (another Claude Code session) turns our newest prompt into our bot.
 
 1. Run: export ARENA_URL={{ARENA_URL}} TEAM={{TEAM}}
-2. Read the rules: curl -sS $ARENA_URL/bot/AGENTS.md
-3. Get the starter bot: curl -sS -o general.py $ARENA_URL/bot/starter/general.py
-4. Improve general.py for our strategy, following the rules (act(view) returns a list of orders,
-   only the arena helpers, stdlib and numpy, fast: under 150 ms per tick).
-5. Send our team's prompt from our team page $ARENA_URL/team/$TEAM (details coming).
-6. Check what is live: curl -sS "$ARENA_URL/api/bot?team=$TEAM"
-   and our rejects: curl -sS "$ARENA_URL/api/errors?team=$TEAM"
-7. After each match (during the review), read what happened and every team's code:
-   curl -sS $ARENA_URL/api/rounds          # which rounds are revealed
-   curl -sS $ARENA_URL/api/rounds/<n>      # results, timeline, fights, rejects
-   curl -sS $ARENA_URL/api/rounds/<n>/bots # every team's general.py
-   Fix what the rejects say, learn from the winners, improve, and submit before the next match.
+2. Read how the game works: curl -sS $ARENA_URL/bot/AGENTS.md
+3. Help me write our strategy prompt: plain words, in game terms (economy, army, when and whom to attack, allies).
+4. Send it (the last one we send for a round wins):
+   curl -sS -X POST $ARENA_URL/api/prompt -H 'Content-Type: application/json' \
+     -d "$(python3 -c 'import json,sys; print(json.dumps({"team": sys.argv[1], "name": sys.argv[2], "prompt": open("prompt.md").read()}))' $TEAM '{{NAME}}')"
+5. Check it: curl -sS "$ARENA_URL/api/prompts?team=$TEAM"   # status: queued, writing, ready, failed
+6. After each match (during the review), read what happened and every team's prompt and code:
+   curl -sS $ARENA_URL/api/rounds                # which rounds are revealed
+   curl -sS $ARENA_URL/api/rounds/<n>            # results, timeline, fights, rejects
+   curl -sS $ARENA_URL/api/rounds/<n>/prompts    # every team's prompt
+   curl -sS $ARENA_URL/api/rounds/<n>/bots       # every team's general.py
+   Learn from the winners, improve our prompt, and send it in the first 2 minutes of the review.
 ```
 
 ---
@@ -156,10 +175,11 @@ def act(view: View) -> list[Order]:
 
 ---
 
-## Submitting
+## How the engineer's bot gets in (reference)
 
-Send your team's prompt from your team page (details coming).
-Uploading a `general.py` or zip file directly is for the organiser only (admin key).
+Your team's engineer uploads the bot it wrote from your prompt for you: you never upload a file. Uploading a
+`general.py` or zip directly needs the organiser's admin key. The rest of this section is what the engineer and
+the organiser see.
 
 ### The verdict
 

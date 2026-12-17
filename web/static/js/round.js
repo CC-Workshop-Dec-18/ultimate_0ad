@@ -154,7 +154,8 @@
     if (!prompts || !(prompts.teams || []).length) return "";
     const rows = prompts.teams.map((p) => {
       const made = p.played === "prompt" ? "its engineer wrote the bot from this prompt" : esc(p.played);
-      const sent = p.sent ? ` · ${esc(p.by || "someone")} at ${esc(String(p.sent).slice(11, 16))} UTC` : "";
+      const at = p.sent ? new Date(p.sent) : null;
+      const sent = at ? ` · ${esc(p.by || "someone")} at ${esc(isNaN(at) ? p.sent : at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}` : "";
       const body = p.prompt == null ? `<div class="k">no prompt for this round</div>` : `<pre class="prompt-text">${esc(p.prompt)}</pre>`;
       return `<details${p.prompt ? " open" : ""}><summary><b>${esc(p.team)}</b>${sent} · ${made} · <a href="#bot-${esc(p.team)}" data-bot="${esc(p.team)}">the code</a></summary>${body}</details>`;
     }).join("");
