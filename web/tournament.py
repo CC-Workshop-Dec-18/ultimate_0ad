@@ -13,7 +13,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Header, Query
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
@@ -23,8 +23,8 @@ from arena import tournament as tn
 from arena.db import connect, migrate
 from arena.tournament_view import payload
 from web.config import Settings
-from web.data import bearer_or_key
 from web.keys import lookup
+from web.security import request_key
 
 log = logging.getLogger("arena.web")
 TEMPLATES = Path(__file__).resolve().parent / "templates"
@@ -69,11 +69,10 @@ def tournament_router(settings: Settings) -> APIRouter:
 
     @router.get("/api/tournament")
     async def api_tournament(
-        authorization: str | None = Header(None),
-        key: str = Query(""),
+        key: str = Depends(request_key),
         tournament: str = Query(""),
     ):
-        rec = lookup(settings, bearer_or_key(authorization, key))
+        rec = lookup(settings, key)
         if rec is None:
             return denied()
         public = Path(settings.public_db)
@@ -104,8 +103,8 @@ def tournament_router(settings: Settings) -> APIRouter:
         return {"id": t.id, "status": t.status, "rounds": [{"n": r.n, "status": r.status} for r in t.rounds]}
 
     @router.post("/api/tournament/admin")
-    async def api_admin(body: AdminBody, authorization: str | None = Header(None), key: str = Query("")):
-        rec = lookup(settings, bearer_or_key(authorization, key))
+    async def api_admin(body: AdminBody, key: str = Depends(request_key)):
+        rec = lookup(settings, key)
         if rec is None:
             return denied()
         if rec.role != "admin":

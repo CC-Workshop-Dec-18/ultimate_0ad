@@ -21,10 +21,9 @@
 
   async function post(path, params) {
     const u = new URL(path, location.origin);
-    u.searchParams.set("key", ARENA_KEY);
     Object.entries(params || {}).forEach(([k, v]) => u.searchParams.set(k, v));
     try {
-      const r = await fetch(u, { method: "POST" });
+      const r = await fetch(u, { method: "POST", headers: { "Authorization": "Bearer " + ARENA_KEY } });
       const d = await r.json().catch(() => ({}));
       if (!r.ok && d.ok === undefined) d.ok = false;
       if (!d.error && d.detail) d.error = typeof d.detail === "string" ? d.detail : JSON.stringify(d.detail);
@@ -125,7 +124,7 @@
 
   async function refreshRound() {
     try {
-      const r = await fetch("/api/admin/round?key=" + encodeURIComponent(ARENA_KEY));
+      const r = await fetch("/api/admin/round", { headers: { "Authorization": "Bearer " + ARENA_KEY } });
       if (!r.ok) return;
       round = await r.json();
       roundAt = Date.now();
@@ -140,11 +139,10 @@
     ev.preventDefault();
     const fd = new FormData(ev.target);
     const u = new URL("/api/admin/member", location.origin);
-    u.searchParams.set("key", ARENA_KEY);
     u.searchParams.set("player", fd.get("player"));
     u.searchParams.set("name", fd.get("name"));
     u.searchParams.set("github_login", fd.get("github_login") || "");
-    const r = await fetch(u, { method: "POST" });
+    const r = await fetch(u, { method: "POST", headers: { "Authorization": "Bearer " + ARENA_KEY } });
     const d = await r.json();
     toast(d.ok ? "member added (stub)" : (d.detail || "failed"));
   });
@@ -198,12 +196,19 @@
     });
     $("qrs").innerHTML = cards.map((c) =>
       `<div class="qr">
-        <img alt="QR ${c.label}" src="/api/qr?data=${encodeURIComponent(c.href)}">
+        <img alt="QR ${esc(c.label)}" data-qr="${encodeURIComponent(c.href)}">
         <div><b>${c.label}</b></div>
         <div class="note">${c.note}</div>
         <code>${c.sub}</code>
       </div>`
     ).join("");
+    // QR SVGs are admin-only: fetch with the key in a header, never in the img URL.
+    $("qrs").querySelectorAll("img[data-qr]").forEach(async (img) => {
+      try {
+        const r = await fetch("/api/qr?data=" + img.dataset.qr, { headers: { "Authorization": "Bearer " + ARENA_KEY } });
+        if (r.ok) img.src = URL.createObjectURL(await r.blob());
+      } catch (_) { /* card still shows the URL */ }
+    });
   }
 
   startArena((d) => {

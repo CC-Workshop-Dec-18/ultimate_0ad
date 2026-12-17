@@ -344,7 +344,7 @@
   async function pullState() {
     if (!g.ARENA_KEY) return;
     try {
-      const r = await fetch("/api/state?key=" + encodeURIComponent(g.ARENA_KEY));
+      const r = await fetch("/api/state", { headers: { "Authorization": "Bearer " + g.ARENA_KEY } });
       if (!r.ok) return;
       const d = await r.json();
       applySnap(d);
@@ -402,9 +402,8 @@
 
   g.adminPost = async function adminPost(action, extra) {
     const u = new URL("/api/admin/action/" + action, location.origin);
-    u.searchParams.set("key", g.ARENA_KEY);
     if (extra) Object.entries(extra).forEach(([k, v]) => u.searchParams.set(k, v));
-    const r = await fetch(u, { method: "POST" });
+    const r = await fetch(u, { method: "POST", headers: { "Authorization": "Bearer " + g.ARENA_KEY } });
     return r.json();
   };
 })(window);

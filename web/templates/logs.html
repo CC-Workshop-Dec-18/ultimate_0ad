@@ -30,7 +30,7 @@
       <div class="feed" id="feed"><div class="k">Kills, trains, gathers, rejects, diplomacy, victory — no walking ticks.</div></div>
     </div>
   </main>
-  <script src="/static/js/common.js?v=ui37"></script>
+  <script src="/static/js/common.js?v=ui38"></script>
   <script>
     (function () {
       const key = new URLSearchParams(location.search).get("key") || "";
@@ -49,7 +49,7 @@
       }
       async function paintKey() {
         if (!key) return;
-        const r = await fetch("/api/logs?key=" + encodeURIComponent(key));
+        const r = await fetch("/api/logs", { headers: { "Authorization": "Bearer " + key } });
         if (!r.ok) {
           $("errors").innerHTML = "<div class='k'>no access</div>";
           return;

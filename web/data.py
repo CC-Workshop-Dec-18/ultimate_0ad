@@ -2,7 +2,7 @@
 
 Any valid team, spectator or admin key may read; the data is ended-match stats only
 (see `arena.public_db`), so there is nothing here to filter per team. The key is
-taken from `Authorization: Bearer <key>` or `?key=` and is never logged.
+taken from `X-Team-Key`, `Authorization: Bearer <key>` or `?key=` and is never logged.
 """
 
 from __future__ import annotations
@@ -13,13 +13,14 @@ import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from arena import public_export, public_sql
 from web.config import Settings
-from web.keys import lookup
+from web.keys import bearer, lookup
+from web.security import request_key
 
 TEMPLATES = Path(__file__).resolve().parent / "templates"
 QUERIES_PER_MINUTE = 30
@@ -31,9 +32,8 @@ class SqlBody(BaseModel):
 
 
 def bearer_or_key(authorization: str | None, key: str) -> str:
-    if authorization and authorization.lower().startswith("bearer "):
-        return authorization[7:].strip()
-    return key.strip()
+    """Back-compat helper; routes use `web.security.request_key` (X-Team-Key, Bearer, ?key=)."""
+    return bearer(authorization) or key.strip()
 
 
 def data_router(settings: Settings) -> APIRouter:
@@ -79,9 +79,9 @@ def data_router(settings: Settings) -> APIRouter:
 
     @router.post("/api/data/sql")
     async def sql_post(
-        body: SqlBody, authorization: str | None = Header(None), key: str = Query("")
+        body: SqlBody, key: str = Depends(request_key)
     ):
-        rec, err = gate(bearer_or_key(authorization, key))
+        rec, err = gate(key)
         if err:
             return err
         return await execute(rec, body.sql, body.format)
@@ -90,31 +90,30 @@ def data_router(settings: Settings) -> APIRouter:
     async def sql_get(
         q: str = Query(""),
         format: str = Query("json"),
-        authorization: str | None = Header(None),
-        key: str = Query(""),
+        key: str = Depends(request_key),
     ):
-        rec, err = gate(bearer_or_key(authorization, key))
+        rec, err = gate(key)
         if err:
             return err
         return await execute(rec, q, format)
 
     @router.get("/api/data/schema")
-    async def schema(authorization: str | None = Header(None), key: str = Query("")):
-        _, err = gate(bearer_or_key(authorization, key))
+    async def schema(key: str = Depends(request_key)):
+        _, err = gate(key)
         if err:
             return err
         return JSONResponse(await asyncio.to_thread(public_sql.schema, db_path()))
 
     @router.get("/api/data/revision")
-    async def revision(authorization: str | None = Header(None), key: str = Query("")):
-        _, err = gate(bearer_or_key(authorization, key))
+    async def revision(key: str = Depends(request_key)):
+        _, err = gate(key)
         if err:
             return err
         return {"revision": await asyncio.to_thread(public_sql.revision, db_path())}
 
     @router.get("/api/data/export/{name}")
-    async def export(name: str, authorization: str | None = Header(None), key: str = Query("")):
-        _, err = gate(bearer_or_key(authorization, key))
+    async def export(name: str, key: str = Depends(request_key)):
+        _, err = gate(key)
         if err:
             return err
         table, _, ext = name.rpartition(".")

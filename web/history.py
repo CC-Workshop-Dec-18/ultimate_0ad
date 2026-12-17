@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse, JSONResponse
 
 from arena import briefing as br
@@ -24,6 +24,7 @@ from arena.history import MatchRecord, MatchSummary, TeamResult
 from arena.visibility import Viewer, can_see_bot_sha, can_see_match, visible_record
 from web.config import KeyRecord, Settings
 from web.keys import lookup
+from web.security import request_key
 
 TEMPLATES = Path(__file__).resolve().parent / "templates"
 
@@ -216,14 +217,14 @@ def history_router(settings: Settings) -> APIRouter:
         return page(key)
 
     @router.get("/api/whoami")
-    async def api_whoami(key: str = Query("")):
+    async def api_whoami(key: str = Depends(request_key)):
         rec = lookup(settings, key)
         if rec is None:
             return denied()
         return {"role": rec.role, "slug": rec.slug if rec.role == "team" else "", "name": rec.name}
 
     @router.get("/api/history/season")
-    async def api_season(key: str = Query("")):
+    async def api_season(key: str = Depends(request_key)):
         """All ended matches, aggregated. Team keys see every team's stats (comparison view)."""
         rec = lookup(settings, key)
         if rec is None:
@@ -236,7 +237,7 @@ def history_router(settings: Settings) -> APIRouter:
         return hdb.to_json({"revealed": revealed, "me": viewer.slug, "viewer": rec.role, "season": build_season(records)})
 
     @router.get("/api/history/matches")
-    async def api_matches(key: str = Query("")):
+    async def api_matches(key: str = Depends(request_key)):
         rec = lookup(settings, key)
         if rec is None:
             return denied()
@@ -254,7 +255,7 @@ def history_router(settings: Settings) -> APIRouter:
         return hdb.to_json({"revealed": revealed, "viewer": rec.role, "me": viewer.slug, "matches": cards})
 
     @router.get("/api/history/match/{match_id}")
-    async def api_match(match_id: str, key: str = Query("")):
+    async def api_match(match_id: str, key: str = Depends(request_key)):
         rec = lookup(settings, key)
         if rec is None:
             return denied()
@@ -268,7 +269,7 @@ def history_router(settings: Settings) -> APIRouter:
         return hdb.to_json({"revealed": revealed, "me": viewer.slug, "viewer": rec.role, "match": shown, "highlights": match_highlights(shown)})
 
     @router.get("/api/history/team/{slug}")
-    async def api_team(slug: str, key: str = Query("")):
+    async def api_team(slug: str, key: str = Depends(request_key)):
         rec = lookup(settings, key)
         if rec is None:
             return denied()
@@ -283,7 +284,7 @@ def history_router(settings: Settings) -> APIRouter:
 
     @router.get("/api/history/briefing")
     async def api_briefing(
-        key: str = Query(""), round: int | None = Query(None), team: str = Query("")
+        key: str = Depends(request_key), round: int | None = Query(None), team: str = Query("")
     ):
         """Round briefing JSON for a team's agent. Stats only; own team only for team keys."""
         rec = lookup(settings, key)

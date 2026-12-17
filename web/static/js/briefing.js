@@ -11,7 +11,7 @@
       </div>
       <table class="htable bm"><thead><tr><th>Versus the field</th><th>You</th><th>Median</th><th>Rank</th><th>Best</th></tr></thead>
       <tbody>${b.metrics.map((m) => `<tr><td>${e(m.label)}</td><td>${m.value}</td><td>${m.field_median}</td><td>${m.rank}/${m.of}</td><td>${m.best_value}</td></tr>`).join("")}</tbody></table>
-      <p class="k note">Built from match stats only. JSON for your agent: <code>/api/history/briefing?key=…</code></p>`;
+      <p class="k note">Built from match stats only. JSON for your agent: <code>/api/history/briefing</code> with header <code>X-Team-Key</code></p>`;
   }
   g.renderBriefing = renderBriefing;
 })(window);

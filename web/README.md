@@ -8,6 +8,27 @@ Rivals cannot guess it (`demo-sparta` and team slugs are rejected). A team key c
 open spectator/admin or another team's `/api/state`. Spectator and admin have their
 own secrets. The index does not list keys or team URLs.
 
+**Key modes.** `ARENA_KEY_MODE=workshop` (default) gives fixed team keys `ccworkshop_<slug>`
+(`ARENA_KEY_PREFIX`), which are guessable by design: see docs/WORKSHOP_READINESS.md §2.
+`ARENA_KEY_MODE=random` mints 24-char team keys. Spectator and admin are always random.
+
+**Sending the key.** Machine clients send `X-Team-Key: <key>` (or `Authorization: Bearer <key>`)
+on every `/api/*` route. `?key=` still works as a fallback for the human pages and `/ws`
+(browsers can't set WebSocket headers). `/api/submit` is header-only.
+
+**Edge hardening** (`web/security.py`): per-key token buckets on `/api/state|logs|whoami`
+(5/s, burst 20), `/api/orders` (5/s, 20), `/api/errors|rejects` (2/s, 10), `/api/data/*` (1/s, 40),
+`/api/history*|tournament|submissions` (2/s, 30), `/ws` connects (0.5/s, 10), admin (5/s, 40), and
+bad keys per client IP (2/s, 20), answering `429` with `Retry-After`. `ARENA_RATE_LIMITS=off`,
+`ARENA_RATE_SCALE=2` to tune. Body cap 64 KiB (orders 256 KiB). Security headers, `no-store` on
+keyed responses, no CORS, and Swagger UI off (`/openapi.json` stays).
+
+**HTTP orders.** `POST /api/orders` (`X-Team-Key`, body `{"orders": [...]}`) checks the key, the
+team's player id in the live match, then SPEC §4.3 (≤50 orders, ≤200 ids, allowed types). It
+forwards to `live/server_three.py` on loopback when `ARENA_ORDERS_URL=http://127.0.0.1:<port>` is
+set (runner keys from `ARENA_RUNNER_KEYS_FILE`, default `/tmp/arena-duel-keys.json`). Without it
+the route returns 503 and tells the team to upload instead.
+
 WS0 may not have landed yet; this folder is self-contained. The runner (WS2)
 publishes full snapshots on `ws://127.0.0.1:8100`. If nothing is listening there,
 this process starts a **fake publisher** on that port and subscribes to it.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -28,7 +29,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     s = Settings()
     keys_path = default_keys_file()
-    s.keys = load_or_mint_keys(keys_path)
+    s.keys = load_or_mint_keys(keys_path, s.key_mode, s.key_prefix)  # type: ignore[arg-type]
     if args.host:
         s.web_host = args.host
     if args.port:
@@ -45,13 +46,23 @@ def main() -> None:
     print("Arena web")
     print(f"  http://{s.web_host}:{s.web_port}")
     print(f"  runner {s.runner_ws}  fake={s.fake_mode}")
-    print(f"  keys file {keys_path}  (gitignored; URL is the password)")
-    print(f"  spectator  /spectator/{spec.key if spec else ''}")
-    print(f"  admin      /admin/{admin.key if admin else ''}")
+    print(f"  keys file {keys_path}  (gitignored, mode 600)")
+    if s.key_mode == "workshop":
+        print(f"  key mode  workshop: team keys are {s.key_prefix}_<slug> (guessable by design);")
+        print("            spectator and admin stay random. Keep the admin URL on this desktop.")
+    else:
+        print("  key mode  random: every key is a 24-char secret; the URL is the password")
+    print("  machine clients: send the key as  X-Team-Key: <key>  (or Authorization: Bearer <key>)")
+    # Spectator/admin are the real secrets: print them only to a terminal. Under systemd or
+    # nohup, stdout is a log (journald, a file); show a mask and point at the keys file.
+    full = sys.stdout.isatty() or os.environ.get("ARENA_PRINT_KEYS", "") == "1"
+    for label, rec, path in (("spectator", spec, "spectator"), ("admin", admin, "admin")):
+        shown = rec.key if (rec and full) else (mask(rec.key) + f"  (full key in {keys_path})" if rec else "")
+        print(f"  {label:<10} /{path}/{shown}")
     for rec in s.keys.values():
         if rec.role == "team":
             print(f"  {rec.name:<10} /t/{rec.key}")
-    print(f"  (logs redact keys; printed once here. mask e.g. {mask(admin.key) if admin else '—'})")
+    print("  (logs redact keys; admin/spectator print in full only on a terminal or with ARENA_PRINT_KEYS=1)", flush=True)
 
     import uvicorn
 

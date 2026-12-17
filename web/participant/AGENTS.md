@@ -183,8 +183,9 @@ its error on your team page feed and in `GET /api/errors`:
 curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/errors
 ```
 
-Always send your key in the `X-Team-Key` header, as every command here does. `?key=` in
-the URL still works, but URLs end up in logs and shell history.
+Always send your key in the `X-Team-Key` header (or `Authorization: Bearer <key>`), as every
+command here does. `?key=` in the URL still works for reading (`/api/bot`, `/api/errors`, ...),
+but never for `/api/submit`, and URLs end up in logs and shell history.
 
 ### What is live now
 
