@@ -35,7 +35,7 @@ Results also show up on your team page feed and in `/api/rejects?team=<slug>`. Y
 
 ```bash
 curl -sS "$ARENA_URL/api/bot?team=rome"          # {"current": {...} | null, "history": [{id, hash, status, errors, time, uploaded_by}], "uploads_open": true}
-curl -sS "$ARENA_URL/api/bot/source?team=rome"   # the live general.py
+curl -sS "$ARENA_URL/api/bot/source?team=rome"   # its general.py, once a revealed round played it (409 before)
 ```
 
 Server layout (`ARENA_LEAGUE_DIR`, default `league/`, gitignored): every upload is kept forever in
