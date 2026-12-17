@@ -392,6 +392,27 @@ def main(argv: list[str] | None = None) -> int:
             http_json("POST", f"{web}/api/admin/action/end", key=admin_key)
         time.sleep(8)
 
+        # 3b-3d: auto-next stays off, speed recorded, no train rejects at foundations
+        if winner:
+            time.sleep(30)
+            _, after_win = http_json("GET", f"{admin_api}/status")
+            after_win = after_win or {}
+            report.record("3b stays ended after the win (ARENA_AUTO_NEXT=0)",
+                          after_win.get("match") == match_id and after_win.get("phase") == "ended",
+                          f"30 s later: match={after_win.get('match')} phase={after_win.get('phase')} auto_next_in={after_win.get('auto_next_in')}")
+        with sqlite3.connect(env["ARENA_DB"]) as history:
+            speed_row = history.execute("SELECT speed, measured_speed FROM matches WHERE id = ?", (match_id,)).fetchone()
+            reject_rows = history.execute(
+                "SELECT text, COUNT(*) FROM events WHERE match = ? AND text LIKE '%order rejected%' GROUP BY text ORDER BY 2 DESC",
+                (match_id,),
+            ).fetchall()
+        report.record("3c match row records speed and measured_speed",
+                      bool(speed_row) and speed_row[0] == args.speed and (speed_row[1] or 0) > 0,
+                      f"speed={speed_row and speed_row[0]} measured_speed={speed_row and speed_row[1]}")
+        train_rejects = [(text, count) for text, count in reject_rows if "train" in text.lower()]
+        report.record("3d no train rejects (foundations)", not train_rejects,
+                      f"train rejects={sum(c for _, c in train_rejects)} {train_rejects[:3]}; all rejects={sum(c for _, c in reject_rows)} {reject_rows[:3]}")
+
         # 5. history, data, replay, archive, nothing deleted
         data_dir = Path(env["ARENA_DB"]).parent
         before = snapshot_tree(data_dir, Path(env["ARENA_LEAGUE_DIR"]), Path(env["ARENA_REPLAY_ROOT"]))
