@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -394,7 +395,9 @@ def run(web: str, runner_admin: str, admin_key: str, policy: AcceptancePolicy, r
     check("5.4 review page /t/<key>/rounds/1 opens", page_status == 200, f"http={page_status}")
     standings_status, standings = http_json("GET", f"{web}/api/tournament/standings", key=key)
     rows = (standings or {}).get("standings") or []
-    check("5.5 standings per team, with people", standings_status == 200 and len(rows) >= 3 and "Ada" in json.dumps(rows),
+    check("5.5 standings per team of people (Rome and Athens), points and members",
+          standings_status == 200 and {row.get("name") for row in rows} >= {"Rome", "Athens"} and "Ada" in json.dumps(rows)
+          and all("points" in row for row in rows),
           f"http={standings_status} rows={len(rows)} {json.dumps(rows[:1])[:200]}")
     sql_status, sql = http_json("POST", f"{web}/api/data/sql", key=key, body={"sql": "SELECT name, kind, games FROM team_records ORDER BY name"})
     write_status, _ = http_json("POST", f"{web}/api/data/sql", key=key, body={"sql": "DELETE FROM team_records"})
@@ -424,11 +427,13 @@ def run(web: str, runner_admin: str, admin_key: str, policy: AcceptancePolicy, r
     athens_pin = next((bot for bot in (bots_two or {}).get("bots") or [] if bot.get("slot") == "athens"), {})
     check("6.1 round 2 played the upload queued during match 1", athens_pin.get("sha") == queued.hash,
           f"pin={str(athens_pin.get('sha'))[:12]} queued={queued.hash[:12]} stage={review_two.get('stage')}")
-    end_status, _ = admin_call(web, admin_key, "/api/admin/tournament/end")
+    before_end = tournament_stage(web, key).get("stage")
+    end_status, ended = admin_call(web, admin_key, "/api/admin/tournament/end")
     final = tournament_stage(web, key)
     late = raw_upload(web, key, good + b"\n# after the end\n")
-    check("A.4 end: tournament finished; uploads still accepted", end_status == 200 and final.get("stage") == "finished" and late.status == 200,
-          f"http={end_status} stage={final.get('stage')} late_upload={late.status}")
+    end_ok = end_status == 200 or (before_end == "finished" and end_status == 409)
+    check("A.4 end (or the last round ends it): finished; uploads still accepted", end_ok and final.get("stage") == "finished" and late.status == 200,
+          f"before={before_end} http={end_status} {(ended or {}).get('error')!r} stage={final.get('stage')} late_upload={late.status}")
 
     # admin: people and empty teams
     ben_id = int(((people.get("Ben") or {}).get("person") or {}).get("id") or 0)
@@ -449,6 +454,11 @@ def run(web: str, runner_admin: str, admin_key: str, policy: AcceptancePolicy, r
     _, limited_join = join(web, "One More", "anywhere")
     check("1.8 join flood: 429 with retry_after", 429 in statuses and int(limited_join.get("retry_after") or 0) > 0,
           f"statuses={sorted(set(statuses))} retry_after={limited_join.get('retry_after')}")
+
+
+def stop_on_signal(signum: int, _frame: Any) -> None:
+    """SIGTERM (kill, a timeout) unwinds through main's finally, so the stack is stopped too."""
+    raise SystemExit(128 + signum)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -474,6 +484,7 @@ def main(argv: list[str] | None = None) -> int:
     install_user_mod(home)
     report = Report()
     stack = Stack(home, logs)
+    signal.signal(signal.SIGTERM, stop_on_signal)
     try:
         is_up = start_stack(stack, env, ports, args.pyrogenesis)
         keys = json.loads(Path(env["ARENA_KEYS_FILE"]).read_text()) if Path(env["ARENA_KEYS_FILE"]).exists() else {}

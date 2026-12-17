@@ -187,6 +187,18 @@ def install_user_mod(home: Path) -> None:
         shutil.copytree(ROOT / "ops" / "0ad-mod" / "user", target)
 
 
+DISPLAY_VARIABLES = ("DISPLAY", "WAYLAND_DISPLAY")
+
+
+def headless_env(env: dict[str, str]) -> dict[str, str]:
+    """A child's environment with no screen: test engines must never open a window on the desktop
+    (pyrogenesis opens one from DISPLAY/WAYLAND_DISPLAY even with -autostart-nonvisual). Also drops
+    ARENA_* and XDG_* so nothing reads or writes the real config, data or replays."""
+    kept = {name: value for name, value in env.items()
+            if name not in DISPLAY_VARIABLES and not name.startswith(("ARENA_", "XDG_"))}
+    return kept | {"SDL_VIDEODRIVER": "dummy"}
+
+
 class Stack:
     def __init__(self, home: Path, logs: Path) -> None:
         self.home = home
@@ -194,18 +206,14 @@ class Stack:
         self.processes: list[tuple[str, subprocess.Popen]] = []
 
     def start(self, name: str, argv: list[str]) -> subprocess.Popen:
-        env = {**os.environ, "HOME": str(self.home)}
-        for leaked in [k for k in env if k.startswith("ARENA_") or k.startswith("XDG_")]:
-            env.pop(leaked)
+        env = headless_env({**os.environ, "HOME": str(self.home)})
         log = open(self.logs / f"{name}.log", "ab")
         process = subprocess.Popen(argv, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         self.processes.append((name, process))
         return process
 
     def run(self, argv: list[str], timeout_s: float = 120) -> subprocess.CompletedProcess:
-        env = {**os.environ, "HOME": str(self.home)}
-        for leaked in [k for k in env if k.startswith("ARENA_") or k.startswith("XDG_")]:
-            env.pop(leaked)
+        env = headless_env({**os.environ, "HOME": str(self.home)})
         return subprocess.run(argv, cwd=ROOT, env=env, capture_output=True, text=True, timeout=timeout_s)
 
     def stop(self) -> None:
