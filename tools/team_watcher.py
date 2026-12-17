@@ -14,8 +14,12 @@ the team's last good bot and records why. Every step is reported to the site
 (POST /api/admin/generations: the admin page's status) and as a one-line note to the orchestrator
 pane (ARENA_ORCHESTRATOR_PANE; skipped when unset) and the notes log.
 
-A prompt that arrives while its team's session is busy waits; the newest one wins. Between rounds,
-a session whose context has grown past ARENA_AGENT_COMPACT_TOKENS gets /compact first. The admin
+A prompt that arrives while its team's session is busy waits; the newest one wins. Once a round's
+bot is uploaded (or the round failed), the session gets /compact when its context is over
+ARENA_AGENT_COMPACT_TOKENS (default 20k, so nearly always): every round's prompt then starts from a
+short summary instead of the whole tournament, which keeps each round's cost flat. Each /compact is
+logged (the notes log, not the orchestrator pane). A round's cost counts from the end of the round
+before, so it includes that compaction. The admin
 key lives only here (ARENA_ADMIN_KEY, else the keys file), never in the team folders.
 
 State: ARENA_TEAM_WATCHER_STATE (default ~/.local/share/arena/team-watcher.json).
@@ -52,7 +56,7 @@ DATA_DIR = Path.home() / ".local" / "share" / "arena"
 STATE_FILE = Path(os.environ.get("ARENA_TEAM_WATCHER_STATE") or DATA_DIR / "team-watcher.json")
 NOTES_LOG = Path(os.environ.get("ARENA_TEAM_WATCHER_LOG") or DATA_DIR / "team-watcher.log")
 GENERATE_TIMEOUT_S = float(os.environ.get("ARENA_GENERATE_TIMEOUT_S") or 150)
-COMPACT_TOKENS = int(os.environ.get("ARENA_AGENT_COMPACT_TOKENS") or 120_000)
+COMPACT_TOKENS = int(os.environ.get("ARENA_AGENT_COMPACT_TOKENS") or 20_000)
 CHECK_EVERY_S = 10.0
 # Claude Sonnet 5.5, $ per million tokens (input, output, cache read, cache write 5 min, cache write 1 h).
 DEFAULT_PRICES = {"input": 2.0, "output": 10.0, "cache_read": 0.10, "cache_write_5m": 2.50, "cache_write_1h": 4.00}
@@ -142,7 +146,9 @@ def context_tokens(transcript_rows: Iterable[Mapping[str, Any]]) -> int:
     """How big the session's context was at its last reply."""
     last = 0
     for row in transcript_rows:
-        if row.get("type") == "assistant":
+        if row.get("type") == "system" and row.get("subtype") == "compact_boundary":
+            last = 0  # compacted: what is left is the summary, measured at the next reply
+        elif row.get("type") == "assistant":
             usage = (row.get("message") or {}).get("usage") or {}
             last = int(usage.get("input_tokens") or 0) + int(usage.get("cache_read_input_tokens") or 0) + int(usage.get("cache_creation_input_tokens") or 0)
     return last
@@ -156,6 +162,16 @@ def upload_name(sender: str | None) -> str:
         if candidate and uploader_name(candidate)[1] is None:
             return candidate
     return "engineer"
+
+
+def should_compact(context: int, threshold: int = COMPACT_TOKENS) -> bool:
+    """Compact a finished round's session when its context is over the threshold."""
+    return context > threshold
+
+
+def cost_window_start(team_state: Mapping[str, Any]) -> str:
+    """Where this round's cost starts: the end of the team's previous round (its /compact included), else this prompt."""
+    return str(team_state.get("cost_since") or team_state.get("sent_iso") or "")
 
 
 def note(team: str, round_no: Any, text: str) -> str:
@@ -288,6 +304,13 @@ def send(slug: str, text: str) -> bool:
     return code == 0
 
 
+def log_line(line: str) -> None:
+    NOTES_LOG.parent.mkdir(parents=True, exist_ok=True)
+    with open(NOTES_LOG, "a") as log:
+        log.write(time.strftime("%H:%M:%S ") + line + "\n")
+    print(line, flush=True)
+
+
 def notify(line: str) -> None:
     NOTES_LOG.parent.mkdir(parents=True, exist_ok=True)
     with open(NOTES_LOG, "a") as log:
@@ -352,14 +375,12 @@ def start(site: Site, team: str, team_state: dict[str, Any], prompt: Mapping[str
     if not folder.path.exists():
         team_state.update(status="failed", reason="no team folder: run tools/team_agents.py up")
         return
-    rows = transcript_rows(folder)
-    if context_tokens(rows) > COMPACT_TOKENS:
-        herdr("agent", "prompt", team, "/compact", "--wait", "--timeout", "180000", timeout_s=200)
     status, source = site.call("GET", f"/api/admin/bot/source?team={urllib.parse.quote(team)}")
     if status == 200:
         write_file(folder.path / "previous_general.py", source)
     write_file(folder.path / "prompt.md", str(prompt.get("text") or ""))
     copy_reveal(site, folder.path, revealed)
+    team_state.pop("first_iso", None)  # an older watcher's cost start (it was never reset: costs added up)
     team_state.update(status="writing", prompt_id=prompt["id"], round=prompt["round"], by=prompt.get("name"), attempt=1,
                       started=time.time(), sent=time.time(), sent_iso=iso_now(), pending=None, reason=None)
     if not send(team, round_message(prompt, revealed)):
@@ -372,15 +393,27 @@ def start(site: Site, team: str, team_state: dict[str, Any], prompt: Mapping[str
 
 def finish(site: Site, team: str, team_state: dict[str, Any], status: str, root: Path, **extra: Any) -> None:
     folder = team_agents.team_folder(team, root)
-    tokens = usage_since(transcript_rows(folder), team_state.get("first_iso") or team_state.get("sent_iso") or "")
+    rows = transcript_rows(folder)
+    tokens = usage_since(rows, cost_window_start(team_state))
     seconds = round(time.time() - float(team_state.get("started") or time.time()), 1)
     site.report(team, team_state, status, seconds=seconds, tokens=tokens, usd=cost_usd(tokens), **extra)
-    team_state.update(status=status, done_prompt_id=team_state.get("prompt_id"), seconds=seconds, usd=cost_usd(tokens), **extra)
+    team_state.update(status=status, done_prompt_id=team_state.get("prompt_id"), seconds=seconds, usd=cost_usd(tokens),
+                      cost_since=iso_now(), **extra)
+    compact(team, team_state, context_tokens(rows))
+
+
+def compact(team: str, team_state: dict[str, Any], context: int) -> None:
+    """/compact the session now that its round is done (it is idle), and log it."""
+    if not should_compact(context):
+        log_line(note(team, team_state.get("round"), f"no /compact (context {context // 1000}k <= {COMPACT_TOKENS // 1000}k)"))
+        return
+    code, _ = herdr("agent", "prompt", team, "/compact")
+    team_state["compacting_since"] = time.time() if code == 0 else None
+    log_line(note(team, team_state.get("round"), f"/compact sent (context {context // 1000}k)" if code == 0 else "/compact could not be sent (herdr)"))
 
 
 def progress(site: Site, team: str, team_state: dict[str, Any], root: Path) -> None:
     folder = team_agents.team_folder(team, root)
-    team_state.setdefault("first_iso", team_state.get("sent_iso"))
     elapsed_s = time.time() - float(team_state.get("sent") or 0)
     state = agent_status(team)
     if state in ("working", "unknown") and elapsed_s < GENERATE_TIMEOUT_S:
@@ -419,6 +452,19 @@ def progress(site: Site, team: str, team_state: dict[str, Any], root: Path) -> N
 # ---- the pass -----------------------------------------------------------------------------------
 
 
+def still_compacting(team: str, team_state: dict[str, Any], root: Path) -> bool:
+    """True while the session's /compact runs (at most 3 minutes); then the next prompt may go in."""
+    since = team_state.get("compacting_since")
+    if not since:
+        return False
+    if time.time() - float(since) < 180 and agent_status(team) == "working":
+        return True
+    rows = transcript_rows(team_agents.team_folder(team, root))
+    log_line(note(team, team_state.get("round"), f"/compact done in {time.time() - float(since):.0f}s" + (" (compacted)" if any(r.get("subtype") == "compact_boundary" for r in rows[-40:]) else " (no compact boundary seen)")))
+    team_state["compacting_since"] = None
+    return False
+
+
 def load_state() -> dict[str, Any]:
     try:
         return json.loads(STATE_FILE.read_text())
@@ -447,10 +493,14 @@ def one_look(site: Site, state: dict[str, Any], root: Path) -> None:
         if step.action == "queue":
             team_state["pending"] = step.prompt
             site.report(team, {"prompt_id": step.prompt["id"], "round": step.prompt["round"]}, "queued")
+        elif step.action == "start" and still_compacting(team, team_state, root):
+            team_state["pending"] = step.prompt  # the next pass sends it, once /compact is done
         elif step.action == "start":
             start(site, team, team_state, step.prompt, revealed, root)
         elif step.action == "progress":
             progress(site, team, team_state, root)
+        elif team_state.get("compacting_since"):
+            still_compacting(team, team_state, root)  # logs when it is done
         save_state(state)
 
 
