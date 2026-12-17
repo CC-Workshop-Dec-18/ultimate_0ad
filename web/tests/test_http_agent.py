@@ -34,14 +34,24 @@ def test_header_first_then_query_fallback(monkeypatch):
         return Reply(json.dumps({"ok": True}).encode())
 
     monkeypatch.setattr(agent.urllib.request, "urlopen", fake_urlopen)
-    agent._QUERY_KEY_PATHS.clear()
-    cfg = agent.Config("http://arena", "SECRET")
-    assert agent._get(cfg, "/api/state") == {"ok": True}
+    client = agent.ArenaClient(agent.Config("http://arena", "SECRET"))
+    assert client.get("/api/state") == {"ok": True}
     assert seen[-1] == ("http://arena/api/state", "SECRET")
-    assert agent._post(cfg, "/api/orders", {"orders": []}) == {"ok": True}
+    assert client.post("/api/orders", {"orders": []}) == {"ok": True}
     assert seen[-2] == ("http://arena/api/orders", "SECRET")
     assert seen[-1][0] == "http://arena/api/orders?key=SECRET"
-    agent._post(cfg, "/api/orders", {"orders": []})
+    client.post("/api/orders", {"orders": []})
     assert seen[-1][0] == "http://arena/api/orders?key=SECRET"
-    assert agent._get(cfg, "/api/errors", since=3)["ok"]
+    assert client.get("/api/errors", since=3)["ok"]
     assert seen[-1][0] == "http://arena/api/errors?since=3"
+    assert agent.ArenaClient(agent.Config("http://arena", "SECRET")).query_key_paths == set()
+
+
+def test_decide_is_pure_and_paced():
+    state = {"t": 10, "units": [{"id": i, "cls": ["infantry"]} for i in range(30)] + [{"id": 99, "cls": ["worker"]}]}
+    assert agent.decide(state, 1) == []
+    [order] = agent.decide(state, 5)
+    assert order["entities"] == list(range(20)) and order["x"] == 410.0
+    assert agent.decide({"units": []}, 0) == []
+    old_layout = {"me": {"player": 1}, "factions": {"1": {"units": [{"id": 7, "c": "cavalry"}, {"id": 8, "c": "worker"}]}}}
+    assert agent.my_unit_ids(old_layout) == [7]
