@@ -142,6 +142,28 @@ def record_team_results(connection: sqlite3.Connection, match_id: str, engine_st
     return len(results)
 
 
+DEATH_COLUMNS = ("units_killed", "units_lost", "buildings_destroyed", "buildings_lost")
+
+
+def backfill_deaths(connection: sqlite3.Connection, match_id: str) -> int:
+    """Fill a stored match's kill and loss columns from its snapshots where they are 0 or NULL (the
+    engine's counters read 0). Every other column is left alone. Returns the rows changed."""
+    deaths = snapshot_deaths.match_deaths(snapshot_deaths.load_frames(connection, match_id))
+    changed = 0
+    for slot, *current in connection.execute(
+        f"SELECT slot, {', '.join(DEATH_COLUMNS)} FROM team_match_results WHERE match_id = ?", (match_id,)
+    ).fetchall():
+        filled = with_snapshot_deaths(dict(zip(DEATH_COLUMNS, current)), deaths.columns(slot))
+        if list(filled.values()) != list(current):
+            connection.execute(
+                f"UPDATE team_match_results SET {', '.join(f'{name} = ?' for name in DEATH_COLUMNS)} WHERE match_id = ? AND slot = ?",
+                (*filled.values(), match_id, slot),
+            )
+            changed += 1
+    connection.commit()
+    return changed
+
+
 def slot_teams(connection: sqlite3.Connection) -> dict[str, tuple[int, str]]:
     """Slot -> (workshop team id, team name) for the teams holding a slot now."""
     try:

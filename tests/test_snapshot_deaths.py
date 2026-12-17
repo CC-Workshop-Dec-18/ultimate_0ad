@@ -74,3 +74,31 @@ def test_a_real_recorded_match_gets_its_kills_and_losses_back(tmp_path):
     assert 500 <= lost <= 700 and 0.9 * lost <= killed <= lost
     assert sum(row[2] for row in rows.values()) == sum(row[3] for row in rows.values()) > 0
     assert rows["gaul"][0] > rows["gaul"][1]  # the winner killed more than it lost
+
+
+@pytest.mark.skipif(not REAL_MATCH.is_file(), reason="needs the Dec 17 rehearsal recording")
+def test_backfill_fills_only_kills_and_losses_of_a_stored_match_and_runs_twice_safely(tmp_path):
+    copy = tmp_path / "arena.db"
+    shutil.copy(REAL_MATCH, copy)
+    tools = Path(__file__).resolve().parent.parent / "tools"
+    sys.path.insert(0, str(tools))
+    from backfill_deaths import main
+
+    before = sqlite3.connect(copy).execute("SELECT slot, food_gathered, units_trained FROM team_match_results ORDER BY slot").fetchall()
+    assert main([str(copy)]) == 0 and main([str(copy)]) == 0
+    connection = sqlite3.connect(copy)
+    assert connection.execute("SELECT slot, food_gathered, units_trained FROM team_match_results ORDER BY slot").fetchall() == before
+    killed, lost = connection.execute("SELECT SUM(units_killed), SUM(units_lost) FROM team_match_results").fetchone()
+    assert 500 <= lost <= 700 and killed >= 0.9 * lost
+
+
+def test_backfill_leaves_a_real_engine_count_and_unsampled_matches_alone(tmp_path):
+    from team_results import backfill_deaths
+
+    connection = sqlite3.connect(tmp_path / "arena.db")
+    connection.execute("CREATE TABLE teams (id INTEGER PRIMARY KEY, slug TEXT, match_id TEXT)")
+    connection.execute("CREATE TABLE snapshots (match_id TEXT, t_game REAL, team_id INTEGER, json TEXT)")
+    connection.execute("CREATE TABLE team_match_results (match_id TEXT, slot TEXT, units_killed INT, units_lost INT, buildings_destroyed INT, buildings_lost INT)")
+    connection.execute("INSERT INTO team_match_results VALUES ('M', 'rome', 5, 2, NULL, NULL)")
+    assert backfill_deaths(connection, "M") == 0  # no snapshots: nothing measured, nothing written
+    assert connection.execute("SELECT units_killed, units_lost, buildings_lost FROM team_match_results").fetchone() == (5, 2, None)
