@@ -189,7 +189,7 @@ Reads need no key. Bots play only by upload: there are no live orders (`POST /ap
 
 ```bash
 curl -sS "$ARENA_URL/api/bot?team=rome"          # live version + last uploads
-curl -sS "$ARENA_URL/api/bot/source?team=rome"   # the live general.py
+curl -sS "$ARENA_URL/api/bot/source?team=rome"   # its general.py, once a revealed round played it (409 before)
 ```
 
 At the start of each match the server locks in each team's newest accepted

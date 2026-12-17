@@ -284,8 +284,9 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
     ),
     ("GET", "/api/bot/source"): RouteDoc(
         BOT_UPLOAD, "Download a team's newest bot's general.py",
-        "The source of a team's (`?team=<slug>`) newest accepted bot, as text. **404** before its first accepted upload.",
-        {**_text("text/x-python", "general.py", "import arena\n\ndef act(view):\n    ..."), **error_responses(400, 404, 429)},
+        "The source of a team's (`?team=<slug>`) newest accepted bot, as text, once a revealed round played it "
+        "(**409** until then: sources are revealed after each match on `/api/rounds/<n>/bots`). **404** before its first accepted upload.",
+        {**_text("text/x-python", "general.py", "import arena\n\ndef act(view):\n    ..."), **error_responses(400, 404, 409, 429)},
         takes_team=True,
     ),
     ("GET", "/api/submissions"): RouteDoc(

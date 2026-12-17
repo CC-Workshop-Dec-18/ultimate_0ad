@@ -52,8 +52,8 @@ def test_every_team_reads_any_team_bot_by_slug(web):
     rome = web.get("/api/bot", params={"team": "rome"}).json()
     assert rome["team"] == "rome" and rome["current"] is None and rome["history"] == []
     assert web.get("/api/bot/source", params={"team": "rome"}).status_code == 404
-    theirs = web.get("/api/bot/source", params={"team": "athens"})
-    assert theirs.status_code == 200 and "athens plan" in theirs.text
+    hidden = web.get("/api/bot/source", params={"team": "athens"})
+    assert hidden.status_code == 409 and "athens plan" not in hidden.text  # not played in a revealed round yet
     athens = web.get("/api/bot", params={"team": "athens"}).json()
     assert athens["current"]["uploaded_by"] == "Ada" and athens["current_note"].startswith("Submitted by Ada at ")
     assert web.get("/api/bot").status_code == 400  # which team?
@@ -107,3 +107,21 @@ def test_public_files_limited_per_ip_with_room_sized_burst(web):
 def test_public_files_carry_security_headers(web):
     r = web.get("/bot/AGENTS.md")
     assert r.status_code == 200 and r.headers["x-content-type-options"] == "nosniff"
+
+
+def test_a_bot_source_opens_only_once_a_revealed_round_played_it(web, monkeypatch):
+    """Regression: with no keys, /api/bot/source?team= showed any team's next bot during the match."""
+    import json
+
+    upload = web.post("/api/submit", content=GOOD + b"# rome plan\n", params={"team": "rome"}, headers=admin_headers(web)).json()
+    director = web.app.state.director
+    pins_dir = web.app.state.vault.dirs.root / "rounds" / "1"
+    pins_dir.mkdir(parents=True)
+    (pins_dir / "pins.json").write_text(json.dumps({"round": 1, "pins": [{"team": "rome", "sha": upload["hash"], "path": "", "source": "bot", "upload_id": upload["id"]}]}))
+    monkeypatch.setattr(director, "revealed_through", lambda: 0, raising=False)
+    assert web.get("/api/bot/source", params={"team": "rome"}).status_code == 409  # round 1 still playing
+    monkeypatch.setattr(director, "revealed_through", lambda: 1, raising=False)
+    shown = web.get("/api/bot/source", params={"team": "rome"})
+    assert shown.status_code == 200 and "rome plan" in shown.text
+    web.post("/api/submit", content=GOOD + b"# rome next plan\n", params={"team": "rome"}, headers=admin_headers(web))
+    assert web.get("/api/bot/source", params={"team": "rome"}).status_code == 409  # the newer bot has not played

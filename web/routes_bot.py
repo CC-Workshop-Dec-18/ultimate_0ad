@@ -41,6 +41,7 @@ from web.submissions import (
     visible_submissions,
     wrap_bot_py,
 )
+from web.round_reveal import PinRecord, read_pins
 from web.team_registry import parse_person_name
 
 PARTICIPANT_RULES = WEB_DIR / "participant" / "AGENTS.md"
@@ -51,6 +52,8 @@ PYTHON_TEXT = "text/x-python; charset=utf-8"
 UPLOADS_PER_ADDRESS_FACTOR = 8
 MAX_RATE_ENTRIES = 10_000
 TEAM_FIELD_HELP = "which team? send team=<slug>, e.g. -F team=rome -F name=Ada -F bot=@general.py"
+SOURCE_HIDDEN_MESSAGE = ("this bot has not played a revealed round yet: every team's source is shown after each match "
+                         "on GET /api/rounds/<n>/bots")
 FILE_UPLOAD_REFUSAL = ("file uploads are for the organiser only: send a prompt instead from your team page "
                        "(/team/<slug>); your prompt becomes your team's bot")
 
@@ -90,6 +93,11 @@ def upload_team(settings: Any, team_field: str) -> KeyRecord | None:
     """The team an upload is for: `team=<slug>` (form field or query). A live round does not refuse:
     the upload waits for the next match."""
     return team_by_slug(settings, team_field)
+
+
+def was_revealed(upload_id: str, revealed_pins: Sequence[PinRecord]) -> bool:
+    """Pure: the upload played a round that is already revealed, so its source is public anyway."""
+    return any(pin.upload_id == upload_id for pin in revealed_pins)
 
 
 def may_upload_files(settings: Any, header_key: str) -> bool:
@@ -320,10 +328,15 @@ def bot_router(context: AppContext) -> APIRouter:
 
     @router.get("/api/bot/source")
     async def api_bot_source(key_record: KeyRecord = Depends(request_viewer)):
-        """The general.py of a team's (`?team=<slug>`) newest accepted bot, as text."""
+        """The general.py of a team's (`?team=<slug>`) newest accepted bot, as text, once a revealed round played it.
+        With no team secrets anyone can name any team, so an unplayed bot stays hidden until its round's reveal."""
         if key_record.role != "team":
             return team_required()
         current = newest_accepted(visible_submissions(vault.rows(), role="team", slug=key_record.slug))
+        through = int(director.revealed_through() or 0) if hasattr(director, "revealed_through") else 0
+        pins = tuple(pin for round_no in range(1, through + 1) for pin in read_pins(vault.dirs.root, round_no))
+        if current and not was_revealed(current.id, pins):
+            return error_json(SOURCE_HIDDEN_MESSAGE, 409)
         source_path = vault.dirs.team_dir(key_record.slug) / current.id / "bot" / RUNNER_ENTRY if current else None
         if source_path is None or not source_path.is_file():
             return error_json("no accepted bot yet", 404)
