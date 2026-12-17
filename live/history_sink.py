@@ -16,7 +16,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
-import history_rows as hr
+import history_rows
+from team_results import record_team_results
 
 log = logging.getLogger("arena.live.history")
 
@@ -47,7 +48,7 @@ class HistorySink:
         self._ids: dict[str, int] = {}
         self.match_id: str | None = None
         self.round_no: int | None = None
-        self.track = hr.Track()
+        self.track = history_rows.Track()
         self.last_t: float | None = None
         self._reporting = False
 
@@ -60,13 +61,13 @@ class HistorySink:
         return self.match_id is not None
 
     def _fail(self, what: str, exc: BaseException) -> None:
-        msg = f"history {what} failed: {exc}"
-        log.error(msg, exc_info=exc)
+        message = f"history {what} failed: {exc}"
+        log.error(message, exc_info=exc)
         if self._reporting:
             return
         self._reporting = True
         try:
-            self.on_error(msg)
+            self.on_error(message)
         except Exception:  # noqa: BLE001
             pass
         finally:
@@ -96,6 +97,8 @@ class HistorySink:
         speed: float,
         teams: Sequence[Mapping[str, Any]],
         pins: Mapping[str, str],
+        kind: str = "live",
+        tournament_id: str | None = None,
     ) -> bool:
         """Insert matches/teams/bot_versions as `running`. A re-run of the same id replaces the old rows."""
         if not self.enabled:
@@ -105,19 +108,25 @@ class HistorySink:
                 conn = self._connect()
                 conn.execute("DELETE FROM matches WHERE id = ?", (match_id,))
                 conn.execute(
-                    "INSERT INTO matches (id, status, map, size, seed, speed, started_at, round) VALUES (?, 'running', ?, ?, ?, ?, ?, ?)",
-                    (match_id, map_name, map_size, seed, speed, _utc(), round_no),
+                    "INSERT INTO matches (id, status, map, size, seed, speed, started_at, round, kind, tournament_id) VALUES (?, 'running', ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (match_id, map_name, map_size, seed, speed, _utc(), round_no, kind, tournament_id or "default"),
                 )
-                self._ids = {}
-                for t in teams:
-                    cur = conn.execute(
-                        "INSERT INTO teams (slug, name, color, civ, match_id, player_id) VALUES (?, ?, ?, ?, ?, ?)",
-                        (t["slug"], t["name"], t.get("color"), t.get("civ"), match_id, int(t["player"])),
+                if tournament_id:
+                    conn.execute(
+                        "INSERT INTO tournaments (id, name, status, started_at) VALUES (?, ?, 'running', ?) ON CONFLICT(id) DO NOTHING",
+                        (tournament_id, f"Workshop tournament {tournament_id}", _utc()),
                     )
-                    self._ids[t["slug"]] = int(cur.lastrowid)
+                    conn.execute("INSERT INTO tournament_rounds (tournament_id, n) VALUES (?, ?) ON CONFLICT DO NOTHING", (tournament_id, round_no))
+                self._ids = {}
+                for team in teams:
+                    cursor = conn.execute(
+                        "INSERT INTO teams (slug, name, color, civ, match_id, player_id, workshop_team_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (team["slug"], team["name"], team.get("color"), team.get("civ"), match_id, int(team["player"]), team.get("workshop_team_id")),
+                    )
+                    self._ids[team["slug"]] = int(cursor.lastrowid)
                     conn.execute(
                         "INSERT INTO bot_versions (team_id, git_sha, status) VALUES (?, ?, 'live')",
-                        (cur.lastrowid, pins.get(t["slug"]) or "starter"),
+                        (cursor.lastrowid, pins.get(team["slug"]) or "starter"),
                     )
                 conn.commit()
             except Exception as exc:  # noqa: BLE001
@@ -125,7 +134,7 @@ class HistorySink:
                 self._fail("start_match", exc)
                 return False
             self.match_id, self.round_no = match_id, round_no
-            self.track, self.last_t = hr.Track(), None
+            self.track, self.last_t = history_rows.Track(), None
             return True
 
     def _rollback(self) -> None:
@@ -142,31 +151,31 @@ class HistorySink:
             try:
                 self._connect().execute(
                     "INSERT INTO events (match, t_game, t_wall, team, kind, text, data_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (self.match_id, float(t_game), f"{time.time():.3f}", slug if slug in self._ids else None, hr.map_event_kind(kind), text, json.dumps(data) if data else None),
+                    (self.match_id, float(t_game), f"{time.time():.3f}", slug if slug in self._ids else None, history_rows.map_event_kind(kind), text, json.dumps(data) if data else None),
                 )
                 self._conn.commit()  # type: ignore[union-attr]
             except Exception as exc:  # noqa: BLE001
                 self._rollback()
                 self._fail("event", exc)
 
-    def sample(self, t_game: float, views: Sequence[hr.TeamView], *, force: bool = False) -> bool:
+    def sample(self, t_game: float, views: Sequence[history_rows.TeamView], *, force: bool = False) -> bool:
         """Advance loss counts every call; write stats and snapshots once per `every_s` game-seconds."""
         if not self.active:
             return False
         with self._lock:
-            self.track, losses = hr.advance_track(self.track, views)
-            for ev in losses:
-                self.event(ev.team, ev.kind, ev.text, t_game, ev.data)
-            if not (force or hr.should_sample(self.last_t, t_game, self.every_s)):
+            self.track, losses = history_rows.advance_track(self.track, views)
+            for event in losses:
+                self.event(event.team, event.kind, event.text, t_game, event.data)
+            if not (force or history_rows.should_sample(self.last_t, t_game, self.every_s)):
                 return False
             try:
                 conn = self._connect()
-                for row in hr.stat_rows(self.track, views):
+                for row in history_rows.stat_rows(self.track, views):
                     conn.execute(
                         "INSERT OR REPLACE INTO stats (match_id, t_game, team_id, json) VALUES (?, ?, ?, ?)",
                         (self.match_id, float(t_game), self._ids[row.slug], json.dumps(row.json)),
                     )
-                for row in hr.snap_rows(views):
+                for row in history_rows.snap_rows(views):
                     conn.execute(
                         "INSERT OR REPLACE INTO snapshots (match_id, t_game, team_id, json) VALUES (?, ?, ?, ?)",
                         (self.match_id, float(t_game), self._ids[row.slug], json.dumps(row.json)),
@@ -179,7 +188,26 @@ class HistorySink:
             self.last_t = t_game
             return True
 
-    def end_match(self, winner_slug: str | None) -> bool:
+    def record_speed(self, requested_speed: float) -> bool:
+        """The admin changed the sim speed: matches.speed holds the speed requested for this match."""
+        if not self.active:
+            return False
+        with self._lock:
+            try:
+                conn = self._connect()
+                conn.execute("UPDATE matches SET speed = ? WHERE id = ?", (float(requested_speed), self.match_id))
+                conn.commit()
+                return True
+            except Exception as exc:  # noqa: BLE001
+                self._rollback()
+                self._fail("record_speed", exc)
+                return False
+
+    def end_match(
+        self, winner_slug: str | None, measured_speed: float | None = None, ended_by: str | None = None,
+        engine_stats: Mapping[str, Mapping[str, Any]] | None = None,
+    ) -> bool:
+        """`ended_by`: 'win', or 'cap' when the time limit stopped it (a timeout; winner = highest score)."""
         """status running->ended with the final rows already committed, then derive history."""
         if not self.active:
             return False
@@ -189,8 +217,8 @@ class HistorySink:
             try:
                 conn = self._connect()
                 conn.execute(
-                    "UPDATE matches SET status = 'ended', ended_at = ?, winner_team = ? WHERE id = ?",
-                    (_utc(), winner_slug, match_id),
+                    "UPDATE matches SET status = 'ended', ended_at = ?, winner_team = ?, measured_speed = ?, ended_by = ? WHERE id = ?",
+                    (_utc(), winner_slug, None if measured_speed is None else round(float(measured_speed), 2), ended_by or ("win" if winner_slug else None), match_id),
                 )
                 conn.commit()
             except Exception as exc:  # noqa: BLE001
@@ -201,6 +229,7 @@ class HistorySink:
                 from arena import history_db
 
                 history_db.record_match(conn, match_id, round_n=round_no)
+                record_team_results(conn, match_id, engine_stats)
             except Exception as exc:  # noqa: BLE001
                 self._rollback()
                 self._fail("record_match", exc)

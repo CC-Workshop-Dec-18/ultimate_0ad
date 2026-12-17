@@ -3,7 +3,10 @@
   const path = location.pathname.replace(/\/+$/, "");
   const parts = path.split("/").filter(Boolean);
   g.ARENA_ROLE = parts[0] === "t" ? "team" : parts[0] || "home";
-  g.ARENA_KEY = parts[1] || new URLSearchParams(location.search).get("key") || "";
+  const isKeyedPage = ["t", "spectator", "admin", "history", "data"].includes(parts[0]);
+  g.ARENA_KEY = (isKeyedPage && parts[1]) || new URLSearchParams(location.search).get("key") || "";
+  // Remember the key for this tab, so a page without one in its URL (/rounds/<n>) never asks again.
+  try { if (g.ARENA_KEY) sessionStorage.setItem("arena_key", g.ARENA_KEY); } catch (_) { /* private mode */ }
 
   g.$ = (id) => document.getElementById(id);
   g.fmt = (t) => {
@@ -344,7 +347,7 @@
   async function pullState() {
     if (!g.ARENA_KEY) return;
     try {
-      const r = await fetch("/api/state?key=" + encodeURIComponent(g.ARENA_KEY));
+      const r = await fetch("/api/state", { headers: { "Authorization": "Bearer " + g.ARENA_KEY } });
       if (!r.ok) return;
       const d = await r.json();
       applySnap(d);
@@ -402,9 +405,8 @@
 
   g.adminPost = async function adminPost(action, extra) {
     const u = new URL("/api/admin/action/" + action, location.origin);
-    u.searchParams.set("key", g.ARENA_KEY);
     if (extra) Object.entries(extra).forEach(([k, v]) => u.searchParams.set(k, v));
-    const r = await fetch(u, { method: "POST" });
+    const r = await fetch(u, { method: "POST", headers: { "Authorization": "Bearer " + g.ARENA_KEY } });
     return r.json();
   };
 })(window);

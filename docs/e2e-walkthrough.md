@@ -69,4 +69,4 @@ $ python3 live/ctl.py end           -> R1-M2 ended by admin
 3. Pinned bots are recorded and shown, but the runner's bot loading still uses whatever `server_three.py` already loads; hook the pins into it on the real machine.
 4. An admin-ended match with no winner can still show a "WON" label on the past-matches page, because `record_match` infers a winner from the final state. This is the history module's rule; confirm it is intended.
 5. Linear bridge (submission status from Linear) is not built; the panel is fed by uploads only.
-6. No CI is configured on the repo, so the only checks are the tests run locally: `pytest web/tests tests` and `python -m unittest tests.test_live_control tests.test_live_history`.
+6. (Since fixed: CI now runs `.github/workflows/check.yml`.) At the time no CI was configured, so the only checks were the tests run locally: `pytest web/tests tests` and `python -m unittest tests.test_live_control tests.test_live_history`.

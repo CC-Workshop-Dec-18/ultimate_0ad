@@ -13,9 +13,12 @@ touches the mouse, keyboard, focus, or workspace you are on.
 2. **`cam_writer.py`** — reads the runner (`:8000/api/state`), picks the most
    interesting point (clash / raid / march / army / base), and writes the
    target JSON. Runs across matches (idles while a match is ended).
+   The choice is `choose_camera_target()` and the write decision is `next_writer_step()`,
+   both pure with a `CameraPolicy` (clash radius, south offset, cell size).
 3. **`watchdog.py`** — keeps the RL engine (`:6000`) alive: if it goes dark,
    relaunches pyrogenesis with the live flags, waits for the interface,
    tells the runner (`:8200`) to restart, and re-fullscreens the window.
+   The decision is `next_watchdog_state()` (pure, `WatchdogPolicy`); sockets and subprocesses stay in `main`.
 
 ## Install / run
 
@@ -24,11 +27,13 @@ touches the mouse, keyboard, focus, or workspace you are on.
 cp ops/camera/z_arena_camera.js ~/.local/share/0ad/mods/user/gui/session/
 # (takes effect on the next match reset; the mod is mounted with VFS_MOUNT_WATCH)
 
-# 2. camera target writer (persistent across matches)
-setsid python3 ops/camera/cam_writer.py > /tmp/arena_cam_follow_file.log 2>&1 &
+# 2. camera target writer (persistent across matches). Needs the runner's spectator key
+#    in the environment; it is never committed. ARENA_CAM_STATE_BASE defaults to http://127.0.0.1:8000.
+mkdir -p ~/.cache/arena-ops
+ARENA_SPECTATOR_KEY=<spectator key> setsid python3 ops/camera/cam_writer.py > ~/.cache/arena-ops/cam_writer.log 2>&1 &
 
-# 3. engine watchdog
-setsid python3 ops/camera/watchdog.py > /tmp/arena_watchdog.log 2>&1 &
+# 3. engine watchdog (engine from PYROGENESIS, default ~/.local/opt/0ad-r28)
+setsid python3 ops/camera/watchdog.py > ~/.cache/arena-ops/watchdog.log 2>&1 &
 ```
 
 Verify: `cat ~/.local/share/0ad/mods/user/gui/session/arena_cam_state.json`

@@ -4,6 +4,11 @@ The file is rebuilt from the main database after each ingest and swapped in with
 atomic rename. It contains no code, prompts, strategy text, bot hashes, orders,
 rejects, events, snapshots, replays or queue state, so a query layer bug cannot leak
 them: they are simply not in the file. Live (in-progress) matches are not in it.
+
+Teams of people (`workshop_teams`, migration 005) are published by name and members with their
+records split by kind (`live` main game vs `scrimmage` practice lane). Bot versions appear as
+per-team numbers (1, 2, ... by first appearance), never as hashes. `tournament_standings` is the
+cumulative table of each tournament of rounds (migration 006), per team of people and kind.
 """
 
 from __future__ import annotations
@@ -17,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from arena import history_db
+from arena import team_records as tr
 from arena.history import MatchRecord
 from arena.ingest import public_revision
 from arena.standings import (
@@ -39,6 +45,19 @@ PUBLIC_TABLES = (
     "leaderboard",
     "leaderboard_history",
     "tournament_rounds_public",
+    "workshop_teams_public",
+    "team_match_results_public",
+    "team_records",
+    "team_version_records",
+    "tournament_standings",
+)
+
+# Migration 006 statistics, in team_match_results_public and (summed) tournament_standings.
+_STAT_DDL = (
+    "units_killed INTEGER, units_lost INTEGER, buildings_destroyed INTEGER, buildings_lost INTEGER, "
+    "units_trained INTEGER, buildings_built INTEGER, food_gathered INTEGER, wood_gathered INTEGER, "
+    "stone_gathered INTEGER, metal_gathered INTEGER, food_spent INTEGER, wood_spent INTEGER, "
+    "stone_spent INTEGER, metal_spent INTEGER"
 )
 
 _DDL = {
@@ -87,11 +106,37 @@ _DDL = {
         "tournament_id TEXT, n INTEGER, status TEXT, opened_at TEXT, closed_at TEXT, "
         "PRIMARY KEY (tournament_id, n)"
     ),
+    "workshop_teams_public": (
+        "team_id INTEGER PRIMARY KEY, name TEXT, members TEXT, nation TEXT, removed INTEGER, created_at TEXT"
+    ),
+    "team_match_results_public": (
+        "match_id TEXT, kind TEXT, team_id INTEGER, team_name TEXT, members TEXT, slot TEXT, civ TEXT, "
+        "version_no INTEGER, placement INTEGER, result TEXT, score REAL, eliminated_t REAL, ended_at TEXT, "
+        "tournament_id TEXT, round INTEGER, points INTEGER, ended_by TEXT, " + _STAT_DDL + ", peak_population INTEGER, "
+        "PRIMARY KEY (match_id, slot)"
+    ),
+    "team_records": (
+        "team_id INTEGER, name TEXT, members TEXT, kind TEXT, games INTEGER, wins INTEGER, losses INTEGER, "
+        "average_score REAL, average_placement REAL, best_placement INTEGER, nations TEXT, last_played_at TEXT, "
+        "PRIMARY KEY (team_id, kind)"
+    ),
+    "team_version_records": (
+        "team_id INTEGER, name TEXT, kind TEXT, version_no INTEGER, games INTEGER, wins INTEGER, losses INTEGER, "
+        "average_score REAL, first_played_at TEXT, last_played_at TEXT, PRIMARY KEY (team_id, kind, version_no)"
+    ),
+    "tournament_standings": (
+        "tournament_id TEXT, kind TEXT, rank INTEGER, team_id INTEGER, name TEXT, members TEXT, matches INTEGER, "
+        "wins INTEGER, points INTEGER, average_placement REAL, best_placement INTEGER, average_score REAL, "
+        + _STAT_DDL + ", resources_spent INTEGER, peak_population INTEGER, eliminations INTEGER, "
+        "average_eliminated_t REAL, versions TEXT, nations TEXT, PRIMARY KEY (tournament_id, kind, team_id)"
+    ),
 }
 
 
 @dataclass(frozen=True)
 class PublicBuild:
+    """Where the public file was written, its revision, and rows per table."""
+
     path: Path
     revision: int
     counts: dict[str, int]
@@ -99,6 +144,8 @@ class PublicBuild:
 
 @dataclass(frozen=True)
 class MatchRow:
+    """One ``matches_public`` row."""
+
     match_id: str
     kind: str
     tournament_id: str
@@ -112,87 +159,96 @@ class MatchRow:
     winner: str | None
 
 
-def standings_settings(conn: sqlite3.Connection) -> StandingsSettings:
-    state = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM league_state")}
+def standings_settings(connection: sqlite3.Connection) -> StandingsSettings:
+    """Standings quota and shrink from ``league_state`` (defaults 4 and 2)."""
+    state = {row["key"]: row["value"] for row in connection.execute("SELECT key, value FROM league_state")}
     return StandingsSettings(
         quota=int(state.get("standings_quota", 4)),
         shrink=float(state.get("standings_shrink", 2)),
     )
 
 
-def match_metas(conn: sqlite3.Connection) -> dict[str, MatchMeta]:
+def match_metas(connection: sqlite3.Connection) -> dict[str, MatchMeta]:
+    """Kind, tournament, end reason, pairing and end time for every ended match, by id."""
     return {
-        r["id"]: MatchMeta(r["kind"], r["tournament_id"], r["ended_by"], r["pairing_id"], r["ended_at"])
-        for r in conn.execute(
+        row["id"]: MatchMeta(
+            row["kind"], row["tournament_id"], row["ended_by"], row["pairing_id"], row["ended_at"]
+        )
+        for row in connection.execute(
             "SELECT id, kind, tournament_id, ended_by, pairing_id, ended_at FROM matches "
             "WHERE status = 'ended'"
         )
     }
 
 
-def version_map(conn: sqlite3.Connection) -> dict[str, int]:
+def version_map(connection: sqlite3.Connection) -> dict[str, int]:
+    """Strategy version number by upload hash."""
     return {
-        r["upload_hash"]: r["version_no"]
-        for r in conn.execute("SELECT upload_hash, version_no FROM strategy_versions")
+        row["upload_hash"]: row["version_no"]
+        for row in connection.execute("SELECT upload_hash, version_no FROM strategy_versions")
     }
 
 
-def standings_from_db(conn: sqlite3.Connection) -> Standings:
-    records = history_db.load_ended_records(conn)
-    games = games_from_records(records, match_metas(conn), version_map(conn))
-    return compute_standings(games, standings_settings(conn))
+def standings_from_db(connection: sqlite3.Connection) -> Standings:
+    """Current standings computed from every ended match in the main database."""
+    records = history_db.load_ended_records(connection)
+    games = games_from_records(records, match_metas(connection), version_map(connection))
+    return compute_standings(games, standings_settings(connection))
 
 
 def _bool_row(row: Iterable[Any]) -> tuple[Any, ...]:
-    return tuple(int(v) if isinstance(v, bool) else v for v in row)
+    return tuple(int(value) if isinstance(value, bool) else value for value in row)
 
 
-def _insert(out: sqlite3.Connection, table: str, rows: Iterable[Sequence[Any]]) -> int:
-    rows = [_bool_row(r) for r in rows]
+def _insert(output: sqlite3.Connection, table: str, rows: Iterable[Sequence[Any]]) -> int:
+    rows = [_bool_row(row) for row in rows]
     if rows:
         marks = ", ".join("?" * len(rows[0]))
-        out.executemany(f"INSERT INTO {table} VALUES ({marks})", rows)
+        output.executemany(f"INSERT INTO {table} VALUES ({marks})", rows)
     return len(rows)
 
 
 def _match_rows(records: Sequence[MatchRecord], metas: dict[str, MatchMeta]) -> list[MatchRow]:
     return [
         MatchRow(
-            r.id, metas[r.id].kind, metas[r.id].tournament_id, r.round, metas[r.id].pairing_id,
-            r.map, r.seed, metas[r.id].ended_by, r.duration_s, r.ended_at, r.winner,
+            record.id, metas[record.id].kind, metas[record.id].tournament_id, record.round,
+            metas[record.id].pairing_id, record.map, record.seed, metas[record.id].ended_by,
+            record.duration_s, record.ended_at, record.winner,
         )
-        for r in records
-        if r.id in metas
+        for record in records
+        if record.id in metas
     ]
 
 
-def build_public_db(conn: sqlite3.Connection, out_path: str | Path) -> PublicBuild:
-    """Write ended-match stats to `out_path` atomically and return what was written."""
-    out_path = Path(out_path)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out_path.with_name(out_path.name + ".tmp")
-    tmp.unlink(missing_ok=True)
+def build_public_db(connection: sqlite3.Connection, output_path: str | Path) -> PublicBuild:
+    """Write ended-match stats to `output_path` atomically and return what was written."""
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = output_path.with_name(output_path.name + ".tmp")
+    temporary_path.unlink(missing_ok=True)
 
-    metas = match_metas(conn)
-    versions = version_map(conn)
-    settings = standings_settings(conn)
-    records = tuple(r for r in history_db.load_ended_records(conn) if r.id in metas)
+    metas = match_metas(connection)
+    versions = version_map(connection)
+    settings = standings_settings(connection)
+    records = tuple(
+        record for record in history_db.load_ended_records(connection) if record.id in metas
+    )
     games = games_from_records(records, metas, versions)
     standings = compute_standings(games, settings)
     accepted = {
-        (r["team_slug"], r["version_no"]): r["accepted_at"]
-        for r in conn.execute("SELECT team_slug, version_no, accepted_at FROM strategy_versions")
+        (row["team_slug"], row["version_no"]): row["accepted_at"]
+        for row in connection.execute("SELECT team_slug, version_no, accepted_at FROM strategy_versions")
     }
-    revision = public_revision(conn)
+    revision = public_revision(connection)
 
-    out = sqlite3.connect(str(tmp))
+    output = sqlite3.connect(str(temporary_path))
     counts: dict[str, int] = {}
     try:
-        out.execute("PRAGMA journal_mode = DELETE")
+        output.execute("PRAGMA journal_mode = DELETE")
         for table in PUBLIC_TABLES:
-            out.execute(f"CREATE TABLE {table} ({_DDL[table]})")
+            output.execute(f"CREATE TABLE {table} ({_DDL[table]})")
         counts["meta"] = _insert(
-            out,
+            output,
             "meta",
             [
                 ("public_revision", str(revision)),
@@ -202,85 +258,157 @@ def build_public_db(conn: sqlite3.Connection, out_path: str | Path) -> PublicBui
             ],
         )
         counts["tournaments_public"] = _insert(
-            out,
+            output,
             "tournaments_public",
             [
-                (r["id"], r["name"], r["status"], r["started_at"], r["ended_at"])
-                for r in conn.execute(
+                (row["id"], row["name"], row["status"], row["started_at"], row["ended_at"])
+                for row in connection.execute(
                     "SELECT id, name, status, started_at, ended_at FROM tournaments ORDER BY id"
                 )
             ],
         )
         counts["matches_public"] = _insert(
-            out, "matches_public", [astuple(m) for m in _match_rows(records, metas)]
+            output, "matches_public", [astuple(match_row) for match_row in _match_rows(records, metas)]
         )
         counts["team_results"] = _insert(
-            out,
+            output,
             "team_results",
             [
                 (
-                    rec.id, metas[rec.id].kind, metas[rec.id].tournament_id, r.slug, r.name, r.civ,
-                    versions.get(r.bot_sha or "", 0), r.placement, r.result, r.kills, r.losses,
-                    r.gathered, r.food, r.wood, r.stone, r.metal, r.pop_peak, r.army_peak,
-                    r.buildings_peak, r.cc_destroyed, r.cc_lost,
+                    record.id, metas[record.id].kind, metas[record.id].tournament_id,
+                    result.slug, result.name, result.civ, versions.get(result.bot_sha or "", 0),
+                    result.placement, result.result, result.kills, result.losses,
+                    result.gathered, result.food, result.wood, result.stone, result.metal,
+                    result.pop_peak, result.army_peak, result.buildings_peak,
+                    result.cc_destroyed, result.cc_lost,
                 )
-                for rec in records
-                for r in rec.results
+                for record in records
+                for result in record.results
             ],
         )
         counts["team_series"] = _insert(
-            out,
+            output,
             "team_series",
             [
                 (
-                    rec.id, slug, p.t, p.food, p.wood, p.stone, p.metal, p.gathered, p.pop,
-                    p.army, p.buildings, p.kills, p.losses, p.cc_destroyed, p.cc_lost,
+                    record.id, slug, point.t, point.food, point.wood, point.stone, point.metal,
+                    point.gathered, point.pop, point.army, point.buildings, point.kills,
+                    point.losses, point.cc_destroyed, point.cc_lost,
                 )
-                for rec in records
-                for slug, pts in rec.series.items()
-                for p in pts
+                for record in records
+                for slug, points in record.series.items()
+                for point in points
             ],
         )
         counts["version_summary"] = _insert(
-            out,
+            output,
             "version_summary",
             [
-                (v.tournament_id, v.slug, v.version, accepted.get((v.slug, v.version)),
-                 *astuple(v)[3:])
-                for v in standings.versions
+                (version.tournament_id, version.slug, version.version,
+                 accepted.get((version.slug, version.version)), *astuple(version)[3:])
+                for version in standings.versions
             ],
         )
-        counts["head_to_head"] = _insert(out, "head_to_head", [astuple(h) for h in standings.head_to_head])
-        counts["leaderboard"] = _insert(out, "leaderboard", [astuple(r) for r in standings.rows])
+        counts["head_to_head"] = _insert(output, "head_to_head", [astuple(pair) for pair in standings.head_to_head])
+        counts["leaderboard"] = _insert(output, "leaderboard", [astuple(row) for row in standings.rows])
         counts["leaderboard_history"] = _insert(
-            out, "leaderboard_history", [astuple(h) for h in standings_history(games, settings)]
+            output, "leaderboard_history", [astuple(entry) for entry in standings_history(games, settings)]
         )
         counts["tournament_rounds_public"] = _insert(
-            out,
+            output,
             "tournament_rounds_public",
             [
-                (r["tournament_id"], r["n"], r["status"], r["opened_at"], r["closed_at"])
-                for r in conn.execute(
+                (row["tournament_id"], row["n"], row["status"], row["opened_at"], row["closed_at"])
+                for row in connection.execute(
                     "SELECT tournament_id, n, status, opened_at, closed_at FROM tournament_rounds "
                     "ORDER BY tournament_id, n"
                 )
             ],
         )
-        out.commit()
+        counts.update(_insert_team_tables(output, connection, set(metas)))
+        output.commit()
     finally:
-        out.close()
-    os.replace(tmp, out_path)
-    return PublicBuild(out_path, revision, counts)
+        output.close()
+    os.replace(temporary_path, output_path)
+    return PublicBuild(output_path, revision, counts)
+
+
+def members_text(members: Sequence[str]) -> str:
+    """Members as one readable, queryable string: `Ana, Bo, Chen`."""
+    return ", ".join(members)
+
+
+def team_table_rows(
+    rows: Sequence[tr.ResultRow], teams: dict[int, tr.TeamIdentity], ended_match_ids: set[str]
+) -> dict[str, list[tuple[Any, ...]]]:
+    """Rows for the team-of-people tables. Pure; only ended matches; no hashes."""
+    ended_rows = [row for row in rows if row.match_id in ended_match_ids]
+    numbers = tr.version_numbers(ended_rows)
+    return {
+        "workshop_teams_public": [
+            (team.id, team.name, members_text(team.members), team.slot, int(team.is_removed), None)
+            for team in sorted(teams.values(), key=lambda team: team.id)
+        ],
+        "team_match_results_public": [
+            (
+                row.match_id, row.kind, row.workshop_team_id,
+                teams[row.workshop_team_id].name if row.workshop_team_id in teams else None,
+                members_text(teams[row.workshop_team_id].members) if row.workshop_team_id in teams else None,
+                row.slot, row.civ, tr.version_of(row, numbers), row.placement, row.result, row.score,
+                row.eliminated_t, row.ended_at, row.tournament_id, row.round, row.points, row.ended_by,
+                *(getattr(row, name) for name in tr.STAT_COLUMNS),
+            )
+            for row in ended_rows
+        ],
+        "team_records": [
+            (
+                record.workshop_team_id, record.name, members_text(record.members), record.kind, record.games,
+                record.wins, record.losses, record.average_score, record.average_placement,
+                record.best_placement, ", ".join(record.nations), record.last_played_at,
+            )
+            for record in tr.team_records(ended_rows, teams)
+        ],
+        "team_version_records": [astuple(record) for record in tr.version_records(ended_rows, teams)],
+        "tournament_standings": standings_table_rows(ended_rows, teams),
+    }
+
+
+def standings_table_rows(ended_rows: Sequence[tr.ResultRow], teams: dict[int, tr.TeamIdentity]) -> list[tuple[Any, ...]]:
+    """`tournament_standings`: one row per (tournament, kind, team of people). Pure."""
+    scopes = sorted({(row.tournament_id, row.kind) for row in ended_rows if row.tournament_id})
+    return [
+        (
+            standing.tournament_id, standing.kind, standing.rank, standing.workshop_team_id, standing.name,
+            members_text(standing.members), standing.matches, standing.wins, standing.points,
+            standing.average_placement, standing.best_placement, standing.average_score,
+            *(getattr(standing, name) for name in tr.SUMMED_STATS),
+            standing.resources_spent, standing.peak_population, standing.eliminations, standing.average_eliminated_t,
+            ", ".join(str(version) for version in standing.versions), ", ".join(standing.nations),
+        )
+        for tournament_id, kind in scopes
+        for standing in tr.tournament_standings(ended_rows, teams, tournament_id, kind)
+    ]
+
+
+def _insert_team_tables(output: sqlite3.Connection, connection: sqlite3.Connection, ended_match_ids: set[str]) -> dict[str, int]:
+    teams = tr.load_teams(connection)
+    created = {}
+    if tr.has_table(connection, "workshop_teams"):
+        created = {row[0]: row[1] for row in connection.execute("SELECT id, created_at FROM workshop_teams")}
+    table_rows = team_table_rows(tr.load_result_rows(connection), teams, ended_match_ids)
+    table_rows["workshop_teams_public"] = [(*row[:5], created.get(row[0])) for row in table_rows["workshop_teams_public"]]
+    return {table: _insert(output, table, rows) for table, rows in table_rows.items()}
 
 
 def public_columns() -> dict[str, tuple[str, ...]]:
     """Column names per public table, for allow-lists and docs."""
-    mem = sqlite3.connect(":memory:")
+    scratch = sqlite3.connect(":memory:")
     try:
         for table in PUBLIC_TABLES:
-            mem.execute(f"CREATE TABLE {table} ({_DDL[table]})")
+            scratch.execute(f"CREATE TABLE {table} ({_DDL[table]})")
         return {
-            t: tuple(r[1] for r in mem.execute(f"PRAGMA table_info({t})")) for t in PUBLIC_TABLES
+            table: tuple(info[1] for info in scratch.execute(f"PRAGMA table_info({table})"))
+            for table in PUBLIC_TABLES
         }
     finally:
-        mem.close()
+        scratch.close()

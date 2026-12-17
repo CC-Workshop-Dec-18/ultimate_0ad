@@ -44,7 +44,7 @@ def build_bwrap_command(
 
     sdk_dest = "/sdk/arena"
     bot_dest = "/bot"
-    cmd: list[str] = [
+    command: list[str] = [
         bwrap,
         "--unshare-net",
         "--unshare-pid",
@@ -104,24 +104,28 @@ def build_bwrap_command(
         "ARENA_MEMORY_BYTES",
         str(memory_bytes),
     ]
-    for src in ("/usr", "/bin", "/lib", "/lib64", "/sbin", "/etc"):
-        cmd.extend(_ro_bind(src))
-    cmd.extend(_ro_bind(str(arena_package_dir()), sdk_dest))
-    cmd.extend(_ro_bind(str(faction_dir), bot_dest))
+    for source in ("/usr", "/bin", "/lib", "/lib64", "/sbin", "/etc"):
+        command.extend(_ro_bind(source))
+    # The interpreter may live outside /usr (mise, pyenv, uv, venv). Without this bind the
+    # sandbox has no python and every bot dies with "pipe closed" before act() runs.
+    for prefix in _python_prefixes(python):
+        command.extend(_ro_bind(prefix))
+    command.extend(_ro_bind(str(arena_package_dir()), sdk_dest))
+    command.extend(_ro_bind(str(faction_dir), bot_dest))
 
     numpy_root = _numpy_root()
     if numpy_root is not None:
         # Bind the site-packages parent if it lives outside /usr (user install).
         site = str(numpy_root.parent)
         if site not in {"/usr", "/usr/lib", "/usr/local"} and not site.startswith("/usr/"):
-            cmd.extend(_ro_bind(site, site))
+            command.extend(_ro_bind(site, site))
 
     for key, value in (extra_env or {}).items():
-        cmd.extend(["--setenv", key, value])
+        command.extend(["--setenv", key, value])
 
     prlimit = shutil.which("prlimit")
     worker = [python, "-u", "-m", "arena.worker"]
-    inner = cmd + worker
+    inner = command + worker
     if prlimit:
         # Do not set nproc here: a tight RLIMIT_NPROC prevents bwrap from
         # creating namespaces ("Resource temporarily unavailable").
@@ -160,6 +164,22 @@ def build_fallback_command(
     if extra_env:
         env.update(extra_env)
     return [python, "-u", "-m", "arena.worker"], env, faction_dir
+
+
+_SYSTEM_ROOTS = ("/usr", "/bin", "/lib", "/lib64", "/sbin", "/etc")
+
+
+def _python_prefixes(python: str) -> list[str]:
+    """Read-only dirs the sandboxed interpreter needs that the system binds don't cover."""
+    exe = Path(shutil.which(python) or python).resolve()
+    candidates = {str(Path(sys.base_prefix).resolve()), str(Path(sys.prefix).resolve()), str(exe.parent.parent)}
+    out = []
+    for c in sorted(candidates):
+        if any(c == r or c.startswith(r + "/") for r in _SYSTEM_ROOTS):
+            continue
+        if Path(c).is_dir() and not any(c.startswith(o + "/") for o in out):
+            out.append(c)
+    return out
 
 
 def _numpy_root() -> Path | None:

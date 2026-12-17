@@ -1,0 +1,22 @@
+# Arena workshop tunnel ("arena-workshop"): public hostname -> the WEB APP only.
+#
+# Install (no secrets in this file; the credentials JSON stays in ~/.cloudflared/):
+#   install -D -m 600 ops/cloudflare/arena-workshop.yml.example ~/.config/arena/cloudflared.yml
+#   (then replace ~ below with your absolute home path if your cloudflared does not expand it)
+#
+# Run ONLY with an explicit --config. ~/.cloudflared/config.yml is a DIFFERENT tunnel
+# (app.gameplan-science.com -> :3000) and is what cloudflared reads by default:
+#   cloudflared tunnel --config ~/.config/arena/cloudflared.yml run
+# or ops/bin/run-tunnel.sh with ARENA_TUNNEL_MODE=cloudflare.
+#
+# Only the web app (127.0.0.1:8000) is exposed. The runner (:8100 / live :8000 in the
+# old layout), its admin (:8200) and the engine (:6000) stay on loopback. Do not add
+# ingress rules for them. Everything else gets 404.
+
+tunnel: 2740b0a7-41ee-44cb-be2c-7bf046339973
+credentials-file: ~/.cloudflared/2740b0a7-41ee-44cb-be2c-7bf046339973.json
+
+ingress:
+  - hostname: arena.gameplan-science.com
+    service: http://127.0.0.1:8000
+  - service: http_status:404

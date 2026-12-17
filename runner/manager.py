@@ -37,21 +37,21 @@ class MatchManager:
         self.admin_api: AdminAPI | None = None
 
         configs = list(configs)
-        for i, cfg in enumerate(configs):
+        for i, config in enumerate(configs):
             if assign_ports:
-                cfg = replace(
-                    cfg,
+                config = replace(
+                    config,
                     game_port=base_game_port + i,
                     publish_port=base_publish_port + i,
                 )
             hub = SnapshotHub()
             runner = MatchRunner(
-                cfg, store=self.store, hub=hub, force_fake=force_fake
+                config, store=self.store, hub=hub, force_fake=force_fake
             )
-            self.runners[cfg.id] = runner
-            self.hubs[cfg.id] = hub
+            self.runners[config.id] = runner
+            self.hubs[config.id] = hub
             if enable_publish:
-                _, server, _ = start_publisher("127.0.0.1", cfg.publish_port, hub)
+                _, server, _ = start_publisher("127.0.0.1", config.publish_port, hub)
                 self._servers.append(server)
 
         if enable_admin:

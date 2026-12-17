@@ -2,7 +2,23 @@
 
 Systemd **user** units, Tailscale Serve for development, match-time SQLite backups, and the room network checklist.
 
-WS1 owns `ops/install-0ad.sh` if it exists. This workstream does not add or overwrite that file.
+Day-of checklist for Mason: [docs/RUNBOOK.md](../docs/RUNBOOK.md).
+
+## Install the engine (0 A.D. R28)
+
+```bash
+./ops/install-0ad.sh --write-env
+```
+
+This extracts the official `0ad-0.28.0-x86_64.AppImage` to **`~/.local/opt/0ad-r28/squashfs-root`**
+and sets `PYROGENESIS=~/.local/opt/0ad-r28/squashfs-root/usr/bin/pyrogenesis` in `~/.config/arena/env`.
+It uses `~/Applications/0ad-0.28.0-x86_64.AppImage` if that file exists. Otherwise it downloads the AppImage from
+`releases.wildfiregames.com` into `~/.cache/arena-ops/`. It checks the official sha256 before extracting.
+If a working 0.28.0 install is already there, it does nothing; pass `--force` to re-extract.
+`--force` moves the old tree aside and never deletes it.
+
+Do not run the engine from `/tmp/0ad-squash`: `/tmp` is a tmpfs, so it is gone after a reboot.
+Check the install: `~/.local/opt/0ad-r28/squashfs-root/usr/bin/pyrogenesis --version` → `Pyrogenesis 0.28.0`.
 
 ## Bring the stack up
 
@@ -20,7 +36,7 @@ That is the cold-boot command. It installs unit files under `~/.config/systemd/u
 
 | Unit | Role |
 |---|---|
-| `arena-game@A.service` | `pyrogenesis -rl-interface=127.0.0.1:6000 -mod=public` (windowed) |
+| `arena-game@A.service` | `$PYROGENESIS -rl-interface=127.0.0.1:6000 -mod=public $ARENA_GAME_ARGS` (windowed; default args add `-mod=user` and 1920×1080) |
 | `arena-runner@A.service` | Step loop, bots, fog, DB, hot reload |
 | `arena-web.service` | FastAPI on `127.0.0.1:8000` |
 | `arena-sync.service` | GitHub + Linear pollers (outbound only) |
@@ -83,13 +99,16 @@ Until then, `run-tunnel.sh` refuses Cloudflare.
 - skips unless a `arena-game@*.service` is active **or** `matches.status='running'` in the DB (or `--force`)
 - uses `sqlite3 .backup` (safe with WAL; do not `cp arena.db`)
 - writes `~/.local/share/arena/backups/arena-YYYYMMDD-HHMMSS.db` (mode 600)
-- keeps the newest `ARENA_BACKUP_KEEP` files (default 36 ≈ 3 hours)
+- keeps the newest `ARENA_BACKUP_KEEP` files (default 36 ≈ 3 hours); these rolling snapshots are for crash recovery only
+- first runs `ops/archive.sh`: the **permanent** per-match archive, `~/.local/share/arena/archive/<date>/<match_id>/`
+  (`arena.db` backup, replay folder, `manifest.json` with sha256s). Idempotent, never deletes. `./ops/archive.sh --list`,
+  `./ops/archive.sh --verify`. Policy: keep every game forever (`db/RETENTION.md`).
 
 ## What still needs the desktop
 
 This PR cannot finish SPEC WS10's "done when" line from a cloud agent. Remaining work is on Mason's Arch GPU machine:
 
-1. **WS1** — install Release 28; `ops/install-0ad.sh`; `PYROGENESIS=` and projector `ARENA_GAME_ARGS`. Re-test windowed RL interface.
+1. **Engine** — done: `./ops/install-0ad.sh --write-env` (R28 in `~/.local/opt/0ad-r28`). Re-test the windowed RL interface through `arena-game@A` before the day.
 2. **WS0 / WS2 / WS5 / WS7** — real `ARENA_WEB_CMD`, `ARENA_RUNNER_CMD`, `ARENA_SYNC_CMD`. Until those exist, web/runner/sync units fail with a pointer to `env.example`.
 3. **Tailscale** — install, `tailscale up` on Mason's tailnet, enable HTTPS, confirm `https://<desktop>.<tailnet>.ts.net` from the laptop and a phone **on the tailnet** (Serve is not public).
 4. **Graphical session** — pyrogenesis is windowed on `:0`. `up.sh` skips game/runner if `/tmp/.X11-unix/X0` is missing.
@@ -101,7 +120,7 @@ This PR cannot finish SPEC WS10's "done when" line from a cloud agent. Remaining
 
 ```
 ops/
-  up.sh down.sh status.sh check.sh backup-arena-db.sh
+  up.sh down.sh status.sh check.sh backup-arena-db.sh install-0ad.sh archive.sh archive.py
   env.example lib.sh NETWORK.md
   bin/          # unit ExecStart wrappers
   systemd/      # user units copied to ~/.config/systemd/user/

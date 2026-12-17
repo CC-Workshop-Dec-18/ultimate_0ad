@@ -40,35 +40,35 @@ def build_request(argv: list[str], league: Path = LEAGUE, teams: list[str] | Non
     """(method, path, body) for the CLI arguments. Raises ValueError on bad usage."""
     if not argv:
         raise ValueError("usage: ctl.py start|next|end|speed|status|pause|resume|restart|auto-next")
-    cmd, rest = argv[0], argv[1:]
-    if cmd == "status":
+    command, rest = argv[0], argv[1:]
+    if command == "status":
         return "GET", "/status", {}
-    if cmd == "start":
+    if command == "start":
         body: dict[str, Any] = {"pins": pins_from_league(league, teams or ["sparta", "gaul"])}
         if rest:
             body["round"] = int(rest[0])
         return "POST", "/start", body
-    if cmd in ("next", "end", "pause", "resume", "restart"):
-        return "POST", f"/{cmd}", {}
-    if cmd == "speed":
+    if command in ("next", "end", "pause", "resume", "restart"):
+        return "POST", f"/{command}", {}
+    if command == "speed":
         if not rest:
             raise ValueError("speed needs a number, up or down")
         if rest[0] in ("up", "down"):
             return "POST", "/speed", {"step": rest[0]}
         return "POST", "/speed", {"speed": float(rest[0])}
-    if cmd == "auto-next":
+    if command == "auto-next":
         if not rest:
             raise ValueError("auto-next needs seconds")
         return "POST", "/config", {"auto_next_s": float(rest[0])}
-    raise ValueError(f"unknown command {cmd}")
+    raise ValueError(f"unknown command {command}")
 
 
 def call(method: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     data = json.dumps(body).encode() if method == "POST" else None
-    req = urllib.request.Request(ADMIN + path, data=data, method=method, headers={"Content-Type": "application/json"})
+    request = urllib.request.Request(ADMIN + path, data=data, method=method, headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            return resp.status, json.loads(resp.read())
+        with urllib.request.urlopen(request, timeout=15) as response:
+            return response.status, json.loads(response.read())
     except urllib.error.HTTPError as exc:
         return exc.code, json.loads(exc.read() or b"{}")
 

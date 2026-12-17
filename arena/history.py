@@ -63,6 +63,8 @@ class RawMatch:
 
 @dataclass(frozen=True)
 class SeriesPoint:
+    """One stats sample for one team. ``t`` is game seconds; ``cc_*`` count civic centres."""
+
     t: float
     food: int
     wood: int
@@ -78,6 +80,7 @@ class SeriesPoint:
 
     @property
     def gathered(self) -> int:
+        """Total resources gathered so far."""
         return self.food + self.wood + self.stone + self.metal
 
 
@@ -112,6 +115,7 @@ class TeamResult:
 
     @property
     def gathered(self) -> int:
+        """Total resources gathered over the match."""
         return self.food + self.wood + self.stone + self.metal
 
 
@@ -151,28 +155,31 @@ def _int(value: Any) -> int:
 
 
 def is_military(cls: Sequence[str] | None) -> bool:
+    """True if any of the classes in ``cls`` is a military class."""
     return bool(MILITARY_CLASSES.intersection(cls or ()))
 
 
 def count_army(units: Sequence[Mapping[str, Any]]) -> int:
-    return sum(1 for u in units if is_military(u.get("cls")))
+    """How many of ``units`` are military."""
+    return sum(1 for unit in units if is_military(unit.get("cls")))
 
 
 def _nearest_sample(
     samples: Sequence[RawSample], t_game: float
 ) -> RawSample | None:
     best: RawSample | None = None
-    for s in samples:
-        if s.t_game <= t_game and (best is None or s.t_game >= best.t_game):
-            best = s
+    for sample in samples:
+        if sample.t_game <= t_game and (best is None or sample.t_game >= best.t_game):
+            best = sample
     return best
 
 
 def cc_events(events: Sequence[RawEvent]) -> tuple[RawEvent, ...]:
+    """Game events about a civic centre (destroyed or captured)."""
     return tuple(
-        e
-        for e in events
-        if e.kind == "game" and e.data.get("building") == CIVIC_CENTRE
+        event
+        for event in events
+        if event.kind == "game" and event.data.get("building") == CIVIC_CENTRE
     )
 
 
@@ -181,38 +188,43 @@ def cc_credit(
 ) -> str | None:
     """Who gets credit for a destroyed civic centre: explicit `by`, else the
     only other team in a two-team match, else nobody."""
-    by = event.data.get("by")
-    if isinstance(by, str) and by in slugs and by != event.team:
-        return by
-    others = [s for s in slugs if s != event.team]
+    credited = event.data.get("by")
+    if isinstance(credited, str) and credited in slugs and credited != event.team:
+        return credited
+    others = [slug for slug in slugs if slug != event.team]
     return others[0] if len(others) == 1 else None
 
 
 def build_series(
     raw: RawMatch, slug: str
 ) -> tuple[SeriesPoint, ...]:
-    stats = sorted((s for s in raw.stats if s.slug == slug), key=lambda s: s.t_game)
-    snaps = [s for s in raw.snapshots if s.slug == slug]
-    slugs = [t.slug for t in raw.teams]
-    ccs = cc_events(raw.events)
+    """One point per stats sample for ``slug``, filled in from the nearest earlier snapshot."""
+    stats = sorted(
+        (sample for sample in raw.stats if sample.slug == slug), key=lambda sample: sample.t_game
+    )
+    snapshots = [sample for sample in raw.snapshots if sample.slug == slug]
+    slugs = [team.slug for team in raw.teams]
+    civic_centre_events = cc_events(raw.events)
     points: list[SeriesPoint] = []
     for sample in stats:
-        d = sample.data
-        gathered = d.get("resourcesGathered") or {}
-        snap = _nearest_sample(snaps, sample.t_game)
-        sd = snap.data if snap else {}
-        me = sd.get("me") or {}
-        units = sd.get("units") or []
-        pop = d.get("pop", me.get("pop", len(units)))
-        army = d.get("army", count_army(units))
-        buildings = d.get("buildings", len(sd.get("buildings") or []))
+        stats_data = sample.data
+        gathered = stats_data.get("resourcesGathered") or {}
+        snapshot = _nearest_sample(snapshots, sample.t_game)
+        snapshot_data = snapshot.data if snapshot else {}
+        me = snapshot_data.get("me") or {}
+        units = snapshot_data.get("units") or []
+        pop = stats_data.get("pop", me.get("pop", len(units)))
+        army = stats_data.get("army", count_army(units))
+        buildings = stats_data.get("buildings", len(snapshot_data.get("buildings") or []))
         lost = sum(
-            1 for e in ccs if e.team == slug and e.t_game <= sample.t_game
+            1
+            for event in civic_centre_events
+            if event.team == slug and event.t_game <= sample.t_game
         )
         taken = sum(
             1
-            for e in ccs
-            if e.t_game <= sample.t_game and cc_credit(e, slugs) == slug
+            for event in civic_centre_events
+            if event.t_game <= sample.t_game and cc_credit(event, slugs) == slug
         )
         points.append(
             SeriesPoint(
@@ -224,8 +236,8 @@ def build_series(
                 pop=_int(pop),
                 army=_int(army),
                 buildings=_int(buildings),
-                kills=_int(d.get("enemyUnitsKilled")),
-                losses=_int(d.get("unitsLost")),
+                kills=_int(stats_data.get("enemyUnitsKilled")),
+                losses=_int(stats_data.get("unitsLost")),
                 cc_destroyed=taken,
                 cc_lost=lost,
             )
@@ -234,6 +246,7 @@ def build_series(
 
 
 def is_eliminated(points: Sequence[SeriesPoint]) -> bool:
+    """Out of the match: no population left and at least one civic centre lost."""
     return bool(points) and points[-1].pop == 0 and points[-1].cc_lost > 0
 
 
@@ -244,36 +257,37 @@ def placement_order(
 ) -> tuple[str, ...]:
     """Winner first; then teams still standing, then by final pop and kills."""
 
-    def key(slug: str) -> tuple[int, int, int, int, str]:
-        pts = series.get(slug) or ()
-        last = pts[-1] if pts else None
+    def rank(slug: str) -> tuple[int, int, int, int, str]:
+        points = series.get(slug) or ()
+        last = points[-1] if points else None
         return (
             0 if slug == winner else 1,
-            1 if is_eliminated(pts) else 0,
+            1 if is_eliminated(points) else 0,
             -(last.pop if last else 0),
             -(last.kills if last else 0),
             slug,
         )
 
-    return tuple(sorted(slugs, key=key))
+    return tuple(sorted(slugs, key=rank))
 
 
 def build_results(
     raw: RawMatch, series: Mapping[str, Sequence[SeriesPoint]]
 ) -> tuple[TeamResult, ...]:
-    order = placement_order([t.slug for t in raw.teams], series, raw.winner)
-    by_slug = {t.slug: t for t in raw.teams}
-    out: list[TeamResult] = []
+    """One result per team, in placement order, from each team's final series point."""
+    order = placement_order([team.slug for team in raw.teams], series, raw.winner)
+    by_slug = {team.slug: team for team in raw.teams}
+    results: list[TeamResult] = []
     for place, slug in enumerate(order, start=1):
         team = by_slug[slug]
-        pts = series.get(slug) or ()
-        last = pts[-1] if pts else None
+        points = series.get(slug) or ()
+        last = points[-1] if points else None
         result = (
             "win"
             if slug == raw.winner
-            else "eliminated" if is_eliminated(pts) else "loss"
+            else "eliminated" if is_eliminated(points) else "loss"
         )
-        out.append(
+        results.append(
             TeamResult(
                 slug=slug,
                 name=team.name,
@@ -288,14 +302,14 @@ def build_results(
                 wood=last.wood if last else 0,
                 stone=last.stone if last else 0,
                 metal=last.metal if last else 0,
-                pop_peak=max((p.pop for p in pts), default=0),
-                army_peak=max((p.army for p in pts), default=0),
-                buildings_peak=max((p.buildings for p in pts), default=0),
+                pop_peak=max((point.pop for point in points), default=0),
+                army_peak=max((point.army for point in points), default=0),
+                buildings_peak=max((point.buildings for point in points), default=0),
                 cc_destroyed=last.cc_destroyed if last else 0,
                 cc_lost=last.cc_lost if last else 0,
             )
         )
-    return tuple(out)
+    return tuple(results)
 
 
 def display_names(text: str, names: Mapping[str, str]) -> str:
@@ -308,33 +322,40 @@ def display_names(text: str, names: Mapping[str, str]) -> str:
 def build_key_events(
     raw: RawMatch, series: Mapping[str, Sequence[SeriesPoint]]
 ) -> tuple[KeyEvent, ...]:
-    names = {t.slug: t.name for t in raw.teams}
+    """Public in-game events (slugs shown as team names) plus a derived first-blood event."""
+    names = {team.slug: team.name for team in raw.teams}
     events = [
-        KeyEvent(e.t_game, e.team, e.kind, display_names(e.text, names))
-        for e in raw.events
-        if e.kind in KEY_EVENT_KINDS
+        KeyEvent(event.t_game, event.team, event.kind, display_names(event.text, names))
+        for event in raw.events
+        if event.kind in KEY_EVENT_KINDS
     ]
     first_blood = min(
         (
-            (p.t, slug)
-            for slug, pts in series.items()
-            for p in pts
-            if p.kills > 0
+            (point.t, slug)
+            for slug, points in series.items()
+            for point in points
+            if point.kills > 0
         ),
         default=None,
     )
     if first_blood:
-        t, slug = first_blood
+        first_kill_seconds, slug = first_blood
         events.append(
-            KeyEvent(t, slug, "derived", f"First blood: {names.get(slug, slug)} gets the first kill")
+            KeyEvent(
+                first_kill_seconds,
+                slug,
+                "derived",
+                f"First blood: {names.get(slug, slug)} gets the first kill",
+            )
         )
-    return tuple(sorted(events, key=lambda e: (e.t, e.kind, e.text)))
+    return tuple(sorted(events, key=lambda event: (event.t, event.kind, event.text)))
 
 
 def build_match_record(raw: RawMatch) -> MatchRecord:
-    series = {t.slug: build_series(raw, t.slug) for t in raw.teams}
+    """Derive the stored record (series, results, key events) from raw rows."""
+    series = {team.slug: build_series(raw, team.slug) for team in raw.teams}
     duration = max(
-        (p.t for pts in series.values() for p in pts),
+        (point.t for points in series.values() for point in points),
         default=0.0,
     )
     return MatchRecord(
@@ -354,6 +375,7 @@ def build_match_record(raw: RawMatch) -> MatchRecord:
 
 
 def summarize(record: MatchRecord) -> MatchSummary:
+    """The list-page view of a record."""
     return MatchSummary(
         id=record.id,
         map=record.map,
@@ -362,5 +384,5 @@ def summarize(record: MatchRecord) -> MatchSummary:
         ended_at=record.ended_at,
         duration_s=record.duration_s,
         winner=record.winner,
-        teams=tuple(r.slug for r in record.results),
+        teams=tuple(result.slug for result in record.results),
     )

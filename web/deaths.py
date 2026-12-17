@@ -520,27 +520,27 @@ def _trim_blank_units(
 
 def _cap_named_to_engine(
     named: list[KillLine],
-    eng: Mapping[int, int],
-    idx: Mapping[str, int],
+    engine_kills: Mapping[int, int],
+    player_index: Mapping[str, int],
 ) -> list[KillLine]:
     """Drop later copies of the same killer/victim/n when they would exceed engine."""
-    ordered = sorted(named, key=lambda ln: (ln.t, ln.step or 0))
+    lines_in_order = sorted(named, key=lambda line: (line.t, line.step or 0))
     kept: list[KillLine] = []
     totals: dict[int, int] = {}
-    seen_pair: set[tuple[str, str, int]] = set()
-    for ln in ordered:
-        pid = _line_pid(ln, idx)
-        pair = (ln.killer, ln.victim, int(ln.n))
-        if pid is not None:
-            cap = int(eng.get(pid, 0))
-            have = totals.get(pid, 0)
-            if cap > 0 and have + ln.n > cap and pair in seen_pair:
+    seen_kill_keys: set[tuple[str, str, int]] = set()
+    for line in lines_in_order:
+        player = _line_pid(line, player_index)
+        kill_key = (line.killer, line.victim, int(line.n))
+        if player is not None:
+            engine_total = int(engine_kills.get(player, 0))
+            counted = totals.get(player, 0)
+            if engine_total > 0 and counted + line.n > engine_total and kill_key in seen_kill_keys:
                 continue
-            if cap > 0 and have >= cap:
+            if engine_total > 0 and counted >= engine_total:
                 continue
-            totals[pid] = have + ln.n
-        seen_pair.add(pair)
-        kept.append(ln)
+            totals[player] = counted + line.n
+        seen_kill_keys.add(kill_key)
+        kept.append(line)
     return kept
 
 
@@ -559,8 +559,8 @@ def build_kill_ledger(
     killer/victim/t/units — never by text within a hold window.
     """
     roster = list(teams or [])
-    idx = _player_index(roster)
-    eng = {int(pid): int(n) for pid, n in (engine or engine_kill_stats(roster)).items()}
+    player_index = _player_index(roster)
+    engine_kills = {int(player): int(n) for player, n in (engine or engine_kill_stats(roster)).items()}
     names = _team_names(roster)
     by_key: dict[tuple[Any, ...], KillLine] = {}
     order: list[tuple[Any, ...]] = []
@@ -576,59 +576,59 @@ def build_kill_ledger(
         else:
             by_key[key] = _better_line(prev, line)
     unique = [by_key[k] for k in order]
-    named = _cap_named_to_engine([ln for ln in unique if not ln.blank], eng, idx)
+    named = _cap_named_to_engine([line for line in unique if not line.blank], engine_kills, player_index)
     blanks_by_pid: dict[int, list[KillLine]] = {}
-    for ln in unique:
-        if not ln.blank:
+    for line in unique:
+        if not line.blank:
             continue
-        pid = _line_pid(ln, idx)
-        if pid is None:
+        player = _line_pid(line, player_index)
+        if player is None:
             continue
-        blanks_by_pid.setdefault(pid, []).append(ln)
-    for pid, stack in blanks_by_pid.items():
-        stack.sort(key=lambda ln: (ln.t, ln.step or 0))
+        blanks_by_pid.setdefault(player, []).append(line)
+    for player, stack in blanks_by_pid.items():
+        stack.sort(key=lambda line: (line.t, line.step or 0))
     named_n: dict[int, int] = {}
-    for ln in named:
-        pid = _line_pid(ln, idx)
-        if pid is None:
+    for line in named:
+        player = _line_pid(line, player_index)
+        if player is None:
             continue
-        named_n[pid] = named_n.get(pid, 0) + ln.n
+        named_n[player] = named_n.get(player, 0) + line.n
     leftover: list[KillLine] = []
-    for pid, stack in blanks_by_pid.items():
-        target = max(0, int(eng.get(pid, 0)) - int(named_n.get(pid, 0)))
-        have = sum(b.n for b in stack)
+    for player, stack in blanks_by_pid.items():
+        target = max(0, int(engine_kills.get(player, 0)) - int(named_n.get(player, 0)))
+        have = sum(blank_line.n for blank_line in stack)
         if have > target:
             _trim_blank_units(stack, have - target, names)
         leftover.extend(stack)
     leftover_n: dict[int, int] = {}
-    for b in leftover:
-        pid = _line_pid(b, idx)
-        if pid is None:
+    for blank_line in leftover:
+        player = _line_pid(blank_line, player_index)
+        if player is None:
             continue
-        leftover_n[pid] = leftover_n.get(pid, 0) + b.n
+        leftover_n[player] = leftover_n.get(player, 0) + blank_line.n
     extra: list[KillLine] = []
     if fill_gaps:
-        for pid, n in sorted(eng.items()):
-            have = int(named_n.get(pid, 0)) + int(leftover_n.get(pid, 0))
+        for player, n in sorted(engine_kills.items()):
+            have = int(named_n.get(player, 0)) + int(leftover_n.get(player, 0))
             gap = int(n) - have
             if gap <= 0:
                 continue
-            ks, kn = names.get(pid, ("", "Someone"))
+            ks, kn = names.get(player, ("", "Someone"))
             extra.append(
                 KillLine(
                     t=float(t),
                     killer=ks,
                     victim="",
-                    player=pid,
+                    player=player,
                     n=gap,
                     text=f"{kn} killed {soldiers_phrase(gap)}",
                     verb="killed",
                     blank=True,
-                    id=f"fill:{pid}:{float(t):.3f}",
+                    id=f"fill:{player}:{float(t):.3f}",
                 )
             )
     lines = named + leftover + extra
-    lines.sort(key=lambda ln: (ln.t, ln.step or 0, 0 if ln.blank else 1), reverse=True)
+    lines.sort(key=lambda line: (line.t, line.step or 0, 0 if line.blank else 1), reverse=True)
     return KillLedger(lines=tuple(lines))
 
 
@@ -791,7 +791,7 @@ def drop_superseded_losses(rows: list[Any] | tuple[Any, ...] | None) -> list[Any
 
 
 def fix_soldier_plural(text: str) -> str:
-    """Turn leftover '1 Mauryas soldier(s)' into '1 Mauryas soldier'."""
+    """Turn leftover '1 Maurya soldier(s)' into '1 Maurya soldier'."""
 
     def team(m: re.Match[str]) -> str:
         n = int(m.group(1))

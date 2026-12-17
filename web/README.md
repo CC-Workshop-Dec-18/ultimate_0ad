@@ -3,10 +3,31 @@
 Team page, projector spectator, and admin stubs. FastAPI + WebSocket.
 Fog and rival numbers are stripped **on the server** before `/api/state` or `/ws`.
 
-Each team has a **high-entropy secret**. The private URL `/t/<key>` **is the password**.
+Each team has a **high-entropy secret**. The team key is the password (keep it to your team); the team page is `/t/<key>`.
 Rivals cannot guess it (`demo-sparta` and team slugs are rejected). A team key cannot
 open spectator/admin or another team's `/api/state`. Spectator and admin have their
 own secrets. The index does not list keys or team URLs.
+
+**Key modes.** `ARENA_KEY_MODE=workshop` (default) gives fixed team keys `ccworkshop_<slug>_<PIN>`
+(`ARENA_KEY_PREFIX`), which are guessable by design: see docs/WORKSHOP_READINESS.md §2.
+`ARENA_KEY_MODE=random` mints 24-char team keys. Spectator and admin are always random.
+
+**Sending the key.** Machine clients send `X-Team-Key: <key>` (or `Authorization: Bearer <key>`)
+on every `/api/*` route. `?key=` still works as a fallback for the human pages and `/ws`
+(browsers can't set WebSocket headers). `/api/submit` is header-only.
+
+**Edge hardening** (`web/security.py`): per-key token buckets on `/api/state|logs|whoami`
+(5/s, burst 20), `/api/orders` (5/s, 20), `/api/errors|rejects` (2/s, 10), `/api/data/*` (1/s, 40),
+`/api/history*|tournament|submissions` (2/s, 30), `/ws` connects (0.5/s, 10), admin (5/s, 40), and
+bad keys per client IP (2/s, 20), answering `429` with `Retry-After`. `ARENA_RATE_LIMITS=off`,
+`ARENA_RATE_SCALE=2` to tune. Body cap 64 KiB (orders 256 KiB). Security headers, `no-store` on
+keyed responses, no CORS, and Swagger UI off (`/openapi.json` stays).
+
+**HTTP orders.** `POST /api/orders` (`X-Team-Key`, body `{"orders": [...]}`) checks the key, the
+team's player id in the live match, then SPEC §4.3 (≤50 orders, ≤200 ids, allowed types). It
+forwards to `live/server_three.py` on loopback when `ARENA_ORDERS_URL=http://127.0.0.1:<port>` is
+set (runner keys from `ARENA_RUNNER_KEYS_FILE`, default `/tmp/arena-duel-keys.json`). Without it
+the route returns 503 and tells the team to upload instead.
 
 WS0 may not have landed yet; this folder is self-contained. The runner (WS2)
 publishes full snapshots on `ws://127.0.0.1:8100`. If nothing is listening there,
@@ -41,7 +62,13 @@ Env: `ARENA_WEB_HOST`, `ARENA_WEB_PORT`, `ARENA_RUNNER_WS` (default
 
 ## Bot upload
 
-`POST /api/submit` (zip in multipart field `bot`, team key in `X-Team-Key`) and `GET /api/submissions`.
+`POST /api/submit` (team key in `X-Team-Key`) takes a zip or a single `general.py`: multipart field `bot` (a `.zip`, a `.py`,
+or plain text), or the raw body (any non-multipart body; zip if it starts with `PK`, else Python source). `GET /api/bot`
+(team key) returns the live bot and the last uploads; `GET /api/bot/source` returns its `general.py`. `GET /api/submissions`
+lists manifest rows. The team page has an **Upload bot** card (`static/js/upload.js`).
+
+Public, no key: `/bot/AGENTS.md` (participant rules, `participant/AGENTS.md` with `{{ARENA_URL}}` filled from the request
+host), `/bot/starter/general.py` (`factions/_template/general.py`) and `/bot/submit.py` (`tools/submit.py`).
 Rules, response shape and the one-line curl are in [factions/README.md](../factions/README.md).
 Code: `web/submissions.py` (pure validation and rate limit), `web/submit_store.py` (disk). Set `ARENA_LEAGUE_DIR` to move `league/`.
 

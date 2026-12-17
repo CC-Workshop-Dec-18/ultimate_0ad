@@ -57,6 +57,9 @@ class MatchConfig:
     id: str
     map: str
     map_type: str = "scenario"
+    biome: str = "generic/temperate"  # random maps only (maps/random/rmbiome/...)
+    player_placement: str = "circle"  # random maps only: circle | river | groupedLines | stronghold | randomGroup
+    circular_map: bool = True  # random maps only
     size: int = 256
     seed: int = 0
     speed: float = 1.0
@@ -136,12 +139,21 @@ class MatchConfig:
             "TriggerScripts": scripts,
             "PlayerData": player_data,
         }
+        if self.map_type == "random":
+            # The game-setup GUI fills these from maps/random/<name>.json; the RL /reset does not.
+            # Without attribs.script the engine aborts with 'Importing file "" is disallowed'.
+            settings["Script"] = Path(self.map).name + ".js"
+            settings["Biome"] = self.biome
+            settings["PlayerPlacement"] = self.player_placement
+            settings["CircularMap"] = self.circular_map
         payload = {
             "settings": settings,
             "mapType": self.map_type,
             "map": self.map,
             "gameSpeed": 1,
         }
+        if self.map_type == "random":
+            payload["script"] = settings["Script"]  # CGame reads attribs.script for random maps
         return json.dumps(payload)
 
 
@@ -188,10 +200,13 @@ def match_from_dict(data: dict[str, Any], source_path: Path | None = None) -> Ma
     if interval < 1:
         raise ValueError("decision_interval_steps must be >= 1")
 
-    cfg = MatchConfig(
+    config = MatchConfig(
         id=str(data.get("id") or "match"),
         map=str(data.get("map") or "maps/scenarios/arcadia"),
         map_type=str(data.get("map_type") or data.get("mapType") or "scenario"),
+        biome=str(data.get("biome") or "generic/temperate"),
+        player_placement=str(data.get("player_placement") or "circle"),
+        circular_map=bool(data.get("circular_map", True)),
         size=int(data.get("size", 256)),
         seed=int(data.get("seed", 0)),
         speed=speed,
@@ -214,8 +229,8 @@ def match_from_dict(data: dict[str, Any], source_path: Path | None = None) -> Ma
         teams=teams,
         source_path=source_path,
     )
-    cfg.starting_resources_value  # validate mapping
-    return cfg
+    config.starting_resources_value  # validate mapping
+    return config
 
 
 def _team_from_dict(raw: dict[str, Any]) -> TeamConfig:

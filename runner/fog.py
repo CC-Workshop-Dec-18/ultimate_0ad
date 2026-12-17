@@ -51,7 +51,7 @@ def _proxy_seen(
         return MappingProxyType({})
     return MappingProxyType(
         {
-            int(obs): MappingProxyType({int(eid): rec for eid, rec in recs.items()})
+            int(obs): MappingProxyType({int(entity_id): record for entity_id, record in recs.items()})
             for obs, recs in seen.items()
         }
     )
@@ -64,8 +64,8 @@ def _proxy_vis(
         return MappingProxyType({})
     return MappingProxyType(
         {
-            int(p): MappingProxyType({int(e): s for e, s in ents.items() if s in (VISIBLE, FOGGED)})
-            for p, ents in vis.items()
+            int(p): MappingProxyType({int(e): s for e, s in entities.items() if s in (VISIBLE, FOGGED)})
+            for p, entities in vis.items()
         }
     )
 
@@ -110,7 +110,7 @@ def with_seen(previous: FogState, observer: int, record: SeenRecord) -> FogState
 def without_missing(previous: FogState, observer: int, live_ids: Iterable[int]) -> FogState:
     """Drop last-seen records whose entity is gone from the snapshot."""
     keep = {int(i) for i in live_ids}
-    recs = {eid: rec for eid, rec in previous.seen.get(int(observer), {}).items() if eid in keep}
+    recs = {entity_id: record for entity_id, record in previous.seen.get(int(observer), {}).items() if entity_id in keep}
     seen = {obs: dict(r) for obs, r in previous.seen.items()}
     seen[int(observer)] = recs
     return FogState(seen=seen, last_vis=previous.last_vis, match_id=previous.match_id)
@@ -172,21 +172,21 @@ def normalize_visibility(
         return out
     if not isinstance(raw, Mapping):
         raise FogQueryError(f"visibility result is not an object: {type(raw)!r}")
-    for p_key, ents in raw.items():
+    for p_key, entities in raw.items():
         try:
             player = int(p_key)
         except (TypeError, ValueError):
             continue
         bucket: dict[int, Los] = out.setdefault(player, {})
-        if not isinstance(ents, Mapping):
+        if not isinstance(entities, Mapping):
             continue
-        for e_key, status in ents.items():
+        for e_key, status in entities.items():
             try:
-                eid = int(e_key)
+                entity_id = int(e_key)
             except (TypeError, ValueError):
                 continue
             if status == VISIBLE or status == FOGGED:
-                bucket[eid] = status
+                bucket[entity_id] = status
     return out
 
 
@@ -217,9 +217,9 @@ def query_visibility(evaluate: Any, player_ids: Sequence[int]) -> VisibilityMap:
     Stores the vis map on the hook session so `team_state` can apply
     sharedLos from the full per-player result.
     """
-    vis = visibility_from_evaluate(evaluate, player_ids)
-    _set_hook(with_last_vis(_hook_fog(), vis))
-    return vis
+    visibility = visibility_from_evaluate(evaluate, player_ids)
+    _set_hook(with_last_vis(_hook_fog(), visibility))
+    return visibility
 
 
 def _flag_list(player: Mapping[str, Any], key: str) -> Sequence[Any]:
@@ -263,36 +263,36 @@ def apply_shared_los(
     still see each other's units, so those ids are marked visible here.
     Direct allies only — alliance is not treated as transitive.
     """
-    ids = [int(p) for p in player_ids]
-    out: VisibilityMap = {p: dict(vis.get(p, {})) for p in ids}
+    ids = [int(player_id) for player_id in player_ids]
+    out: VisibilityMap = {player_id: dict(vis.get(player_id, {})) for player_id in ids}
 
-    owned: dict[int, list[int]] = {p: [] for p in ids}
-    for raw_id, ent in entities.items():
+    owned: dict[int, list[int]] = {player_id: [] for player_id in ids}
+    for raw_id, entity in entities.items():
         try:
-            eid = int(raw_id)
-            owner = int(ent["owner"])
+            entity_id = int(raw_id)
+            owner = int(entity["owner"])
         except (KeyError, TypeError, ValueError):
             continue
         if owner in owned:
-            owned[owner].append(eid)
+            owned[owner].append(entity_id)
 
     def prefer(current: Los | None, incoming: Los) -> Los:
         if current == VISIBLE or incoming == VISIBLE:
             return VISIBLE
         return FOGGED
 
-    for p in ids:
-        observer = players.get(p, {})
+    for player_id in ids:
+        observer = players.get(player_id, {})
         for q in ids:
-            if p == q:
+            if player_id == q:
                 continue
             other = players.get(q, {})
             if not shares_los(observer, other, q):
                 continue
-            for eid, status in vis.get(q, {}).items():
-                out[p][int(eid)] = prefer(out[p].get(int(eid)), status)
-            for eid in owned.get(q, ()):
-                out[p][eid] = VISIBLE
+            for entity_id, status in vis.get(q, {}).items():
+                out[player_id][int(entity_id)] = prefer(out[player_id].get(int(entity_id)), status)
+            for entity_id in owned.get(q, ()):
+                out[player_id][entity_id] = VISIBLE
     return out
 
 
@@ -308,24 +308,24 @@ def los_of(
     return None
 
 
-def entity_position(ent: Mapping[str, Any]) -> tuple[float, float] | None:
-    pos = ent.get("position")
-    if not isinstance(pos, (list, tuple)) or len(pos) < 2:
+def entity_position(entity: Mapping[str, Any]) -> tuple[float, float] | None:
+    position = entity.get("position")
+    if not isinstance(position, (list, tuple)) or len(position) < 2:
         return None
     try:
-        return float(pos[0]), float(pos[1])
+        return float(position[0]), float(position[1])
     except (TypeError, ValueError):
         return None
 
 
-def entity_hp(ent: Mapping[str, Any]) -> float | None:
-    if "hp" in ent and ent["hp"] is not None:
+def entity_hp(entity: Mapping[str, Any]) -> float | None:
+    if "hp" in entity and entity["hp"] is not None:
         try:
-            return float(ent["hp"])
+            return float(entity["hp"])
         except (TypeError, ValueError):
             return None
-    hit = ent.get("hitpoints")
-    mx = ent.get("maxHitpoints")
+    hit = entity.get("hitpoints")
+    mx = entity.get("maxHitpoints")
     try:
         if hit is not None and mx not in (None, 0):
             return float(hit) / float(mx)
@@ -345,30 +345,30 @@ def remember_visible_entities(
     """Next fog with last-seen data for own entities and currently visible others."""
     state = previous
     revealed = vis.get(int(observer), {})
-    for raw_id, ent in entities.items():
+    for raw_id, entity in entities.items():
         try:
-            eid = int(raw_id)
-            owner = int(ent["owner"])
+            entity_id = int(raw_id)
+            owner = int(entity["owner"])
         except (KeyError, TypeError, ValueError):
             continue
         own = owner == int(observer)
-        if not own and revealed.get(eid) != VISIBLE:
+        if not own and revealed.get(entity_id) != VISIBLE:
             continue
-        pos = entity_position(ent)
-        if pos is None:
+        position = entity_position(entity)
+        if position is None:
             continue
-        template = str(ent.get("template") or "")
+        template = str(entity.get("template") or "")
         state = with_seen(
             state,
             observer,
             SeenRecord(
-                entity_id=eid,
+                entity_id=entity_id,
                 owner=owner,
                 template=template,
-                x=pos[0],
-                z=pos[1],
-                hp=entity_hp(ent),
-                is_building=is_building(ent, template),
+                x=position[0],
+                z=position[1],
+                hp=entity_hp(entity),
+                is_building=is_building(entity, template),
             ),
         )
     return state
@@ -406,24 +406,24 @@ def assert_no_hidden_leaks(
 
     def check(entry: Mapping[str, Any], *, own: bool) -> None:
         try:
-            eid = int(entry["id"])
+            entity_id = int(entry["id"])
             owner = int(entry["owner"]) if "owner" in entry else int(observer)
         except (KeyError, TypeError, ValueError):
             return
         if own or owner == int(observer):
             return
-        status = allowed.get(eid)
+        status = allowed.get(entity_id)
         if status not in (VISIBLE, FOGGED):
-            leaked.append(eid)
+            leaked.append(entity_id)
         if entry.get("hidden") is True or entry.get("los") == HIDDEN:
-            leaked.append(eid)
+            leaked.append(entity_id)
 
     for u in payload.get("units") or ():
         if isinstance(u, Mapping):
             check(u, own=True)
-    for b in payload.get("buildings") or ():
-        if isinstance(b, Mapping):
-            check(b, own=True)
+    for building in payload.get("buildings") or ():
+        if isinstance(building, Mapping):
+            check(building, own=True)
     for e in payload.get("visible_enemies") or ():
         if isinstance(e, Mapping):
             check(e, own=False)
@@ -488,9 +488,9 @@ def coerce_vis(
         return normalize_visibility(vis, player_ids)
     wrapped = {int(observer): dict(vis)}
     full = normalize_visibility(wrapped, player_ids)
-    for p, ents in previous.last_vis.items():
+    for p, entities in previous.last_vis.items():
         if p != int(observer):
-            full.setdefault(int(p), dict(ents))
+            full.setdefault(int(p), dict(entities))
     return full
 
 
@@ -552,9 +552,9 @@ def spectator_state(raw: Mapping[str, Any], config: Any) -> dict[str, Any]:
     _set_hook(bound_to_match(_hook_fog(), str(getattr(config, "id", None))))
     metas = {}
     for team in getattr(config, "teams", None) or ():
-        pid = int(team.player_id)
-        metas[pid] = TeamMeta(
-            player=pid,
+        player_id = int(team.player_id)
+        metas[player_id] = TeamMeta(
+            player=player_id,
             slug=str(team.slug),
             civ=str(team.civ),
             name=str(getattr(team, "name", "")),
@@ -571,3 +571,23 @@ def spectator_state(raw: Mapping[str, Any], config: Any) -> dict[str, Any]:
     if "mapSize" in raw:
         payload["mapSize"] = raw["mapSize"]
     return payload
+
+
+def published_visibility(
+    visibility_by_player: Mapping[int, Mapping[int, Los]],
+    raw: Mapping[str, Any],
+    player_ids: Sequence[int],
+) -> dict[str, dict[str, Los]]:
+    """The per-team fog the web needs to build team views: `{observer: {entity id: visible|fogged}}`.
+
+    Same engine LOS the bots get, with allied shared vision applied. JSON keys are strings.
+    The spectator envelope's per-player `visible_enemies` are omniscient, so the web must use this.
+    """
+    shared = apply_shared_los(
+        visibility_by_player,
+        player_ids=player_ids,
+        players=_players_from_raw(raw),
+        entities=raw.get("entities") or {},
+    )
+    return {str(observer): {str(entity_id): mark for entity_id, mark in marks.items()} for observer, marks in shared.items()}
+

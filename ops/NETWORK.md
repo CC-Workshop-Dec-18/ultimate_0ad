@@ -9,10 +9,10 @@ Print this for setup at 3:00 PM.
 - [ ] Desktop joins Mason's tailnet (`tailscale status` shows the laptop).
 - [ ] `ops/up.sh` has been run once at home; `ops/status.sh` is green for web + tunnel.
 - [ ] Git remotes on the desktop are **HTTPS**, not SSH:
-  - `git remote -v` → `https://github.com/mjveilleux/ultimate_0ad.git`
+  - `git remote -v` → `https://github.com/CC-Workshop-Dec-18/ultimate_0ad.git`
   - If it is `git@github.com:` or `ssh://`:
     ```bash
-    git remote set-url origin https://github.com/mjveilleux/ultimate_0ad.git
+    git remote set-url origin https://github.com/CC-Workshop-Dec-18/ultimate_0ad.git
     git config --global url.https://github.com/.insteadOf ssh://git@github.com/
     git config --global url.https://github.com/.insteadOf git@github.com:
     ```

@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -78,10 +79,10 @@ def build_row(team: str, moment: datetime, raw: bytes, verdict: Verdict) -> Subm
 def _write_tree(target: Path, raw: bytes, files: tuple[BotFile, ...]) -> None:
     target.mkdir(parents=True)
     (target / "upload.zip").write_bytes(raw)
-    for f in files:
-        dest = target / "bot" / f.path
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(f.data)
+    for bot_file in files:
+        destination = target / "bot" / bot_file.path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(bot_file.data)
     for path in sorted(target.rglob("*"), reverse=True):
         os.chmod(path, 0o555 if path.is_dir() else 0o444)
     os.chmod(target, 0o555)
@@ -92,20 +93,20 @@ def store_submission(dirs: LeagueDirs, row: Submission, raw: bytes, verdict: Ver
     team_dir = dirs.team_dir(row.team)
     team_dir.mkdir(parents=True, exist_ok=True)
     final = team_dir / row.id
-    tmp = team_dir / f".tmp-{row.id}-{os.getpid()}"
+    staging = team_dir / f".tmp-{row.id}-{os.getpid()}"
     try:
-        _write_tree(tmp, raw, verdict.files if verdict.ok else ())
-        os.rename(tmp, final)
+        _write_tree(staging, raw, verdict.files if verdict.ok else ())
+        os.rename(staging, final)
     finally:
-        if tmp.exists():
-            _rm_readonly(tmp)
+        if staging.exists():
+            _rm_readonly(staging)
     return final
 
 
 def _rm_readonly(path: Path) -> None:
-    for p in [path, *path.rglob("*")]:
+    for entry in [path, *path.rglob("*")]:
         try:
-            os.chmod(p, 0o755)
+            os.chmod(entry, 0o755)
         except OSError:
             pass
     shutil.rmtree(path, ignore_errors=True)
@@ -116,23 +117,23 @@ def point_active(dirs: LeagueDirs, team: str, row: Submission) -> Path:
     dirs.active.mkdir(parents=True, exist_ok=True)
     link = dirs.active_link(team)
     target = os.path.relpath(dirs.team_dir(team) / row.id / "bot", dirs.active)
-    tmp = dirs.active / f".{team}.{os.getpid()}.{threading.get_ident()}"
-    if tmp.is_symlink() or tmp.exists():
-        tmp.unlink()
-    tmp.symlink_to(target)
-    os.replace(tmp, link)
+    staging = dirs.active / f".{team}.{os.getpid()}.{threading.get_ident()}"
+    if staging.is_symlink() or staging.exists():
+        staging.unlink()
+    staging.symlink_to(target)
+    os.replace(staging, link)
     return link
 
 
 def append_row(dirs: LeagueDirs, row: Submission) -> None:
     dirs.submissions.mkdir(parents=True, exist_ok=True)
     line = json.dumps(submission_to_json(row), separators=(",", ":")) + "\n"
-    fd = os.open(dirs.manifest, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    descriptor = os.open(dirs.manifest, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
     try:
-        os.write(fd, line.encode())
-        os.fsync(fd)
+        os.write(descriptor, line.encode())
+        os.fsync(descriptor)
     finally:
-        os.close(fd)
+        os.close(descriptor)
 
 
 def read_rows(dirs: LeagueDirs) -> tuple[Submission, ...]:
@@ -154,12 +155,13 @@ def read_rows(dirs: LeagueDirs) -> tuple[Submission, ...]:
 class SubmitVault:
     """Serialises writers so 'newest valid upload' is well defined."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, clock: Callable[[], datetime] | None = None) -> None:
         self.dirs = LeagueDirs(root)
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
         self._lock = threading.Lock()
 
     def record(self, team: str, raw: bytes, verdict: Verdict, moment: datetime | None = None) -> Submission:
-        moment = moment or datetime.now(timezone.utc)
+        moment = moment or self.clock()
         with self._lock:
             row = build_row(team, moment, raw, verdict)
             store_submission(self.dirs, row, raw, verdict)
@@ -170,7 +172,7 @@ class SubmitVault:
 
     def record_oversize(self, team: str, size: int, errors: tuple[str, ...], moment: datetime | None = None) -> Submission:
         """Too big to keep: manifest row only, no bytes written."""
-        moment = moment or datetime.now(timezone.utc)
+        moment = moment or self.clock()
         row = Submission(
             id=submission_id(stamp_for(moment), "0" * 64),
             team=team,

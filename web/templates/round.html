@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Arena — round</title>
+  <link rel="icon" href="/favicon.ico" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/arena.css?v=ui37">
+  <link rel="stylesheet" href="/static/css/nav.css?v=n1">
+  <link rel="stylesheet" href="/static/css/teams.css?v=t1">
+  <link rel="stylesheet" href="/static/css/rounds.css?v=r1">
+</head>
+<body class="round-page">
+  <header>
+    <h1>Arena</h1>
+    <span class="pill on" id="rp-title">Round</span>
+    <span class="pill" id="rp-stage"></span>
+    <span class="k" id="rp-count" aria-live="polite"></span>
+  </header>
+  <main class="round">
+    <nav class="round-nav" id="rp-rounds" aria-label="Rounds"></nav>
+    <form class="card keyform" id="rp-keyform" hidden>
+      <label class="k" for="rp-key">Your team key</label>
+      <input id="rp-key" autocomplete="off" placeholder="ccworkshop_…">
+      <button type="submit">Open</button>
+    </form>
+    <div id="rp-body"><p class="k">Loading…</p></div>
+  </main>
+  <script src="/static/js/round.js?v=r3"></script>
+  <script src="/static/js/nav.js?v=n3"></script>
+</body>
+</html>

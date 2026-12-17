@@ -9,11 +9,13 @@ whether the countdown arms, disarms or fires. The disk and runner calls live in
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from typing import Any, Iterable, Literal, Mapping
 
 from web.submissions import Submission
 
 Phase = Literal["open", "starting", "live"]
+EmptySlotMode = Literal["starter", "sit_out"]
 TeamStatus = Literal["none", "older", "building", "passed", "failed"]
 Fingerprint = tuple[tuple[str, str], ...]
 
@@ -38,7 +40,7 @@ class Pin:
     team: str
     sha: str
     path: str
-    source: Literal["bot", "starter"]
+    source: Literal["bot", "starter", "idle"]  # idle: a slot with no team sits out
     upload_id: str | None = None
 
 
@@ -54,6 +56,7 @@ class RoundState:
     cancelled_fp: Fingerprint | None = None
     pins: tuple[Pin, ...] = ()
     last_error: str | None = None
+    pinned_at: str | None = None  # when this round's pins were taken; later uploads belong to the next round
 
     @property
     def locked(self) -> bool:
@@ -64,6 +67,17 @@ class RoundState:
 class Plan:
     state: RoundState
     start: bool = False
+
+
+def instant(text: str) -> datetime:
+    """An ISO time as an aware UTC datetime: join times ("...43Z") and upload times
+    ("...43.711+00:00") must compare as instants, not as text ("Z" sorts after ".")."""
+    moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def is_at_or_after(time_text: str, since_text: str | None) -> bool:
+    return since_text is None or instant(time_text) >= instant(since_text)
 
 
 def _by_time(rows: Iterable[Submission]) -> list[Submission]:
@@ -81,7 +95,7 @@ def team_round_status(
 ) -> TeamRound:
     """Status of one team for the open round. Only uploads since `opened_at` count as this round's."""
     mine = _by_time(r for r in rows if r.team == slug)
-    this_round = [r for r in mine if opened_at is None or r.time >= opened_at]
+    this_round = [r for r in mine if is_at_or_after(r.time, opened_at)]
     if building:
         return TeamRound(slug, name, "building", this_round[-1].time if this_round else None, external=external)
     if this_round:
@@ -124,15 +138,29 @@ def newest_accepted(rows: Iterable[Submission], slug: str) -> Submission | None:
     return mine[-1] if mine else None
 
 
-def pins_for(rows: Iterable[Submission], slugs: Iterable[str], bot_path: Mapping[str, str] | None = None) -> tuple[Pin, ...]:
-    """Each team's newest accepted bot, or the starter bot when it has none. `bot_path` maps upload id to dir."""
+def pins_for(
+    rows: Iterable[Submission],
+    slugs: Iterable[str],
+    bot_path: Mapping[str, str] | None = None,
+    *,
+    joined_at: Mapping[str, str] | None = None,
+    empty_slot_mode: EmptySlotMode = "starter",
+) -> tuple[Pin, ...]:
+    """Each slot's newest accepted bot, or the starter bot when it has none. `bot_path` maps upload id to dir.
+
+    With `joined_at` (slot -> when its current team joined), only that team's uploads count. A slot
+    with no team and no upload gets the starter bot or sits out (`empty_slot_mode`); a slot with no
+    joined team but an upload (per-slot key cards) plays that upload.
+    """
     rows = tuple(rows)
     paths = bot_path or {}
     pins: list[Pin] = []
     for slug in slugs:
-        row = newest_accepted(rows, slug)
+        is_empty_slot = joined_at is not None and slug not in joined_at
+        since = (joined_at or {}).get(slug)
+        row = newest_accepted((r for r in rows if is_at_or_after(r.time, since)), slug)
         if row is None:
-            pins.append(Pin(slug, "", "", "starter"))
+            pins.append(Pin(slug, "", "", "idle" if is_empty_slot and empty_slot_mode == "sit_out" else "starter"))
         else:
             pins.append(Pin(slug, row.hash, paths.get(row.id, ""), "bot", row.id))
     return tuple(pins)
@@ -167,8 +195,8 @@ def cancel_countdown(state: RoundState, panel: tuple[TeamRound, ...]) -> RoundSt
     return replace(state, countdown_deadline=None, cancelled_fp=passing_fingerprint(panel))
 
 
-def begin_start(state: RoundState, pins: tuple[Pin, ...]) -> RoundState:
-    return replace(state, phase="starting", countdown_deadline=None, pins=pins, last_error=None)
+def begin_start(state: RoundState, pins: tuple[Pin, ...], pinned_at: str | None = None) -> RoundState:
+    return replace(state, phase="starting", countdown_deadline=None, pins=pins, last_error=None, pinned_at=pinned_at)
 
 
 def start_succeeded(state: RoundState) -> RoundState:
@@ -181,23 +209,24 @@ def start_failed(state: RoundState, error: str, panel: tuple[TeamRound, ...]) ->
 
 
 def open_next_round(state: RoundState, now_iso: str) -> RoundState:
-    return replace(state, round_no=state.round_no + 1, phase="open", opened_at=now_iso, pins=(), cancelled_fp=None, countdown_deadline=None, last_error=None)
+    """Uploads made while the last round was live already count for this one: it opened when those pins were taken."""
+    return replace(state, round_no=state.round_no + 1, phase="open", opened_at=state.pinned_at or now_iso, pins=(), cancelled_fp=None, countdown_deadline=None, last_error=None, pinned_at=None)
 
 
-def pin_to_json(p: Pin) -> dict[str, Any]:
-    return {"team": p.team, "sha": p.sha, "path": p.path, "source": p.source, "upload_id": p.upload_id}
+def pin_to_json(pin: Pin) -> dict[str, Any]:
+    return {"team": pin.team, "sha": pin.sha, "path": pin.path, "source": pin.source, "upload_id": pin.upload_id}
 
 
-def team_round_to_json(t: TeamRound) -> dict[str, Any]:
+def team_round_to_json(team_round: TeamRound) -> dict[str, Any]:
     return {
-        "slug": t.slug,
-        "name": t.name,
-        "status": t.status,
-        "updated": t.updated,
-        "upload_id": t.upload_id,
-        "hash": t.hash[:12] if t.hash else None,
-        "errors": list(t.errors),
-        "external": t.external,
+        "slug": team_round.slug,
+        "name": team_round.name,
+        "status": team_round.status,
+        "updated": team_round.updated,
+        "upload_id": team_round.upload_id,
+        "hash": team_round.hash[:12] if team_round.hash else None,
+        "errors": list(team_round.errors),
+        "external": team_round.external,
     }
 
 

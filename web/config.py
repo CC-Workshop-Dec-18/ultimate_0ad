@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+import re
 import secrets
-from dataclasses import dataclass, field
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from web.submissions import DEFAULT_POLICY, SubmitPolicy
 
@@ -20,8 +23,8 @@ RUNNER_PORT = int(os.environ.get("ARENA_RUNNER_PORT", "8100"))
 FAKE_MODE = os.environ.get("ARENA_FAKE", "auto")
 
 # 18 bytes → 24 url-safe chars (~144 bits). Guessable names like demo-sparta are rejected.
-KEY_BYTES = 18
-MIN_KEY_LEN = 20
+SECRET_BYTES = 18
+MIN_SECRET_CHARS = 20
 
 Role = Literal["team", "spectator", "admin"]
 
@@ -46,85 +49,266 @@ class KeyRecord:
     player: int | None = None
 
 
-TEAM_DEFS: tuple[TeamDef, ...] = (
-    TeamDef("sparta", "Sparta", "#D9561F", "spart", 1),
-    TeamDef("gaul", "Gaul", "#2F6FDE", "gaul", 2),
-    TeamDef("rome", "Rome", "#C41E3A", "rome", 3),
-    TeamDef("carthage", "Carthage", "#7B2D8E", "cart", 4),
-    TeamDef("persia", "Persia", "#D4A017", "pers", 5),
-    TeamDef("athens", "Athens", "#1AA6A6", "athen", 6),
-    TeamDef("britons", "Britons", "#3B7A3B", "brit", 7),
-    TeamDef("mauryas", "Mauryas", "#C44B8A", "maur", 8),
-)
+def roster_path() -> Path:
+    """ONE source of truth for slug -> player id: the roster match JSON the runner also loads.
+
+    `ARENA_ROSTER` overrides; default `match/eight.json`. Every other match file must agree
+    (tests/test_roster.py) and the web refuses team state if a runner snapshot disagrees.
+    """
+    env = os.environ.get("ARENA_ROSTER", "").strip()
+    return Path(env) if env else Path(__file__).resolve().parent.parent / "match" / "eight.json"
+
+
+def load_roster(path: Path | None = None) -> tuple[TeamDef, ...]:
+    data = json.loads((path or roster_path()).read_text())
+    rows = sorted(data["teams"], key=lambda t: int(t["player_id"]))
+    defs = tuple(TeamDef(str(t["slug"]), str(t["name"]), str(t.get("color") or "#888888"), str(t["civ"]), int(t["player_id"])) for t in rows)
+    if len({d.slug for d in defs}) != len(defs) or len({d.player for d in defs}) != len(defs):
+        raise ValueError(f"roster {path or roster_path()}: duplicate slug or player id")
+    return defs
+
+
+TEAM_DEFS: tuple[TeamDef, ...] = load_roster()
 
 # Back-compat alias for the fake match roster (no secrets on these rows).
 DEMO_TEAMS = TEAM_DEFS
 
 
+KeyMode = Literal["workshop", "random"]
+KEY_MODES: tuple[str, ...] = ("workshop", "random")
+DEFAULT_KEY_PREFIX = "ccworkshop"
+_VALID_PREFIX = re.compile(r"^[a-z][a-z0-9]{2,31}$")
+
+
+@dataclass(frozen=True)
+class KeyPolicy:
+    """How team keys are made. Spectator and admin are always strong random secrets."""
+
+    mode: KeyMode = "workshop"
+    prefix: str = DEFAULT_KEY_PREFIX
+
+
+def key_policy_from_env(environ: Mapping[str, str] = os.environ) -> KeyPolicy:
+    """`ARENA_KEY_MODE` (`workshop`, the Dec 18 default, or `random`) and `ARENA_KEY_PREFIX`."""
+    mode = environ.get("ARENA_KEY_MODE", "workshop").strip().lower() or "workshop"
+    if mode not in KEY_MODES:
+        raise ValueError(f"ARENA_KEY_MODE must be one of {', '.join(KEY_MODES)} (got {mode!r})")
+    prefix = environ.get("ARENA_KEY_PREFIX", DEFAULT_KEY_PREFIX).strip().lower() or DEFAULT_KEY_PREFIX
+    if not _VALID_PREFIX.match(prefix):
+        raise ValueError("ARENA_KEY_PREFIX must be 3-32 lowercase letters/digits, starting with a letter")
+    return KeyPolicy(mode=mode, prefix=prefix)  # type: ignore[arg-type]
+
+
+# Each team's Linear project, opened straight from /join and the team page. One table; override any of
+# them with ARENA_LINEAR_PROJECT_URLS='{"rome": "https://linear.app/..."}' (JSON, merged over this).
+LINEAR_PROJECTS_HOME = "https://linear.app/cc-workshop-dec-18/projects"
+DEFAULT_LINEAR_PROJECT_URLS: Mapping[str, str] = {
+    "rome": "https://linear.app/cc-workshop-dec-18/project/rome-15230f98d108",
+    "athens": "https://linear.app/cc-workshop-dec-18/project/athens-60bd91004db1",
+    "sparta": "https://linear.app/cc-workshop-dec-18/project/sparta-da31c8aabb22",
+    "gaul": "https://linear.app/cc-workshop-dec-18/project/gaul-35f7f4feb5b5",
+    "carthage": "https://linear.app/cc-workshop-dec-18/project/carthage-ab2b3de00f89",
+    "persia": "https://linear.app/cc-workshop-dec-18/project/persia-cc959f649f65",
+    "maurya": "https://linear.app/cc-workshop-dec-18/project/maurya-e32b64c89782",
+    "britain": "https://linear.app/cc-workshop-dec-18/project/britain-0acf38e76a99",
+}
+
+
+def linear_project_urls(environ: Mapping[str, str] = os.environ) -> dict[str, str]:
+    """The table above, with ARENA_LINEAR_PROJECT_URLS (a JSON object of slug -> URL) on top."""
+    raw = environ.get("ARENA_LINEAR_PROJECT_URLS", "").strip()
+    overrides = json.loads(raw) if raw else {}
+    if not isinstance(overrides, dict) or not all(isinstance(value, str) for value in overrides.values()):
+        raise ValueError("ARENA_LINEAR_PROJECT_URLS must be a JSON object of team slug -> URL")
+    return {**DEFAULT_LINEAR_PROJECT_URLS, **overrides}
+
+
+PIN_DIGITS = 4
+
+
+def mint_pin() -> str:
+    """A random 4-digit PIN (0000-9999)."""
+    return f"{secrets.randbelow(10 ** PIN_DIGITS):0{PIN_DIGITS}d}"
+
+
+def workshop_key(slug: str, pin: str, prefix: str = DEFAULT_KEY_PREFIX) -> str:
+    """Readable team key with a random PIN suffix: `ccworkshop_gaul_4821`. The PIN stops outsiders
+    guessing a team's key (Mason, Dec 17); wrong keys are rate-limited per IP (web.security)."""
+    return f"{prefix}_{slug}_{pin}"
+
+
+def is_workshop_team_key(key: str, slug: str, prefix: str = DEFAULT_KEY_PREFIX) -> bool:
+    return re.fullmatch(rf"{re.escape(prefix)}_{re.escape(slug)}_\d{{{PIN_DIGITS}}}", key or "") is not None
+
+
+def pin_of(key: str) -> str:
+    """The PIN part of a workshop team key ('' if it has none)."""
+    tail = (key or "").rsplit("_", 1)[-1]
+    return tail if len(tail) == PIN_DIGITS and tail.isdigit() else ""
+
+
+def follows_workshop_pattern(key: str, prefix: str = DEFAULT_KEY_PREFIX) -> bool:
+    lowered = (key or "").lower()
+    return any(lowered.startswith(known_prefix + "_") for known_prefix in {prefix, DEFAULT_KEY_PREFIX})
+
+
 def mint_secret() -> str:
-    return secrets.token_urlsafe(KEY_BYTES)
+    return secrets.token_urlsafe(SECRET_BYTES)
 
 
-def secret_ok(key: str) -> bool:
-    if not key or len(key) < MIN_KEY_LEN:
+def is_strong_secret(key: str) -> bool:
+    """A strong random secret: long, not demo-*, not a slug, not the workshop pattern."""
+    if not key or len(key) < MIN_SECRET_CHARS:
         return False
     if key.lower().startswith("demo-"):
         return False
-    if key.lower() in {d.slug for d in TEAM_DEFS} | {"spectator", "admin"}:
+    if key.lower() in {team_def.slug for team_def in TEAM_DEFS} | {"spectator", "admin"}:
+        return False
+    if follows_workshop_pattern(key):
         return False
     return True
 
 
-def mint_keys() -> dict[str, KeyRecord]:
-    records: list[KeyRecord] = []
-    for td in TEAM_DEFS:
-        records.append(KeyRecord(mint_secret(), "team", td.slug, td.name, td.color, td.civ, td.player))
-    records.append(KeyRecord(mint_secret(), "spectator", "spectator", "Spectator", "#F5F5F5"))
-    records.append(KeyRecord(mint_secret(), "admin", "admin", "Admin", "#D9561F"))
-    return {r.key: r for r in records}
+def is_valid_privileged_key(key: str, prefix: str = DEFAULT_KEY_PREFIX) -> bool:
+    """Spectator/admin keys stay random and strong in every mode."""
+    return is_strong_secret(key) and not follows_workshop_pattern(key, prefix)
 
 
-def _records_from_file(data: dict) -> dict[str, KeyRecord] | None:
-    teams = data.get("teams") or {}
-    spec = data.get("spectator") or ""
-    admin = data.get("admin") or ""
-    if not secret_ok(spec) or not secret_ok(admin):
-        return None
-    records: list[KeyRecord] = []
-    for td in TEAM_DEFS:
-        key = teams.get(td.slug) or ""
-        if not secret_ok(key):
-            return None
-        records.append(KeyRecord(key, "team", td.slug, td.name, td.color, td.civ, td.player))
-    records.append(KeyRecord(spec, "spectator", "spectator", "Spectator", "#F5F5F5"))
-    records.append(KeyRecord(admin, "admin", "admin", "Admin", "#D9561F"))
-    return {r.key: r for r in records}
+def is_valid_team_key(key: str, slug: str, policy: KeyPolicy) -> bool:
+    if policy.mode == "workshop":
+        return is_workshop_team_key(key, slug, policy.prefix)  # bare `ccworkshop_<slug>` (no PIN) is re-minted
+    return is_strong_secret(key)
 
 
-def dump_keys(keys: dict[str, KeyRecord]) -> dict:
-    teams = {r.slug: r.key for r in keys.values() if r.role == "team"}
-    spec = next(r.key for r in keys.values() if r.role == "spectator")
-    admin = next(r.key for r in keys.values() if r.role == "admin")
-    return {"teams": teams, "spectator": spec, "admin": admin}
+def _new_team_key(slug: str, policy: KeyPolicy) -> str:
+    return workshop_key(slug, mint_pin(), policy.prefix) if policy.mode == "workshop" else mint_secret()
 
 
-def load_or_mint_keys(path: Path | None) -> dict[str, KeyRecord]:
-    """Load secrets from a gitignored file, or mint and persist them."""
-    if path and path.exists():
-        try:
-            loaded = _records_from_file(json.loads(path.read_text()))
-        except (OSError, json.JSONDecodeError, TypeError):
-            loaded = None
-        if loaded:
-            return loaded
-    keys = mint_keys()
+def _new_privileged_key(prefix: str) -> str:
+    while True:
+        key = mint_secret()
+        if is_valid_privileged_key(key, prefix):
+            return key
+
+
+def build_key_records(team_keys: Mapping[str, str], spectator_key: str, admin_key: str) -> dict[str, KeyRecord]:
+    key_records: list[KeyRecord] = [
+        KeyRecord(team_keys[team_def.slug], "team", team_def.slug, team_def.name, team_def.color, team_def.civ, team_def.player)
+        for team_def in TEAM_DEFS
+    ]
+    key_records.append(KeyRecord(spectator_key, "spectator", "spectator", "Spectator", "#F5F5F5"))
+    key_records.append(KeyRecord(admin_key, "admin", "admin", "Admin", "#D9561F"))
+    records_by_key = {key_record.key: key_record for key_record in key_records}
+    if len(records_by_key) != len(key_records):
+        raise ValueError("duplicate key in roster")
+    return records_by_key
+
+
+def mint_keys(policy: KeyPolicy | None = None) -> dict[str, KeyRecord]:
+    policy = policy or key_policy_from_env()
+    team_keys = {team_def.slug: _new_team_key(team_def.slug, policy) for team_def in TEAM_DEFS}
+    return build_key_records(team_keys, _new_privileged_key(policy.prefix), _new_privileged_key(policy.prefix))
+
+
+def reconcile_keys(stored: Mapping[str, Any], policy: KeyPolicy) -> tuple[dict[str, KeyRecord], bool]:
+    """Keep every valid key from the file; replace the rest. Returns (records, is_changed).
+
+    Workshop mode always derives team keys from the prefix. Random mode re-mints any
+    team key that is weak or follows the workshop pattern. Spectator/admin are kept only
+    if they are strong random secrets that never follow the pattern.
+    """
+    stored_teams = stored.get("teams") if isinstance(stored.get("teams"), dict) else {}
+    is_changed = stored.get("mode") != policy.mode or (policy.mode == "workshop" and stored.get("prefix") != policy.prefix)
+    team_keys: dict[str, str] = {}
+    for team_def in TEAM_DEFS:
+        stored_key = str(stored_teams.get(team_def.slug) or "")
+        if is_valid_team_key(stored_key, team_def.slug, policy):
+            team_keys[team_def.slug] = stored_key
+        else:
+            team_keys[team_def.slug] = _new_team_key(team_def.slug, policy)
+            is_changed = True
+    if stale_team_slugs(stored):
+        is_changed = True  # rewrite the file without teams that left the roster
+    privileged_keys: dict[str, str] = {}
+    for role in ("spectator", "admin"):
+        stored_key = str(stored.get(role) or "")
+        if is_valid_privileged_key(stored_key, policy.prefix):
+            privileged_keys[role] = stored_key
+        else:
+            privileged_keys[role] = _new_privileged_key(policy.prefix)
+            is_changed = True
+    key_records = build_key_records(team_keys, privileged_keys["spectator"], privileged_keys["admin"])
+    return key_records, is_changed
+
+
+def stale_team_slugs(stored: Mapping[str, Any]) -> tuple[str, ...]:
+    """Team slugs in a keys file that are no longer on the roster (e.g. `britons` after the place-name rename)."""
+    stored_teams = stored.get("teams") if isinstance(stored.get("teams"), dict) else {}
+    roster_slugs = {team_def.slug for team_def in TEAM_DEFS}
+    return tuple(sorted(slug for slug in stored_teams if slug not in roster_slugs))
+
+
+def keys_file_payload(keys: Mapping[str, KeyRecord], policy: KeyPolicy | None = None) -> dict[str, Any]:
+    """The JSON written to the keys file (the runner and tools/qr_cards.py read it)."""
+    policy = policy or key_policy_from_env()
+    team_keys = {key_record.slug: key_record.key for key_record in keys.values() if key_record.role == "team"}
+    spectator_key = next(key_record.key for key_record in keys.values() if key_record.role == "spectator")
+    admin_key = next(key_record.key for key_record in keys.values() if key_record.role == "admin")
+    payload: dict[str, Any] = {"mode": policy.mode, "teams": team_keys, "spectator": spectator_key, "admin": admin_key}
+    if policy.mode == "workshop":
+        payload["prefix"] = policy.prefix
+    return payload
+
+
+def _write_private(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = path.with_name(path.name + ".tmp")
+    descriptor = os.open(temporary_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w") as handle:
+        handle.write(text)
+    os.chmod(temporary_path, 0o600)
+    os.replace(temporary_path, path)
+
+
+def _read_keys_file(path: Path) -> dict[str, Any]:
+    try:
+        loaded = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError, TypeError):
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def with_new_team_key(keys: Mapping[str, KeyRecord], slug: str, policy: KeyPolicy | None = None) -> dict[str, KeyRecord]:
+    """Admin 'regenerate PIN': the same records with a fresh key for one team (the old key stops working)."""
+    policy = policy or key_policy_from_env()
+    old = next((record for record in keys.values() if record.role == "team" and record.slug == slug), None)
+    if old is None:
+        raise KeyError(slug)
+    while True:
+        new_key = _new_team_key(slug, policy)
+        if new_key != old.key and new_key not in keys:
+            break
+    return {(new_key if key == old.key else key): (replace(record, key=new_key) if key == old.key else record) for key, record in keys.items()}
+
+
+def save_keys(path: Path | None, keys: Mapping[str, KeyRecord], policy: KeyPolicy | None = None) -> None:
     if path:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(dump_keys(keys), indent=2) + "\n")
-        try:
-            os.chmod(path, 0o600)
-        except OSError:
-            pass
+        _write_private(path, json.dumps(keys_file_payload(keys, policy or key_policy_from_env()), indent=2) + "\n")
+
+
+def load_or_mint_keys(path: Path | None, policy: KeyPolicy | None = None) -> dict[str, KeyRecord]:
+    """Load secrets from a gitignored file (mode 600), fill or fix what is missing, persist."""
+    policy = policy or key_policy_from_env()
+    stored = _read_keys_file(path) if path and path.exists() else {}
+    stale_slugs = stale_team_slugs(stored)
+    if stale_slugs:
+        logging.getLogger("arena.web").warning(
+            "keys file %s: dropping teams no longer on the roster: %s (their keys stop working; "
+            "new roster teams get fresh keys)", path, ", ".join(stale_slugs)
+        )
+    keys, is_changed = reconcile_keys(stored, policy)
+    if path and (is_changed or not path.exists()):
+        _write_private(path, json.dumps(keys_file_payload(keys, policy), indent=2) + "\n")
     return keys
 
 
@@ -158,6 +342,8 @@ class Settings:
     runner_port: int = RUNNER_PORT
     fake_mode: str = FAKE_MODE
     keys: dict[str, KeyRecord] = field(default_factory=mint_keys)
+    keys_path: Path | None = None  # the keys file (set by web/__main__.py); 'regenerate PIN' rewrites it
+    key_policy: KeyPolicy = field(default_factory=key_policy_from_env)
     match_id: str = os.environ.get("ARENA_MATCH", "A")
     league_dir: Path = field(default_factory=default_league_dir)
     submit_policy: SubmitPolicy = DEFAULT_POLICY
@@ -167,3 +353,14 @@ class Settings:
     round_teams: tuple[str, ...] = field(default_factory=lambda: tuple(x.strip() for x in os.environ.get("ARENA_ROUND_TEAMS", "").split(",") if x.strip()))
     round_countdown_s: float = field(default_factory=lambda: float(os.environ.get("ARENA_ROUND_COUNTDOWN", "15")))
     round_auto_next_s: float = field(default_factory=lambda: float(os.environ.get("ARENA_AUTO_NEXT", "10")))
+    # Tournament of rounds (Mason, Dec 18): ARENA_ROUNDS matches of ~ARENA_MATCH_MIN wall minutes, each
+    # followed by ARENA_REVIEW_MIN minutes of review where everything about it is revealed. 0 rounds = off.
+    # Pre-named teams (Mason, Dec 17): the first ARENA_TEAM_COUNT of rome athens sparta gaul carthage persia
+    # maurya britain play; people join one by one, at most ARENA_TEAM_SIZE_MAX per team.
+    team_count: int = field(default_factory=lambda: int(os.environ.get("ARENA_TEAM_COUNT", "8")))
+    team_size_max: int = field(default_factory=lambda: int(os.environ.get("ARENA_TEAM_SIZE_MAX", "5")))
+    linear_project_format: str = field(default_factory=lambda: os.environ.get("ARENA_LINEAR_PROJECT", "{name}"))
+    tournament_rounds: int = field(default_factory=lambda: int(os.environ.get("ARENA_ROUNDS", "6")))
+    review_s: float = field(default_factory=lambda: 60.0 * float(os.environ.get("ARENA_REVIEW_MIN", "5")))
+    match_min: float = field(default_factory=lambda: float(os.environ.get("ARENA_MATCH_MIN", "5")))
+    match_speed: float = field(default_factory=lambda: float(os.environ.get("ARENA_MATCH_SPEED", "16")))

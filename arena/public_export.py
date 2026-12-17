@@ -12,16 +12,19 @@ _DUCK_TYPES = {"INTEGER": "BIGINT", "REAL": "DOUBLE", "TEXT": "VARCHAR"}
 
 
 def is_public_table(name: str) -> bool:
+    """True only for the allow-listed public table names."""
     return name in PUBLIC_TABLES
 
 
 def table_csv(public_db: str | Path, table: str) -> str:
+    """One public table as CSV (up to a million rows). ``KeyError`` for other tables."""
     if not is_public_table(table):
         raise KeyError(table)
     return to_csv(run_query(public_db, f"SELECT * FROM {table}", QueryLimits(max_rows=1_000_000, timeout_s=10.0)))
 
 
 def duckdb_available() -> bool:
+    """Whether the optional ``duckdb`` package is importable."""
     try:
         import duckdb  # noqa: F401
     except ImportError:
@@ -29,37 +32,42 @@ def duckdb_available() -> bool:
     return True
 
 
-def table_parquet(public_db: str | Path, table: str, out: str | Path) -> Path:
-    """Write `table` to `out` as Parquet. Raises RuntimeError without DuckDB."""
+def table_parquet(public_db: str | Path, table: str, output_path: str | Path) -> Path:
+    """Write `table` to `output_path` as Parquet. Raises RuntimeError without DuckDB."""
     if not is_public_table(table):
         raise KeyError(table)
     try:
         import duckdb
     except ImportError as exc:
         raise RuntimeError("Parquet export needs DuckDB: pip install 'arena[duckdb]'") from exc
-    out = Path(out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out.with_name(out.name + ".tmp")
-    src = open_readonly(public_db)
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = output_path.with_name(output_path.name + ".tmp")
+    source = open_readonly(public_db)
     try:
         # PRAGMA is denied by the authorizer, so read the schema from a plain connection.
         plain = sqlite3.connect(f"file:{Path(public_db).resolve()}?mode=ro", uri=True)
         try:
-            cols = [(r[1], (r[2] or "TEXT").upper()) for r in plain.execute(f"PRAGMA table_info({table})")]
+            columns = [
+                (info[1], (info[2] or "TEXT").upper())
+                for info in plain.execute(f"PRAGMA table_info({table})")
+            ]
         finally:
             plain.close()
-        rows = src.execute(f"SELECT * FROM {table}").fetchall()
+        rows = source.execute(f"SELECT * FROM {table}").fetchall()
     finally:
-        src.close()
-    con = duckdb.connect()
+        source.close()
+    duckdb_connection = duckdb.connect()
     try:
-        ddl = ", ".join(f'"{n}" {_DUCK_TYPES.get(t, "VARCHAR")}' for n, t in cols)
-        con.execute(f"CREATE TABLE t ({ddl})")
+        ddl = ", ".join(
+            f'"{name}" {_DUCK_TYPES.get(sql_type, "VARCHAR")}' for name, sql_type in columns
+        )
+        duckdb_connection.execute(f"CREATE TABLE t ({ddl})")
         if rows:
-            marks = ", ".join("?" * len(cols))
-            con.executemany(f"INSERT INTO t VALUES ({marks})", rows)
-        con.execute(f"COPY t TO '{tmp}' (FORMAT PARQUET)")
+            marks = ", ".join("?" * len(columns))
+            duckdb_connection.executemany(f"INSERT INTO t VALUES ({marks})", rows)
+        duckdb_connection.execute(f"COPY t TO '{temporary_path}' (FORMAT PARQUET)")
     finally:
-        con.close()
-    tmp.replace(out)
-    return out
+        duckdb_connection.close()
+    temporary_path.replace(output_path)
+    return output_path

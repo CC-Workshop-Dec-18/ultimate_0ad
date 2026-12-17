@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Arena — join</title>
+  <link rel="icon" href="/favicon.ico" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/arena.css?v=ui37">
+  <link rel="stylesheet" href="/static/css/teams.css?v=t3">
+</head>
+<body>
+  <main class="join">
+    <section class="card join-form" id="join-step">
+      <h1>Join the Arena</h1>
+      <p class="lede">Enter your name, then pick a nation that still has room, or let us put you on the smallest team. Everyone on a team shares one key and builds one bot together.</p>
+      <form id="join-form" autocomplete="off">
+        <label for="join-name">Your name <span class="k">(first name or handle; no email)</span></label>
+        <input id="join-name" name="name" maxlength="24" required placeholder="e.g. Ana" spellcheck="false">
+        <div class="join-label">Pick your team <span class="k" id="join-room"></span></div>
+        <div class="team-picker" id="team-picker" role="group" aria-label="Teams"><p class="k">Loading teams…</p></div>
+        <div class="btnrow"><button type="button" class="acc big-button" id="join-anywhere">Put me anywhere</button></div>
+        <div class="join-error" id="join-error" role="alert" hidden></div>
+      </form>
+    </section>
+
+    <section class="card reveal" id="reveal" hidden>
+      <p class="reveal-kicker">Welcome to your team</p>
+      <h1 class="reveal-nation" id="reveal-nation">You are …</h1>
+      <p class="reveal-team" id="reveal-team"></p>
+      <div class="reveal-key">
+        <div class="k">Your team key: everyone on your team uses this same key. Keep it out of git and public chat.</div>
+        <code id="reveal-key"></code>
+        <button type="button" data-copy="reveal-key" data-label="Copy key">Copy key</button>
+      </div>
+      <ul class="reveal-links">
+        <li><a id="reveal-page" href="#">Your team page →</a></li>
+        <li>Slack channel <a id="reveal-slack" href="#" target="_blank" rel="noopener"></a></li>
+        <li>Linear project <a id="reveal-linear" href="#" target="_blank" rel="noopener"></a></li>
+      </ul>
+      <details class="reveal-prompt">
+        <summary>Prompt for Claude Code (writes and uploads your bot)</summary>
+        <pre class="prompt" id="reveal-prompt"></pre>
+        <div class="btnrow"><button type="button" data-copy="reveal-prompt" data-label="Copy prompt">Copy prompt</button></div>
+      </details>
+    </section>
+
+    <section class="card" id="full" hidden>
+      <h1>Every team is full</h1>
+      <p>Ask the organiser: they can make room or move someone.</p>
+    </section>
+  </main>
+  <script src="/static/js/join.js?v=j5"></script>
+</body>
+</html>

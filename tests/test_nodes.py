@@ -16,8 +16,8 @@ from arena import ResourceNode, View, orders  # noqa: E402
 from arena.nodes import in_radius, nearest, richest  # noqa: E402
 
 
-def row(i, k, x, z, amount, visible=True, seen_t=5.0):
-    return {"id": i, "k": k, "x": x, "z": z, "amount": amount, "seen_t": seen_t, "visible": visible}
+def row(node_id, kind, x, z, amount, visible=True, seen_t=5.0):
+    return {"id": node_id, "k": kind, "x": x, "z": z, "amount": amount, "seen_t": seen_t, "visible": visible}
 
 
 def make_view(nodes):
@@ -59,9 +59,9 @@ def test_nearest_skips_depleted_and_resolves_aliases():
 
 def test_in_radius_is_sorted_nearest_first():
     view = make_view(NODES)
-    ids = [n.id for n in view.in_radius("tree", (0, 0), 40)]
+    ids = [node.id for node in view.in_radius("tree", (0, 0), 40)]
     assert ids == [1, 2]
-    assert [n.id for n in view.in_radius("food", {"x": 0, "z": 0}, 25)] == [4]
+    assert [node.id for node in view.in_radius("food", {"x": 0, "z": 0}, 25)] == [4]
     assert view.in_radius("tree", (0, 0), 1) == []
 
 
@@ -89,4 +89,17 @@ def test_no_nodes_key_is_empty_not_an_error():
 def test_pure_helpers_work_on_plain_tuples():
     nodes = tuple(ResourceNode.from_dict(r) for r in NODES)
     assert nearest(nodes, "tree", (100, 0)).id == 2
-    assert [n.id for n in in_radius(nodes, None, (0, 0), 30)] == [1, 4, 2]
+    assert [node.id for node in in_radius(nodes, None, (0, 0), 30)] == [1, 4, 2]
+
+
+def test_full_word_aliases_match_the_short_names():
+    view = make_view(NODES)
+    assert view.game_seconds == view.t == 6.0
+    assert view.me.population == view.me.pop and view.me.population_limit == view.me.pop_limit
+    worker = view.units("worker")[0]
+    assert worker.classes == worker.cls
+    from arena.nodes import dist2, distance_squared
+
+    assert dist2 is distance_squared
+    depleted = ResourceNode(id=9, kind="tree", x=0, z=0, amount=0)
+    assert depleted.is_depleted and depleted.depleted

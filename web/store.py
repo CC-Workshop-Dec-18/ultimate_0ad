@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import asyncio
 import json
 from pathlib import Path
@@ -47,6 +49,8 @@ from web.keys import admin_record, spectator_record
 from web.nodes import NodeBook, apply_to_snap, payloads_of, with_payloads
 from web.models import Member
 
+
+log = logging.getLogger("arena.web")
 
 class ControlBus:
     """Admin stubs share this with the in-process fake publisher."""
@@ -501,13 +505,13 @@ class Store:
             self._save_deaths()
         return out
 
-    def view_for(self, rec: KeyRecord) -> dict[str, Any] | None:
+    def view_for(self, key_record: KeyRecord) -> dict[str, Any] | None:
         full = self.full
         if not full:
             return None
-        if rec.role == "spectator":
+        if key_record.role == "spectator":
             return {"type": "snap", "role": "spectator", **dump_spectator(spectator_state(full))}
-        if rec.role == "admin":
+        if key_record.role == "admin":
             spec = spectator_record(self.settings)
             return {
                 "type": "snap",
@@ -524,37 +528,62 @@ class Store:
                     )
                 ),
             }
-        if rec.role == "team" and rec.player is not None:
-            return {"type": "snap", "role": "team", **dump_team(team_state(full, rec.player))}
+        if key_record.role == "team" and key_record.player is not None:
+            problem = roster_problem(full, key_record.player, key_record.slug)
+            if problem:
+                # Never serve another team's fogged view: the runner's player ids disagree with the roster.
+                log.error("refusing team state for %s: %s", key_record.slug, problem)
+                return None
+            return {"type": "snap", "role": "team", **dump_team(team_state(full, key_record.player))}
         return None
 
-    async def register(self, ws: WebSocket, rec: KeyRecord) -> None:
-        self.clients[ws] = rec
-        view = self.view_for(rec)
+    async def register(self, websocket: WebSocket, key_record: KeyRecord) -> None:
+        self.clients[websocket] = key_record
+        view = self.view_for(key_record)
         if view:
-            await ws.send_json(view)
+            await websocket.send_json(view)
 
-    def drop(self, ws: WebSocket) -> None:
-        self.clients.pop(ws, None)
+    def drop(self, websocket: WebSocket) -> None:
+        self.clients.pop(websocket, None)
 
     async def broadcast(self) -> None:
-        dead: list[WebSocket] = []
-        for ws, rec in list(self.clients.items()):
-            view = self.view_for(rec)
+        closed_websockets: list[WebSocket] = []
+        for websocket, key_record in list(self.clients.items()):
+            view = self.view_for(key_record)
             if view is None:
                 continue
             try:
-                await ws.send_json(view)
+                await websocket.send_json(view)
             except Exception:
-                dead.append(ws)
-        for ws in dead:
-            self.clients.pop(ws, None)
+                closed_websockets.append(websocket)
+        for websocket in closed_websockets:
+            self.clients.pop(websocket, None)
 
 
 def _normalize_runner_snap(msg: dict[str, Any]) -> dict[str, Any]:
     """WS2 publishes spectator envelopes with `factions` + `mapSize`."""
     out = dict(msg)
     out.pop("type", None)
+    if isinstance(out.get("players"), dict) and out["players"] and not out.get("teams") and not out.get("factions"):
+        # `python -m runner` (runner/publish.py) sends {"players": {"<pid>": SPEC 4.4 view}}.
+        from web.config import TEAM_DEFS
+
+        roster = {d.slug: d for d in TEAM_DEFS}
+        factions = []
+        for pid, view in sorted(out["players"].items(), key=lambda kv: int(kv[0])):
+            view = dict(view or {})
+            me = view.get("me") or {}
+            slug = me.get("team") or ""
+            d = roster.get(slug)
+            factions.append({
+                **view,
+                "player": int(pid),
+                "slug": slug,
+                "name": view.get("name") or (d.name if d else slug),
+                "color": view.get("color") or (d.color if d else "#888888"),
+                "civ": me.get("civ") or (d.civ if d else ""),
+            })
+        out["factions"] = factions
     if out.get("factions") and not out.get("teams"):
         teams = []
         for f in out["factions"]:
@@ -601,3 +630,19 @@ def _normalize_runner_snap(msg: dict[str, Any]) -> dict[str, Any]:
     if t > 0:
         out["t"] = t
     return out
+
+
+def roster_problem(full: dict[str, Any], player: int, slug: str) -> str | None:
+    """None when the snapshot's team at `player` is `slug` (or names no slug at all)."""
+    for t in full.get("teams") or []:
+        try:
+            pid = int(t.get("player"))
+        except (TypeError, ValueError):
+            continue
+        if pid != int(player):
+            continue
+        got = str(t.get("team") or t.get("slug") or "")
+        if got and got != slug:
+            return f"runner player {pid} is {got!r}, roster says {slug!r} (check ARENA_ROSTER / match JSON)"
+        return None
+    return None

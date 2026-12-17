@@ -11,7 +11,7 @@ You are editing a **0 A.D. Arena** bot for a live workshop. Read repo [AGENTS.md
 ## Scope
 
 - Change **only** `factions/<this-team-slug>/` unless the user explicitly asks for shared docs.
-- Never touch `runner/`, `ops/repos/`, `.github/workflows/` (CI is [PR #6](https://github.com/mjveilleux/ultimate_0ad/pull/6)).
+- Never touch `runner/`, `ops/repos/`, `.github/workflows/` (CI: `.github/workflows/check.yml`).
 
 ## Bot contract
 
@@ -29,7 +29,7 @@ You are editing a **0 A.D. Arena** bot for a live workshop. Read repo [AGENTS.md
 ## Style
 
 - [docs/python-style.md](../../docs/python-style.md): frozen dataclasses + pure functions; persist via `view.memory`.
-- After changing order logic, verify rejections via **`GET /api/errors?key=…`** — never guess why POST returned 400.
+- After changing order logic, verify rejections via **`GET /api/errors`** (header `X-Team-Key`) — never guess why POST returned 400.
 
 ## Fog and secrets
 
@@ -38,9 +38,10 @@ You are editing a **0 A.D. Arena** bot for a live workshop. Read repo [AGENTS.md
 
 ## HTTP sidecars
 
-- `GET /api/state?key=…`, `POST /api/orders?key=…` with JSON `{"orders":[...],"note":"..."}`.
+- `GET /api/state`, `POST /api/orders` with header `X-Team-Key: <key>` (`?key=` still works) and JSON `{"orders":[...],"note":"..."}`.
 - Diplomacy / player ids must exist in the current match (`view.diplomacy` keys only).
 
 ## Before PR
 
-- Run `make test` when the repo provides it; merged PRs must pass the **`check`** workflow (PR #6).
+- Run `make test` (or the CI steps: `bash ops/repos/run-check.sh`); merged PRs must pass the **`check`** workflow (`.github/workflows/check.yml`).
+- Bots normally reach the runner by zip upload: see `factions/README.md` (`POST /api/submit`, `X-Team-Key` header).

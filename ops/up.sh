@@ -35,6 +35,12 @@ CFG="$(arena_config_dir)"
 UNIT_DST="$(arena_units_dir)"
 REPO="$ARENA_ROOT"
 
+# The GitHub/Linear poller is optional; with no command, arena-sync would fail every 5 s.
+BASE_UNITS="arena-web.service arena-tunnel.service arena-backup.timer"
+if [[ -n "${ARENA_SYNC_CMD:-}" ]]; then
+  BASE_UNITS="arena-web.service arena-sync.service arena-tunnel.service arena-backup.timer"
+fi
+
 install_units() {
   mkdir -p "$CFG" "$UNIT_DST" "${HOME}/.local/share/arena/backups"
   chmod 700 "$CFG"
@@ -60,14 +66,16 @@ install_units() {
 start_stack() {
   arena_ensure_user_runtime
   arena_systemctl daemon-reload
-  arena_systemctl start arena-web.service arena-sync.service arena-tunnel.service arena-backup.timer
+  # shellcheck disable=SC2086
+  arena_systemctl start ${BASE_UNITS}
+  [[ -n "${ARENA_SYNC_CMD:-}" ]] || echo "arena: ARENA_SYNC_CMD empty; not starting arena-sync (optional)."
 
   if [[ "$WEB_ONLY" -eq 1 ]]; then
     echo "arena: --web-only; skipping game and runner."
     return
   fi
 
-  if ! arena_have_display; then
+  if ! arena_engine_is_headless && ! arena_have_display; then
     echo "arena: no graphical display at DISPLAY=${DISPLAY:-unset}." >&2
     echo "arena: starting web/sync/tunnel/backup only. Re-run without --web-only on the desktop." >&2
     echo "arena: or export DISPLAY=:0 after the GPU session is up." >&2
@@ -80,6 +88,11 @@ start_stack() {
     echo "arena: starting match ${m} (rl-interface 127.0.0.1:$(arena_rl_port "$m"))"
     arena_systemctl start "arena-game@${m}.service" "arena-runner@${m}.service"
   done
+  # Practice lane: a second, headless engine; the main runner drives it (no runner unit of its own).
+  if [[ "${ARENA_SCRIMMAGE:-0}" == "1" ]]; then
+    echo "arena: starting practice engine ${ARENA_SCRIMMAGE_MATCH:-B} (headless, nice ${ARENA_SCRIMMAGE_NICE:-10}, rl-interface 127.0.0.1:$(arena_rl_port "${ARENA_SCRIMMAGE_MATCH:-B}"))"
+    arena_systemctl start "arena-game@${ARENA_SCRIMMAGE_MATCH:-B}.service"
+  fi
 }
 
 echo "arena: repo $REPO"
@@ -87,13 +100,14 @@ echo "arena: matches ${ARENA_MATCHES}  tunnel ${ARENA_TUNNEL_MODE}  web ${ARENA_
 
 if [[ "$DRY" -eq 1 ]]; then
   echo "arena: dry-run; would install units to ${UNIT_DST} and start:"
-  echo "  arena-web.service arena-sync.service arena-tunnel.service arena-backup.timer"
+  echo "  ${BASE_UNITS}"
   if [[ "$WEB_ONLY" -eq 0 ]]; then
     local_matches=""
     # shellcheck disable=SC2086
     for m in ${ARENA_MATCHES}; do
       local_matches+=" arena-game@${m}.service arena-runner@${m}.service"
     done
+    [[ "${ARENA_SCRIMMAGE:-0}" == "1" ]] && local_matches+=" arena-game@${ARENA_SCRIMMAGE_MATCH:-B}.service (practice lane)"
     echo "  ${local_matches# }"
   fi
   exit 0

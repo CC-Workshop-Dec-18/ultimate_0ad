@@ -22,10 +22,28 @@ def _isolate_deaths_file(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def settings() -> Settings:
+def settings(tmp_path) -> Settings:
     s = Settings()
     s.fake_mode = "never"
+    s.league_dir = tmp_path / "league"  # never the repo's league/ (tournament.json, uploads)
+    s.keys = keys_with_pin(s.keys, TEST_PIN)
     return s
+
+
+TEST_PIN = "1234"  # team keys in tests are ccworkshop_<slug>_1234 (production PINs are random)
+
+
+def keys_with_pin(keys, pin):
+    from dataclasses import replace
+
+    from web.config import workshop_key
+
+    out = {}
+    for key, record in keys.items():
+        if record.role == "team":
+            record = replace(record, key=workshop_key(record.slug, pin))
+        out[record.key] = record
+    return out
 
 
 @pytest.fixture

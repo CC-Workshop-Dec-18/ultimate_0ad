@@ -7,7 +7,12 @@ The engine evaluate endpoint is not part of this package and is never reachable 
 
 from arena.catalog import load_catalog, resolve_structure, resolve_unit
 from arena.orders import Order
-from arena.validate import MAX_ENTITIES_PER_ORDER, MAX_ORDERS_PER_TICK, validate_orders
+from arena.validate import (
+    MAX_ENTITIES_PER_ORDER,
+    MAX_ORDERS_PER_TICK,
+    OrderLimits,
+    validate_orders,
+)
 from arena.nodes import ResourceNode
 from arena.view import Entity, Me, View
 from arena import orders
@@ -20,6 +25,7 @@ __all__ = [
     "MAX_ORDERS_PER_TICK",
     "Me",
     "Order",
+    "OrderLimits",
     "ResourceNode",
     "View",
     "load_catalog",

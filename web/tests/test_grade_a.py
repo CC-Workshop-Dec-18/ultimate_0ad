@@ -149,15 +149,15 @@ process.stdout.write(JSON.stringify(items.filter((e) => e.kind === "kill").map((
 
 def test_killfeed_items_renders_each_kill_once():
     """E5: feed + kills of the same line, with or without matching ids, paint once."""
-    text = "Carthage killed 3 Mauryas soldiers"
+    text = "Carthage killed 3 Maurya soldiers"
     kills = [
         {
-            "id": "kill:carthage:mauryas:214.000:3",
+            "id": "kill:carthage:maurya:214.000:3",
             "t": 214,
             "kind": "kill",
             "text": text,
             "killer": "carthage",
-            "victim": "mauryas",
+            "victim": "maurya",
             "player": 4,
         }
     ]
@@ -171,17 +171,17 @@ def test_killfeed_items_renders_each_kill_once():
         {
             "feed": [
                 {"id": "kill:a:b:10.000:1", "t": 10, "kind": "kill", "text": "Sparta killed 1 Gaul soldier"},
-                {"id": "kill:c:d:11.000:1", "t": 11, "kind": "kill", "text": "Rome killed 1 Briton soldier"},
+                {"id": "kill:c:d:11.000:1", "t": 11, "kind": "kill", "text": "Rome killed 1 Britain soldier"},
             ],
             "kills": [
                 {"id": "kill:a:b:10.000:1", "t": 10, "kind": "kill", "text": "Sparta killed 1 Gaul soldier"},
-                {"id": "kill:c:d:11.000:1", "t": 11, "kind": "kill", "text": "Rome killed 1 Briton soldier"},
+                {"id": "kill:c:d:11.000:1", "t": 11, "kind": "kill", "text": "Rome killed 1 Britain soldier"},
             ],
             "t": 12,
         }
     )
-    assert two == ["Rome killed 1 Briton soldier", "Sparta killed 1 Gaul soldier"] or set(two) == {
-        "Rome killed 1 Briton soldier",
+    assert two == ["Rome killed 1 Britain soldier", "Sparta killed 1 Gaul soldier"] or set(two) == {
+        "Rome killed 1 Britain soldier",
         "Sparta killed 1 Gaul soldier",
     }
 
@@ -201,12 +201,12 @@ def test_ended_replaces_live_badge():
 def test_kill_lines_pluralize_soldiers():
     from web.deaths import fix_soldier_plural, soldiers_phrase
 
-    assert soldiers_phrase(1, "Mauryas") == "1 Mauryas soldier"
-    assert soldiers_phrase(3, "Mauryas") == "3 Mauryas soldiers"
+    assert soldiers_phrase(1, "Maurya") == "1 Maurya soldier"
+    assert soldiers_phrase(3, "Maurya") == "3 Maurya soldiers"
     assert soldiers_phrase(1) == "1 soldier"
     assert soldiers_phrase(2) == "2 soldiers"
-    assert fix_soldier_plural("Gaul killed 1 Mauryas soldier(s)") == "Gaul killed 1 Mauryas soldier"
-    assert fix_soldier_plural("Gaul killed 3 Mauryas soldier(s)") == "Gaul killed 3 Mauryas soldiers"
+    assert fix_soldier_plural("Gaul killed 1 Maurya soldier(s)") == "Gaul killed 1 Maurya soldier"
+    assert fix_soldier_plural("Gaul killed 3 Maurya soldier(s)") == "Gaul killed 3 Maurya soldiers"
     js = _arena_js()
     assert "pluralSoldiers" in js
     assert 'Number(n) === 1 ? "soldier" : "soldiers"' in js

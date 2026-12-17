@@ -65,9 +65,12 @@ class FakeRunner:
 
 
 def make_zip(body: bytes = GOOD, name: str = "general.py") -> bytes:
+    """Deterministic: a fixed member timestamp, so the same body always has the same hash.
+    (writestr(name, ...) stamps the current time, so a re-upload crossing a 2 s boundary got a
+    new hash, a new passing fingerprint, and re-armed the countdown: a flaky test.)"""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr(name, body)
+        zf.writestr(zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0)), body)
     return buf.getvalue()
 
 
@@ -86,6 +89,7 @@ def env(tmp_path, runner, monkeypatch):
     s.league_dir = tmp_path / "league"
     s.runner_admin = runner.url
     s.round_countdown_s = 10
+    s.tournament_rounds = 0  # these tests cover the legacy round flow (auto-start countdown); see test_tournament_flow.py
     app = create_app(s, ingest=False)
     app.state.store.apply_snap(FakeMatch(s, ControlBus(), seed=28).snapshot())
     app.state.director.teams = lambda: [("sparta", "Sparta"), ("gaul", "Gaul")]
@@ -162,14 +166,14 @@ def test_start_now_pins_newest_and_starter_and_locks_uploads(env, tmp_path):
     assert pins["gaul"]["source"] == "starter" and pins["gaul"]["sha"] == ""
     pinned = json.loads((tmp_path / "league" / "rounds" / "1" / "pins.json").read_text())
     assert {p["team"] for p in pinned["pins"]} == {"sparta", "gaul"}
-    locked = upload(c, sp)
-    assert locked.status_code == 423 and "live" in locked.json()["errors"][0]
+    during = upload(c, sp)  # Mason: uploads during the main game are kept and go in the next round
+    assert during.status_code == 200 and during.json()["queued_for_round"] == 2
     assert c.post("/api/admin/round/start", params={"key": admin}).status_code == 502
     c.post("/api/admin/round/open", params={"key": admin})
     state = round_json(c, admin)
     assert state["round"] == 2 and state["phase"] == "open"
-    assert upload(c, sp).status_code == 200
-    assert {t["slug"]: t["status"] for t in state["teams"]} == {"sparta": "older", "gaul": "none"}
+    assert {t["slug"]: t["status"] for t in state["teams"]} == {"sparta": "passed", "gaul": "none"}
+    assert upload(c, sp).json()["queued_for_round"] == 2
 
 
 def test_runner_failure_is_shown_logged_and_has_a_fallback(env, caplog):
@@ -231,8 +235,10 @@ def test_admin_key_only(env):
     admin, sp, ga, spec = keys(app)
     n = len(runner.calls)
     for key in (sp, spec, "nope", ""):
+        app.state.limiter.reset()  # 6 tries with a wrong key would hit the wrong-key limit (test_security.py)
         for path in ("/api/admin/action/pause", "/api/admin/round/start", "/api/admin/round/cancel", "/api/admin/round/open", "/api/admin/round/config"):
             assert c.post(path, params={"key": key}).status_code == 403
+        app.state.limiter.reset()
         assert c.get("/api/admin/round", params={"key": key}).status_code == 403
     assert len(runner.calls) == n
 

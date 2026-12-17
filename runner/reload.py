@@ -38,6 +38,8 @@ def current_sha(team: TeamConfig, root: Path | None = None) -> str:
     general = Path(team.faction_dir or root / "factions" / team.slug / "general.py")
     if not general.is_absolute():
         general = root / general
+    if general.is_dir():  # faction_dir may be the folder (uploads, pins), not the file
+        general = general / "general.py"
     if general.is_file():
         folder = general.parent
         git_sha = _git_tree_sha(root, folder)
@@ -49,9 +51,12 @@ def current_sha(team: TeamConfig, root: Path | None = None) -> str:
 
 def _git_tree_sha(repo: Path, folder: Path) -> str | None:
     try:
-        rel = folder.resolve().relative_to(repo.resolve())
+        relative_path = folder.resolve().relative_to(repo.resolve())
+    except ValueError:  # uploads live outside the repo; caller hashes the file instead
+        return None
+    try:
         proc = subprocess.run(
-            ["git", "-C", str(repo), "log", "-1", "--format=%H", "--", str(rel)],
+            ["git", "-C", str(repo), "log", "-1", "--format=%H", "--", str(relative_path)],
             capture_output=True,
             text=True,
             timeout=2,
@@ -133,11 +138,11 @@ def try_reload(
         )
 
     snaps = store.latest_snapshots(config.id, team.slug, n=3)
-    ok, err = contract_test(candidate, snaps, player_id=team.player_id, budget_ms=config.bot_budget_ms)
+    ok, error = contract_test(candidate, snaps, player_id=team.player_id, budget_ms=config.bot_budget_ms)
     if not ok:
         candidate.shutdown()
-        store.record_bot_version(team.slug, new_sha, "rejected", err)
-        return current, ReloadOutcome(swapped=False, sha=new_sha, error=err, kept_old=True)
+        store.record_bot_version(team.slug, new_sha, "rejected", error)
+        return current, ReloadOutcome(swapped=False, sha=new_sha, error=error, kept_old=True)
 
     old = current
     store.record_bot_version(team.slug, new_sha, "live", None)

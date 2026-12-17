@@ -17,14 +17,13 @@
     el.textContent = "Action failed: " + text;
   }
 
-  const esc = (x) => String(x == null ? "" : x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const esc = (x) => String(x == null ? "" : x).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   async function post(path, params) {
     const u = new URL(path, location.origin);
-    u.searchParams.set("key", ARENA_KEY);
     Object.entries(params || {}).forEach(([k, v]) => u.searchParams.set(k, v));
     try {
-      const r = await fetch(u, { method: "POST" });
+      const r = await fetch(u, { method: "POST", headers: { "Authorization": "Bearer " + ARENA_KEY } });
       const d = await r.json().catch(() => ({}));
       if (!r.ok && d.ok === undefined) d.ok = false;
       if (!d.error && d.detail) d.error = typeof d.detail === "string" ? d.detail : JSON.stringify(d.detail);
@@ -110,6 +109,7 @@
     if (document.activeElement !== $("cfg-auto")) $("cfg-auto").checked = round.auto_start;
     if (round.error && $("errbar").hidden) showError(round.error);
     const r = round.runner || {};
+    paintScrimmage(r.scrimmage, round.stub);
     const el = $("rn-status");
     if (round.stub) { el.className = "rn-status bad"; el.textContent = "STUB MODE: no runner admin configured (ARENA_RUNNER_ADMIN). Buttons do not reach the game."; }
     else if (r.ok === false) { el.className = "rn-status bad"; el.textContent = "runner unreachable: " + (r.error || ""); }
@@ -123,9 +123,27 @@
       `<li class="${a.ok ? "" : "bad"}"><time>${new Date(a.at).toLocaleTimeString()}</time>${esc(a.text)}</li>`).join(""));
   }
 
+  function paintScrimmage(lane, stub) {
+    const box = $("sc-status");
+    if (!box) return;
+    // The practice lane is off by default (ARENA_PRACTICE=0): show its card only when the runner runs it.
+    const card = $("sc-card");
+    if (card) card.hidden = !(lane && lane.enabled);
+    if (stub) { box.className = "rn-status bad"; box.textContent = "STUB MODE: no runner admin configured."; return; }
+    if (!lane) { box.className = "rn-status"; box.textContent = "practice lane: the runner does not report it (off or older runner)"; return; }
+    const last = lane.last ? ` · last ${lane.last.match || lane.last.id || ""}${lane.last.winner ? " won by " + lane.last.winner : ""}` : "";
+    box.className = "rn-status" + (lane.enabled && !lane.paused ? "" : " bad");
+    box.textContent = `practice lane ${lane.enabled ? (lane.paused ? "PAUSED" : "running") : "OFF"} · ${lane.played || 0} played` +
+      (lane.match ? ` · now ${lane.match}` : "") + last;
+  }
+
+  document.querySelectorAll("[data-scrim]").forEach((btn) => {
+    btn.addEventListener("click", () => run("practice lane " + btn.getAttribute("data-scrim"), "/api/admin/scrimmage/" + btn.getAttribute("data-scrim")));
+  });
+
   async function refreshRound() {
     try {
-      const r = await fetch("/api/admin/round?key=" + encodeURIComponent(ARENA_KEY));
+      const r = await fetch("/api/admin/round", { headers: { "Authorization": "Bearer " + ARENA_KEY } });
       if (!r.ok) return;
       round = await r.json();
       roundAt = Date.now();
@@ -140,11 +158,10 @@
     ev.preventDefault();
     const fd = new FormData(ev.target);
     const u = new URL("/api/admin/member", location.origin);
-    u.searchParams.set("key", ARENA_KEY);
     u.searchParams.set("player", fd.get("player"));
     u.searchParams.set("name", fd.get("name"));
     u.searchParams.set("github_login", fd.get("github_login") || "");
-    const r = await fetch(u, { method: "POST" });
+    const r = await fetch(u, { method: "POST", headers: { "Authorization": "Bearer " + ARENA_KEY } });
     const d = await r.json();
     toast(d.ok ? "member added (stub)" : (d.detail || "failed"));
   });
@@ -152,18 +169,18 @@
   function table(s) {
     const teams = s.teams || [];
     $("lobby").innerHTML = teams.map((t) => {
-      const members = (t.members || []).map((m) => m.name + (m.github_login ? " @" + m.github_login : "")).join(", ") || "—";
-      const bot = t.bot ? `${t.bot.status} ${t.bot.sha || ""}` : "—";
+      const members = esc((t.members || []).map((m) => m.name + (m.github_login ? " @" + m.github_login : "")).join(", ") || "—");
+      const bot = t.bot ? esc(`${t.bot.status} ${t.bot.sha || ""}`) : "—";
       return `<tr>
-        <td><span class="sw" style="background:${t.color}"></span> ${t.name}</td>
-        <td>${t.civ}</td>
-        <td>${t.player}</td>
+        <td><span class="sw" style="background:${esc(t.color)}"></span> ${esc(t.name)}</td>
+        <td>${esc(t.civ)}</td>
+        <td>${esc(t.player)}</td>
         <td>${members}</td>
         <td>${bot}${t.benched ? " · benched" : ""}</td>
-        <td><code>${t.key}</code></td>
+        <td><code>${esc(t.key)}</code></td>
         <td>
-          <button data-pid="${t.player}" class="bench">${t.benched ? "restore" : "bench"}</button>
-          <button data-pid="${t.player}" class="starter">starter</button>
+          <button data-pid="${esc(t.player)}" class="bench">${t.benched ? "restore" : "bench"}</button>
+          <button data-pid="${esc(t.player)}" class="starter">starter</button>
         </td>
       </tr>`;
     }).join("");
@@ -177,12 +194,17 @@
     $("lobby").querySelectorAll(".starter").forEach((b) => {
       b.addEventListener("click", () => act("starter-" + b.getAttribute("data-pid")));
     });
-    $("player-select").innerHTML = teams.map((t) => `<option value="${t.player}">${t.name}</option>`).join("");
+    $("player-select").innerHTML = teams.map((t) => `<option value="${esc(t.player)}">${esc(t.name)}</option>`).join("");
   }
 
   function qrs(s) {
     const origin = location.origin;
     const cards = [{
+      label: "Join (the door)",
+      href: origin + "/join",
+      sub: "/join",
+      note: "public · one QR at the door: groups make their team here"
+    }, {
       label: "Spectator",
       href: origin + "/spectator/" + s.spectator_key,
       sub: "/spectator/" + s.spectator_key,
@@ -190,7 +212,7 @@
     }];
     (s.teams || []).forEach((t) => {
       cards.push({
-        label: t.name,
+        label: t.name + (t.slug && t.name !== t.slug ? " · " + t.slug : ""),
         href: origin + "/t/" + t.key,
         sub: "/t/" + t.key,
         note: "private URL = password · do not share"
@@ -198,12 +220,19 @@
     });
     $("qrs").innerHTML = cards.map((c) =>
       `<div class="qr">
-        <img alt="QR ${c.label}" src="/api/qr?data=${encodeURIComponent(c.href)}">
+        <img alt="QR ${esc(c.label)}" data-qr="${encodeURIComponent(c.href)}">
         <div><b>${c.label}</b></div>
         <div class="note">${c.note}</div>
         <code>${c.sub}</code>
       </div>`
     ).join("");
+    // QR SVGs are admin-only: fetch with the key in a header, never in the img URL.
+    $("qrs").querySelectorAll("img[data-qr]").forEach(async (img) => {
+      try {
+        const r = await fetch("/api/qr?data=" + img.dataset.qr, { headers: { "Authorization": "Bearer " + ARENA_KEY } });
+        if (r.ok) img.src = URL.createObjectURL(await r.blob());
+      } catch (_) { /* card still shows the URL */ }
+    });
   }
 
   startArena((d) => {

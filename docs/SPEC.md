@@ -13,15 +13,15 @@ Full document is the workshop source of truth. This file carries **contracts (§
 - Path: `factions/<slug>/general.py` (+ helpers **inside that folder only**).
 - Entry: `def act(view: arena.View) -> list[arena.Order]`.
 - Called every `decision_interval_steps` (default **5** engine steps ≈ 1 s game time).
-- **150 ms** wall clock per call; over-budget / invalid → tick dropped; 3 crashes → benched 30 s.
+- **150 ms** wall clock per call; over budget or crash → that tick is dropped; 3 in a row → benched 30 s. Invalid orders are rejected one by one (not the tick).
 - Imports: stdlib, `arena`, `numpy`. No network, no FS outside folder, no subprocess.
 - `view.memory`: persistent dict between calls; cleared on reload.
 
 ### 4.2 SDK (`import arena`)
 
 ```python
-view.me            # player id, civ, resources, pop, phase
-view.t             # game seconds
+view.me            # player id, civ, resources, pop, pop_limit, phase (population, population_limit are aliases)
+view.t             # game seconds (view.game_seconds is an alias)
 view.units(cls=None)       # own units
 view.buildings(cls=None)
 view.capital()
@@ -36,12 +36,15 @@ view.log(msg)
 view.memory
 ```
 
-Order helpers: `arena.orders.walk`, `attack_move`, `gather`, `train`, `build`, `stance`, `formation`, `retreat`, `diplomacy`, `tribute`. Unit kinds resolve via `arena/catalog.json` (R28 templates).
+Every value is a frozen dataclass: `arena.Entity` (`id`, `kind`, `cls`/`classes`, `x`, `z`, `hp`, `owner`, `fogged`, `idle`, `template`), `arena.ResourceNode`, `arena.Me`, `arena.Order`. Keep strategy in your own frozen dataclasses, decide with pure functions, and store only the fields you need in `view.memory` (see [python-style.md](python-style.md) and the example in [AGENTS.md](../AGENTS.md)).
+
+Order helpers: `arena.orders.walk`, `attack_move`, `gather`, `train`, `build`, `stance`, `formation`, `retreat`, `diplomacy`, `tribute`, `stop`, `garrison`, `ungarrison`. Unit kinds resolve via `arena/catalog.json` (R28 templates).
 
 ### 4.3 Order validation (runner)
 
 - Entities must be owned by the bot’s player.
 - Allowed types: `walk`, `attack-walk`, `attack` (visible targets), `gather`, `train`, `construct`, `stance`, `formation`, `diplomacy`, `tribute`, `stop`, `garrison`, `ungarrison`.
+  - `diplomacy`/`tribute` target must be another player in the match. An invalid order is rejected on its own (rejects feed); valid orders in the same tick still run. Only crashes/timeouts count toward benching.
 - ≤ 50 orders/tick, ≤ 200 entities/order.
 - **`/evaluate` is runner-only** — never exposed to bots or HTTP agents.
 
@@ -49,7 +52,7 @@ Gather-by-id: the target must be an own entity or a resource node the team has e
 
 ### 4.4 Team state API
 
-`GET /api/state?key=<team_key>` → JSON including `me`, `units`, `buildings`, `visible_enemies`, `diplomacy`, `stats`, `feed`, `errors`. Fog applied **before** response.
+`GET /api/state` with header `X-Team-Key: <team_key>` (`?key=` also works for reads) → JSON including `me`, `units`, `buildings`, `visible_enemies`, `diplomacy`, `stats`, `feed`, `errors`. Fog applied **before** response.
 
 Spectator key → full match (projector only).
 

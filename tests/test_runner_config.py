@@ -26,7 +26,7 @@ class MatchConfigTests(unittest.TestCase):
         cfg = load_match(ROOT / "match" / "eight.json")
         self.assertEqual(len(cfg.teams), cfg.engine_player_cap)
         self.assertEqual(cfg.ceasefire, 2)
-        self.assertEqual(cfg.victory, ["conquest"])
+        self.assertEqual(cfg.victory, ["conquest_units"])
         scenario = json.loads(cfg.to_scenario_json())
         self.assertEqual(scenario["settings"]["StartingResources"], 300)
 
@@ -56,3 +56,18 @@ class MatchConfigTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_random_map_reset_carries_script_biome_and_placement():
+    """Without attribs.script / PlayerPlacement the real 0.28.0 engine aborts on /reset (dress rehearsal, Dec 16)."""
+    import json as _json
+
+    from runner.config import load_match as _load
+
+    payload = _json.loads(_load(ROOT / "match" / "eight.json").to_scenario_json())
+    assert payload["mapType"] == "random" and payload["script"] == "mainland.js"
+    settings = payload["settings"]
+    assert settings["Script"] == "mainland.js"
+    assert settings["Biome"].startswith("generic/")
+    assert settings["PlayerPlacement"] == "circle"
+    assert len(settings["PlayerData"]) == 8

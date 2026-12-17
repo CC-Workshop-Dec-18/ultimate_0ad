@@ -25,6 +25,7 @@ class SnapshotHub:
         self.full_provider: Callable[[], dict[str, Any] | None] | None = None
         self._lock = threading.Lock()
         self._ws_clients: list[Any] = []
+        self.send_lock = threading.Lock()
 
     def publish(self, snap: dict[str, Any]) -> None:
         with self._lock:
@@ -34,7 +35,8 @@ class SnapshotHub:
         payload = json.dumps({"type": "snap", **snap}, separators=(",", ":"))
         for sock in clients:
             try:
-                _ws_send(sock, payload)
+                with self.send_lock:
+                    _ws_send(sock, payload)
             except OSError:
                 dead.append(sock)
         if dead:
@@ -54,13 +56,18 @@ class SnapshotHub:
                 return full
         return self.latest
 
+    def drop_ws(self, sock: Any) -> None:
+        with self._lock:
+            self._ws_clients = [s for s in self._ws_clients if s is not sock]
+
     def add_ws(self, sock: Any) -> None:
         snap = self.connect_snapshot()
         with self._lock:
             self._ws_clients.append(sock)
         if snap is not None:
             try:
-                _ws_send(sock, json.dumps({"type": "snap", **snap}))
+                with self.send_lock:
+                    _ws_send(sock, json.dumps({"type": "snap", **snap}))
             except OSError:
                 pass
 
@@ -70,19 +77,59 @@ def _ws_accept(key: str) -> str:
     return b64encode(digest).decode("ascii")
 
 
+def _recv_exact(sock: Any, size: int) -> bytes:
+    buffer = b""
+    while len(buffer) < size:
+        chunk = sock.recv(size - len(buffer))
+        if not chunk:
+            raise ConnectionError("closed")
+        buffer += chunk
+    return buffer
+
+
+def _ws_serve(sock: Any, hub: "SnapshotHub") -> None:
+    """Hold the upgraded socket open: answer pings, stop on close frame or EOF.
+
+    Returning from the handler closes the socket, so this must block for the life of the client.
+    """
+    sock.settimeout(None)
+    try:
+        while True:
+            b0, b1 = _recv_exact(sock, 2)
+            opcode, payload_length = b0 & 0x0F, b1 & 0x7F
+            if payload_length == 126:
+                payload_length = int.from_bytes(_recv_exact(sock, 2), "big")
+            elif payload_length == 127:
+                payload_length = int.from_bytes(_recv_exact(sock, 8), "big")
+            mask = _recv_exact(sock, 4) if b1 & 0x80 else b""
+            data = _recv_exact(sock, payload_length) if payload_length else b""
+            if mask:
+                data = bytes(c ^ mask[i % 4] for i, c in enumerate(data))
+            if opcode == 0x8:
+                with hub.send_lock:
+                    sock.sendall(bytes([0x88, len(data[:125])]) + data[:125])
+                return
+            if opcode == 0x9:
+                with hub.send_lock:
+                    sock.sendall(bytes([0x8A, len(data[:125])]) + data[:125])
+    except (OSError, ConnectionError, ValueError):
+        return
+
+
 def _ws_send(sock: Any, text: str) -> None:
     data = text.encode("utf-8")
-    n = len(data)
-    if n < 126:
-        header = bytes([0x81, n])
-    elif n < 65536:
-        header = bytes([0x81, 126]) + n.to_bytes(2, "big")
+    payload_length = len(data)
+    if payload_length < 126:
+        header = bytes([0x81, payload_length])
+    elif payload_length < 65536:
+        header = bytes([0x81, 126]) + payload_length.to_bytes(2, "big")
     else:
-        header = bytes([0x81, 127]) + n.to_bytes(8, "big")
+        header = bytes([0x81, 127]) + payload_length.to_bytes(8, "big")
     sock.sendall(header + data)
 
 
 class _Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"  # websockets>=14 rejects an HTTP/1.0 101 upgrade
     hub: SnapshotHub
 
     def log_message(self, fmt: str, *args: Any) -> None:
@@ -131,6 +178,10 @@ class _Handler(BaseHTTPRequestHandler):
                 self.send_header("Sec-WebSocket-Accept", accept)
                 self.end_headers()
                 self.hub.add_ws(self.connection)
+                try:
+                    _ws_serve(self.connection, self.hub)
+                finally:
+                    self.hub.drop_ws(self.connection)
                 self.close_connection = True
                 return
             method = "do_" + self.command

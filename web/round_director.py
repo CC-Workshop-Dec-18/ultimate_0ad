@@ -15,10 +15,10 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Callable
 
 from web import rounds as rd
+from web import tournament_flow as tf
 from web.config import TEAM_DEFS, Settings
 from web.store import Store
 from web.submit_store import SubmitVault
@@ -61,11 +61,11 @@ class RunnerClient:
         if self.is_stub:
             return Reply(True, 200, {"stub": True, "message": "stub: no runner admin configured"}, None, True)
         data = json.dumps(body or {}).encode() if method == "POST" else None
-        req = urllib.request.Request(self.base + path, data=data, method=method, headers={"Content-Type": "application/json"})
+        request = urllib.request.Request(self.base + path, data=data, method=method, headers={"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                payload = json.loads(resp.read() or b"{}")
-                return Reply(bool(payload.get("ok", True)), resp.status, payload)
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                payload = json.loads(response.read() or b"{}")
+                return Reply(bool(payload.get("ok", True)), response.status, payload)
         except urllib.error.HTTPError as exc:
             try:
                 payload = json.loads(exc.read() or b"{}")
@@ -104,15 +104,21 @@ class RoundDirector:
         self.building: set[str] = set()
         self.actions: collections.deque[dict[str, Any]] = collections.deque(maxlen=60)
         self._lock = threading.RLock()
+        self.wall_clock: Callable[[], float] = time.time
+        self.tournament = self.load_tournament()
+        self._last_runner_status: dict[str, Any] = {}
 
     @property
     def locked(self) -> bool:
         return self.state.locked
 
     def teams(self) -> list[tuple[str, str]]:
+        names = {td.slug: td.name for td in TEAM_DEFS}
         if self.settings.round_teams:
-            names = {td.slug: td.name for td in TEAM_DEFS}
             return [(slug, names.get(slug, slug)) for slug in self.settings.round_teams]
+        registry = getattr(self, "registry", None)
+        if registry is not None:  # pre-named teams: the first N of the fixed order play
+            return [(slug, names.get(slug, slug)) for slug in registry.playing_teams()]
         full = self.store.full or {}
         rows = [(str(t.get("slug") or t.get("team")), str(t.get("name") or t.get("slug"))) for t in full.get("teams") or [] if t.get("slug") or t.get("team")]
         return rows or [(td.slug, td.name) for td in TEAM_DEFS]
@@ -129,8 +135,8 @@ class RoundDirector:
         entry = {"at": self.now_iso(), "action": action, "ok": ok, "text": text}
         self.actions.appendleft(entry)
         (log.info if ok else log.error)("admin action=%s ok=%s %s", action, ok, text)
-        t = float((self.store.full or {}).get("t") or 0)
-        self.store.control.note("admin" if ok else "reject", text if ok else f"ADMIN ERROR {action}: {text}", t)
+        game_s = float((self.store.full or {}).get("t") or 0)
+        self.store.control.note("admin" if ok else "reject", text if ok else f"ADMIN ERROR {action}: {text}", game_s)
         return entry
 
     def failure_text(self, action: str, reply: Reply) -> str:
@@ -164,9 +170,9 @@ class RoundDirector:
             rows = self.vault.rows()
             slugs = [s for s, _ in self.teams()]
             paths = {r.id: str(self.vault.dirs.team_dir(r.team) / r.id / "bot") for r in rows if r.status == "accepted"}
-            pins = rd.pins_for(rows, slugs, paths)
+            pins = rd.pins_for(rows, slugs, paths, **self.slot_rules())
             panel = self.panel()
-            self.state = rd.begin_start(self.state, pins)
+            self.state = rd.begin_start(self.state, pins, self.now_iso())
             round_no = self.state.round_no
             auto_next = self.state.auto_next_s
         self.write_pins(round_no, pins)
@@ -184,6 +190,39 @@ class RoundDirector:
                 self.state = rd.start_failed(self.state, text, panel)
                 self.log_action("start", False, f"round {round_no} did not start: {text}")
         return reply
+
+    def slot_rules(self) -> dict[str, Any]:
+        """Joined teams and the empty-slot setting from the team registry (web/team_registry.py), if wired."""
+        registry = getattr(self, "registry", None)
+        if registry is None:
+            return {}
+        try:
+            teams = registry.slot_teams()
+            return {"joined_at": {slot: team.created_at for slot, team in teams.items()}, "empty_slot_mode": registry.empty_slot_mode()}
+        except Exception as exc:  # noqa: BLE001 — a broken registry must not stop a round
+            log.warning("team registry unavailable; every slot plays its newest upload: %s", exc)
+            return {}
+
+    def scrimmage_pins(self) -> dict[str, Any]:
+        """Each slot's NEWEST accepted upload, for the fast practice lane (no round pinning)."""
+        rows = self.vault.rows()
+        paths = {r.id: str(self.vault.dirs.team_dir(r.team) / r.id / "bot") for r in rows if r.status == "accepted"}
+        rules = self.slot_rules()
+        pins = rd.pins_for(rows, [s for s, _ in self.teams()], paths, **rules)
+        return {p.team: rd.pin_to_json(p) for p in pins}
+
+    def push_scrimmage_pins(self) -> None:
+        """Send the practice lane its pins when they change. Cheap: one POST per change."""
+        try:
+            pins = self.scrimmage_pins()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("scrimmage pins unavailable: %s", exc)
+            return
+        if pins == getattr(self, "_scrimmage_pins_sent", None):
+            return
+        reply = self.client.call("POST", "/scrimmage/pins", {"pins": pins})
+        if reply.ok or reply.stub:
+            self._scrimmage_pins_sent = pins
 
     def write_pins(self, round_no: int, pins: tuple[rd.Pin, ...]) -> None:
         try:
@@ -207,30 +246,198 @@ class RoundDirector:
 
     def configure(self, *, auto_start: bool | None, countdown_s: float | None, auto_next_s: float | None) -> Reply:
         with self._lock:
-            st = self.state
+            state = self.state
             if auto_start is not None:
-                st = replace(st, auto_start=auto_start)
+                state = replace(state, auto_start=auto_start)
             if countdown_s is not None:
-                st = replace(st, countdown_s=max(1.0, min(600.0, countdown_s)))
+                state = replace(state, countdown_s=max(1.0, min(600.0, countdown_s)))
             if auto_next_s is not None:
-                st = replace(st, auto_next_s=max(0.0, min(600.0, auto_next_s)))
-            self.state = st
+                state = replace(state, auto_next_s=max(0.0, min(600.0, auto_next_s)))
+            self.state = state
         reply = Reply(True, 200, {})
         if auto_next_s is not None:
-            reply = self.client.call("POST", "/config", {"auto_next_s": st.auto_next_s})
-        text = f"auto-start {'on' if st.auto_start else 'off'}, countdown {st.countdown_s:g}s, auto-next {st.auto_next_s:g}s"
+            reply = self.client.call("POST", "/config", {"auto_next_s": state.auto_next_s})
+        text = f"auto-start {'on' if state.auto_start else 'off'}, countdown {state.countdown_s:g}s, auto-next {state.auto_next_s:g}s"
         if reply.ok:
             self.log_action("config", True, text)
         else:
             self.log_action("config", False, self.failure_text("config", reply))
         return reply
 
+    # --- tournament of rounds (rules in web.tournament_flow) ---------------------------------
+
+    @property
+    def is_tournament_mode(self) -> bool:
+        return int(getattr(self.settings, "tournament_rounds", 0) or 0) > 0
+
+    def tournament_path(self):
+        return self.vault.dirs.root / "tournament.json"
+
+    def load_tournament(self) -> tf.Tournament:
+        try:
+            raw = json.loads(self.tournament_path().read_text())
+            tournament = tf.from_disk(raw, self.clock(), time.time())
+            if tf.is_running(tournament):
+                self.state = replace(self.state, round_no=tournament.round + (1 if tournament.stage == "review" else 0),
+                                     phase="live" if tournament.stage == "match" else "open")
+            return tournament
+        except (OSError, ValueError, TypeError, AttributeError):
+            return tf.Tournament(rounds_total=int(getattr(self.settings, "tournament_rounds", 6) or 6),
+                                 review_s=float(getattr(self.settings, "review_s", 300.0)))
+
+    def save_tournament(self) -> None:
+        try:
+            path = self.tournament_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(tf.to_disk(self.tournament, self.clock(), self.wall_clock()), indent=2) + "\n")
+            tmp.replace(path)
+        except OSError as exc:
+            log.warning("could not save tournament state: %s", exc)
+
+    def set_tournament(self, tournament: tf.Tournament) -> None:
+        self.tournament = tournament
+        self.save_tournament()
+
+    def tournament_json(self) -> dict[str, Any]:
+        with self._lock:
+            out = tf.to_json(self.tournament, self.clock())
+        status = self._last_runner_status
+        out["match_id"] = status.get("match_id") or status.get("match")
+        out["match_min"] = float(getattr(self.settings, "match_min", 5.0))
+        out["match_speed"] = float(getattr(self.settings, "match_speed", 16.0))
+        out["rounds_planned"] = int(getattr(self.settings, "tournament_rounds", 0) or 0)
+        return out
+
+    def revealed_through(self) -> int:
+        with self._lock:
+            return self.tournament.revealed_through
+
+    def start_tournament(self) -> Reply:
+        with self._lock:
+            if tf.is_running(self.tournament):
+                reply = Reply(False, 409, {}, f"a tournament is already running (round {self.tournament.round}, {self.tournament.stage})")
+                self.log_action("tournament-start", False, reply.error or "")
+                return reply
+            tournament_id = "T" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+            rounds_total = int(self.settings.tournament_rounds)
+            self.state = replace(self.state, phase="open", round_no=1, countdown_deadline=None)
+        for path, body in (("/tournament", {"id": tournament_id}), ("/config", {"auto_next_s": 0}), ("/speed", {"speed": float(self.settings.match_speed)})):
+            reply = self.client.call("POST", path, body)
+            if not reply.ok:
+                self.log_action("tournament-start", False, self.failure_text("start", reply))
+                return reply
+        with self._lock:
+            self.set_tournament(tf.started(tournament_id, rounds_total, float(self.settings.review_s)))
+        self.log_action("tournament-start", True, f"tournament {tournament_id}: {rounds_total} rounds, review {self.settings.review_s / 60:g} min")
+        return self.start_tournament_match(1)
+
+    def start_tournament_match(self, round_no: int) -> Reply:
+        with self._lock:
+            if self.state.phase != "open":
+                self.state = replace(self.state, phase="open")
+            self.state = replace(self.state, round_no=round_no, auto_next_s=0.0)
+            self.set_tournament(tf.match_began(self.tournament, round_no, self.clock()))
+        self.client.call("POST", "/tournament", {"id": self.tournament.id})  # the runner may have restarted
+        reply = self.start_round("tournament")
+        if not reply.ok:
+            with self._lock:  # back to review with no time left: the next tick retries
+                self.set_tournament(replace(self.tournament, stage="review", round=round_no - 1, review_deadline=self.clock() + 10.0))
+        return reply
+
+    def pause_tournament(self) -> Reply:
+        with self._lock:
+            stage = self.tournament.stage
+            self.set_tournament(tf.paused(self.tournament, self.clock()))
+        if stage == "match":
+            return self.control("pause")
+        self.log_action("tournament-pause", True, f"tournament paused ({stage})")
+        return Reply(True, 200, {})
+
+    def resume_tournament(self) -> Reply:
+        with self._lock:
+            stage = self.tournament.stage
+            self.set_tournament(tf.resumed(self.tournament, self.clock()))
+        if stage == "match":
+            return self.control("resume")
+        self.log_action("tournament-resume", True, f"tournament resumed ({stage})")
+        return Reply(True, 200, {})
+
+    def extend_review(self, seconds: float = tf.EXTEND_S) -> Reply:
+        with self._lock:
+            if self.tournament.stage != "review":
+                reply = Reply(False, 409, {}, f"no review running (stage {self.tournament.stage})")
+                self.log_action("tournament-extend", False, reply.error or "")
+                return reply
+            self.set_tournament(tf.extended(self.tournament, self.clock(), seconds))
+            left = tf.review_left(self.tournament, self.clock()) or 0.0
+        self.log_action("tournament-extend", True, f"review extended by {seconds:g}s; {left:.0f}s left")
+        return Reply(True, 200, {})
+
+    def next_match_now(self) -> Reply:
+        with self._lock:
+            if self.tournament.stage != "review":
+                reply = Reply(False, 409, {}, f"the next match starts from a review (stage {self.tournament.stage}); to stop a running match use End match")
+                self.log_action("tournament-next", False, reply.error or "")
+                return reply
+            self.set_tournament(tf.review_skipped(self.tournament, self.clock()))
+            round_no = tf.next_round(self.tournament)
+        self.log_action("tournament-next", True, f"review skipped; match {round_no} starting now")
+        return self.start_tournament_match(round_no)
+
+    def end_tournament(self) -> Reply:
+        with self._lock:
+            stage = self.tournament.stage
+            if not tf.is_running(self.tournament):
+                reply = Reply(False, 409, {}, f"no tournament running (stage {stage})")
+                self.log_action("tournament-end", False, reply.error or "")
+                return reply
+            self.set_tournament(tf.finished(self.tournament))
+        if stage == "match":
+            self.control("end")
+        self.log_action("tournament-end", True, f"tournament {self.tournament.id} ended by admin after round {self.tournament.round}")
+        return Reply(True, 200, {})
+
+    def tick_tournament(self) -> None:
+        """Every second while a tournament runs: notice the end of the match, run the review countdown."""
+        status = self.client.call("GET", "/status")
+        if status.ok and not status.stub:
+            self._last_runner_status = status.payload
+        with self._lock:
+            tournament = self.tournament
+            runner_round = int(status.payload.get("round") or 0) if status.ok else -1
+            if tournament.stage == "match" and status.ok and status.payload.get("phase") == "ended" and runner_round == tournament.round:
+                self.set_tournament(tf.match_ended(tournament, self.clock()))
+                self.state = rd.open_next_round(self.state, self.now_iso())
+                ended = self.tournament
+            else:
+                ended = None
+            step = tf.next_step(self.tournament, self.clock())
+            round_no = tf.next_round(self.tournament)
+        if ended is not None:
+            winner = status.payload.get("winner")
+            if ended.stage == "finished":
+                self.log_action("tournament-finished", True, f"round {ended.round} over (winner {winner or 'none'}); tournament finished")
+            else:
+                self.log_action("round-review", True, f"round {ended.round} over (winner {winner or 'none'}); everything revealed; "
+                                f"match {round_no} starts in {ended.review_s:g}s")
+        if step == "start_match":
+            self.start_tournament_match(round_no)
+
     def tick(self) -> None:
-        """Called every second. Arms, disarms or fires the auto-start countdown."""
+        """Called every second. Runs the tournament, or (no tournament) the legacy auto-start countdown."""
+        if (self._last_runner_status.get("scrimmage") or {}).get("enabled"):
+            self.push_scrimmage_pins()
+        if self.is_tournament_mode and tf.is_running(self.tournament):
+            self.tick_tournament()
+            return
+        if self.is_tournament_mode:
+            return  # the admin starts the tournament
         with self._lock:
             plan = rd.plan_round(self.state, self.panel(), self.clock())
             armed = self.state.countdown_deadline is None and plan.state.countdown_deadline is not None
             self.state = plan.state
+        self.push_scrimmage_pins()
         if armed:
             self.log_action("countdown", True, f"every team has a passing bot; round starts in {plan.state.countdown_s:g}s unless cancelled")
         if plan.start:
@@ -251,4 +458,5 @@ class RoundDirector:
         out["runner"] = self.runner_status()
         out["stub"] = self.client.is_stub
         out["actions"] = list(self.actions)[:20]
+        out["tournament"] = self.tournament_json()
         return out

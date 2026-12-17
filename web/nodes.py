@@ -25,49 +25,51 @@ class NodeBook:
 def merge_payload(
     previous: Mapping[int, Mapping[str, Any]], payload: Mapping[str, Any]
 ) -> dict[int, Mapping[str, Any]]:
-    base: dict[int, Mapping[str, Any]] = {} if payload.get("full") else dict(previous)
-    for gone in payload.get("removed") or ():
-        base.pop(int(gone), None)
+    """A full payload replaces the rows; a delta drops `removed` then upserts `rows`."""
+    merged: dict[int, Mapping[str, Any]] = {} if payload.get("full") else dict(previous)
+    for removed_id in payload.get("removed") or ():
+        merged.pop(int(removed_id), None)
     for row in payload.get("rows") or ():
         if isinstance(row, Mapping) and row.get("id") is not None:
-            base[int(row["id"])] = dict(row)
-    return base
+            merged[int(row["id"])] = dict(row)
+    return merged
 
 
 def with_payloads(
     book: NodeBook, payloads: Mapping[str, Mapping[str, Any]]
 ) -> NodeBook:
-    rows = dict(book.rows)
+    rows_by_audience = dict(book.rows)
     for audience, payload in payloads.items():
-        rows[str(audience)] = merge_payload(rows.get(str(audience), {}), payload)
-    return NodeBook(rows=rows)
+        rows_by_audience[str(audience)] = merge_payload(rows_by_audience.get(str(audience), {}), payload)
+    return NodeBook(rows=rows_by_audience)
 
 
-def payloads_of(snap: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
-    out: dict[str, Mapping[str, Any]] = {}
-    for player, payload in (snap.get("team_nodes") or {}).items():
+def payloads_of(snapshot: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    """Node payloads in a runner snapshot, keyed by audience (player id string or spectator)."""
+    payloads: dict[str, Mapping[str, Any]] = {}
+    for player, payload in (snapshot.get("team_nodes") or {}).items():
         if isinstance(payload, Mapping):
-            out[str(player)] = payload
-    m = snap.get("map")
-    if isinstance(m, Mapping) and isinstance(m.get("nodes"), Mapping):
-        out[SPECTATOR] = m["nodes"]
-    return out
+            payloads[str(player)] = payload
+    map_section = snapshot.get("map")
+    if isinstance(map_section, Mapping) and isinstance(map_section.get("nodes"), Mapping):
+        payloads[SPECTATOR] = map_section["nodes"]
+    return payloads
 
 
-def apply_to_snap(snap: dict[str, Any], book: NodeBook) -> dict[str, Any]:
+def apply_to_snap(snapshot: dict[str, Any], book: NodeBook) -> dict[str, Any]:
     """Snapshot whose `team_nodes` and `map.scenery` carry the merged rows."""
-    out = dict(snap)
-    team: dict[str, Any] = {}
+    merged_snapshot = dict(snapshot)
+    team_nodes: dict[str, Any] = {}
     for audience, rows in book.rows.items():
         if audience == SPECTATOR:
             continue
-        team[audience] = {"full": True, "rows": list(rows.values()), "removed": []}
-    if team:
-        out["team_nodes"] = team
-    spectator = book.rows.get(SPECTATOR)
-    if spectator is not None:
-        m = dict(out.get("map") or {})
-        m.pop("nodes", None)
-        m["scenery"] = list(spectator.values())
-        out["map"] = m
-    return out
+        team_nodes[audience] = {"full": True, "rows": list(rows.values()), "removed": []}
+    if team_nodes:
+        merged_snapshot["team_nodes"] = team_nodes
+    spectator_rows = book.rows.get(SPECTATOR)
+    if spectator_rows is not None:
+        map_section = dict(merged_snapshot.get("map") or {})
+        map_section.pop("nodes", None)
+        map_section["scenery"] = list(spectator_rows.values())
+        merged_snapshot["map"] = map_section
+    return merged_snapshot

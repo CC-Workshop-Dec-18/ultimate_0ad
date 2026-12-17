@@ -1,4 +1,9 @@
-"""Two-team 0 A.D. runner + dashboard (Sparta vs Gaul on Arcadia/R28). Agents poll state and POST orders."""
+"""Two-team 0 A.D. runner + dashboard (Sparta vs Gaul on Arcadia/R28). Agents poll state and POST orders.
+
+DEPRECATED for the workshop: the Dec 18 runner is `python -m runner.service` behind the web app
+(see docs/WORKSHOP_READINESS.md). Kept for local poking only. Keys come from the web app's key file
+(ARENA_KEYS_FILE, team keys `ccworkshop_<slug>_<PIN>`), so nothing here mints its own team keys.
+"""
 from __future__ import annotations
 
 import asyncio
@@ -21,11 +26,16 @@ import uvicorn
 
 import sys
 
-PYAD = "/tmp/0adsrc/source/tools/rlclient/python"
+# zero_ad RL client: vendored in live/vendor (MIT); ARENA_ZERO_AD_PATH overrides.
+PYAD = os.environ.get("ARENA_ZERO_AD_PATH") or str(Path(__file__).resolve().parent / "vendor")
 if PYAD not in sys.path:
     sys.path.insert(0, PYAD)
 import zero_ad  # noqa: E402
-from resources import (  # noqa: E402
+
+_REPO = str(Path(__file__).resolve().parent.parent)
+if _REPO not in sys.path:
+    sys.path.insert(0, _REPO)
+from runner.resources import (  # noqa: E402
     diff_nodes,
     full_delta,
     gather_target_problem,
@@ -50,7 +60,7 @@ WEB = HERE / "web" / "index.html"
 LOGS_WWW = HERE / "logs-www"
 MEDIA_DIR = HERE.parent.parent / "media" / "three-team-play"
 CFG_PATH = HERE / "match_duel.json"
-KEYS_PATH = Path("/tmp/arena-duel-keys.json")
+KEYS_PATH = Path(os.environ.get("ARENA_DUEL_KEYS_OUT") or Path.home() / ".cache" / "arena" / "duel-keys.json")  # convenience copy, 0600
 
 FACTIONS = {
     1: {"name": "Sparta", "color": "#D9561F", "civ": "spart", "slug": "sparta"},
@@ -84,6 +94,8 @@ node_spec_sent: dict = {}
 
 
 def _write_keys(teams: dict[int, str], spectator: str) -> None:
+    KEYS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    KEYS_PATH.touch(mode=0o600, exist_ok=True)
     KEYS_PATH.write_text(json.dumps({
         "teams": teams,
         "spectator": spectator,
@@ -99,15 +111,21 @@ def _write_keys(teams: dict[int, str], spectator: str) -> None:
     }, indent=2))
 
 
-if KEYS_PATH.exists():
-    saved = json.loads(KEYS_PATH.read_text())
-    KEYS = {int(k): v for k, v in saved["teams"].items() if int(k) in FACTIONS}
-    SPECTATOR = saved["spectator"]
-    _write_keys(KEYS, SPECTATOR)
-else:
-    KEYS = {p: secrets.token_urlsafe(8) for p in FACTIONS}
-    SPECTATOR = secrets.token_urlsafe(8)
-    _write_keys(KEYS, SPECTATOR)
+def _shared_keys() -> tuple[dict[int, str], str]:
+    """Same key source and format as the web app (web.config.load_or_mint_keys on ARENA_KEYS_FILE)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from web.config import load_or_mint_keys
+
+    env = os.environ.get("ARENA_KEYS_FILE", "").strip()
+    recs = load_or_mint_keys(Path(env) if env else Path(__file__).resolve().parent.parent / "data" / "keys.json")
+    by_slug = {r.slug: r.key for r in recs.values() if r.role == "team"}
+    teams = {p: by_slug[f["slug"]] for p, f in FACTIONS.items() if f["slug"] in by_slug}
+    spectator = next((r.key for r in recs.values() if r.role == "spectator"), secrets.token_urlsafe(16))
+    return teams, spectator
+
+
+KEYS, SPECTATOR = _shared_keys()
+_write_keys(KEYS, SPECTATOR)
 
 
 def say(player: int, kind: str, text: str, t: float) -> None:
@@ -436,7 +454,7 @@ def play_match(g, ctl: mc.Control) -> None:
     reset_match_state()
     cfg = CFG_PATH.read_text()
     try:
-        s = g.reset(cfg)
+        s = g.reset(cfg, save_replay=os.environ.get("ARENA_SAVE_REPLAY", "1") == "1")
     except Exception as e:
         record_error(0, "engine", f"reset failed: {e}", {"exc": str(e)}, 0)
         CONTROL.failed(ctl.generation, f"reset failed: {e}")
@@ -787,12 +805,6 @@ async def health():
     }
 
 
-@app.get("/api/keys")
-async def keys_debug():
-    """Local proof helper — keys also in /tmp/arena-three-keys.json."""
-    return JSONResponse(KEYS_PATH.read_text() if KEYS_PATH.exists() else "{}")
-
-
 @app.websocket("/ws")
 async def ws(w: WebSocket, key: str = ""):
     team = team_for_key(key)
@@ -824,4 +836,4 @@ if __name__ == "__main__":
     print("spectator:", f"/?key={SPECTATOR}")
     for p, k in KEYS.items():
         print(FACTIONS[p]["name"], f"/team/{p}?key={k}", f"state /api/state?key={k}")
-    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8000")), log_level="warning")
+    uvicorn.run(app, host=os.environ.get("ARENA_RUNNER_BIND", "127.0.0.1"), port=int(os.environ.get("PORT", "8000")), log_level="warning")

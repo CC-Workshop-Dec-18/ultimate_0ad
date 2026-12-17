@@ -2,15 +2,15 @@ from __future__ import annotations
 
 import json
 
-from web.config import MIN_KEY_LEN, secret_ok
+from web.config import MIN_SECRET_CHARS, is_strong_secret
 from web.keys import by_role, by_slug
 
 
 def _key(client, slug: str | None = None, role: str = "team") -> str:
     s = client.app.state.settings
-    rec = by_slug(s, slug) if slug else by_role(s, role)
-    assert rec is not None
-    return rec.key
+    key_record = by_slug(s, slug) if slug else by_role(s, role)
+    assert key_record is not None
+    return key_record.key
 
 
 def test_pages_do_not_flash_connecting(client):
@@ -65,17 +65,25 @@ def test_pages_ok(client):
 
 
 def test_guessable_keys_rejected(client):
-    for guess in ("demo-sparta", "sparta", "demo-admin", "demo-spectator", "admin"):
+    for guess in ("demo-sparta", "sparta", "demo-admin", "demo-spectator", "admin", "ccworkshop_sparta"):
+        client.app.state.limiter.reset()  # 2 wrong keys per guess; the wrong-key limit is tested in test_security.py
         assert client.get(f"/t/{guess}").status_code == 403
         assert client.get("/api/state", params={"key": guess}).status_code == 403
-        assert not secret_ok(guess)
+        assert not is_strong_secret(guess)
 
 
-def test_keys_are_high_entropy(client):
-    for rec in client.app.state.settings.keys.values():
-        assert len(rec.key) >= MIN_KEY_LEN
-        assert secret_ok(rec.key)
-        assert not rec.key.startswith("demo-")
+def test_keys_follow_mode(client):
+    """Workshop default: team keys are ccworkshop_<slug>_<PIN>; spectator/admin stay random."""
+    from web.config import is_workshop_team_key
+
+    for key_record in client.app.state.settings.keys.values():
+        if key_record.role == "team":
+            assert is_workshop_team_key(key_record.key, key_record.slug)
+        else:
+            assert len(key_record.key) >= MIN_SECRET_CHARS
+            assert is_strong_secret(key_record.key)
+            assert not key_record.key.startswith("ccworkshop")
+            assert not key_record.key.startswith("demo-")
 
 
 def test_enter_redirects_to_role_url(client):
@@ -141,9 +149,9 @@ def test_spectator_state_has_no_team_keys(client):
     spec = _key(client, role="spectator")
     body = json.dumps(client.get("/api/state", params={"key": spec}).json())
     s = client.app.state.settings
-    for rec in s.keys.values():
-        if rec.role != "spectator":
-            assert rec.key not in body
+    for key_record in s.keys.values():
+        if key_record.role != "spectator":
+            assert key_record.key not in body
 
 
 def test_api_state_unknown_key(client):
@@ -258,12 +266,15 @@ def test_admin_has_keys_and_qr(client):
     assert r.status_code == 200
     body = r.json()
     assert body["role"] == "admin"
-    assert secret_ok(body["teams"][0]["key"])
-    assert body["teams"][0]["key"] == sparta
-    qr = client.get("/api/qr", params={"data": f"http://127.0.0.1:8000/t/{sparta}"})
+    assert body["teams"][0]["key"] == sparta == "ccworkshop_sparta_1234"
+    hdr = {"Authorization": f"Bearer {admin}"}
+    qr = client.get("/api/qr", params={"data": f"http://127.0.0.1:8000/t/{sparta}"}, headers=hdr)
     assert qr.status_code == 200
     assert b"<svg" in qr.content
-    assert client.get("/api/qr", params={"data": "x" * 600}).status_code == 400
+    assert client.get("/api/qr", params={"data": "x" * 600}, headers=hdr).status_code == 400
+    # QR data is a key URL: never for teams or anonymous callers.
+    assert client.get("/api/qr", params={"data": "x"}).status_code == 403
+    assert client.get("/api/qr", params={"data": "x"}, headers={"X-Team-Key": sparta}).status_code == 403
 
 
 def test_admin_actions_need_admin_key(client):

@@ -1,0 +1,374 @@
+"""The tournament of rounds, as the web shows it: round status, the post-match reveal, standings.
+
+- `GET /api/rounds`: the tournament's stage, round x/total, the review countdown, and every round so far.
+- `GET /api/rounds/<n>`: round n's omniscient post-match view (teams' stats, timeline, armies map,
+  fights, every team's rejects, the replay link). Only once round n's match has ended.
+- `GET /api/rounds/<n>/bots`: the source of every bot pinned for round n. Same rule.
+- `GET /api/tournament/standings`: the cumulative standings per team of people (main games; the
+  practice lane apart).
+- `GET /api/public/tournament` and `GET /api/public/rounds/<n>`: the same, with no key, for the public
+  `/standings` and `/spectate` pages (no people's names, no bot sources).
+- Pages: `/rounds/<n>` and `/{t|spectator|admin}/<key>/rounds/<n>`.
+
+Every `/api/rounds` and `/api/tournament` route needs a valid key (team, spectator or admin); the rule for what is open is
+`web.round_reveal.is_round_revealed`, fed by the director's `revealed_through()`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import threading
+import time
+from collections import OrderedDict
+from pathlib import Path
+from typing import Any, Callable
+
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import FileResponse, JSONResponse
+
+from arena import team_records as tr
+from web import round_reveal as rv
+from web.app_context import AppContext, error_json, page
+from web.keys import lookup
+from web.routes_bot import STARTER_BOT
+from web.security import request_key
+
+log = logging.getLogger("arena.web")
+
+IDLE_TOURNAMENT: dict[str, Any] = {
+    "id": None, "stage": "idle", "round": 0, "rounds_total": 0, "review_left_s": None, "is_paused": False,
+    "revealed_through": 0, "next_match_round": None, "match_id": None,
+}
+RUNNER_STATUS_TTL_S = 15.0
+CACHE_ENTRIES = 12
+
+
+def tournament_status(director: Any) -> dict[str, Any]:
+    """The director's tournament JSON, or an idle tournament when it has none (older director)."""
+    method = getattr(director, "tournament_json", None)
+    if method is None:
+        return dict(IDLE_TOURNAMENT)
+    try:
+        status = method()
+    except Exception:  # noqa: BLE001 — a broken director must not take the pages down
+        log.exception("tournament_json failed")
+        return dict(IDLE_TOURNAMENT)
+    return {**IDLE_TOURNAMENT, **(status or {})}
+
+
+def revealed_through(director: Any) -> int:
+    """Last round whose match has ended (0 if none, or if the director cannot say)."""
+    method = getattr(director, "revealed_through", None)
+    if method is None:
+        return 0
+    try:
+        return int(method() or 0)
+    except Exception:  # noqa: BLE001
+        log.exception("revealed_through failed")
+        return 0
+
+
+def practice_lane_status(runner_status: dict[str, Any] | None) -> dict[str, Any]:
+    """Is the practice lane on? `enabled` None when the runner does not say (treated as off by pages)."""
+    lane = (runner_status or {}).get("scrimmage")
+    if not isinstance(lane, dict):
+        return {"enabled": None, "paused": None}
+    return {"enabled": bool(lane.get("enabled")), "paused": bool(lane.get("paused"))}
+
+
+def round_rows(through: int, current_round: int, matches: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
+    """One row per round played or playing; facts only for revealed rounds. Pure."""
+    last = max(through, current_round)
+    rows = []
+    for round_no in range(1, last + 1):
+        is_open = rv.is_round_revealed(round_no, through)
+        match = matches.get(round_no) if is_open else None
+        rows.append(
+            {
+                "round": round_no,
+                "is_revealed": is_open,
+                "match_id": match["id"] if match else None,
+                "ended_at": match["ended_at"] if match else None,
+                "ended_by": match["ended_by"] if match else None,
+                "winner": match["winner_team"] if match else None,
+                "api": f"/api/rounds/{round_no}" if is_open else None,
+                "bots_api": f"/api/rounds/{round_no}/bots" if is_open else None,
+            }
+        )
+    return rows
+
+
+class SmallCache:
+    """Edge: a few finished-round payloads. A finished match never changes, so no expiry is needed."""
+
+    def __init__(self, size: int = CACHE_ENTRIES) -> None:
+        self.size = size
+        self.entries: OrderedDict[tuple, Any] = OrderedDict()
+        self.lock = threading.Lock()
+
+    def get(self, key: tuple, build: Callable[[], Any]) -> Any:
+        with self.lock:
+            if key in self.entries:
+                self.entries.move_to_end(key)
+                return self.entries[key]
+        value = build()
+        with self.lock:
+            self.entries[key] = value
+            while len(self.entries) > self.size:
+                self.entries.popitem(last=False)
+        return value
+
+
+def rounds_router(context: AppContext) -> APIRouter:
+    router = APIRouter()
+    settings, director = context.settings, context.director
+    league_root = Path(context.vault.dirs.root)
+    views = SmallCache()
+    sources = SmallCache()
+    runner_cache: dict[str, Any] = {"at": -1e9, "status": None}
+
+    def viewer_ok(key: str) -> bool:
+        return lookup(settings, key) is not None
+
+    def denied() -> JSONResponse:
+        return error_json("a team, spectator or admin key is required", 403)
+
+    def cached_runner_status() -> dict[str, Any] | None:
+        now = time.monotonic()
+        if now - runner_cache["at"] > RUNNER_STATUS_TTL_S:
+            try:
+                runner_cache["status"] = director.runner_status()
+            except Exception:  # noqa: BLE001
+                runner_cache["status"] = None
+            runner_cache["at"] = now
+        return runner_cache["status"]
+
+    def nations() -> dict[str, dict[str, Any]]:
+        registry = context.registry
+        if registry is None:
+            return {}
+        return {slug: {"name": nation.name, "civ": nation.civ, "color": nation.color} for slug, nation in registry.nations_by_slug.items()}
+
+    def tournament_id_of(status: dict[str, Any]) -> str | None:
+        return status.get("id") or None
+
+    def round_matches(through: int, tournament_id: str | None) -> dict[int, dict[str, Any]]:
+        connection = rv.open_read_only(settings.history_db)
+        if connection is None:
+            return {}
+        try:
+            return {round_no: match for round_no in range(1, through + 1) if (match := rv.round_match(connection, round_no, tournament_id))}
+        finally:
+            connection.close()
+
+    def refusal(round_no: int, status: dict[str, Any]) -> JSONResponse | None:
+        refused = rv.reveal_refusal(round_no, revealed_through(director), status.get("rounds_total") or None)
+        if refused is None:
+            return None
+        http_status, reason = refused
+        return error_json(reason, http_status, round=round_no, tournament=status)
+
+    # ---- pages ----------------------------------------------------------------------
+
+    def keyed_page(key: str, role: str) -> FileResponse:
+        key_record = lookup(settings, key)
+        if key_record is None or key_record.role != role:
+            return page("denied.html", 403)
+        return page("round.html")
+
+    @router.get("/rounds")
+    @router.get("/rounds/{round_no}")
+    async def rounds_page(round_no: int | None = None):
+        return page("round.html")
+
+    @router.get("/t/{key}/rounds")
+    @router.get("/t/{key}/rounds/{round_no}")
+    async def team_rounds_page(key: str, round_no: int | None = None):
+        return keyed_page(key, "team")
+
+    @router.get("/spectator/{key}/rounds")
+    @router.get("/spectator/{key}/rounds/{round_no}")
+    async def spectator_rounds_page(key: str, round_no: int | None = None):
+        return keyed_page(key, "spectator")
+
+    @router.get("/admin/{key}/rounds")
+    @router.get("/admin/{key}/rounds/{round_no}")
+    async def admin_rounds_page(key: str, round_no: int | None = None):
+        return keyed_page(key, "admin")
+
+    # ---- API --------------------------------------------------------------------------
+
+    async def rounds_payload() -> dict[str, Any]:
+        status = tournament_status(director)
+        through = revealed_through(director)
+        matches = await asyncio.to_thread(round_matches, through, tournament_id_of(status))
+        lane = practice_lane_status(await asyncio.to_thread(cached_runner_status))
+        return {
+            "tournament": status,
+            "revealed_through": through,
+            "rounds": round_rows(through, int(status.get("round") or 0), matches),
+            "practice_lane": lane,
+        }
+
+    @router.get("/api/rounds")
+    async def api_rounds(key: str = Depends(request_key)):
+        if not viewer_ok(key):
+            return denied()
+        return await rounds_payload()
+
+    async def round_payload(round_no: int) -> dict[str, Any] | JSONResponse:
+        status = tournament_status(director)
+        refused = refusal(round_no, status)
+        if refused is not None:
+            return refused
+
+        def build() -> dict[str, Any] | None:
+            connection = rv.open_read_only(settings.history_db)
+            if connection is None:
+                return None
+            try:
+                match = rv.round_match(connection, round_no, tournament_id_of(status))
+                if match is None:
+                    return None
+                return views.get((match["id"], match["ended_at"]), lambda: rv.load_round_view(connection, match))
+            finally:
+                connection.close()
+
+        view = await asyncio.to_thread(build)
+        if view is None:
+            return error_json(f"round {round_no} ended but its match is not in the history database (yet)", 404, round=round_no, tournament=status)
+        return {"round": round_no, "tournament": status, **view}
+
+    @router.get("/api/rounds/{round_no}")
+    async def api_round(round_no: int, key: str = Depends(request_key)):
+        if not viewer_ok(key):
+            return denied()
+        return await round_payload(round_no)
+
+    @router.get("/api/rounds/{round_no}/bots")
+    async def api_round_bots(round_no: int, key: str = Depends(request_key)):
+        if not viewer_ok(key):
+            return denied()
+        status = tournament_status(director)
+        refused = refusal(round_no, status)
+        if refused is not None:
+            return refused
+
+        def build() -> dict[str, Any]:
+            pins_file = league_root / "rounds" / str(round_no) / "pins.json"
+            try:
+                stamp = pins_file.stat().st_mtime_ns
+            except OSError:
+                stamp = None
+            connection = rv.open_read_only(settings.history_db)
+            try:
+                match = rv.round_match(connection, round_no, tournament_id_of(status)) if connection else None
+                people = rv.round_people(connection, match)
+            finally:
+                if connection is not None:
+                    connection.close()
+
+            def read_sources() -> tuple[tuple[rv.PinRecord, ...], dict[str, tuple[rv.SourceFile, ...]]]:
+                pins = rv.read_pins(league_root, round_no)
+                return pins, {pin.team: rv.read_bot_files(pin, league_root, STARTER_BOT) for pin in pins}
+
+            pins, files = sources.get((round_no, stamp), read_sources)
+            return rv.bots_json(round_no, pins, files, people, nations(), match["id"] if match else None)
+
+        return {**(await asyncio.to_thread(build)), "tournament": status}
+
+    async def standings_payload(tournament: str = "") -> dict[str, Any]:
+        status = tournament_status(director)
+
+        def build() -> dict[str, Any]:
+            connection = rv.open_read_only(settings.history_db)
+            if connection is None:
+                rows, teams = (), {}
+            else:
+                try:
+                    rows, teams = tr.load_result_rows(connection), tr.load_teams(connection)
+                finally:
+                    connection.close()
+            tournament_id = tournament or tournament_id_of(status) or tr.latest_tournament_id(rows)
+            is_current = tournament_id is not None and tournament_id == tournament_id_of(status)
+            joined = [team.id for team in teams.values() if team.slot and not team.is_removed] if is_current else []
+            main = tr.tournament_standings(rows, teams, tournament_id, "live", include_team_ids=joined)
+            practice = tr.tournament_standings(rows, teams, tournament_id, "scrimmage")
+            return {
+                "tournament_id": tournament_id,
+                "tournament": status,
+                "kind": "live",
+                "standings": [tr.standing_to_json(row) for row in main],
+                "scrimmage": [tr.standing_to_json(row) for row in practice],
+            }
+
+        return await asyncio.to_thread(build)
+
+    @router.get("/api/tournament/standings")
+    async def api_tournament_standings(key: str = Depends(request_key), tournament: str = Query("", max_length=64)):
+        if not viewer_ok(key):
+            return denied()
+        return await standings_payload(tournament)
+
+    # ---- public, no key: only what is already revealed --------------------------------
+
+    @router.get("/api/public/tournament")
+    async def api_public_tournament():
+        """For /standings and /spectate: the stage and countdown, the rounds (facts only once revealed)
+        and the standings. No positions of a match in play, no people's names."""
+        rounds, standings = await rounds_payload(), await standings_payload()
+        return {
+            "tournament": rounds["tournament"],
+            "revealed_through": rounds["revealed_through"],
+            "rounds": [{**row, "bots_api": None} for row in rounds["rounds"]],
+            "standings": [public_standing(row) for row in standings["standings"]],
+        }
+
+    @router.get("/api/public/live")
+    async def api_public_live():
+        """For the projector (/spectate) during a match: only what every team already sees on its own page:
+        the match clock, the map's name and which nations play. No positions, armies, kills or rival numbers."""
+        return public_live(context.store.full, tournament_status(director))
+
+    @router.get("/api/public/rounds/{round_no}")
+    async def api_public_round(round_no: int):
+        """A finished round's revealed view (409/404 before its match ends, like /api/rounds/<n>), without people's names."""
+        view = await round_payload(round_no)
+        return view if isinstance(view, JSONResponse) else public_round(view)
+
+    return router
+
+
+def public_standing(row: dict[str, Any]) -> dict[str, Any]:
+    """A standings row without the people on the team. Pure."""
+    return without_members(row)
+
+
+def without_members(value: Any) -> Any:
+    """The same JSON with every `members` list (people's names) taken out. Pure."""
+    if isinstance(value, dict):
+        return {key: without_members(item) for key, item in value.items() if key != "members"}
+    if isinstance(value, list):
+        return [without_members(item) for item in value]
+    return value
+
+
+def public_round(view: dict[str, Any]) -> dict[str, Any]:
+    """A revealed round for the public pages: no people's names. Pure."""
+    return {**view, "teams": without_members(view.get("teams") or [])}
+
+
+def public_live(full: dict[str, Any] | None, status: dict[str, Any]) -> dict[str, Any]:
+    """The fog-safe live facts of the current match. Pure."""
+    from web.deaths import sim_t
+
+    is_live = bool(full) and status.get("stage") == "match"
+    teams = (full or {}).get("teams") or [] if is_live else []
+    return {
+        "is_live": is_live,
+        "round": status.get("round"),
+        "game_time_s": round(sim_t(full), 1) if is_live else None,
+        "map": ((full or {}).get("map") or {}).get("name") if is_live else None,
+        "teams": [{"slug": team.get("team"), "name": team.get("name"), "color": team.get("color")} for team in teams],
+    }

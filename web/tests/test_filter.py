@@ -575,16 +575,16 @@ def test_team_events_hide_rival_on_rival_fights(full_snap):
         {
             "id": "3",
             "kind": "kill",
-            "text": "Rome razed a Briton house",
+            "text": "Rome razed a Britain house",
             "team": "rome",
             "player": 3,
             "t": 12,
-            "data": {"killer": "rome", "victim": "britons"},
+            "data": {"killer": "rome", "victim": "britain"},
         },
         {
             "id": "4",
             "kind": "victory",
-            "text": "Rome is victorious over a Briton raid",
+            "text": "Rome is victorious over a Britain raid",
             "team": "rome",
             "player": 3,
             "t": 13,
@@ -667,8 +667,8 @@ def test_victory_raid_line_does_not_end_match():
             {"player": 2, "team": "gaul", "name": "Gaul", "state": "active", "pop": 8, "units": [{"id": 2}], "res": {}},
             {"player": 3, "team": "rome", "name": "Rome", "state": "active", "pop": 8, "units": [{"id": 3}], "res": {}},
         ],
-        "feed": [{"t": 96, "kind": "victory", "text": "Rome is victorious over a Briton raid", "team": "rome", "player": 3}],
-        "events": [{"t": 96, "kind": "victory", "text": "Rome is victorious over a Briton raid", "team": "rome"}],
+        "feed": [{"t": 96, "kind": "victory", "text": "Rome is victorious over a Britain raid", "team": "rome", "player": 3}],
+        "events": [{"t": 96, "kind": "victory", "text": "Rome is victorious over a Britain raid", "team": "rome"}],
         "kills": [],
     }
     assert match_status(full) == "running"

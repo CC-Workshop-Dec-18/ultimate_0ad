@@ -7,6 +7,8 @@
   <link rel="icon" href="/favicon.ico" type="image/svg+xml">
   <link rel="stylesheet" href="/static/css/arena.css?v=mc1">
   <link rel="stylesheet" href="/static/css/nav.css?v=n1">
+  <link rel="stylesheet" href="/static/css/teams.css?v=t2">
+  <link rel="stylesheet" href="/static/css/rounds.css?v=r1">
 </head>
 <body>
   <header>
@@ -19,6 +21,7 @@
     <div style="display:flex;flex-direction:column;gap:12px;min-height:0">
       <canvas class="map" id="map" aria-label="overview"></canvas>
       <div id="errbar" class="errbar" role="alert" hidden></div>
+      <div class="card tourney" id="tourney"></div>
       <div class="card" id="round-card">
         <h2>Round <span id="rd-no">—</span> · <span id="rd-phase">—</span></h2>
         <div id="rd-banner" class="rd-banner"></div>
@@ -54,6 +57,48 @@
           <button data-act="end" class="acc" data-confirm="End the running match?">End match</button>
         </div>
       </div>
+      <div class="card" id="sc-card" hidden>
+        <h2>Practice lane (scrimmages)</h2>
+        <div id="sc-status" class="rn-status">practice lane: …</div>
+        <div class="btnrow big">
+          <button data-scrim="pause">Pause practice lane</button>
+          <button data-scrim="resume">Resume practice lane</button>
+        </div>
+      </div>
+      <div class="card" id="teams-card">
+        <h2>Teams <span class="secondary" id="tm-count"></span></h2>
+        <form id="tm-team-count" class="btnrow cfg" style="align-items:center">
+          <label>Teams playing:
+            <select id="tm-team-count-select"></select>
+          </label>
+          <button type="submit" id="tm-team-count-save">Set</button>
+          <span class="k" id="tm-team-count-note"></span>
+        </form>
+        <form id="tm-team-size" class="btnrow cfg" style="align-items:center">
+          <label>People per team:
+            <input id="tm-team-size-input" type="number" min="1" max="20" style="width:4em">
+          </label>
+          <button type="submit">Set</button>
+        </form>
+        <form id="tm-empty" class="btnrow cfg" style="align-items:center">
+          <label>Team with nobody on it:
+            <select id="tm-empty-mode">
+              <option value="starter">house starter bot fills it</option>
+              <option value="sit_out">sits out the match</option>
+            </select>
+          </label>
+          <button type="submit">Save</button>
+        </form>
+        <div style="overflow:auto;margin-top:8px">
+          <table class="admin-teams">
+            <thead><tr><th>Team</th><th>People</th><th>Size</th><th>Slack · Linear</th><th>Key</th></tr></thead>
+            <tbody id="tm-rows"><tr><td colspan="5" class="k">loading…</td></tr></tbody>
+          </table>
+        </div>
+        <div id="tm-elsewhere"></div>
+        <h2 style="margin-top:12px">Records <span class="secondary">per team, main game and practice apart</span></h2>
+        <div style="overflow:auto"><table class="records" id="tm-records"></table></div>
+      </div>
       <div class="card">
         <h2>Admin actions</h2>
         <ul id="rd-log" class="rd-log"></ul>
@@ -76,17 +121,19 @@
     </div>
     <aside>
       <div class="card flex">
-        <h2>QR cards · private URL is the password</h2>
+        <h2>QR cards · a team key is that team's password</h2>
         <div class="qrs" id="qrs"></div>
       </div>
     </aside>
   </main>
   <div class="toast" id="toast"></div>
-  <script src="/static/js/common.js?v=ui37"></script>
+  <script src="/static/js/common.js?v=ui39"></script>
   <script src="/static/js/iso.js?v=ui37"></script>
   <script src="/static/js/sprites.js?v=ui37"></script>
   <script src="/static/js/minimap.js?v=ui37"></script>
-  <script src="/static/js/admin.js?v=mc2"></script>
-  <script src="/static/js/nav.js?v=n1"></script>
+  <script src="/static/js/admin.js?v=mc5"></script>
+  <script src="/static/js/tourney.js?v=r2"></script>
+  <script src="/static/js/adminteams.js?v=t3"></script>
+  <script src="/static/js/nav.js?v=n3"></script>
 </body>
 </html>

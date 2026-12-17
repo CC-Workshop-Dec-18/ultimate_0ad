@@ -17,7 +17,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, BinaryIO, Callable
+from typing import Any, BinaryIO
 
 from runner.config import MatchConfig, TeamConfig
 from runner.starters import BotFn, get_builtin
@@ -25,32 +25,32 @@ from runner.starters import BotFn, get_builtin
 MAX_MESSAGE = 1_000_000
 
 
-def write_msg(fp: BinaryIO, obj: Any) -> None:
-    data = json.dumps(obj, separators=(",", ":")).encode("utf-8")
+def write_msg(stream: BinaryIO, value: Any) -> None:
+    data = json.dumps(value, separators=(",", ":")).encode("utf-8")
     if len(data) > MAX_MESSAGE:
         raise ValueError("outbound sandbox message too large")
-    fp.write(struct.pack(">I", len(data)))
-    fp.write(data)
-    fp.flush()
+    stream.write(struct.pack(">I", len(data)))
+    stream.write(data)
+    stream.flush()
 
 
-def read_msg(fp: BinaryIO, max_size: int = MAX_MESSAGE) -> Any:
-    header = _read_exact(fp, 4)
+def read_msg(stream: BinaryIO, max_size: int = MAX_MESSAGE) -> Any:
+    header = _read_exact(stream, 4)
     (n,) = struct.unpack(">I", header)
     if n > max_size:
         raise ValueError("inbound sandbox message too large")
-    payload = _read_exact(fp, n)
+    payload = _read_exact(stream, n)
     return json.loads(payload.decode("utf-8"))
 
 
-def _read_exact(fp: BinaryIO, n: int) -> bytes:
-    buf = b""
-    while len(buf) < n:
-        chunk = fp.read(n - len(buf))
+def _read_exact(stream: BinaryIO, size: int) -> bytes:
+    buffer = b""
+    while len(buffer) < size:
+        chunk = stream.read(size - len(buffer))
         if not chunk:
             raise EOFError("sandbox pipe closed")
-        buf += chunk
-    return buf
+        buffer += chunk
+    return buffer
 
 
 @dataclass(frozen=True)
@@ -104,11 +104,11 @@ class InProcessSandbox(Sandbox):
             except Exception as exc:  # noqa: BLE001 — bot code
                 box["error"] = f"{type(exc).__name__}: {exc}"
 
-        t0 = time.monotonic()
+        started_s = time.monotonic()
         thread = threading.Thread(target=run, daemon=True)
         thread.start()
         thread.join(budget_ms / 1000.0)
-        elapsed = (time.monotonic() - t0) * 1000.0
+        elapsed = (time.monotonic() - started_s) * 1000.0
         if thread.is_alive():
             return ActResult([], error="budget exceeded", elapsed_ms=elapsed, timed_out=True)
         if "error" in box:
@@ -137,7 +137,7 @@ class SubprocessSandbox(Sandbox):
                 return ActResult([], error="bot process dead", crashed=True)
             assert self.proc.stdin is not None
             assert self.proc.stdout is not None
-            t0 = time.monotonic()
+            started_s = time.monotonic()
             try:
                 write_msg(self.proc.stdin, {"op": "act", "view": view})
             except (BrokenPipeError, OSError) as exc:
@@ -147,23 +147,23 @@ class SubprocessSandbox(Sandbox):
                 return ActResult(
                     [],
                     error="budget exceeded",
-                    elapsed_ms=(time.monotonic() - t0) * 1000.0,
+                    elapsed_ms=(time.monotonic() - started_s) * 1000.0,
                     timed_out=True,
                     crashed=True,
                 )
             try:
-                msg = read_msg(self.proc.stdout)
+                message = read_msg(self.proc.stdout)
             except (EOFError, ValueError, json.JSONDecodeError) as exc:
                 self._kill()
                 return ActResult([], error=str(exc), crashed=True)
-            elapsed = (time.monotonic() - t0) * 1000.0
-            err = msg.get("error")
-            if err:
-                return ActResult([], error=str(err), elapsed_ms=elapsed, crashed=True)
+            elapsed = (time.monotonic() - started_s) * 1000.0
+            error = message.get("error")
+            if error:
+                return ActResult([], error=str(error), elapsed_ms=elapsed, crashed=True)
             return ActResult(
-                msg.get("orders") or [],
+                message.get("orders") or [],
                 elapsed_ms=elapsed,
-                log=list(msg.get("log") or []),
+                log=list(message.get("log") or []),
             )
 
     def reset_memory(self) -> None:
@@ -201,8 +201,8 @@ class SubprocessSandbox(Sandbox):
                     pass
 
 
-def _wait_readable(fp: BinaryIO, timeout: float) -> bool:
-    raw = getattr(fp, "raw", fp)
+def _wait_readable(stream: BinaryIO, timeout: float) -> bool:
+    raw = getattr(stream, "raw", stream)
     fd = getattr(raw, "fileno", lambda: None)()
     if fd is None:
         return True
@@ -285,9 +285,9 @@ def _load_act(general: Path) -> BotFn:
     spec = importlib.util.spec_from_file_location(f"faction_{general.parent.name}", general)
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot load {general}")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    act = getattr(mod, "act", None)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    act = getattr(module, "act", None)
     if not callable(act):
         raise ImportError(f"{general} has no act()")
     return act  # type: ignore[return-value]

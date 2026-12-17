@@ -83,19 +83,26 @@ _OS_BLOCKLIST = (
 )
 
 
+def is_blocked_module(fullname: str) -> bool:
+    """True for a module a bot may not import: network, subprocess, FFI. The upload check
+    (web/submissions.py) and this import hook share the rule."""
+    top_level = fullname.split(".", 1)[0]
+    if fullname in BLOCKED_MODULES or top_level in BLOCKED_MODULES:
+        return True
+    return any(fullname.startswith(prefix) for prefix in BLOCKED_PREFIXES)
+
+
 class RestrictedImportFinder(importlib.abc.MetaPathFinder):
+    """Meta-path hook that refuses network, subprocess and FFI modules by name."""
+
     def find_spec(  # type: ignore[override]
         self,
         fullname: str,
         path: Sequence[str] | None,
         target: Any = None,
     ) -> importlib.machinery.ModuleSpec | None:
-        root = fullname.split(".", 1)[0]
-        if fullname in BLOCKED_MODULES or root in BLOCKED_MODULES:
+        if is_blocked_module(fullname):
             raise ImportError(f"import of {fullname!r} is not allowed in arena bots")
-        for prefix in BLOCKED_PREFIXES:
-            if fullname.startswith(prefix):
-                raise ImportError(f"import of {fullname!r} is not allowed in arena bots")
         return None
 
 
