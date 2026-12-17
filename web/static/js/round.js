@@ -73,24 +73,38 @@
       <th>Spent</th><th>Trained</th><th>Built</th><th>Peak pop</th><th>Out at</th><th>Bot</th></tr>${rows}</table></div>`;
   }
 
+  // map.size is in TILES (256); positions are world metres, 4 per tile. Use whichever extent the data fits.
+  function worldSize(map) {
+    const tiles = Number(map.size) || 512;
+    let most = 0;
+    for (const frame of map.frames || []) {
+      for (const team of Object.values(frame.teams || {})) {
+        for (const [x, z] of [...(team.army || []), ...(team.centres || [])]) most = Math.max(most, x, z);
+      }
+    }
+    for (const fight of map.fights || []) most = Math.max(most, fight.x || 0, fight.z || 0);
+    return most > tiles ? tiles * 4 : tiles;
+  }
+
   function armiesMap(view, colors) {
     const map = view.map || {};
-    const size = Number(map.size) || 512;
+    const size = worldSize(map);
     const frames = map.frames || [];
     const fights = map.fights || [];
     const y = (z) => size - z;
+    const k = size / 256;  // marker sizes grow with the map so they stay readable
     const maxDeaths = Math.max(1, ...fights.map((f) => f.deaths));
     const fightMarks = fights.map((f) => {
-      const r = 6 + 22 * Math.sqrt(f.deaths / maxDeaths);
+      const r = (6 + 22 * Math.sqrt(f.deaths / maxDeaths)) * k;
       const who = Object.entries(f.losses_by_team || {}).map(([s, n]) => `${s} ${n}`).join(", ");
-      return `<circle cx="${f.x}" cy="${y(f.z)}" r="${r}" fill="rgba(226,75,75,.18)" stroke="#E24B4B" stroke-width="1.5"><title>${f.deaths} fell at ${clock(f.t_first)}–${clock(f.t_last)}: ${esc(who)}</title></circle>`;
+      return `<circle cx="${f.x}" cy="${y(f.z)}" r="${r}" fill="rgba(226,75,75,.18)" stroke="#E24B4B" stroke-width="${1.5 * k}"><title>${f.deaths} fell at ${clock(f.t_first)}–${clock(f.t_last)}: ${esc(who)}</title></circle>`;
     }).join("");
     function frameMarks(frame) {
       if (!frame) return "";
       return Object.entries(frame.teams || {}).map(([slug, team]) => {
         const color = colors[slug] || "#ccc";
-        const centres = (team.centres || []).map(([x, z]) => `<rect x="${x - 7}" y="${y(z) - 7}" width="14" height="14" fill="none" stroke="${color}" stroke-width="2.5"><title>${esc(slug)} civic centre</title></rect>`).join("");
-        const army = (team.army || []).map(([x, z]) => `<circle cx="${x}" cy="${y(z)}" r="3" fill="${color}"/>`).join("");
+        const centres = (team.centres || []).map(([x, z]) => `<rect x="${x - 7 * k}" y="${y(z) - 7 * k}" width="${14 * k}" height="${14 * k}" fill="none" stroke="${color}" stroke-width="${2.5 * k}"><title>${esc(slug)} civic centre</title></rect>`).join("");
+        const army = (team.army || []).map(([x, z]) => `<circle cx="${x}" cy="${y(z)}" r="${3 * k}" fill="${color}"/>`).join("");
         return centres + army;
       }).join("");
     }
@@ -107,14 +121,14 @@
     const slider = $("rp-slider");
     if (!slider) return;
     const frames = view.map.frames;
-    const size = Number(view.map.size) || 512;
+    const size = worldSize(view.map);
     slider.addEventListener("input", () => {
       const frame = frames[Number(slider.value)];
       $("rp-frame-t").textContent = clock(frame.t);
       $("rp-frame").innerHTML = Object.entries(frame.teams || {}).map(([slug, team]) => {
         const color = colors[slug] || "#ccc";
-        return (team.centres || []).map(([x, z]) => `<rect x="${x - 7}" y="${size - z - 7}" width="14" height="14" fill="none" stroke="${color}" stroke-width="2.5"/>`).join("") +
-          (team.army || []).map(([x, z]) => `<circle cx="${x}" cy="${size - z}" r="3" fill="${color}"/>`).join("");
+        return (team.centres || []).map(([x, z]) => `<rect x="${x - 7 * size / 256}" y="${size - z - 7 * size / 256}" width="${14 * size / 256}" height="${14 * size / 256}" fill="none" stroke="${color}" stroke-width="${2.5 * size / 256}"/>`).join("") +
+          (team.army || []).map(([x, z]) => `<circle cx="${x}" cy="${size - z}" r="${3 * size / 256}" fill="${color}"/>`).join("");
       }).join("");
     });
   }
