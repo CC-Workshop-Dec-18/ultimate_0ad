@@ -45,6 +45,7 @@ class BotSlot:
     last_error: str | None = None
     source_sha: str = ""
     rejected_sha: str | None = None
+    last_ms: float = 0.0
 
 
 class MatchRunner:
@@ -429,6 +430,7 @@ class MatchRunner:
             view = {**view, "nodes": node_rows(nodes)}
             external = self._take_external(team.slug)
             result = slot.sandbox.act(view, budget_ms=self.config.bot_budget_ms)
+            slot.last_ms = float(getattr(result, "elapsed_ms", 0.0) or 0.0)
             if result.failed and external:
                 commands.extend(self._accept(team, external, raw, view, nodes))
             if result.failed:
@@ -535,6 +537,36 @@ class MatchRunner:
         rejects = [r for rows in self._rejects.values() for r in rows]
         if rejects:
             out["rejects"] = rejects
+        return self._with_feed_and_bots(out)
+
+    def _with_feed_and_bots(self, out: dict[str, Any]) -> dict[str, Any]:
+        """Team pages need the feed (bot loaded / logs / rejects / crashes) and bot status."""
+        players = {t.slug: t.player_id for t in self.config.teams}
+        events = [e for e in getattr(self.store, "events", []) if e.get("match") == self.config.id][-60:]
+        rows = [
+            {"t": round(float(e.get("t_game") or 0), 1), "kind": e.get("kind"), "text": e.get("text"),
+             "team": e.get("team"), "player": players.get(e.get("team") or "", 0)}
+            for e in reversed(events)
+        ]
+        # Raw events (incl. view.log lines) for /api/logs; mapped rare kinds for the feed.
+        out["events"] = [{**r, "id": f"{self.config.id}-{i}"} for i, r in enumerate(rows)]
+        out["feed"] = [f for f in (feed_row(r) for r in rows) if f is not None]
+        now = self.clock.monotonic()
+        views = out.get("players")
+        if isinstance(views, dict):
+            views = {k: dict(v) for k, v in views.items()}
+            for slot in self.slots.values():
+                key = str(slot.team.player_id)
+                if key in views:
+                    views[key]["bot"] = {
+                        "sha": slot.sandbox.sha,
+                        "status": "benched" if slot.benched_until > now else "live",
+                        "error": slot.last_error,
+                        "budget_ms": round(slot.last_ms, 1),
+                        "budget_limit_ms": self.config.bot_budget_ms,
+                        "crashes": slot.crash_streak,
+                    }
+            out["players"] = views
         return out
 
     def _map_base(self, spec: dict[str, Any]) -> dict[str, Any]:
@@ -599,3 +631,18 @@ class MatchRunner:
         if not self.last_raw:
             return 0.0
         return float(self.last_raw.get("timeElapsed") or 0) / 1000.0
+
+
+def feed_row(row: dict[str, Any]) -> dict[str, Any] | None:
+    """Map a runner event onto the web feed's rare kinds; None for tick chatter."""
+    text = str(row.get("text") or "")
+    kind = str(row.get("kind") or "")
+    if kind == "game" and (" won" in text or "standing" in text):
+        return {**row, "kind": "victory"}
+    if kind == "bot" and text.startswith("order rejected"):
+        return None  # already on the rejects feed
+    if (kind == "bot" and (" crash" in text or " timeout" in text)) or (kind == "runner" and " benched " in text):
+        return {**row, "kind": "reject", "source": "bot", "error": text}
+    if kind == "runner" and ("bot loaded" in text or " reloaded " in text or "reload rejected" in text):
+        return {**row, "kind": "github"}
+    return None

@@ -175,7 +175,28 @@ def dispatch(
     return 200, payload
 
 
-def start_admin(ctl: LiveController, host: str = "127.0.0.1", port: int = 8200) -> ThreadingHTTPServer:
+def start_admin(
+    ctl: LiveController,
+    host: str = "127.0.0.1",
+    port: int = 8200,
+    *,
+    extra: Callable[[str, list[str], dict[str, Any]], tuple[int, dict[str, Any]] | None] | None = None,
+    status_extra: Callable[[], dict[str, Any]] | None = None,
+) -> ThreadingHTTPServer:
+    """Loopback admin. `extra` may claim routes first (runner.service: /orders, /replays);
+    `status_extra` adds fields to GET /status."""
+
+    def route(method: str, path: str, body: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
+        parts = normalize_path(path)
+        if extra is not None:
+            hit = extra(method, parts, body or {})
+            if hit is not None:
+                return hit
+        code, payload = dispatch(ctl, method, path, body)
+        if status_extra is not None and method == "GET" and parts in ([], ["status"], ["health"]):
+            payload = {**payload, **status_extra()}
+        return code, payload
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
             return
@@ -200,10 +221,10 @@ def start_admin(ctl: LiveController, host: str = "127.0.0.1", port: int = 8200) 
             self.wfile.write(raw)
 
         def do_GET(self) -> None:  # noqa: N802
-            self._send(*dispatch(ctl, "GET", urlparse(self.path).path))
+            self._send(*route("GET", urlparse(self.path).path))
 
         def do_POST(self) -> None:  # noqa: N802
-            self._send(*dispatch(ctl, "POST", urlparse(self.path).path, self._body()))
+            self._send(*route("POST", urlparse(self.path).path, self._body()))
 
     server = ThreadingHTTPServer((host, port), Handler)
     threading.Thread(target=server.serve_forever, daemon=True, name="live-admin").start()
