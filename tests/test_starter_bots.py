@@ -81,6 +81,8 @@ def fake_view(
     resources: dict | None = None,
     buildings: list[dict] | None = None,
     memory: dict | None = None,
+    civ: str = "athen",
+    nodes: list[dict] | None = None,
 ) -> View:
     workers = [{"id": i, "kind": "worker", "cls": ["worker"], "x": 100 + i, "z": 100, "idle": True} for i in (11, 12, 13, 14)]
     soldiers = [
@@ -89,11 +91,13 @@ def fake_view(
     return View.from_state(
         {
             "t": game_s,
-            "me": {"player": 1, "civ": "rome", "res": resources or {"food": 1000, "wood": 1000, "stone": 0}, "pop": pop, "popLimit": pop_limit},
+            "me": {"player": 1, "civ": civ, "res": resources or {"food": 1000, "wood": 1000, "stone": 0}, "pop": pop, "popLimit": pop_limit},
             "units": workers + soldiers,
             "buildings": [{"id": 301, "kind": "civic_centre", "cls": ["civic"], "x": HOME[0], "z": HOME[1]}] + (buildings or []),
             "visible_enemies": enemies or [],
-            "nodes": [
+            "nodes": nodes
+            if nodes is not None
+            else [
                 {"id": 900, "kind": "berry", "x": 120, "z": 100, "amount": 100, "visible": True},
                 {"id": 901, "kind": "tree", "x": 80, "z": 100, "amount": 100, "visible": True},
                 {"id": 902, "kind": "stone", "x": 90, "z": 130, "amount": 100, "visible": True},
@@ -167,7 +171,7 @@ def test_one_barracks_then_spearmen_there_once_finished(slug):
     result = workers_done.decide(fake_view(game_s=late, resources=rich, buildings=finished), state_class(module)(), workers_done.DEFAULT_POLICY)[1]
     assert not [order for order in result if order.type == "construct" and order.structure_kind == "barracks"]
     assert 302 in {order.entities[0] for order in result if order.type == "train" and order.unit_kind == "spearman"}
-    foundation = [{"id": 302, "kind": "barracks", "x": 140, "z": 100, "hp": 0.1}]
+    foundation = [{"id": 302, "kind": "barracks", "x": 140, "z": 100, "hp": 1.0, "foundation": True}]
     result = workers_done.decide(fake_view(game_s=late, resources=rich, buildings=foundation), state_class(module)(), workers_done.DEFAULT_POLICY)[1]
     assert 302 not in {order.entities[0] for order in result if order.type == "train"}
 
@@ -212,7 +216,7 @@ def test_scouts_instead_of_parking_when_nothing_is_known(slug):
     _, result = run(module, fake_view(military=60, game_s=3000.0))
     attacks = [order for order in result if order.type == "attack-walk"]
     assert attacks
-    expected = module.scouting_point(HOME, 3000.0, module.DEFAULT_POLICY)
+    expected = module.scouting_point(HOME, 0, module.DEFAULT_POLICY)
     assert (attacks[0].x, attacks[0].z) == pytest.approx(expected)
     assert module.distance(HOME, expected) >= module.DEFAULT_POLICY.scout_radius_m
 
@@ -259,3 +263,100 @@ def test_starter_passes_the_upload_validator(slug):
 
     verdict = validate_bot_py((ROOT / "factions" / slug / "general.py").read_bytes())
     assert verdict.ok, verdict.errors
+
+
+@pytest.mark.parametrize("slug", STARTERS)
+def test_workers_are_trained_as_a_kind_every_civ_can_train(slug):
+    from arena.catalog import load_catalog, resolve_unit
+
+    module = load_loose(slug)
+    for civ in load_catalog()["civs"]:
+        assert resolve_unit(civ, module.WORKER_KIND) == f"units/{civ}/support_civilian"
+    trained = {order.unit_kind for order in module.act(fake_view()) if order.type == "train"}
+    assert module.WORKER_KIND in trained and "worker" not in trained
+
+
+@pytest.mark.parametrize("slug", STARTERS)
+def test_worker_training_never_blocks_spearmen(slug):
+    """The 9-population stall: economy and turtle trained only a worker while short of workers."""
+    module = load_loose(slug)
+    trained = [order.unit_kind for order in run(module, fake_view())[1] if order.type == "train"]
+    assert module.WORKER_KIND in trained and "spearman" in trained
+
+
+@pytest.mark.parametrize("slug", STARTERS)
+def test_gathers_from_the_nearest_node_when_none_is_close(slug):
+    module = load_loose(slug)
+    view = View.from_state(
+        {
+            "t": 20.0,
+            "me": {"player": 1, "civ": "rome", "res": {"food": 0, "wood": 0}, "pop": 4, "popLimit": 20},
+            "units": [{"id": i, "kind": "worker", "cls": ["worker"], "x": 100, "z": 100, "idle": True} for i in (11, 12)],
+            "buildings": [{"id": 301, "kind": "civic_centre", "cls": ["civic"], "x": 100, "z": 100}],
+            "nodes": [
+                {"id": 910, "kind": "tree", "x": 600, "z": 100, "amount": 100, "visible": True},
+                {"id": 911, "kind": "berry", "x": 100, "z": 700, "amount": 100, "visible": True},
+            ],
+        }
+    )
+    targets = {order.target for order in module.act(view) if order.type == "gather"}
+    assert targets and targets <= {910, 911}
+
+
+@pytest.mark.parametrize("slug", STARTERS)
+def test_rome_trains_javelineers_its_spearman_needs_town_phase(slug):
+    module = load_loose(slug)
+    assert module.soldier_kind("athen") == "spearman" and module.soldier_kind("rome") == "javelineer"
+    trained = {order.unit_kind for order in run(module, fake_view(civ="rome"))[1] if order.type == "train"}
+    assert "javelineer" in trained and "spearman" not in trained
+
+
+ONLY_TREES = [{"id": 901, "kind": "tree", "x": 80, "z": 100, "amount": 100, "visible": True}]
+
+
+@pytest.mark.parametrize("slug", STARTERS)
+def test_builds_a_field_once_the_berries_are_gone_and_farms_it(slug):
+    module = load_loose(slug)
+    state, result = run(module, fake_view(nodes=ONLY_TREES))
+    fields = [order for order in result if order.type == "construct" and order.structure_kind == "field"]
+    assert len(fields) == 1 and state.field_slot == 1
+    capital = fake_view().capital()
+    assert (fields[0].x, fields[0].z) == pytest.approx(module.field_spot(capital, 0, module.DEFAULT_POLICY))
+    assert not [order for order in run(module, fake_view())[1] if order.type == "construct" and order.structure_kind == "field"]
+    finished = [{"id": 320, "kind": "field", "x": 160, "z": 100}]
+    gathered = {order.target for order in run(module, fake_view(nodes=ONLY_TREES, buildings=finished))[1] if order.type == "gather"}
+    assert 320 in gathered
+
+
+@pytest.mark.parametrize("slug", STARTERS)
+def test_a_field_foundation_is_not_farmed(slug):
+    module = load_loose(slug)
+    foundation = [{"id": 321, "kind": "field", "x": 160, "z": 100, "foundation": True}]
+    gathered = {order.target for order in run(module, fake_view(nodes=ONLY_TREES, buildings=foundation))[1] if order.type == "gather"}
+    assert 321 not in gathered
+
+
+@pytest.mark.parametrize("slug", STARTERS)
+def test_scouting_advances_when_the_army_reaches_the_point(slug):
+    module = load_loose(slug)
+    policy = module.DEFAULT_POLICY
+    point = module.scouting_point(HOME, 0, policy)
+    started = state_class(module)(scout_turn=0, scout_started_game_s=2990.0)
+    view = fake_view(military=60, game_s=3000.0)
+    assert run(module, view, started)[0].scout_turn == 0  # the army (at home) is still on its way
+    arrived = View.from_state({**view_state_of(view), "units": [
+        {"id": 1000 + i, "kind": "spearman", "cls": ["infantry"], "x": point[0], "z": point[1], "idle": True} for i in range(60)
+    ]})
+    state, result = run(module, arrived, started)
+    assert state.scout_turn == 1
+    next_point = module.scouting_point(HOME, 1, policy)
+    marches = [(order.x, order.z) for order in result if order.type == "attack-walk"]
+    assert marches and all(march == pytest.approx(next_point) for march in marches)
+
+
+def view_state_of(view):
+    return {
+        "t": view.t,
+        "me": {"player": 1, "civ": view.me.civ, "res": view.me.resources, "pop": view.me.pop, "popLimit": view.me.pop_limit},
+        "buildings": [{"id": 301, "kind": "civic_centre", "cls": ["civic"], "x": HOME[0], "z": HOME[1]}],
+    }
