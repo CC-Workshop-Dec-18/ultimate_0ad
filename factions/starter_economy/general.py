@@ -1,44 +1,84 @@
-"""Gather, train, defend. Beats a do-nothing opponent in the toy harness."""
+"""Economy starter: gather, keep a stockpile, train, defend at home; attack only what comes into sight."""
 
-from __future__ import annotations
+from dataclasses import dataclass
+from typing import Any
 
-from arena import orders
+from arena import Entity, Order, View, orders
 
 
-def act(view):
-    cmds = []
+@dataclass(frozen=True)
+class EconomyPolicy:
+    gather_radius_m: float = 180.0
+    worker_target: int = 10
+    worker_food_cost: float = 100.0  # train a worker only with this much food banked
+    soldier_food_cost: float = 120.0  # ...and a spearman only with this much food and wood
+    soldier_wood_cost: float = 120.0
+
+
+DEFAULT_POLICY = EconomyPolicy()
+
+
+def act(view: View) -> list[Order]:
+    return decide(view, DEFAULT_POLICY)
+
+
+def decide(view: View, policy: EconomyPolicy) -> list[Order]:
     capital = view.capital()
-    point = (capital.x, capital.z) if capital is not None else (0.0, 0.0)
+    home = (capital.x, capital.z) if capital is not None else (0.0, 0.0)
+    military_units = view.units("infantry") + view.units("cavalry")
+    return (
+        gather_orders(view, view.idle_workers(), home, policy)
+        + train_orders(view, capital, policy)
+        + army_orders(military_units, visible_enemies(view), capital)
+    )
 
-    idle = view.idle_workers()
-    if idle:
-        food = view.resources_near("food", point, 180)
-        wood = view.resources_near("wood", point, 180)
-        n = len(idle)
-        if food and wood and n > 1:
-            cmds.append(orders.gather(idle[: n // 2], food[0]))
-            cmds.append(orders.gather(idle[n // 2 :], wood[0]))
-        elif food:
-            cmds.append(orders.gather(idle, food[0]))
-        elif wood:
-            cmds.append(orders.gather(idle, wood[0]))
 
-    workers = view.units("worker")
-    res = view.me.resources
-    if capital is not None and view.me.pop < view.me.pop_limit:
-        # Keep a stockpile so gathering stays ahead of training.
-        if res.get("food", 0) >= 100 and len(workers) < 10:
-            cmds.append(orders.train(capital, "worker", 1))
-        elif res.get("food", 0) >= 120 and res.get("wood", 0) >= 120:
-            cmds.append(orders.train(capital, "spearman", 1))
+def gather_orders(view: View, idle_workers: list[Entity], home: tuple[float, float], policy: EconomyPolicy) -> list[Order]:
+    """Half the idle workers to food, half to wood; all to whichever exists if only one does."""
+    if not idle_workers:
+        return []
+    food = resource_piles(view, "food", home, policy.gather_radius_m)
+    wood = resource_piles(view, "wood", home, policy.gather_radius_m)
+    half = len(idle_workers) // 2
+    if food and wood and len(idle_workers) > 1:
+        return [orders.gather(idle_workers[:half], food[0]), orders.gather(idle_workers[half:], wood[0])]
+    if food:
+        return [orders.gather(idle_workers, food[0])]
+    if wood:
+        return [orders.gather(idle_workers, wood[0])]
+    return []
 
-    army = view.units("infantry") + view.units("cavalry")
-    visible = [e for e in view.enemies() if not e.fogged]
-    if army and visible:
-        target = visible[0]
-        cmds.append(orders.attack_move(army, target.x, target.z))
-    elif army and capital is not None:
-        cmds.append(orders.stance(army, "defensive"))
-        cmds.append(orders.walk(army, capital.x, capital.z))
 
-    return cmds
+def train_orders(view: View, capital: Entity | None, policy: EconomyPolicy) -> list[Order]:
+    """Workers first up to the target, then spearmen, always keeping a stockpile."""
+    if capital is None or view.me.pop >= view.me.pop_limit:
+        return []
+    food = view.me.resources.get("food", 0)
+    wood = view.me.resources.get("wood", 0)
+    if food >= policy.worker_food_cost and len(view.units("worker")) < policy.worker_target:
+        return [orders.train(capital, "worker", 1)]
+    if food >= policy.soldier_food_cost and wood >= policy.soldier_wood_cost:
+        return [orders.train(capital, "spearman", 1)]
+    return []
+
+
+def army_orders(military_units: list[Entity], enemies_in_sight: list[Entity], capital: Entity | None) -> list[Order]:
+    """Attack what we can see; otherwise stay home in a defensive stance."""
+    if not military_units:
+        return []
+    if enemies_in_sight:
+        target = enemies_in_sight[0]
+        return [orders.attack_move(military_units, target.x, target.z)]
+    if capital is not None:
+        return [orders.stance(military_units, "defensive"), orders.walk(military_units, capital.x, capital.z)]
+    return []
+
+
+def visible_enemies(view: View) -> list[Entity]:
+    return [enemy for enemy in view.enemies() if not enemy.fogged]
+
+
+def resource_piles(view: View, kind: str, home: tuple[float, float], radius_m: float) -> list[Any]:
+    """Explored resource nodes near home, nearest first; older views list piles instead."""
+    nodes = sorted(view.in_radius(kind, home, radius_m), key=lambda node: (node.x - home[0]) ** 2 + (node.z - home[1]) ** 2)
+    return nodes or view.resources_near(kind, home, radius_m)
