@@ -71,6 +71,22 @@ class TeamMeta:
     name: str = ""
 
 
+def foundation_fields(entity: Mapping[str, Any], template: str) -> dict[str, Any]:
+    """Own structures only: `{"foundation": True, "build_progress": 0..1}` while still being built.
+
+    A foundation has full hitpoints in the engine, so hp alone cannot tell it from a finished
+    building. AIProxy reports `foundationProgress` (0-100) and the template is `foundation|...`.
+    """
+    progress = entity.get("foundationProgress")
+    if progress is None and not template.startswith("foundation|"):
+        return {}
+    try:
+        fraction = max(0.0, min(1.0, float(progress or 0) / 100.0))
+    except (TypeError, ValueError):
+        fraction = 0.0
+    return {"foundation": True, "build_progress": round(fraction, 3)}
+
+
 def is_building(entity: Mapping[str, Any], template: str) -> bool:
     classes = entity.get("classes") or entity.get("cls")
     if isinstance(classes, (list, tuple)) and any(
@@ -289,6 +305,8 @@ def _emit_own(
             # Own units only: AIProxy's `idle` (or unitAIState). Without it view.idle_workers() is empty
             # and no bot economy ever starts.
             entry["idle"] = bool(entity["idle"]) if "idle" in entity else str(entity.get("unitAIState") or "").upper().endswith("IDLE")
+        else:
+            entry.update(foundation_fields(entity, record.template))
         (buildings if record.is_building else units).append(entry)
     return units, buildings
 

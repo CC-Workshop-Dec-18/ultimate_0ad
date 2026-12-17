@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from runner.config import MatchConfig, TeamConfig
+from runner.teamstate import foundation_fields
 
 
 def kind_of(template: str) -> str:
@@ -140,7 +141,8 @@ def team_state(
             "z": round(z, 1),
             "hp": round(_hp(entity), 3),
         }
-        if template.startswith("structures/") or "civil_centre" in template:
+        if template.startswith(("structures/", "foundation|")) or "civil_centre" in template:
+            item.update(foundation_fields(entity, template))
             buildings.append(item)
         else:
             # AIProxy gives unitAIState like "INDIVIDUAL.IDLE"; without it view.idle_workers() is always empty.

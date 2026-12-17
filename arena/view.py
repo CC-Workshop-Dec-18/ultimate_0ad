@@ -64,6 +64,13 @@ class Entity:
     fogged: bool = False
     idle: bool = False
     template: str = ""
+    foundation: bool = False  # own structures only: still being built (hp is full on a foundation)
+    build_progress: float = 1.0  # 0..1 while a foundation, 1.0 when finished
+
+    @property
+    def is_complete(self) -> bool:
+        """False for one of your foundations that is still being built."""
+        return not self.foundation
 
     @property
     def classes(self) -> tuple[str, ...]:
@@ -99,6 +106,8 @@ class Entity:
             fogged=bool(raw.get("fogged", False)),
             idle=bool(raw.get("idle", False)),
             template=str(raw.get("template") or ""),
+            foundation=bool(raw.get("foundation", False)),
+            build_progress=float(raw.get("build_progress", 0.0 if raw.get("foundation") else 1.0)),
         )
 
 
@@ -216,11 +225,12 @@ class View:
         return [building for building in self._buildings if cls is None or building.has_class(cls)]
 
     def capital(self) -> Entity | None:
-        """Your first civic centre, or ``None`` once you have none."""
+        """Your first finished civic centre (else a civic centre foundation), or ``None``."""
         for kind in CAPITAL_KINDS:
             found = self.buildings(kind)
-            if found:
-                return found[0]
+            finished = [building for building in found if building.is_complete]
+            if finished or found:
+                return (finished or found)[0]
         return None
 
     def idle_workers(self) -> list[Entity]:
