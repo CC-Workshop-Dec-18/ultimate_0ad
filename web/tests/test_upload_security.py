@@ -41,21 +41,21 @@ def test_route_classes_for_upload_routes():
 
 
 def test_rome_cannot_read_athens_bot(web):
-    athens = {"X-Team-Key": "ccworkshop_athens"}
-    rome = {"X-Team-Key": "ccworkshop_rome"}
+    athens = {"X-Team-Key": "ccworkshop_athens_1234"}
+    rome = {"X-Team-Key": "ccworkshop_rome_1234"}
     assert web.post("/api/submit", content=GOOD + b"# athens secret\n", headers=athens).status_code == 200
     mine = web.get("/api/bot", headers=rome).json()
     assert mine["team"] == "rome" and mine["current"] is None and mine["history"] == []
     assert web.get("/api/bot/source", headers=rome).status_code == 404
-    theirs = web.get("/api/bot/source", headers={"Authorization": "Bearer ccworkshop_athens"})
+    theirs = web.get("/api/bot/source", headers={"Authorization": "Bearer ccworkshop_athens_1234"})
     assert theirs.status_code == 200 and "athens secret" in theirs.text
     # No query parameter selects another team.
     assert web.get("/api/bot", params={"team": "athens"}, headers=rome).json()["team"] == "rome"
 
 
 def test_submit_is_header_only(web):
-    assert web.post("/api/submit", content=GOOD, params={"key": "ccworkshop_rome"}).status_code == 403
-    assert web.post("/api/submit", content=GOOD, headers={"Authorization": "Bearer ccworkshop_rome"}).status_code == 200
+    assert web.post("/api/submit", content=GOOD, params={"key": "ccworkshop_rome_1234"}).status_code == 403
+    assert web.post("/api/submit", content=GOOD, headers={"Authorization": "Bearer ccworkshop_rome_1234"}).status_code == 200
 
 
 @pytest.mark.parametrize(
@@ -63,15 +63,15 @@ def test_submit_is_header_only(web):
     [("GET", "/api/admin/round"), ("POST", "/api/admin/round/start"), ("POST", "/api/admin/round/open"), ("POST", "/api/admin/action/pause")],
 )
 def test_team_key_cannot_call_admin(web, method, path):
-    assert web.request(method, path, headers={"X-Team-Key": "ccworkshop_rome"}).status_code == 403
-    assert web.request(method, path, params={"key": "ccworkshop_rome"}).status_code == 403
+    assert web.request(method, path, headers={"X-Team-Key": "ccworkshop_rome_1234"}).status_code == 403
+    assert web.request(method, path, params={"key": "ccworkshop_rome_1234"}).status_code == 403
 
 
 def test_api_bot_is_rate_limited_per_key(web):
-    rome = {"X-Team-Key": "ccworkshop_rome"}
+    rome = {"X-Team-Key": "ccworkshop_rome_1234"}
     codes = [web.get("/api/bot", headers=rome).status_code for _ in range(25)]
     assert codes[:20] == [200] * 20 and codes[-1] == 429
-    assert web.get("/api/bot", headers={"X-Team-Key": "ccworkshop_athens"}).status_code == 200
+    assert web.get("/api/bot", headers={"X-Team-Key": "ccworkshop_athens_1234"}).status_code == 200
     web.app.state.limiter.clock.now += 5
     assert web.get("/api/bot", headers=rome).status_code == 200
 
@@ -80,7 +80,7 @@ def test_public_files_limited_per_ip_with_room_sized_burst(web):
     codes = [web.get("/bot/starter/general.py").status_code for _ in range(125)]
     assert codes[:120] == [200] * 120 and codes[-1] == 429
     # A valid key does not dodge the IP bucket on public files.
-    assert web.get("/bot/AGENTS.md", headers={"X-Team-Key": "ccworkshop_rome"}).status_code == 429
+    assert web.get("/bot/AGENTS.md", headers={"X-Team-Key": "ccworkshop_rome_1234"}).status_code == 429
 
 
 def test_public_files_carry_security_headers(web):

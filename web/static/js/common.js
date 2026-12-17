@@ -3,7 +3,10 @@
   const path = location.pathname.replace(/\/+$/, "");
   const parts = path.split("/").filter(Boolean);
   g.ARENA_ROLE = parts[0] === "t" ? "team" : parts[0] || "home";
-  g.ARENA_KEY = parts[1] || new URLSearchParams(location.search).get("key") || "";
+  const isKeyedPage = ["t", "spectator", "admin", "history", "data"].includes(parts[0]);
+  g.ARENA_KEY = (isKeyedPage && parts[1]) || new URLSearchParams(location.search).get("key") || "";
+  // Remember the key for this tab, so a page without one in its URL (/rounds/<n>) never asks again.
+  try { if (g.ARENA_KEY) sessionStorage.setItem("arena_key", g.ARENA_KEY); } catch (_) { /* private mode */ }
 
   g.$ = (id) => document.getElementById(id);
   g.fmt = (t) => {

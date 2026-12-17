@@ -78,7 +78,7 @@ Inside the repo, run `claude` once and ask: *"Read AGENTS.md and tell me how a b
 ## On the day
 
 1. **Pick a team:** go to **https://arena.gameplan-science.com/join**, enter your name, and pick a team with room, or "put me anywhere". You'll see:
-   - your team key `ccworkshop_<team>`;
+   - your team key `ccworkshop_<team>_<PIN>` (the 4-digit PIN keeps outsiders out; share the key only with your team);
    - your team page;
    - your Slack channel `#team-<team>`;
    - your Linear project.

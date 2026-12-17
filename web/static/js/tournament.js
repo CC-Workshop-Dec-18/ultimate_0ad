@@ -1,4 +1,5 @@
-/* Tournament standings, head-to-head and per-team versions. Data: /api/tournament (ended games only). */
+/* "My versions": each bot version's games and stats. Data: /api/tournament (ended games only).
+ * The tournament standings and the one scoring rule live on /standings (tourney.js). */
 (function () {
   "use strict";
   var parts = location.pathname.split("/").filter(Boolean);
@@ -37,46 +38,6 @@
   function trendNode(t) {
     if (t === null || t === undefined || t === 0) return h("span", { class: "dim", text: "–" });
     return h("span", { class: t > 0 ? "up" : "down", text: (t > 0 ? "▲" : "▼") + Math.abs(t), title: "rank change since the previous round" });
-  }
-
-  function standings() {
-    var q = data.quota;
-    var rows = data.leaderboard.map(function (r) {
-      var me = who.role === "team" && who.slug === r.slug;
-      return h("div", { class: "row" + (me ? " me" : "") }, [
-        h("div", { class: "rank", text: String(r.rank) }),
-        h("div", { class: "who" }, [h("span", { class: "sw", style: "background:" + colorOf(r.slug) }), " " + r.name + " ", h("span", { class: "dim", text: "v" + r.version })]),
-        h("div", { class: "score", text: pct(r.score), title: "score: average win rate against every rival" }),
-        h("div", { class: "bar" }, [h("i", { style: "width:" + pct(r.score) })]),
-        h("div", { class: "meta" }, [
-          h("span", { text: r.wins + "W " + r.losses + "L" + (r.draws ? " " + r.draws + "D" : "") }),
-          h("span", { text: r.games + " games" }),
-          trendNode(r.trend),
-          r.provisional ? h("span", { class: "chip prov", text: "provisional: " + r.games_vs_each_min + "/" + q + " games vs each rival" }) : null,
-        ]),
-      ]);
-    });
-    return h("section", {}, [
-      h("h2", { text: "Standings" }),
-      h("p", { class: "k", text: "Each team is ranked on its newest version. Score = average win rate against every rival, counting the first " + q + " games per pair, so playing more games does not help." }),
-      h("div", { class: "rows" }, rows.length ? rows : [h("div", { class: "empty", text: "No finished games yet. Results appear here a few minutes after teams submit." })]),
-    ]);
-  }
-
-  function matrix() {
-    var slugs = data.leaderboard.map(function (r) { return r.slug; });
-    var by = {};
-    data.head_to_head.forEach(function (x) { by[x.slug + "|" + x.rival] = x; });
-    var head = h("tr", {}, [h("th", { text: "my win rate vs" })].concat(slugs.map(function (s) { return h("th", { text: name(s) }); })));
-    var body = slugs.map(function (a) {
-      return h("tr", {}, [h("td", { text: name(a) })].concat(slugs.map(function (b) {
-        if (a === b) return h("td", { text: "·", class: "dim" });
-        var x = by[a + "|" + b];
-        if (!x) return h("td", { text: "–", class: "dim" });
-        return h("td", { class: "cell" + (x.provisional ? " prov" : ""), style: "background:" + rateColor(x.pair_rate), title: x.wins + "W " + x.losses + "L" + (x.draws ? " " + x.draws + "D" : "") + " in " + x.games + " games" + (x.provisional ? " (provisional)" : "") + ", kills " + x.kills_for + ":" + x.kills_against, text: pct(x.pair_rate) + " (" + x.games + ")" });
-      })));
-    });
-    return h("section", {}, [h("h2", { text: "Head to head" }), h("p", { class: "k", text: "Row team's win rate against the column team, with games played. Dashed = fewer than " + data.quota + " games so far." }), h("div", { class: "scroll" }, [h("table", {}, [head].concat(body))])]);
   }
 
   function chart(series, labelsX, ymin, ymax, width, height) {
@@ -118,89 +79,6 @@
     return svg;
   }
 
-  function trendChart() {
-    var slugs = Object.keys(data.history);
-    if (!slugs.length) return null;
-    var series = slugs.map(function (s) { return { values: data.history[s], color: colorOf(s), bold: who.role === "team" ? s === who.slug : null }; });
-    var legend = h("div", { class: "tlegend" }, slugs.map(function (s) { var l = h("span", { text: name(s) }); l.style.setProperty("--c", colorOf(s)); return l; }));
-    return h("section", {}, [h("h2", { text: "Score over time" }), h("p", { class: "k", text: "After each finished game, oldest to newest." }), chart(series, null, 0, 1, 640, 240), legend]);
-  }
-
-  function resultsFeed() {
-    var list = data.recent.map(function (g) {
-      var s = g.sides.slice().sort(function (a, b) { return a.placement - b.placement; });
-      var w = s[0], l = s[1];
-      var draw = !g.winner;
-      return h("div", { class: "g" }, [
-        h("b", { text: w.name + " v" + w.version_no }), draw ? " drew with " : " beat ", h("b", { text: l.name + " v" + l.version_no }),
-        h("span", { class: "dim", text: "  kills " + w.kills + "–" + l.kills + (g.round ? " · round " + g.round : "") + (g.ended_by === "cap" ? " · time cap" : "") }),
-      ]);
-    });
-    return h("section", {}, [h("h2", { text: "Latest results" }), h("div", { class: "feed" }, list.length ? list : [h("div", { class: "dim", text: "Nothing finished yet." })])]);
-  }
-
-  // Teams of people: main game and practice lane kept apart; the nation is secondary detail.
-  function teamBoards() {
-    var boards = data.teams || {};
-    var versions = data.team_versions || [];
-    function table(kind, title, note) {
-      var rows = boards[kind] || [];
-      var body = rows.length ? h("table", {}, [h("tr", {}, ["Team", "Games", "W", "L", "Avg score", "Per bot version (W/G)"].map(function (t) { return h("th", { text: t }); }))].concat(
-        rows.map(function (r) {
-          var per = versions.filter(function (v) { return v.team_id === r.team_id && v.kind === kind; })
-            .map(function (v) { return (v.version_no ? "v" + v.version_no : "starter") + " " + v.wins + "/" + v.games; }).join(", ");
-          return h("tr", {}, [
-            h("td", {}, [h("b", { text: r.name }), h("div", { class: "dim", text: (r.members || "") + (r.nations ? " · " + r.nations : "") })]),
-            h("td", { text: String(r.games) }), h("td", { text: String(r.wins) }), h("td", { text: String(r.losses) }),
-            h("td", { text: Number(r.average_score).toFixed(2) }), h("td", { class: "dim", text: per }),
-          ]);
-        }))) : h("div", { class: "empty", text: "No finished games yet." });
-      return h("section", {}, [h("h2", { text: title }), h("p", { class: "k", text: note }), h("div", { class: "scroll" }, [body])]);
-    }
-    return h("div", { class: "rows", style: "gap:14px" }, [
-      table("live", "Teams · main game", "The real-time match on the projector. Score = share of rivals outlasted (1 = won)."),
-      table("scrimmage", "Teams · practice lane", "Fast headless games with each team's newest upload."),
-    ]);
-  }
-
-  function liveCard() {
-    var m = (data.live_matches || [])[0];
-    var body = m
-      ? h("div", {}, [h("div", { text: "Latest visual demo match: " + m.match_id + ", won by " + (m.winner ? name(m.winner) : "no one") }), h("div", { class: "dim", text: "It is only there to show what the game looks like. It does not count toward the standings." })])
-      : h("div", { text: "The live visual match is for watching only and does not count toward the standings." });
-    return h("section", {}, [h("h2", { text: "Live demo match" }), h("div", { class: "live-card" }, [body])]);
-  }
-
-  function adminPanel() {
-    if (who.role !== "admin") return null;
-    var t = data.tournament;
-    var id = h("input", { placeholder: "id, e.g. workshop", value: t && t.status === "draft" ? t.id : "", "aria-label": "tournament id" });
-    var nm = h("input", { placeholder: "name", value: t && t.status === "draft" ? t.name : "", "aria-label": "tournament name" });
-    var rounds = h("input", { type: "number", min: "1", max: "10", value: "3", style: "width:5rem", "aria-label": "rounds" });
-    var msg = h("div", { class: "k", role: "status" });
-    function call(action, confirmText) {
-      var tid = action === "create" ? id.value.trim() : (t ? t.id : id.value.trim());
-      if (confirmText && !window.confirm(confirmText)) return;
-      msg.className = "k"; msg.textContent = "working…";
-      fetch("/api/tournament/admin", { method: "POST", headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
-        body: JSON.stringify({ action: action, id: tid, name: nm.value, rounds: parseInt(rounds.value, 10) || 3 }) })
-        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
-        .then(function (x) { if (x.ok) { msg.textContent = x.j.id + " is " + x.j.status; load(); } else { msg.className = "err"; msg.textContent = x.j.error || "failed"; } })
-        .catch(function () { msg.className = "err"; msg.textContent = "could not reach the server"; });
-    }
-    var status = t ? t.name + " (" + t.status + (data.rounds.length ? ", round " + data.rounds[data.rounds.length - 1].n : "") + ")" : "No tournament yet.";
-    return h("section", {}, [h("h2", { text: "Tournament controls (admin)" }), h("div", { class: "admin" }, [
-      h("div", { text: status }),
-      h("div", { class: "line" }, [id, nm, h("label", {}, ["rounds ", rounds]), h("button", { class: "ghost", type: "button", text: "Create", onclick: function () { call("create"); } })]),
-      h("div", { class: "line" }, [
-        h("button", { type: "button", text: "Start", onclick: function () { call("start", "Start the tournament and open round 1?"); } }),
-        h("button", { class: "ghost", type: "button", text: "Next round", onclick: function () { call("next", "Close this round and open the next one?"); } }),
-        h("button", { class: "ghost", type: "button", text: "End tournament", onclick: function () { call("end", "End the tournament and freeze the standings?"); } }),
-      ]),
-      msg,
-    ])]);
-  }
-
   function versionsPage() {
     var wanted = new URLSearchParams(location.search).get("team");
     var slug = who.role === "team" ? who.slug : (wanted || (data.leaderboard[0] || {}).slug);
@@ -237,12 +115,7 @@
     document.getElementById("trev").textContent = "data revision " + data.revision;
     var app = document.getElementById("app");
     app.textContent = "";
-    var admin = adminPanel();
-    if (mode === "versions") { versionsPage().forEach(function (n) { app.appendChild(n); }); return; }
-    var left = h("div", { class: "rows", style: "gap:14px" }, [teamBoards(), standings(), matrix()]);
-    var right = h("div", { class: "rows", style: "gap:14px" }, [resultsFeed(), trendChart(), liveCard()]);
-    if (admin) app.appendChild(admin);
-    app.appendChild(h("div", { class: "grid2" }, [left, right]));
+    versionsPage().forEach(function (n) { app.appendChild(n); });  // tournament standings: /standings (tourney.js)
   }
 
   function load() {

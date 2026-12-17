@@ -114,6 +114,7 @@ ROUTE_CLASSES: tuple[tuple[str, str], ...] = (
     ("state", "/api/team"),
     ("history", "/api/scrimmages"),
     ("join", "/api/join"),
+    ("spectate", "/api/public/"),
     ("errors", "/api/errors"),
     ("errors", "/api/rejects"),
     ("data", "/api/data/"),
@@ -131,9 +132,14 @@ ROUTE_CLASSES: tuple[tuple[str, str], ...] = (
 )
 
 # Route classes whose bucket is always per client IP, whatever key is sent.
-PER_IP_CLASSES = frozenset({"public", "join"})
+PER_IP_CLASSES = frozenset({"public", "join", "spectate"})
 # Bucket for a missing or unknown key on a limited route (per client IP).
 ANONYMOUS_CLASS = "anon"
+# Any request that presents a key no one has (header, ?key= or a /t/<key>-style page path), on ANY
+# route, per client IP. Team keys end in a 4-digit PIN (ccworkshop_rome_4821): 5 wrong keys a minute
+# makes guessing one take days. A right key is never slowed by this bucket.
+WRONG_KEY_CLASS = "wrong_key"
+KEY_PAGE_PREFIXES = ("t", "spectator", "admin", "history", "data")
 
 # Generous enough for a page plus a 2 Hz sidecar; tight enough to stop a loop gone wrong.
 DEFAULT_LIMITS: Mapping[str, BucketLimit] = {
@@ -155,7 +161,10 @@ DEFAULT_LIMITS: Mapping[str, BucketLimit] = {
     # while they pick a team (POST /api/join has its own tighter bucket in web/routes_teams.py).
     "join": BucketLimit(tokens_per_s=12.0, burst_tokens=200.0),
     # Missing or wrong key on any limited route, per client IP.
+    # /api/public/ (the /standings and /spectate pages), per client IP: a room on one address polls every 5 s.
+    "spectate": BucketLimit(tokens_per_s=12.0, burst_tokens=200.0),
     ANONYMOUS_CLASS: BucketLimit(tokens_per_s=2.0, burst_tokens=20.0),
+    WRONG_KEY_CLASS: BucketLimit(tokens_per_s=5.0 / 60.0, burst_tokens=5.0),
 }
 
 
@@ -168,6 +177,20 @@ def route_class(path: str, route_classes: tuple[tuple[str, str], ...] = ROUTE_CL
         elif path == prefix or path.startswith(prefix + "/"):
             return class_name
     return None
+
+
+def path_key(path: str, prefixes: tuple[str, ...] = KEY_PAGE_PREFIXES) -> str:
+    """The key in a page path like /t/<key>/rounds ('' when the path carries none)."""
+    parts = [part for part in path.split("/") if part]
+    return parts[1] if len(parts) >= 2 and parts[0] in prefixes else ""
+
+
+def presented_keys(scope: Scope) -> tuple[str, ...]:
+    """Every key a request presents: header / bearer / ?key=, and one in the page path."""
+    return tuple(key for key in (scope_key(scope), path_key(str(scope.get("path") or ""))) if key)
+
+
+WRONG_KEY_MESSAGE = "wrong key; at most 5 wrong keys a minute per address: try again in {seconds}s (check the key /join showed you)"
 
 
 def choose_rate_bucket(limit_class: str, key_record: KeyRecord | None, client_address: str) -> tuple[str, str]:
@@ -340,6 +363,12 @@ class EdgeGuard:
         self.settings = settings
         self.limiter = limiter
 
+    def wrong_key_decision(self, scope: Scope) -> BucketDecision:
+        """Spend from the per-IP wrong-key bucket when the request presents a key no one has."""
+        if not any(lookup(self.settings, key) is None for key in presented_keys(scope)):
+            return ALWAYS_ALLOWED
+        return self.limiter.check(WRONG_KEY_CLASS, f"ip:{client_ip(scope)}")
+
     def rate_decision(self, scope: Scope, path: str) -> BucketDecision:
         limit_class = route_class(path)
         if limit_class is None:
@@ -354,7 +383,8 @@ class EdgeGuard:
             await self.app(scope, receive, send)
             return
         path = scope.get("path") or ""
-        decision = self.rate_decision(scope, path)
+        wrong_key = self.wrong_key_decision(scope)
+        decision = wrong_key if not wrong_key.is_allowed else self.rate_decision(scope, path)
         if not decision.is_allowed:
             retry_after_s = retry_after_header_s(decision.retry_after_s)
             if scope_type == "websocket":
@@ -363,7 +393,8 @@ class EdgeGuard:
                 return
             start, body = _json(
                 429,
-                {"error": f"rate limit: try again in {retry_after_s}s", "retry_after": retry_after_s},
+                {"error": WRONG_KEY_MESSAGE.format(seconds=retry_after_s) if decision is wrong_key else f"rate limit: try again in {retry_after_s}s",
+                 "retry_after": retry_after_s},
                 ((b"retry-after", str(retry_after_s).encode()),),
             )
             start["headers"].extend(SECURITY_HEADERS)

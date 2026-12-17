@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse
 
 from arena import team_records as tr
 from web.app_context import AppContext, error_json, page
-from web.config import KeyRecord
+from web.config import KeyRecord, pin_of, save_keys, with_new_team_key
 from web.keys import by_slug, lookup
 from web.routes_bot import PARTICIPANT_RULES, public_origin
 from web.scrimmage_feed import DEFAULT_GAMES_SHOWN, MAX_GAMES_SHOWN, game_to_json, load_scrimmage_games
@@ -176,7 +176,9 @@ def teams_router(context: AppContext) -> APIRouter:
             "team_page": f"/t/{key_record.key}",
             "team_url": f"{origin}/t/{key_record.key}",
             "slack_channel": team["slack_channel"],
+            "slack_url": team["slack_url"],
             "linear_project": team["linear_project"],
+            "linear_url": team["linear_url"],
             "prompt": join_prompt(rules_text, key_record.key, origin),
         }
 
@@ -242,6 +244,9 @@ def teams_router(context: AppContext) -> APIRouter:
         teams = teams_json(registry, settings.linear_project_format)
         for team in teams:
             team["people"] = [person_to_json(person) for person in people if person.team == team["slug"]]
+            key_record = by_slug(settings, team["slug"])  # admin only: the PIN is shown here, with regenerate
+            team["key"] = key_record.key if key_record else None
+            team["pin"] = pin_of(key_record.key) if key_record else None
         return {
             "teams": teams,
             "people_elsewhere": [person_to_json(person) for person in people if person.team not in registry.playing_teams()],
@@ -280,6 +285,24 @@ def teams_router(context: AppContext) -> APIRouter:
         log.info("admin: showed the key of %s", slug)
         return {"ok": True, "action": "show-key", "team": slug, "key": key_record.key, "team_page": f"/t/{key_record.key}",
                 "text": f"{key_record.name}: {key_record.key}"}
+
+    @router.post("/api/admin/teams/{slug}/regenerate-pin")
+    async def api_admin_regenerate_pin(slug: str, key: str = Depends(request_key)):
+        """A new random PIN for one team: its key becomes ccworkshop_<slug>_<new PIN>; the old key stops working."""
+        if not is_admin(key):
+            return error_json("admin key required", 403)
+        if by_slug(settings, slug) is None or slug not in registry.slot_order:
+            return error_json(f"no team {slug!r}", 404, ok=False)
+
+        def regenerate() -> KeyRecord:
+            settings.keys = with_new_team_key(settings.keys, slug, settings.key_policy)
+            save_keys(settings.keys_path, settings.keys, settings.key_policy)
+            return by_slug(settings, slug)  # type: ignore[return-value]
+
+        key_record = await asyncio.to_thread(regenerate)
+        director.log_action("regenerate-pin", True, f"new PIN for {key_record.name}; the old key no longer works")
+        return {"ok": True, "action": "regenerate-pin", "team": slug, "key": key_record.key, "pin": pin_of(key_record.key),
+                "team_page": f"/t/{key_record.key}", "text": f"{key_record.name}: new key {key_record.key} (tell the team)"}
 
     @router.post("/api/admin/people/{person_id}/{action}")
     async def api_admin_person_action(person_id: int, action: str, request: Request, key: str = Depends(request_key)):

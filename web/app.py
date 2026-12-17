@@ -47,8 +47,11 @@ ROUND_TICK_S = 1.0
 FAKE_BIND_TIMEOUT_S = 2.0
 
 
-def should_start_fake(fake_mode: str, is_runner_port_busy: bool) -> bool:
-    """`always` starts the fake publisher (unless the port is taken); `auto` only on a free port."""
+def should_start_fake(fake_mode: str, is_runner_port_busy: bool, key_mode: str = "random") -> bool:
+    """`always` starts the fake publisher (unless the port is taken); `auto` only on a free port.
+    Never in workshop key mode: fake battles, kills and PRs must not reach a real team's page."""
+    if key_mode == "workshop":
+        return False
     mode = (fake_mode or "auto").lower()
     if mode == "always":
         return not is_runner_port_busy
@@ -92,7 +95,9 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
         is_busy = await port_open(settings.runner_host, settings.runner_port)
         if (settings.fake_mode or "").lower() == "always" and is_busy:
             log.warning("port %s busy; not starting fake publisher", settings.runner_port)
-        if not should_start_fake(settings.fake_mode, is_busy):
+        if not should_start_fake(settings.fake_mode, is_busy, settings.key_policy.mode):
+            if (settings.fake_mode or "").lower() == "always" and settings.key_policy.mode == "workshop":
+                log.warning("not starting the fake publisher: workshop key mode (use ARENA_KEY_MODE=random for a demo)")
             return None
         fake = FakePublisher(settings, store.control)
         tasks.append(asyncio.create_task(fake.run(), name="fake-publisher"))

@@ -5,7 +5,7 @@
 
 Each person joins a nation-team on `/join` (their name + a team with room, or "anywhere") and sees
 the team key there, so one public JOIN card replaces the 8 team cards. `--per-slot` adds the old
-per-nation team cards (key `ccworkshop_<slug>` + team page QR) after the JOIN card.
+per-nation team cards (key `ccworkshop_<slug>_<PIN>` + team page QR) after the JOIN card.
 
 Reads the web key file ({"teams": {slug: key}, "spectator": key, "admin": key}; default
 $ARENA_KEYS_FILE, else web/.local-keys.json) and writes one self-contained HTML page (inline SVG

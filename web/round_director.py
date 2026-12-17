@@ -306,6 +306,7 @@ class RoundDirector:
         out["match_id"] = status.get("match_id") or status.get("match")
         out["match_min"] = float(getattr(self.settings, "match_min", 5.0))
         out["match_speed"] = float(getattr(self.settings, "match_speed", 16.0))
+        out["rounds_planned"] = int(getattr(self.settings, "tournament_rounds", 0) or 0)
         return out
 
     def revealed_through(self) -> int:

@@ -8,8 +8,8 @@ review where every team's code and stats are revealed). You do not need 0 A.D., 
 - Server: `{{ARENA_URL}}`
 - These rules: `{{ARENA_URL}}/bot/AGENTS.md`
 - Starter bot: `{{ARENA_URL}}/bot/starter/general.py`
-- Your team: each person joins at `{{ARENA_URL}}/join` with their name and picks a nation-team with room (Rome, Athens, ...) or "put me anywhere". Everyone on a team shares one key, Slack channel `#<slug>` and Linear project.
-- Your team key: `ccworkshop_<slug>`, shown when you join and in your team page URL (the part after `/t/`). Keep it secret. Never paste it into a file you share.
+- Your team: each person joins at `{{ARENA_URL}}/join` with their name and picks a nation-team with room (Rome, Athens, ...) or "put me anywhere". Everyone on a team shares one key, Slack channel `#team-<slug>` and Linear project.
+- Your team key: `ccworkshop_<slug>_<PIN>`, shown when you join and in your team page URL (the part after `/t/`). Keep it secret. Never paste it into a file you share.
 
 ---
 
@@ -26,7 +26,7 @@ Do NOT write the key into any file; keep it in the TEAM_KEY shell variable.
 3. Get the starter bot: curl -sS -o general.py $ARENA_URL/bot/starter/general.py
 4. Improve general.py for our strategy, following the rules (act(view) returns a list of orders,
    only the arena helpers, stdlib and numpy, fast: under 150 ms per tick).
-5. Submit it: curl -sS -H "X-Team-Key: $TEAM_KEY" --data-binary @general.py $ARENA_URL/api/submit
+5. Submit it: curl -H "X-Team-Key: $TEAM_KEY" -F bot=@general.py {{ARENA_URL}}/api/submit
 6. Read the JSON verdict. If "status" is "rejected", fix every line in "errors" and submit again.
    If HTTP 429, wait the Retry-After seconds. An accepted upload says "queued_for_round":
    the next match it will play (if it is still your newest when that match starts).
@@ -159,18 +159,13 @@ def act(view: View) -> list[Order]:
 
 ## Submitting
 
-One file, one command. Any of these work:
+One file, one command:
 
 ```bash
-# raw body (simplest)
-curl -sS -H "X-Team-Key: $TEAM_KEY" --data-binary @general.py $ARENA_URL/api/submit
-
-# as a file field
-curl -sS -H "X-Team-Key: $TEAM_KEY" -F bot=@general.py $ARENA_URL/api/submit
-
-# with Python, no curl: download {{ARENA_URL}}/bot/submit.py, then
-TEAM_KEY=... ARENA_URL={{ARENA_URL}} python submit.py general.py
+curl -H "X-Team-Key: $TEAM_KEY" -F bot=@general.py {{ARENA_URL}}/api/submit
 ```
+
+(No curl? Download {{ARENA_URL}}/bot/submit.py and run `TEAM_KEY=... ARENA_URL={{ARENA_URL}} python submit.py general.py`.)
 
 You can also paste the code into the **Upload bot** box on your team page.
 A zip with `general.py` at the top (plus `.md`, `.json`, `.txt` notes) still works.

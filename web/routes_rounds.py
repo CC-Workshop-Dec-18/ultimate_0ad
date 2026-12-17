@@ -6,9 +6,11 @@
 - `GET /api/rounds/<n>/bots`: the source of every bot pinned for round n. Same rule.
 - `GET /api/tournament/standings`: the cumulative standings per team of people (main games; the
   practice lane apart).
+- `GET /api/public/tournament` and `GET /api/public/rounds/<n>`: the same, with no key, for the public
+  `/standings` and `/spectate` pages (no people's names, no bot sources).
 - Pages: `/rounds/<n>` and `/{t|spectator|admin}/<key>/rounds/<n>`.
 
-Every route needs a valid key (team, spectator or admin); the rule for what is open is
+Every `/api/rounds` and `/api/tournament` route needs a valid key (team, spectator or admin); the rule for what is open is
 `web.round_reveal.is_round_revealed`, fed by the director's `revealed_through()`.
 """
 
@@ -197,10 +199,7 @@ def rounds_router(context: AppContext) -> APIRouter:
 
     # ---- API --------------------------------------------------------------------------
 
-    @router.get("/api/rounds")
-    async def api_rounds(key: str = Depends(request_key)):
-        if not viewer_ok(key):
-            return denied()
+    async def rounds_payload() -> dict[str, Any]:
         status = tournament_status(director)
         through = revealed_through(director)
         matches = await asyncio.to_thread(round_matches, through, tournament_id_of(status))
@@ -212,10 +211,13 @@ def rounds_router(context: AppContext) -> APIRouter:
             "practice_lane": lane,
         }
 
-    @router.get("/api/rounds/{round_no}")
-    async def api_round(round_no: int, key: str = Depends(request_key)):
+    @router.get("/api/rounds")
+    async def api_rounds(key: str = Depends(request_key)):
         if not viewer_ok(key):
             return denied()
+        return await rounds_payload()
+
+    async def round_payload(round_no: int) -> dict[str, Any] | JSONResponse:
         status = tournament_status(director)
         refused = refusal(round_no, status)
         if refused is not None:
@@ -237,6 +239,12 @@ def rounds_router(context: AppContext) -> APIRouter:
         if view is None:
             return error_json(f"round {round_no} ended but its match is not in the history database (yet)", 404, round=round_no, tournament=status)
         return {"round": round_no, "tournament": status, **view}
+
+    @router.get("/api/rounds/{round_no}")
+    async def api_round(round_no: int, key: str = Depends(request_key)):
+        if not viewer_ok(key):
+            return denied()
+        return await round_payload(round_no)
 
     @router.get("/api/rounds/{round_no}/bots")
     async def api_round_bots(round_no: int, key: str = Depends(request_key)):
@@ -270,10 +278,7 @@ def rounds_router(context: AppContext) -> APIRouter:
 
         return {**(await asyncio.to_thread(build)), "tournament": status}
 
-    @router.get("/api/tournament/standings")
-    async def api_tournament_standings(key: str = Depends(request_key), tournament: str = Query("", max_length=64)):
-        if not viewer_ok(key):
-            return denied()
+    async def standings_payload(tournament: str = "") -> dict[str, Any]:
         status = tournament_status(director)
 
         def build() -> dict[str, Any]:
@@ -300,4 +305,49 @@ def rounds_router(context: AppContext) -> APIRouter:
 
         return await asyncio.to_thread(build)
 
+    @router.get("/api/tournament/standings")
+    async def api_tournament_standings(key: str = Depends(request_key), tournament: str = Query("", max_length=64)):
+        if not viewer_ok(key):
+            return denied()
+        return await standings_payload(tournament)
+
+    # ---- public, no key: only what is already revealed --------------------------------
+
+    @router.get("/api/public/tournament")
+    async def api_public_tournament():
+        """For /standings and /spectate: the stage and countdown, the rounds (facts only once revealed)
+        and the standings. No positions of a match in play, no people's names."""
+        rounds, standings = await rounds_payload(), await standings_payload()
+        return {
+            "tournament": rounds["tournament"],
+            "revealed_through": rounds["revealed_through"],
+            "rounds": [{**row, "bots_api": None} for row in rounds["rounds"]],
+            "standings": [public_standing(row) for row in standings["standings"]],
+        }
+
+    @router.get("/api/public/rounds/{round_no}")
+    async def api_public_round(round_no: int):
+        """A finished round's revealed view (409/404 before its match ends, like /api/rounds/<n>), without people's names."""
+        view = await round_payload(round_no)
+        return view if isinstance(view, JSONResponse) else public_round(view)
+
     return router
+
+
+def public_standing(row: dict[str, Any]) -> dict[str, Any]:
+    """A standings row without the people on the team. Pure."""
+    return without_members(row)
+
+
+def without_members(value: Any) -> Any:
+    """The same JSON with every `members` list (people's names) taken out. Pure."""
+    if isinstance(value, dict):
+        return {key: without_members(item) for key, item in value.items() if key != "members"}
+    if isinstance(value, list):
+        return [without_members(item) for item in value]
+    return value
+
+
+def public_round(view: dict[str, Any]) -> dict[str, Any]:
+    """A revealed round for the public pages: no people's names. Pure."""
+    return {**view, "teams": without_members(view.get("teams") or [])}
