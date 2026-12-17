@@ -31,19 +31,21 @@ TAG_DESCRIPTIONS: dict[str, str] = {
     TEAMS: (
         "The teams are **nations** (Rome, Athens, Sparta, ...): the organiser sets how many play. Each person "
         "joins on `/join` with their name and picks a team that still has room (or lets the game put them on "
-        "the smallest one). Everyone on a team shares its key `ccworkshop_<slug>_<PIN>`, its Slack channel `#team-<slug>` "
-        "and its Linear project. Stats count per team (stable `team_id`). Your team key reads your team; "
-        "after each match, `GET /api/rounds/<n>` and `/api/rounds/<n>/bots` reveal every team's stats and code."
+        "the smallest one). There are no team keys or PINs: a team is just its slug (`rome`), with its public "
+        "page `/team/<slug>`, its Slack channel `#team-<slug>` and its Linear project. Stats count per team (stable "
+        "`team_id`). Add `?team=<slug>` to read a team; after each match, `GET /api/rounds/<n>` and `/api/rounds/<n>/bots` reveal every team's stats and code."
     ),
     TEAM_VIEW: (
         "What your team can see **right now** in the live match: your units and buildings, "
         "enemies you can see (fog applied on the server), your feed and your rejected orders. "
-        "You only ever get your own team's view."
+        "Add `?team=<slug>` (e.g. `?team=gaul`) for that team's fogged view; without it you get the public full "
+        "live map (nothing in a match is secret: uploads only count from the next match). Read-only."
     ),
     BOT_UPLOAD: (
-        "Upload `general.py` (or a .zip) and check which version is live. Uploads are always "
-        "accepted, at any time, and your newest accepted bot is pinned for the **next** match "
-        "(`queued_for_round`): an upload during a match or a review plays in the match after it."
+        "Upload `general.py` (or a .zip) for your team with `team=<slug>` and your `name`; no key. Anyone on "
+        "a team may upload for it. There is no lock-in or confirm step: the **last** accepted upload before "
+        "a match starts is the one that plays (`queued_for_round`); an upload during a match or a review plays "
+        "in the match after it."
     ),
     TOURNAMENT: (
         "The tournament of rounds. Each round is a **match** (about 5 minutes, all 8 nations, fog on) "
@@ -54,35 +56,29 @@ TAG_DESCRIPTIONS: dict[str, str] = {
         "`GET /api/tournament/standings` is the running table: points, wins, kills, resources and more per team."
     ),
     ORDERS: (
-        "Optional HTTP sidecar: send orders yourself instead of (or as well as) your uploaded bot. "
-        "Most teams only need **Bot upload**. Off unless the organiser turns it on (then 503)."
+        "**Off.** Bots play only by upload (**Bot upload**), so `POST /api/orders` answers **410**."
     ),
     DATA_SQL: "",  # filled from the real schema by web.data_docs at app start
     HISTORY: (
         "Finished matches: results, per-team history, your round briefing, the tournament "
         "leaderboard and replay downloads. Every team sees every *ended* match; never a live one."
     ),
-    PUBLIC: "No key needed: health check, the participant rules, the starter bot and the upload tool.",
+    PUBLIC: "Health check, the participant rules, the starter bot and the upload tool.",
 }
 
 API_DESCRIPTION = """\
 The Arena API for the Claude Code 0 A.D. workshop. Your team's agent can use every route here.
 
-**Your key.** Your team card has a key like `ccworkshop_gaul_4821`. Send it as a header:
-
-```
-X-Team-Key: ccworkshop_gaul_4821
-```
-
-(`Authorization: Bearer ccworkshop_gaul_4821` works too.) Click **Authorize** above, paste the key
-into *TeamKey*, and **Try it out** sends it for you. A missing or wrong key gets **403**.
+**No keys.** Nothing here needs a key: add `?team=<slug>` (`rome`, `athens`, `sparta`, `gaul`,
+`carthage`, `persia`, `maurya`, `britain`) to read one team, and send `team` and `name` with an
+upload. Only the organiser's admin routes (not listed here) need a key.
 
 **Start here:** `GET /bot/AGENTS.md` (the rules for your agent), `GET /bot/starter/general.py`
 (a bot that works), `POST /api/submit` (upload it), `GET /api/state` (watch it play).
 
-**Limits.** Each key has a request budget per route group (for example 5 per second, burst 20,
-on `/api/state`). Over budget you get **429** with a `Retry-After` header in seconds: wait
-that long and try again. Uploads: 6 per minute per team.
+**Limits.** Each address has a request budget (a whole room can share one). Over budget you get
+**429** with a `Retry-After` header in seconds: wait that long and try again. Uploads: 6 per
+minute per team.
 """
 
 # ---- shared bodies ------------------------------------------------------------
@@ -105,13 +101,15 @@ class RejectedUpload(BaseModel):
 
 
 _ERRORS: dict[int, tuple[str, type[BaseModel], dict[str, Any]]] = {
-    400: ("Bad request: the body or a parameter is malformed.", ErrorResponse, {"error": 'body must be JSON: {"orders": [...]}'}),
-    403: ("Missing or unknown key, or a key without the right role.", ErrorResponse, {"error": "unknown key"}),
+    400: ("Bad request: the body or a parameter is malformed, or `?team=` is missing.", ErrorResponse, {"error": "which team? add ?team=<slug>, e.g. ?team=rome"}),
+    403: ("File uploads need the organiser's admin key: participants send a prompt instead.", RejectedUpload,
+          {"id": None, "hash": None, "status": "rejected", "errors": ["file uploads are for the organiser only: send a prompt instead from your team page (/team/<slug>); your prompt becomes your team's bot"]}),
     404: ("Nothing there (no such match, table, or no accepted bot yet).", ErrorResponse, {"error": "no accepted bot yet"}),
     409: ("Conflict with the match state (your team is not in this match).", ErrorResponse, {"error": "team gaul is not in the current match"}),
+    410: ("Gone: live orders are off; bots play only by upload.", ErrorResponse, {"error": "live orders are off: bots play only by upload (POST /api/submit)"}),
     413: ("Request body too large.", ErrorResponse, {"error": "request body too large (cap 65536 bytes)"}),
     422: ("The upload was stored but did not pass the checks.", RejectedUpload, {"id": "u7", "hash": "3f2a…", "status": "rejected", "errors": ["general.py: no act(view) function"]}),
-    429: ("Too many requests for this key. Wait `Retry-After` seconds.", RateLimitedResponse, {"error": "rate limit: try again in 2s", "retry_after": 2}),
+    429: ("Too many requests from your address (or uploads for your team). Wait `Retry-After` seconds.", RateLimitedResponse, {"error": "rate limit: try again in 2s", "retry_after": 2}),
     503: ("Not ready yet (no match running, or no data until a game ends).", ErrorResponse, {"error": "no snapshot yet"}),
 }
 
@@ -147,7 +145,7 @@ class TeamStateDoc(BaseModel):
 
     model_config = {"extra": "allow"}
     type: Literal["snap"] = Field(description="Always `snap`.")
-    role: Literal["team"] = Field(description="Always `team` for a team key.")
+    role: Literal["team"] = Field(description="`team` with `?team=<slug>` (without it: `spectator`, the full live map).")
     match: str = Field(description="Match id.")
     t: float = Field(description="Game time.", json_schema_extra={"unit": "game seconds"})
     step: int = Field(description="Simulation step (one per turn).")
@@ -191,7 +189,7 @@ class LogsResponse(BaseModel):
 
 
 class WhoAmI(BaseModel):
-    role: Literal["team", "spectator", "admin"] = Field(description="What this key is.")
+    role: Literal["team", "spectator", "admin"] = Field(description="`team` with `?team=<slug>`, `admin` with the admin key, else `spectator` (public).")
     slug: str = Field(description="Your team slug (empty for spectator/admin).")
     name: str = Field(description="Display name.")
 
@@ -214,9 +212,9 @@ class PublicTeam(BaseModel):
 
 
 class JoinTeam(BaseModel):
-    """A team as /join shows it: who is on it and whether it has room. Never its key."""
+    """A team as /join shows it: who is on it and whether it has room."""
 
-    slug: str = Field(description="Team slug, also its key suffix and Slack channel (`carthage`).")
+    slug: str = Field(description="Team slug: its page `/team/<slug>`, `?team=<slug>` and Slack channel (`carthage`).")
     nation: str = Field(description="Display name (`Carthage`).")
     civ: str = Field(description="0 A.D. civ code (`cart`).")
     color: str = Field(description="Nation colour on the map.")
@@ -249,14 +247,13 @@ class JoinResult(BaseModel):
     person: JoinPerson = Field(description="You.")
     team: JoinTeam = Field(description="Your team, with you on it.")
     nation: str = Field(description="Your team's nation (`Carthage`).")
-    key: str = Field(description="Your team key (`ccworkshop_carthage_4821`), shared by everyone on the team. Keep it out of git and chat.")
-    team_page: str = Field(description="Path of your team page (`/t/<key>`).")
+    team_page: str = Field(description="Path of your team's public page (`/team/<slug>`).")
     team_url: str = Field(description="Full URL of your team page.")
     slack_channel: str = Field(description="Your team's Slack channel (`#team-carthage`).")
     linear_project: str = Field(description="Your team's Linear project name.")
     slack_url: str = Field(description="Opens the Slack channel.")
     linear_url: str = Field(description="Opens the team's own Linear project.")
-    prompt: str = Field(description="Copy-paste prompt for Claude Code, with your key filled in.")
+    prompt: str = Field(description="Copy-paste prompt for Claude Code, with your team and name filled in.")
 
 
 class JoinRefusal(BaseModel):
@@ -360,8 +357,10 @@ class UploadResult(BaseModel):
     status: Literal["accepted", "rejected"] = Field(description="`accepted`: it passed the checks and is your newest bot.")
     errors: list[str] = Field(description="Why it was rejected (empty when accepted).")
     files: list[str] = Field(description="Files stored for this upload.")
-    queued_for_round: int | None = Field(None, description="The main-game round this bot will first play in (the next round while one is live).")
-    note: str | None = Field(None, description="Plain words for humans, e.g. `queued for round 3`.")
+    team: str = Field(description="The team it is for (`rome`).")
+    uploaded_by: str = Field(description="Who uploaded it (the `name` sent; empty if none).")
+    queued_for_round: int | None = Field(None, description="The round this bot plays unless someone on the team submits again before it starts.")
+    note: str | None = Field(None, description="Plain words: `Submitted by Ada at 12:41. This is your team's bot for round 3 unless someone on your team submits again before it starts.`")
 
 
 class SubmissionRow(BaseModel):
@@ -374,10 +373,11 @@ class SubmissionRow(BaseModel):
     status: str = Field(description="`accepted` or `rejected`.")
     errors: list[str] = Field(description="Why it was rejected.")
     entry: str = Field(description="Entry file the runner loads (`general.py`).")
+    uploaded_by: str = Field(description="Who uploaded it (empty if no name was sent).")
 
 
 class SubmissionsResponse(BaseModel):
-    scope: Literal["own", "all"] = Field(description="`own` for a team key: you only see your own uploads.")
+    scope: Literal["own", "all"] = Field(description="`own` with `?team=<slug>`: that team's uploads; `all` without.")
     submissions: list[SubmissionRow] = Field(description="Newest first.")
 
 
@@ -387,6 +387,7 @@ class BotVersion(BaseModel):
     time: float = Field(description="When it was uploaded.", json_schema_extra={"unit": "unix seconds"})
     files: list[str] = Field(description="Its files.")
     entry: str = Field(description="Entry file (`general.py`).")
+    uploaded_by: str = Field(description="Who uploaded it.")
 
 
 class BotHistoryRow(BaseModel):
@@ -395,6 +396,7 @@ class BotHistoryRow(BaseModel):
     status: str = Field(description="`accepted` or `rejected`.")
     errors: list[str] = Field(description="Why it was rejected.")
     time: float = Field(description="Upload time.", json_schema_extra={"unit": "unix seconds"})
+    uploaded_by: str = Field(description="Who uploaded it.")
 
 
 class BotResponse(BaseModel):
@@ -402,7 +404,8 @@ class BotResponse(BaseModel):
     uploads_open: bool = Field(description="Always true: uploads during a live round are queued for the next round.")
     round: int = Field(description="Current round number.")
     queued_for_round: int | None = Field(None, description="The round your newest accepted upload will first play in.")
-    current: BotVersion | None = Field(description="Your live bot: the newest accepted upload. Null before your first accepted upload.")
+    current: BotVersion | None = Field(description="The team's newest accepted upload: it plays the next match. Null before the first accepted upload.")
+    current_note: str | None = Field(None, description="Who submitted it and when, in Mason's words (same as the upload's `note`).")
     history: list[BotHistoryRow] = Field(description="Recent uploads, newest first.")
 
 
@@ -584,12 +587,17 @@ class RoundBotsResponse(BaseModel):
 class StandingRowDoc(BaseModel):
     model_config = {"extra": "allow"}
     rank: int = Field(description="Place in the standings.")
-    team_id: int = Field(description="Stable id of the team of people.")
-    name: str = Field(description="Team name.")
-    members: list[str] = Field(description="Team members.")
+    slot: str = Field(description="The team: its nation slot (`rome`, `gaul`, ...). Every slot that plays is a team, people on it or not.")
+    team_id: int | None = Field(description="The team of people on this nation now; null if nobody joined it (the house bot plays).")
+    name: str = Field(description="The nation (`Rome`).")
+    members: list[str] = Field(description="The people on the team now (extra information; empty if nobody joined).")
+    infantry_killed: int | None = Field(description="Main metric 1: enemy infantry killed, summed over the matches (null = not measured).")
+    civilians_killed: int | None = Field(description="Main metric 2: enemy civilians killed (women, traders: any unit that is not infantry, cavalry, siege or a ship).")
+    civic_centres_destroyed: int | None = Field(description="Main metric 3: enemy civic centres destroyed. One a defeated team hands to Gaia counts for nobody.")
+    rounds_won: int = Field(description="Main metric 4: rounds won.")
     matches: int = Field(description="Matches played.")
     wins: int = Field(description="Matches won.")
-    points: int = Field(description="Placement points summed (8 for first of 8 ... 1 for last).")
+    points: int = Field(description="Placement points summed (8 for first of 8 ... 1 for last): the tiebreak after the main metrics.")
     versions: list[int] = Field(description="Bot versions that played (0 = house starter bot).")
     rounds: list[dict[str, Any]] = Field(description="Per match: round, placement, points, result, ended_by, version_no.")
 
@@ -598,7 +606,7 @@ class StandingsResponse(BaseModel):
     tournament_id: str | None = Field(description="The tournament shown.")
     tournament: TournamentStatus = Field(description="Where the tournament is now.")
     kind: str = Field(description="`live`: the main matches.")
-    standings: list[StandingRowDoc] = Field(description="Ranked by points, then wins, then average score, then units killed. Also: losses and kills of units and buildings, resources gathered by type and spent, units trained, buildings built, peak population, eliminations, average elimination time.")
+    standings: list[StandingRowDoc] = Field(description="One row per nation slot, ranked by infantry killed, civilians killed, civic centres destroyed, rounds won, then points. Also: losses and kills of units and buildings, resources gathered by type and spent, units trained, buildings built, peak population, eliminations, average elimination time.")
     scrimmage: list[StandingRowDoc] = Field(description="The practice lane, kept apart (usually empty: the lane is off).")
 
 

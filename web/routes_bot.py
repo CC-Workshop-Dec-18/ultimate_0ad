@@ -1,11 +1,21 @@
-"""Bot upload and the participant files: /api/submit, /api/submissions, /api/bot*, /bot/*."""
+"""Bot upload and the participant files: /api/submit, /api/submissions, /api/bot*, /bot/*.
+
+No team keys: an upload names its team with `team=<slug>` and who sent it with `name`. Participants
+send prompts, not files (the prompt flow is separate), so a Python/zip file upload needs the ADMIN
+key (Mason's override): `curl -H "Authorization: Bearer $ADMIN_KEY" -F team=rome -F name=Ada
+-F bot=@general.py <arena>/api/submit`. Anyone else gets 403 "send a prompt instead". There is no
+lock-in or confirm step: the newest accepted upload when a match starts is the one that plays.
+Uploads are rate limited per team and per client address so one loop cannot flood them.
+"""
 
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -13,8 +23,8 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 
 from web.app_context import WEB_DIR, AppContext, error_json
 from web.config import KeyRecord
-from web.keys import bearer, lookup
-from web.security import SUBMIT_FORM_OVERHEAD_BYTES, request_key, retry_after_header_s
+from web.keys import bearer, lookup, team_by_slug
+from web.security import SUBMIT_FORM_OVERHEAD_BYTES, client_ip, request_viewer, retry_after_header_s
 from web.submissions import (
     RUNNER_ENTRY,
     Submission,
@@ -28,11 +38,18 @@ from web.submissions import (
     visible_submissions,
     wrap_bot_py,
 )
+from web.team_registry import parse_person_name
 
 PARTICIPANT_RULES = WEB_DIR / "participant" / "AGENTS.md"
 STARTER_BOT = WEB_DIR.parent / "factions" / "_template" / "general.py"
 SUBMIT_TOOL = WEB_DIR.parent / "tools" / "submit.py"
 PYTHON_TEXT = "text/x-python; charset=utf-8"
+# A whole room can share one address: allow every team's budget from one IP, no more.
+UPLOADS_PER_ADDRESS_FACTOR = 8
+MAX_RATE_ENTRIES = 10_000
+TEAM_FIELD_HELP = "which team? send team=<slug>, e.g. -F team=rome -F name=Ada -F bot=@general.py"
+FILE_UPLOAD_REFUSAL = ("file uploads are for the organiser only: send a prompt instead from your team page "
+                       "(/team/<slug>); your prompt becomes your team's bot")
 
 
 def public_origin(request: Request) -> str:
@@ -44,15 +61,17 @@ def public_origin(request: Request) -> str:
 
 
 def bot_version_json(row: Submission) -> dict[str, Any]:
-    return {"id": row.id, "hash": row.hash, "time": row.time, "files": list(row.files), "entry": row.entry}
+    return {"id": row.id, "hash": row.hash, "time": row.time, "files": list(row.files), "entry": row.entry, "uploaded_by": row.uploaded_by}
 
 
 def bot_history_json(row: Submission) -> dict[str, Any]:
-    return {"id": row.id, "hash": row.hash or None, "status": row.status, "errors": list(row.errors), "time": row.time}
+    return {"id": row.id, "hash": row.hash or None, "status": row.status, "errors": list(row.errors), "time": row.time,
+            "uploaded_by": row.uploaded_by}
 
 
 def submit_json(row: Submission) -> dict[str, Any]:
-    return {"id": row.id, "hash": row.hash or None, "status": row.status, "errors": list(row.errors), "files": list(row.files)}
+    return {"id": row.id, "hash": row.hash or None, "status": row.status, "errors": list(row.errors), "files": list(row.files),
+            "team": row.team, "uploaded_by": row.uploaded_by}
 
 
 def rejected_upload_json(error: str) -> dict[str, Any]:
@@ -64,17 +83,32 @@ def newest_accepted(rows: Sequence[Submission]) -> Submission | None:
     return next((row for row in rows if row.status == "accepted"), None)
 
 
-@dataclass(frozen=True)
-class UploadRefusal:
-    http_status: int
-    payload: dict[str, Any]
+def upload_team(settings: Any, team_field: str) -> KeyRecord | None:
+    """The team an upload is for: `team=<slug>` (form field or query). A live round does not refuse:
+    the upload waits for the next match."""
+    return team_by_slug(settings, team_field)
 
 
-def upload_refusal(key_record: KeyRecord | None) -> UploadRefusal | None:
-    """Only a team key may upload. A live round does not refuse: the upload waits for the next round."""
-    if key_record is None or key_record.role != "team":
-        return UploadRefusal(403, {"error": "team key required in X-Team-Key"})
-    return None
+def may_upload_files(settings: Any, header_key: str) -> bool:
+    """Only the admin key uploads Python/zip files; participants send prompts."""
+    key_record = lookup(settings, header_key)
+    return key_record is not None and key_record.role == "admin"
+
+
+def uploader_name(raw: str) -> tuple[str, str | None]:
+    """(cleaned name, problem). No name is allowed (shown as "someone"); a bad one is refused. Pure."""
+    if not (raw or "").strip():
+        return "", None
+    name, problems = parse_person_name(raw)
+    return name, (f"name: {problems[0]}" if problems else None)
+
+
+def local_clock(iso_time: str) -> str:
+    """`2026-12-18T17:41:05Z` → `12:41` in the server's local time (the room's clock). Pure but for the zone."""
+    try:
+        return datetime.fromisoformat(iso_time.replace("Z", "+00:00")).astimezone().strftime("%H:%M")
+    except ValueError:
+        return iso_time
 
 
 def queued_for_round(is_locked: bool, round_number: int) -> int:
@@ -83,17 +117,22 @@ def queued_for_round(is_locked: bool, round_number: int) -> int:
 
 
 def queue_note(row: Submission, round_number: int) -> str:
+    """Mason's wording: no lock-in or confirm step; the last accepted upload before a match starts plays."""
     if row.status != "accepted":
-        return "not queued: fix the errors and upload again"
-    return (f"queued for round {round_number}: if it is still your newest accepted upload when match {round_number} starts, it plays that match; "
-            f"its source is shown to everyone once that match ends")
+        return "not queued: fix the errors and upload again; your team's previous bot still plays"
+    who = row.uploaded_by or "someone"
+    return (f"Submitted by {who} at {local_clock(row.time)}. This is your team's bot for round {round_number} "
+            f"unless someone on your team submits again before it starts.")
 
 
 def bot_router(context: AppContext) -> APIRouter:
     router = APIRouter()
     settings, store, director, vault = context.settings, context.store, context.director, context.vault
     policy = settings.submit_policy
+    address_policy = replace(policy, rate_max=policy.rate_max * UPLOADS_PER_ADDRESS_FACTOR)
     upload_times_by_team: dict[str, tuple[float, ...]] = {}
+    upload_times_by_address: dict[str, tuple[float, ...]] = {}
+    rate_lock = threading.Lock()
 
     async def post_submission_event(key_record: KeyRecord, row: Submission) -> None:
         if key_record.player is None:
@@ -111,8 +150,9 @@ def bot_router(context: AppContext) -> APIRouter:
     def bad_request(text: str) -> JSONResponse:
         return JSONResponse(rejected_upload_json(text), status_code=400)
 
-    async def read_upload(request: Request) -> tuple[bytes, str | None] | JSONResponse:
-        """Multipart field "bot" (a .zip or a .py), or the raw body (general.py text, or zip bytes).
+    async def read_upload(request: Request) -> tuple[bytes, str | None, dict[str, str]] | JSONResponse:
+        """Multipart fields "bot" (a .zip or a .py), "team" and "name"; or the raw body (general.py text,
+        or zip bytes) with `?team=` and `?name=`.
 
         Any non-multipart body is taken raw, so `curl --data-binary @general.py` works whatever
         Content-Type curl picks. Reads at most max + 1 bytes so the caller can say 413.
@@ -127,53 +167,71 @@ def bot_router(context: AppContext) -> APIRouter:
                 received_bytes += len(chunk)
                 if received_bytes >= read_limit_bytes:
                     break
-            return b"".join(chunks)[:read_limit_bytes], None
+            return b"".join(chunks)[:read_limit_bytes], None, {}
         try:
             form = await request.form(max_files=1, max_fields=4)
         except Exception:
-            return bad_request('send multipart field "bot" with general.py or a .zip, or post general.py as the raw body')
+            return bad_request('send multipart fields "team", "name" and "bot" (general.py or a .zip), or post general.py as the raw body with ?team=')
+        fields = {name: value for name in ("team", "name") if isinstance(value := form.get(name), str)}
         upload = form.get("bot")
         if upload is None:
             return bad_request('missing multipart file field "bot"')
         if isinstance(upload, str):
-            return upload.encode()[:read_limit_bytes], None
-        return await upload.read(read_limit_bytes), upload.filename
+            return upload.encode()[:read_limit_bytes], None, fields
+        return await upload.read(read_limit_bytes), upload.filename, fields
 
-    async def record_oversize(key_record: KeyRecord, size_bytes: int, what: str = "upload", cap_bytes: int | None = None) -> JSONResponse:
+    async def record_oversize(key_record: KeyRecord, size_bytes: int, what: str = "upload", cap_bytes: int | None = None,
+                              uploaded_by: str = "") -> JSONResponse:
         cap_bytes = policy.max_zip_bytes if cap_bytes is None else cap_bytes
-        row = vault.record_oversize(key_record.slug, size_bytes, (f"{what} too large ({size_bytes} > {cap_bytes} bytes)",))
+        row = vault.record_oversize(key_record.slug, size_bytes, (f"{what} too large ({size_bytes} > {cap_bytes} bytes)",), uploaded_by=uploaded_by)
         await post_submission_event(key_record, row)
         return JSONResponse(submit_json(row), status_code=413)
 
+    def spend_upload(times: dict[str, tuple[float, ...]], bucket_id: str, upload_policy: Any) -> JSONResponse | None:
+        """None when allowed; else the 429 to send."""
+        with rate_lock:
+            if len(times) > MAX_RATE_ENTRIES:
+                times.clear()
+            decision = rate_decision(times.get(bucket_id, ()), time.monotonic(), upload_policy)
+            if decision.allowed:
+                times[bucket_id] = decision.history
+                return None
+        retry_after_s = retry_after_header_s(decision.retry_after)
+        return JSONResponse(rejected_upload_json(f"rate limit: try again in {retry_after_s}s"), status_code=429,
+                            headers={"Retry-After": str(retry_after_s)})
+
     @router.post("/api/submit")
     async def api_submit(request: Request):
-        # Header only (X-Team-Key or Authorization: Bearer): uploads never carry the key in the URL.
         header_key = (request.headers.get("x-team-key") or "").strip() or bearer(request.headers.get("authorization"))
-        key_record = lookup(settings, header_key)
-        refusal = upload_refusal(key_record)
-        if refusal is not None:
-            return JSONResponse(refusal.payload, status_code=refusal.http_status)
-        decision = rate_decision(upload_times_by_team.get(key_record.slug, ()), time.monotonic(), policy)
-        if not decision.allowed:
-            retry_after_s = retry_after_header_s(decision.retry_after)
-            return JSONResponse(
-                rejected_upload_json(f"rate limit: try again in {retry_after_s}s"),
-                status_code=429,
-                headers={"Retry-After": str(retry_after_s)},
-            )
-        upload_times_by_team[key_record.slug] = decision.history
+        if not may_upload_files(settings, header_key):
+            return JSONResponse(rejected_upload_json(FILE_UPLOAD_REFUSAL), status_code=403)
+        too_many = spend_upload(upload_times_by_address, client_ip(request.scope), address_policy)
+        if too_many is not None:
+            return too_many
+        query_team = upload_team(settings, request.query_params.get("team") or "")
         declared_bytes = request.headers.get("content-length")
         if declared_bytes and declared_bytes.isdigit() and int(declared_bytes) > policy.max_zip_bytes + SUBMIT_FORM_OVERHEAD_BYTES:
-            return await record_oversize(key_record, int(declared_bytes))
+            if query_team is None:
+                return JSONResponse(rejected_upload_json(f"upload too large ({declared_bytes} > {policy.max_zip_bytes} bytes)"), status_code=413)
+            return await record_oversize(query_team, int(declared_bytes))
         upload = await read_upload(request)
         if isinstance(upload, JSONResponse):
             return upload
-        raw, filename = upload
+        raw, filename, fields = upload
+        key_record = upload_team(settings, fields.get("team") or request.query_params.get("team") or "")
+        if key_record is None:
+            return bad_request(TEAM_FIELD_HELP)
+        uploaded_by, name_problem = uploader_name(fields.get("name") or request.query_params.get("name") or "")
+        if name_problem is not None:
+            return bad_request(name_problem)
+        too_many = spend_upload(upload_times_by_team, key_record.slug, policy)
+        if too_many is not None:
+            return too_many
         if len(raw) > policy.max_zip_bytes:
-            return await record_oversize(key_record, len(raw))
+            return await record_oversize(key_record, len(raw), uploaded_by=uploaded_by)
         is_zip = looks_like_zip(raw, filename)
         if not is_zip and len(raw) > policy.max_file_bytes:
-            return await record_oversize(key_record, len(raw), "general.py", policy.max_file_bytes)
+            return await record_oversize(key_record, len(raw), "general.py", policy.max_file_bytes, uploaded_by)
         if is_zip:
             verdict = validate_bot_zip(raw, policy)
         else:
@@ -181,7 +239,7 @@ def bot_router(context: AppContext) -> APIRouter:
             raw = wrap_bot_py(raw)
         director.mark_building(key_record.slug, True)
         try:
-            row = await asyncio.to_thread(vault.record, key_record.slug, raw, verdict)
+            row = await asyncio.to_thread(vault.record, key_record.slug, raw, verdict, None, uploaded_by)
         finally:
             director.mark_building(key_record.slug, False)
         await post_submission_event(key_record, row)
@@ -191,45 +249,41 @@ def bot_router(context: AppContext) -> APIRouter:
 
     @router.get("/api/submissions")
     async def api_submissions(
-        key: str = Depends(request_key),
+        key_record: KeyRecord = Depends(request_viewer),
         team: str | None = Query(None),
     ):
-        key_record = lookup(settings, key)
-        if key_record is None:
-            return error_json("unknown key", 403)
         rows = visible_submissions(vault.rows(), role=key_record.role, slug=key_record.slug, team=team)
         return {
             "scope": "own" if key_record.role == "team" else "all",
             "submissions": [submission_to_json(row) for row in rows],
         }
 
-    def team_key_record(key: str) -> KeyRecord | None:
-        key_record = lookup(settings, key)
-        return key_record if key_record is not None and key_record.role == "team" else None
+    def team_required() -> JSONResponse:
+        return error_json("which team? add ?team=<slug>, e.g. /api/bot?team=rome", 400)
 
     @router.get("/api/bot")
-    async def api_bot(key: str = Depends(request_key), limit: int = Query(10, ge=1, le=50)):
-        """Your team's live (newest accepted) bot plus recent uploads, newest first."""
-        key_record = team_key_record(key)
-        if key_record is None:
-            return error_json("team key required in X-Team-Key", 403)
+    async def api_bot(key_record: KeyRecord = Depends(request_viewer), limit: int = Query(10, ge=1, le=50)):
+        """A team's (`?team=<slug>`) live (newest accepted) bot plus recent uploads, newest first."""
+        if key_record.role != "team":
+            return team_required()
         rows = visible_submissions(vault.rows(), role="team", slug=key_record.slug)
         current = newest_accepted(rows)
+        round_number = queued_for_round(director.locked, director.state.round_no)
         return {
             "team": key_record.slug,
             "uploads_open": True,
             "round": director.state.round_no,
-            "queued_for_round": queued_for_round(director.locked, director.state.round_no),
+            "queued_for_round": round_number,
             "current": bot_version_json(current) if current else None,
+            "current_note": queue_note(current, round_number) if current else None,
             "history": [bot_history_json(row) for row in rows[:limit]],
         }
 
     @router.get("/api/bot/source")
-    async def api_bot_source(key: str = Depends(request_key)):
-        """The general.py of your team's live bot, as text."""
-        key_record = team_key_record(key)
-        if key_record is None:
-            return error_json("team key required in X-Team-Key", 403)
+    async def api_bot_source(key_record: KeyRecord = Depends(request_viewer)):
+        """The general.py of a team's (`?team=<slug>`) newest accepted bot, as text."""
+        if key_record.role != "team":
+            return team_required()
         current = newest_accepted(visible_submissions(vault.rows(), role="team", slug=key_record.slug))
         source_path = vault.dirs.team_dir(key_record.slug) / current.id / "bot" / RUNNER_ENTRY if current else None
         if source_path is None or not source_path.is_file():

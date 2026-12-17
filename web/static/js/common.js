@@ -1,9 +1,10 @@
-/* Shared: key from path, first paint via /api/state, auto-reconnect WS. */
+/* Shared: team slug (or an old key) from path, first paint via /api/state, auto-reconnect WS. */
 (function (g) {
   const path = location.pathname.replace(/\/+$/, "");
   const parts = path.split("/").filter(Boolean);
-  g.ARENA_ROLE = parts[0] === "t" ? "team" : parts[0] || "home";
-  const isKeyedPage = ["t", "spectator", "admin", "history", "data"].includes(parts[0]);
+  // No team secrets: /team/<slug> puts the slug where a key went; the server reads it as that team.
+  g.ARENA_ROLE = parts[0] === "t" || parts[0] === "team" ? "team" : parts[0] || "home";
+  const isKeyedPage = ["t", "team", "spectator", "admin", "history", "data"].includes(parts[0]);
   g.ARENA_KEY = (isKeyedPage && parts[1]) || new URLSearchParams(location.search).get("key") || "";
   // Remember the key for this tab, so a page without one in its URL (/rounds/<n>) never asks again.
   try { if (g.ARENA_KEY) sessionStorage.setItem("arena_key", g.ARENA_KEY); } catch (_) { /* private mode */ }

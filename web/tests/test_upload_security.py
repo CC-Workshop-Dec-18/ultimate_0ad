@@ -40,22 +40,43 @@ def test_route_classes_for_upload_routes():
     assert route_class("/api/submit") is None  # its own per-team limiter (6/min)
 
 
-def test_rome_cannot_read_athens_bot(web):
-    athens = {"X-Team-Key": "ccworkshop_athens_1234"}
-    rome = {"X-Team-Key": "ccworkshop_rome_1234"}
-    assert web.post("/api/submit", content=GOOD + b"# athens secret\n", headers=athens).status_code == 200
-    mine = web.get("/api/bot", headers=rome).json()
-    assert mine["team"] == "rome" and mine["current"] is None and mine["history"] == []
-    assert web.get("/api/bot/source", headers=rome).status_code == 404
-    theirs = web.get("/api/bot/source", headers={"Authorization": "Bearer ccworkshop_athens_1234"})
-    assert theirs.status_code == 200 and "athens secret" in theirs.text
-    # No query parameter selects another team.
-    assert web.get("/api/bot", params={"team": "athens"}, headers=rome).json()["team"] == "rome"
+def admin_headers(web) -> dict[str, str]:
+    from web.keys import by_role
+
+    return {"Authorization": "Bearer " + by_role(web.app.state.settings, "admin").key}
 
 
-def test_submit_is_header_only(web):
-    assert web.post("/api/submit", content=GOOD, params={"key": "ccworkshop_rome_1234"}).status_code == 403
-    assert web.post("/api/submit", content=GOOD, headers={"Authorization": "Bearer ccworkshop_rome_1234"}).status_code == 200
+def test_every_team_reads_any_team_bot_by_slug(web):
+    """No team secrets: a team's bot status and source are public with ?team=<slug>."""
+    assert web.post("/api/submit", content=GOOD + b"# athens plan\n", params={"team": "athens", "name": "Ada"}, headers=admin_headers(web)).status_code == 200
+    rome = web.get("/api/bot", params={"team": "rome"}).json()
+    assert rome["team"] == "rome" and rome["current"] is None and rome["history"] == []
+    assert web.get("/api/bot/source", params={"team": "rome"}).status_code == 404
+    theirs = web.get("/api/bot/source", params={"team": "athens"})
+    assert theirs.status_code == 200 and "athens plan" in theirs.text
+    athens = web.get("/api/bot", params={"team": "athens"}).json()
+    assert athens["current"]["uploaded_by"] == "Ada" and athens["current_note"].startswith("Submitted by Ada at ")
+    assert web.get("/api/bot").status_code == 400  # which team?
+
+
+def test_a_file_upload_needs_the_admin_key(web):
+    """Participants send prompts; only the organiser's admin key uploads a Python or zip file."""
+    for headers in ({}, {"X-Team-Key": "ccworkshop_rome_1234"}, {"X-Team-Key": "rome"}):
+        refused = web.post("/api/submit", content=GOOD, params={"team": "rome"}, headers=headers)
+        assert refused.status_code == 403 and "send a prompt instead" in refused.json()["errors"][0], headers
+    assert web.post("/api/submit", content=GOOD, params={"team": "rome", "key": admin_headers(web)["Authorization"][7:]}).status_code == 403
+    assert web.post("/api/submit", content=GOOD, headers=admin_headers(web)).status_code == 400  # which team?
+    assert web.post("/api/submit", content=GOOD, params={"team": "rome", "name": "<b>x"}, headers=admin_headers(web)).status_code == 400
+    accepted = web.post("/api/submit", files={"bot": ("general.py", GOOD)}, data={"team": "rome", "name": "Ada"}, headers=admin_headers(web))
+    assert accepted.status_code == 200 and accepted.json()["team"] == "rome" and accepted.json()["uploaded_by"] == "Ada"
+    assert "unless someone on your team submits again before it starts" in accepted.json()["note"]
+
+
+def test_uploads_are_limited_per_team_and_per_address(web):
+    headers = admin_headers(web)
+    rome = [web.post("/api/submit", content=GOOD, params={"team": "rome"}, headers=headers).status_code for _ in range(7)]
+    assert rome[:6] == [200] * 6 and rome[6] == 429
+    assert web.post("/api/submit", content=GOOD, params={"team": "athens"}, headers=headers).status_code == 200
 
 
 @pytest.mark.parametrize(

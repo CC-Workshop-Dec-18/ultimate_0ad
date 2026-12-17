@@ -149,7 +149,12 @@
 
   function collectHqBadges(snap) {
     if (!snap) return [];
-    if (Array.isArray(snap.hq_badges) && snap.hq_badges.length) return snap.hq_badges;
+    if (Array.isArray(snap.hq_badges) && snap.hq_badges.length) {
+      const names = {};
+      for (const t of snap.teams || []) names[t.player] = t.name || t.nation || t.slot || "";
+      for (const s of snap.scoreboard || []) if (s.player != null && !names[s.player]) names[s.player] = s.name || s.team || "";
+      return snap.hq_badges.map((b) => (b.name ? b : { ...b, name: names[b.player] || "" }));
+    }
     const out = [];
     if (snap.teams) {
       for (const t of snap.teams) {
@@ -158,6 +163,7 @@
         const force = t.force || {};
         out.push({
           player: t.player,
+          name: t.name || t.nation || t.slot || "",
           color: t.color || "#888",
           x: civic.x,
           z: civic.z,
@@ -287,6 +293,33 @@
     cx.fillStyle = "#F6F1E4";
     cx.fillText(civ, cursor, mid + 0.5);
     cx.restore();
+  }
+
+  function drawTeamName(cx, fit, badge, canvasW, canvasH, taken, narrow) {
+    if (!badge.name) return;
+    const uh = spriteH(fit, "civic");
+    const [sx, sy] = g.screenXY(fit, badge.x, badge.z);
+    const above = taken.filter((t) => Math.abs(t.x - sx) < 60 && t.y < sy && t.y > sy - uh * 2.2);
+    const top = above.reduce((m, t) => Math.min(m, t.y - (t.h || 0) / 2), sy - uh * 0.9);
+    const fs = narrow ? 12 : 14;
+    cx.save();
+    cx.font = "800 " + fs + "px ui-sans-serif, system-ui, sans-serif";
+    const tw = cx.measureText(badge.name).width + 14;
+    const th = fs + 8;
+    const pos = g.clampLabel(sx, top - 4, tw, th, canvasW, canvasH, narrow ? 6 : 8);
+    const x = pos[0] - tw / 2, y = pos[1] - th;
+    roundRect(cx, x, y, tw, th, 5);
+    cx.fillStyle = "rgba(12,12,14,0.88)";
+    cx.fill();
+    cx.lineWidth = 2;
+    cx.strokeStyle = badge.color || "#888";
+    cx.stroke();
+    cx.fillStyle = "#FFFFFF";
+    cx.textAlign = "center";
+    cx.textBaseline = "middle";
+    cx.fillText(badge.name, pos[0], y + th / 2 + 0.5);
+    cx.restore();
+    taken.push({ x: pos[0], y: y + th / 2, w: tw, h: th });
   }
 
   function drawUnitLabel(cx, sx, sy, h, text, role, canvasW, canvasH) {
@@ -819,6 +852,8 @@
     for (const badge of badges) {
       drawHqBadge(cx, fit, badge, r.width, r.height, taken, narrow, cam.zoom);
     }
+    // Every team's name above its civic centre, always: the colours alone don't say who is who.
+    for (const badge of badges) drawTeamName(cx, fit, badge, r.width, r.height, taken, narrow);
     function tryLabel(sx, sy, uh, text, role) {
       if (!text) return false;
       if (sx < -40 || sx > r.width + 40 || sy < -40 || sy > r.height + 40) return false;

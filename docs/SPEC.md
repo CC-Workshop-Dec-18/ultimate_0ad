@@ -46,15 +46,20 @@ Order helpers: `arena.orders.walk`, `attack_move`, `gather`, `train`, `build`, `
 - Allowed types: `walk`, `attack-walk`, `attack` (visible targets), `gather`, `train`, `construct`, `stance`, `formation`, `diplomacy`, `tribute`, `stop`, `garrison`, `ungarrison`.
   - `diplomacy`/`tribute` target must be another player in the match. An invalid order is rejected on its own (rejects feed); valid orders in the same tick still run. Only crashes/timeouts count toward benching.
 - ≤ 50 orders/tick, ≤ 200 entities/order.
-- **`/evaluate` is runner-only** — never exposed to bots or HTTP agents.
+- **`/evaluate` is runner-only** — never exposed to bots or HTTP clients.
 
 Gather-by-id: the target must be an own entity or a resource node the team has explored and not seen depleted; otherwise only that order is rejected (rejects feed), not the tick.
 
-### 4.4 Team state API
+### 4.4 Teams, upload and state API (no team secrets)
 
-`GET /api/state` with header `X-Team-Key: <team_key>` (`?key=` also works for reads) → JSON including `me`, `units`, `buildings`, `visible_enemies`, `diplomacy`, `stats`, `feed`, `errors`. Fog applied **before** response.
+There are no team keys or PINs. **The admin link is the only secret.** People can't affect a running match (uploads count from the next match; bots have no network), so nothing about a match needs to be hidden from people, and everything about an ended match is public.
 
-Spectator key → full match (projector only).
+- **Join:** `/join` takes a person's name and a team (or "put me anywhere") and sends them to the public team page `/team/<slug>` (Slack channel and Linear project links).
+- **Bots:** participants send their team's prompt from the team page (details coming). A direct file upload, `POST /api/submit` with `team=<slug>`, `name=<who>` and `bot=<general.py or zip>`, needs the **admin key** (403 "send a prompt instead" otherwise). The team's **last** accepted bot before a match starts plays it. 200 → `{id, hash, status: "accepted", errors: [], files, team, uploaded_by, queued_for_round, note}`; 422 rejected (previous bot still plays); 429 rate limited (`Retry-After`); 413 too large; 400 missing or unknown team, or a bad name.
+- **Reads, no key:** `GET /api/state?team=<slug>` → that team's view: `me`, `units`, `buildings`, `visible_enemies`, `diplomacy`, `stats`, `feed`, `errors`, fog applied **before** the response. Without `team=` → the full live map (what `/live` shows). Same for `/api/rejects`, `/api/errors`, `/api/bot`, `/api/bot/source`, `/api/team`, `/api/scrimmages` with `?team=<slug>`. History, data/SQL, rounds and reveals, standings and replays are public.
+- **Live orders are off:** `POST /api/orders` answers 410 and the WebSocket takes no orders. Bots play only by upload.
+- **Back-compat:** old `/t/<key>` links redirect to `/team/<slug>`; an old `X-Team-Key` header (or a bare slug in it) still works.
+- **Admin:** admin key as `Authorization: Bearer <key>` (or the admin link). More than 10 wrong admin keys in a minute from one address blocks it for 5 minutes.
 
 ### Engine facts (R28 target)
 
@@ -63,4 +68,4 @@ Spectator key → full match (projector only).
 - Use **`attack-walk`** to move and fight; blind `attack` on hidden targets is a no-op.
 - Player cap **8** per match (engine limit).
 
-See [AGENTS.md](../AGENTS.md) for HTTP order shapes and workshop gotchas.
+See [AGENTS.md](../AGENTS.md) for order shapes and workshop gotchas.

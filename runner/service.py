@@ -183,15 +183,25 @@ def engine_statistics(game: GameEngine, teams: tuple[TeamConfig, ...], full: boo
     js = (
         "(function(){let o={};for (let p of " + json.dumps(list(ids)) + "){"
         "let st=QueryPlayerIDInterface(p, IID_StatisticsTracker); if(!st) continue;"
-        "o[p]={enemyUnitsKilled:st.enemyUnitsKilled&&st.enemyUnitsKilled.total,"
-        "unitsLost:st.unitsLost&&st.unitsLost.total,resourcesGathered:st.resourcesGathered};}return o;})()"
+        "o[p]={enemyUnitsKilled:st.enemyUnitsKilled,unitsLost:st.unitsLost,enemyBuildingsDestroyed:st.enemyBuildingsDestroyed,"
+        "buildingsLost:st.buildingsLost,resourcesGathered:st.resourcesGathered};}return o;})()"
     )
     try:
         raw = game.evaluate(js) or {}
-        return {ids[int(p)]: v for p, v in raw.items() if int(p) in ids and isinstance(v, dict)}
+        return {ids[int(p)]: tick_statistics(v) for p, v in raw.items() if int(p) in ids and isinstance(v, dict)}
     except Exception as exc:  # noqa: BLE001
         log.warning("engine statistics unavailable: %s", exc)
         return {}
+
+
+def tick_statistics(raw: dict[str, Any]) -> dict[str, Any]:
+    """One player's per-tick engine numbers: kill and loss counts by class (R28 leaves the counters'
+    `total` at 0, see team_results.engine_kill_counts) and the gathered resources. Pure."""
+    counts = {name: value for name, value in team_results.engine_kill_counts(raw).items() if value is not None}
+    return {**counts, "resourcesGathered": raw.get("resourcesGathered") or {}}
+
+
+LIVE_STATS_EVERY_S = 2.0  # game seconds between engine statistics reads for the live snapshot
 
 
 # --- history adapter --------------------------------------------------------
@@ -204,10 +214,15 @@ class HistoryStore(MemoryStore):
         self.sink = sink
         self.names = {t.slug: t.name for t in config.teams}
         self.stats_fn = stats_fn
+        self.players = {t.slug: t.player_id for t in config.teams}
         self._pending: dict[str, dict[str, Any]] = {}
         self.final_t = 0.0
+        self._live_stats: dict[str, dict[str, Any]] = {}
+        self._live_stats_t: float | None = None
 
     def write_snapshot(self, match_id: str, t_game: float, team_id: str | None, payload: dict[str, Any]) -> None:
+        if team_id is None:
+            self._add_live_stats(t_game, payload)
         super().write_snapshot(match_id, t_game, team_id, payload)
         if team_id is None or team_id not in self.names:
             return
@@ -219,6 +234,20 @@ class HistoryStore(MemoryStore):
         views = [team_view(slug, self.names[slug], self._pending[slug], (stats or {}).get(slug)) for slug in self.names]
         self._pending = {}
         self.sink.sample(t_game, views)
+
+    def _add_live_stats(self, t_game: float, spectator: dict[str, Any]) -> None:
+        """Put each team's engine kill and loss counts on the published spectator snapshot (every
+        LIVE_STATS_EVERY_S game seconds), so the web's death ledger credits real killers."""
+        if self.stats_fn is None:
+            return
+        if self._live_stats_t is None or t_game - self._live_stats_t >= LIVE_STATS_EVERY_S or t_game < self._live_stats_t:
+            self._live_stats = self.stats_fn() or {}
+            self._live_stats_t = t_game
+        players = spectator.get("players") or {}
+        for slug, player_id in self.players.items():
+            view, stats = players.get(str(player_id)), self._live_stats.get(slug)
+            if isinstance(view, dict) and stats:
+                view["stats"] = {**(view.get("stats") or {}), **{k: v for k, v in stats.items() if k != "resourcesGathered"}}
 
     def write_event(self, match_id: str, t_game: float, kind: str, text: str, team: str | None = None, data: dict[str, Any] | None = None) -> None:
         super().write_event(match_id, t_game, kind, text, team=team, data=data)

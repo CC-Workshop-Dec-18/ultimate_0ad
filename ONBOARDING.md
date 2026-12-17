@@ -28,7 +28,7 @@ cd ultimate_0ad
 
 The repo is public, so you don't need a login to clone it.
 
-You don't need a GitHub account to play. You can upload bots with your team key (see "On the day").
+You don't need a GitHub account to play. There are no keys or PINs: your team page is public (see "On the day").
 
 ## 2. Join the Slack
 
@@ -77,20 +77,13 @@ Inside the repo, run `claude` once and ask: *"Read AGENTS.md and tell me how a b
 
 ## On the day
 
-1. **Pick a team:** go to **https://arena.gameplan-science.com/join**, enter your name, and pick a team with room, or "put me anywhere". You'll see:
-   - your team key `ccworkshop_<team>_<PIN>` (the 4-digit PIN keeps outsiders out; share the key only with your team);
-   - your team page;
+1. **Pick a team:** go to **https://arena.gameplan-science.com/join**, enter your name, and pick a team with room, or "put me anywhere". You land on your team page `/team/<team>`, with:
+   - your team's map view and bot status;
    - your Slack channel `#team-<team>`;
    - your Linear project.
-2. **Work together:** everyone on a team shares the key, the Slack channel and the Linear project.
-3. **Ship a bot:** start from `factions/_template/general.py` and upload it:
-
-   ```bash
-   curl -H "X-Team-Key: $TEAM_KEY" -F bot=@general.py https://arena.gameplan-science.com/api/submit
-   ```
-
-   Your team page has an upload box too.
-4. **Tournament:** each round is a 5-minute match, then a 5-minute review where **everything is revealed**: every team's code, stats and replay. Upload your next bot during the review; it plays in the next match.
+2. **Work together:** everyone on a team shares the team page, the Slack channel and the Linear project. There are no keys or PINs.
+3. **Ship a bot:** start from `factions/_template/general.py` and send your team's prompt from your team page (details coming).
+4. **Tournament:** each round is a 5-minute match, then a 5-minute review where **everything is revealed**: every team's code, stats and replay. Send your next prompt during the review; its bot plays in the next match.
 
 ## Reference
 

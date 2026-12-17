@@ -74,12 +74,16 @@ def test_tick_limits_match_the_validator_and_bench_policy():
     assert f"**{MAX_ORDERS_PER_TICK}** orders/tick" in repo_rules and f"**{MAX_ENTITIES_PER_ORDER}** entity ids/order" in repo_rules
 
 
-def test_every_text_uses_the_header_and_the_workshop_key_shape():
+def test_no_participant_text_asks_for_a_team_key():
+    """No team secrets (Mason, Dec 17): /join, the team page and ?team=<slug> reads need no key."""
     for path in PARTICIPANT_TEXTS:
-        assert "X-Team-Key" in read(path), path.name
-    prompt = join_prompt(read(SERVED_RULES), "ccworkshop_gaul", "https://arena.example")
-    assert "ccworkshop_gaul" in prompt and "X-Team-Key" in prompt and "export ARENA_URL=https://arena.example " in prompt
-    assert "PASTE-YOUR-TEAM-KEY" not in prompt and "{{ARENA_URL}}" not in prompt
+        text = read(path)
+        assert "TEAM_KEY" not in text and "PASTE-YOUR-TEAM-KEY" not in text and "ccworkshop_" not in text, path.name
+        assert "-H \"X-Team-Key" not in text, path.name
+    assert "/team/<slug>" in read(SERVED_RULES) and "?team=" in read(SERVED_RULES)
+    prompt = join_prompt(read(SERVED_RULES), "gaul", "https://arena.example", "Ada")
+    assert "Our team is gaul; I am Ada." in prompt and "export ARENA_URL=https://arena.example TEAM=gaul" in prompt
+    assert "{{" not in prompt and "key" not in prompt.lower()
 
 
 def fake_view() -> arena.View:

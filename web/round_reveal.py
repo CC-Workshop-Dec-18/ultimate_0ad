@@ -299,6 +299,7 @@ RESULT_FIELDS = (
     "units_killed", "units_lost", "buildings_destroyed", "buildings_lost", "units_trained", "buildings_built",
     "food_gathered", "wood_gathered", "stone_gathered", "metal_gathered",
     "food_spent", "wood_spent", "stone_spent", "metal_spent", "peak_population",
+    "infantry_killed", "civilians_killed", "civic_centres_destroyed",
 )
 
 
@@ -329,6 +330,7 @@ def merge_team_stats(
         }
         entry.update({name: result.get(name) for name in RESULT_FIELDS if name != "bot_sha256"})
         entry.update({name: history.get(name) for name in HISTORY_FIELDS})
+        entry["round_won"] = None if entry.get("result") is None else int(entry["result"] == "win")
         teams.append(entry)
     return sorted(teams, key=lambda team: (team["placement"] is None, team["placement"] or 0, team["slot"]))
 
@@ -468,8 +470,10 @@ def bots_json(
     people_by_slot: Mapping[str, Mapping[str, Any]],
     nations: Mapping[str, Mapping[str, Any]],
     match_id: str | None,
+    uploader_of: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """GET /api/rounds/<n>/bots. Pure."""
+    """GET /api/rounds/<n>/bots. Pure. `uploader_of` maps an upload id to the name of who sent it."""
+    uploader_of = uploader_of or {}
     bots = []
     for pin in pins:
         files = list(files_by_slot.get(pin.team, ()))
@@ -485,6 +489,7 @@ def bots_json(
                 "source": pin.source,
                 "sha": pin.sha or None,
                 "upload_id": pin.upload_id,
+                "uploaded_by": uploader_of.get(pin.upload_id or "") or None,
                 "general_py": general,
                 "files": [asdict(source_file) for source_file in files],
             }

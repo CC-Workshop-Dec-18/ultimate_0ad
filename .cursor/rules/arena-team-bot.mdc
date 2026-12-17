@@ -29,19 +29,18 @@ You are editing a **0 A.D. Arena** bot for a live workshop. Read repo [AGENTS.md
 ## Style
 
 - [docs/python-style.md](../../docs/python-style.md): frozen dataclasses + pure functions; persist via `view.memory`.
-- After changing order logic, verify rejections via **`GET /api/errors`** (header `X-Team-Key`) — never guess why POST returned 400.
+- After changing order logic, verify rejections via **`GET /api/errors?team=<slug>`** — never guess.
 
-## Fog and secrets
+## Fog
 
-- Team state is **fog-filtered**; you cannot plan from the other team’s full positions.
-- **Team keys** are secrets — use env vars (`ARENA_TEAM_KEY`), never commit keys.
+- Team state is **fog-filtered**; you cannot plan from the other team’s full positions. There are no team keys.
 
-## HTTP sidecars
+## Reads
 
-- `GET /api/state`, `POST /api/orders` with header `X-Team-Key: <key>` (`?key=` still works) and JSON `{"orders":[...],"note":"..."}`.
+- `GET /api/state?team=<slug>` (read-only, no key). Bots play only by upload: there are no live orders (`POST /api/orders` answers 410).
 - Diplomacy / player ids must exist in the current match (`view.diplomacy` keys only).
 
 ## Before PR
 
 - Run `make test` (or the CI steps: `bash ops/repos/run-check.sh`); merged PRs must pass the **`check`** workflow (`.github/workflows/check.yml`).
-- Bots normally reach the runner by zip upload: see `factions/README.md` (`POST /api/submit`, `X-Team-Key` header).
+- Bots normally reach the runner by zip upload: the team's prompt on the team page; see `factions/README.md`.

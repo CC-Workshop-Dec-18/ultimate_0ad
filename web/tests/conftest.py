@@ -64,3 +64,12 @@ def store(settings: Settings, full_snap: dict) -> Store:
     st = Store(settings)
     st.apply_snap(full_snap)
     return st
+
+
+def admin_upload(settings: Settings, team_key: str, name: str = "Ada") -> dict:
+    """Request kwargs for a file upload for the team of `team_key`: file uploads take the admin key
+    (participants send prompts) plus `team=<slug>` and `name`."""
+    from web.keys import by_role
+
+    slug = settings.keys[team_key].slug
+    return {"headers": {"Authorization": "Bearer " + by_role(settings, "admin").key}, "params": {"team": slug, "name": name}}

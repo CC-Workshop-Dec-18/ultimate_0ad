@@ -243,9 +243,12 @@ def test_nothing_is_revealed_while_round_one_is_playing(tournament_app, settings
     assert listing["rounds"][0]["is_revealed"] is False and listing["rounds"][0]["match_id"] is None
 
 
-def test_every_route_needs_a_key(tournament_app):
-    for path in ("/api/rounds", "/api/rounds/1", "/api/rounds/1/bots", "/api/tournament/standings"):
-        assert tournament_app.get(path).status_code == 403, path
+def test_no_route_needs_a_key_but_the_reveal_still_waits_for_the_match(tournament_app):
+    """No team secrets: anyone reads the rounds; a round still opens only once its match ended."""
+    assert tournament_app.get("/api/rounds").status_code == 200
+    assert tournament_app.get("/api/tournament/standings").status_code == 200
+    for path in ("/api/rounds/1", "/api/rounds/1/bots"):
+        assert tournament_app.get(path).status_code == 409, path
 
 
 def test_after_the_match_every_team_sees_every_bot_pinned_for_that_round(tournament_app, settings):
@@ -274,6 +277,7 @@ def test_the_post_match_view_is_omniscient_and_carries_every_teams_rejects(tourn
     assert body["match"]["id"] == "R1-M1" and body["match"]["ended_by"] == "cap" and body["match"]["winner"] == "rome"
     rome = next(team for team in body["teams"] if team["slot"] == "rome")
     assert rome["team"]["name"] == "Red Wolves" and rome["points"] == 2 and rome["units_killed"] == 6 and rome["version_no"] == 1
+    assert {"infantry_killed", "civilians_killed", "civic_centres_destroyed", "round_won"} <= set(rome)  # the main metrics
     assert "ab12" not in json.dumps(body["teams"])
     assert body["rejects"]["gaul"]["count"] == 1 and "node 77" in body["rejects"]["gaul"]["rejects"][0]["text"]
     assert "round two secret" not in json.dumps(body)
@@ -282,19 +286,24 @@ def test_the_post_match_view_is_omniscient_and_carries_every_teams_rejects(tourn
     assert body["replay"] == "/api/replays/R1-M1.zip" and body["series"]["rome"][0][0] == 5.0
 
 
-def test_standings_rank_teams_of_people_without_keys_or_hashes(tournament_app, settings):
+def test_standings_rank_every_nation_slot_without_keys_or_hashes(tournament_app, settings):
     tournament_app.stand_in.through = 1
     body = tournament_app.get("/api/tournament/standings", headers=team_headers(settings)).json()
     assert body["tournament_id"] == "T1" and body["kind"] == "live"
-    first = body["standings"][0]
-    assert first["name"] == "Red Wolves" and first["points"] == 2 and first["versions"] == [1] and first["rank"] == 1
+    rows = {row["slot"]: row for row in body["standings"]}
+    rome = rows["rome"]
+    assert rome["name"] == "Rome" and rome["members"] == ["Ana", "Bo"] and rome["points"] == 2 and rome["versions"] == [1]
+    assert {"infantry_killed", "civilians_killed", "civic_centres_destroyed", "rounds_won"} <= set(rome)
+    assert "gaul" in rows and "sparta" in rows  # house-bot slots are teams too
     assert "ab12" not in json.dumps(body) and "ccworkshop_" not in json.dumps(body)
 
 
 def test_round_pages_need_the_right_key(tournament_app, settings):
     team_key = by_slug(settings, "gaul").key
     assert tournament_app.get(f"/t/{team_key}/rounds/1").status_code == 200
-    assert tournament_app.get(f"/spectator/{team_key}/rounds/1").status_code == 403
+    assert tournament_app.get("/t/gaul/rounds/1").status_code == 200
+    assert tournament_app.get(f"/spectator/{team_key}/rounds/1").status_code == 200
+    assert tournament_app.get(f"/admin/{team_key}/rounds/1").status_code == 403
     assert tournament_app.get("/rounds/1").status_code == 200
 
 
@@ -327,7 +336,7 @@ def test_a_director_without_tournament_methods_answers_501(settings, tmp_path):
 def test_standings_join_teams_with_no_match_yet(settings, tmp_path):
     rows = (tr.ResultRow("m", "rome", "rome", 1, "live", "", 1, "win", 1.0, None, "t", tournament_id="T"),)
     teams = {1: tr.TeamIdentity(1, "A", (), "rome"), 2: tr.TeamIdentity(2, "B", (), "gaul")}
-    assert [row.name for row in tr.tournament_standings(rows, teams, "T", include_team_ids=[2])] == ["A", "B"]
+    assert [row.slot for row in tr.tournament_standings(rows, teams, "T", include_team_ids=[2])] == ["rome", "gaul"]
 
 
 # ---- public, no key (/standings, /spectate) ----------------------------------------------
@@ -351,7 +360,7 @@ def test_a_public_round_opens_only_after_its_match_and_without_names(tournament_
     assert reply.status_code == 200 and reply.json()["match"]["id"] == "R1-M1"
     assert "Ana" not in reply.text and "round two secret" not in reply.text
     assert tournament_app.get("/api/public/rounds/2").status_code == 409
-    assert tournament_app.get("/api/rounds/1/bots").status_code == 403  # the bots' source still needs a key
+    assert tournament_app.get("/api/rounds/1/bots").status_code == 200  # after its match, every bot is public
 
 
 def test_public_routes_share_a_room_sized_per_ip_bucket():
@@ -372,7 +381,7 @@ def test_tournament_and_people_controls_refuse_everyone_but_a_same_site_admin(to
     stand_in = tournament_app.stand_in
     calls_before = list(stand_in.calls)
     controls = [f"/api/admin/tournament/{action}" for action in ("start", "pause", "resume", "extend", "next", "end")]
-    controls += ["/api/admin/people/1/move", "/api/admin/people/1/remove", "/api/admin/team-count", "/api/admin/teams/rome/show-key"]
+    controls += ["/api/admin/people/1/move", "/api/admin/people/1/remove", "/api/admin/team-count"]
     spectator = {"X-Team-Key": by_role(settings, "spectator").key}
     for path in controls:
         for headers in ({}, team_headers(settings), spectator):
@@ -380,3 +389,9 @@ def test_tournament_and_people_controls_refuse_everyone_but_a_same_site_admin(to
         cross_site = {**admin_headers(settings), "Origin": "https://evil.example", "Content-Type": "text/plain"}
         assert tournament_app.post(path, headers=cross_site, content='{"team": "rome"}').status_code == 403, path
     assert stand_in.calls == calls_before
+
+
+def test_the_reveal_names_who_submitted_each_pinned_bot():
+    pins = (rv.PinRecord(team="rome", sha="ab12", path="", source="bot", upload_id="u1"), rv.PinRecord(team="gaul", sha="", path="", source="starter"))
+    bots = {bot["slot"]: bot for bot in rv.bots_json(1, pins, {}, {}, {}, "R1-M1", {"u1": "Ada"})["bots"]}
+    assert bots["rome"]["uploaded_by"] == "Ada" and bots["gaul"]["uploaded_by"] is None

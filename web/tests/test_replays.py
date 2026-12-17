@@ -32,7 +32,7 @@ def test_replay_zip_for_ended_match(tmp_path, monkeypatch):
 
 def test_replay_guards(tmp_path, monkeypatch):
     c, key = _client(tmp_path, monkeypatch)
-    assert c.get("/api/replays/R1-M1.zip").status_code == 403
+    assert c.get("/api/replays/R1-M1.zip").status_code == 200  # public: an ended match has no secrets
     assert c.get("/api/replays/R1-M2.zip", headers={"X-Team-Key": key}).status_code == 409
     assert c.get("/api/replays/..%2Fetc.zip", headers={"X-Team-Key": key}).status_code == 404
     assert c.get("/api/replays/nope.zip", headers={"X-Team-Key": key}).status_code == 404

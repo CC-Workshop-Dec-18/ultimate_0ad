@@ -25,10 +25,12 @@ _VICTORY_SCRIPTS = {
         "scripts/ConquestCommon.js",
         "scripts/Conquest.js",
     ],
+    # Ours (ops/0ad-mod/user/maps/scripts): defeated with no military units AND no civic centre.
+    # The stock ConquestUnits.js defeats at the last unit of any kind, even with a civic centre up.
     "conquest_units": [
         "scripts/TriggerHelper.js",
         "scripts/ConquestCommon.js",
-        "scripts/ConquestUnits.js",
+        "scripts/ArenaConquestUnits.js",
     ],
     "conquest_civiccentres": [
         "scripts/TriggerHelper.js",

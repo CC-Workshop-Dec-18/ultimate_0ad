@@ -69,7 +69,7 @@ _TEAM_ID = ColumnDoc("Stable id of the team (`workshop_teams_public.team_id`). S
 _TEAM_NAME = ColumnDoc("Team name: the nation (`Rome`, `Carthage`, ...); a self-named team from before migration 007 keeps the name it chose.")
 _MEMBERS = ColumnDoc("The people on the team, comma separated (the names they entered on /join).")
 _KIND = ColumnDoc("`live` (main game) or `scrimmage` (practice lane); records are kept apart per kind.")
-_SLUG = ColumnDoc("Team slug (`rome`, `gaul`, ...). Your own team is the slug in your key `ccworkshop_<slug>_<PIN>`.")
+_SLUG = ColumnDoc("Team slug (`rome`, `gaul`, ...). Your own team is the slug on your team page `/team/<slug>`.")
 _ISO_TIME = "ISO 8601 UTC"
 _GAMES = ColumnDoc("Games counted.", "games")
 _WINS = ColumnDoc("Games won.", "games")
@@ -93,6 +93,11 @@ _ENGINE_STATS = {
     "stone_spent": ColumnDoc("Stone spent." + _MEASURED, "resource units"),
     "metal_spent": ColumnDoc("Metal spent." + _MEASURED, "resource units"),
     "peak_population": ColumnDoc("Highest population reached." + _MEASURED, "units"),
+}
+_MAIN_METRICS = {
+    "infantry_killed": ColumnDoc("Enemy infantry killed (main metric 1)." + _MEASURED, "units"),
+    "civilians_killed": ColumnDoc("Enemy civilians killed: women, traders, any unit that is not infantry, cavalry, siege or a ship (main metric 2)." + _MEASURED, "units"),
+    "civic_centres_destroyed": ColumnDoc("Enemy civic centres destroyed (main metric 3). A civic centre a defeated team hands to Gaia counts for nobody." + _MEASURED, "buildings"),
 }
 
 TABLE_DOCS: Mapping[str, TableDoc] = {
@@ -212,7 +217,7 @@ TABLE_DOCS: Mapping[str, TableDoc] = {
     ),
     "leaderboard": TableDoc(
         "The old round-robin league table (practice data, not the workshop tournament). The tournament is scored only by "
-        "`tournament_standings`: placement points per match (8 for first of 8 ... 1 for last), then wins, average score, units killed.",
+        "`tournament_standings`: infantry killed, civilians killed, civic centres destroyed, rounds won, then placement points.",
         {
             "tournament_id": _TOURNAMENT_ID,
             "rank": ColumnDoc("Position, 1 = top.", "rank"),
@@ -285,6 +290,7 @@ TABLE_DOCS: Mapping[str, TableDoc] = {
             "points": ColumnDoc("Placement points: teams in the match - placement + 1 (8 for first of 8, 1 for last).", "points"),
             "ended_by": ColumnDoc("`win` (conquest) or `cap` (time cap: placement by the score tiebreak)."),
             **_ENGINE_STATS,
+            **_MAIN_METRICS,
         },
     ),
     "team_records": TableDoc(
@@ -320,16 +326,19 @@ TABLE_DOCS: Mapping[str, TableDoc] = {
         },
     ),
     "tournament_standings": TableDoc(
-        "Cumulative standings of each tournament of rounds, one row per team of people and kind (`live` main matches; "
-        "`scrimmage` kept apart). Ranked by points, then wins, then average score, then units killed. House bots are not ranked. "
-        "The same table as `GET /api/tournament/standings`.",
+        "Cumulative standings of each tournament of rounds, one row per team (nation slot, people on it or not) and kind "
+        "(`live` main matches; `scrimmage` kept apart). Ranked by the main metrics in order: infantry killed, civilians "
+        "killed, civic centres destroyed, rounds won; then points. The same table as `GET /api/tournament/standings`.",
         {
             "tournament_id": ColumnDoc("Tournament id (`team_match_results_public.tournament_id`)."),
             "kind": _KIND,
             "rank": ColumnDoc("Place in the standings, 1 = leader.", "rank"),
-            "team_id": _TEAM_ID,
-            "name": _TEAM_NAME,
-            "members": _MEMBERS,
+            "slot": _SLUG,
+            "team_id": ColumnDoc("The team of people on this nation now (`workshop_teams_public.team_id`); empty if nobody joined it."),
+            "name": ColumnDoc("The nation (`Rome`, `Gaul`, ...)."),
+            "members": ColumnDoc("The people on the team now, comma separated (empty if nobody joined it)."),
+            **{name: ColumnDoc("Summed over the matches: " + doc.meaning[0].lower() + doc.meaning[1:], doc.unit) for name, doc in _MAIN_METRICS.items()},
+            "rounds_won": ColumnDoc("Rounds won (main metric 4).", "games"),
             "matches": ColumnDoc("Matches played in this tournament.", "games"),
             "wins": _WINS,
             "points": ColumnDoc("Placement points summed over the matches.", "points"),
@@ -347,7 +356,7 @@ TABLE_DOCS: Mapping[str, TableDoc] = {
     ),
 }
 
-# Replace 'gaul' with your own slug (your key is ccworkshop_<slug>_<PIN>).
+# Replace 'gaul' with your own team's slug (the one in /team/<slug>).
 EXAMPLE_QUERIES: tuple[ExampleQuery, ...] = (
     ExampleQuery(
         "My army over time (last match)",
@@ -401,8 +410,8 @@ EXAMPLE_QUERIES: tuple[ExampleQuery, ...] = (
     ),
     ExampleQuery(
         "Tournament standings (main matches)",
-        "SELECT rank, name, members, matches, wins, points, units_killed, units_lost,\n"
-        "       food_gathered + wood_gathered + stone_gathered + metal_gathered AS gathered, versions\n"
+        "SELECT rank, name, infantry_killed, civilians_killed, civic_centres_destroyed, rounds_won, points,\n"
+        "       units_killed, units_lost, members\n"
         "FROM tournament_standings\n"
         "WHERE kind = 'live'\n"
         "  AND tournament_id = (SELECT tournament_id FROM team_match_results_public\n"
@@ -427,10 +436,10 @@ EXAMPLE_QUERIES: tuple[ExampleQuery, ...] = (
 )
 
 REJECTED_ORDERS_RECIPE = """Rejected orders are live, per-team data, so they are **not** in this database
-(it only holds ended matches). Read your own from the live API instead:
+(it only holds ended matches). Read your team's from the live API instead (`TEAM=rome`):
 
 ```bash
-curl -sS -H "X-Team-Key: $TEAM_KEY" "$ARENA_URL/api/errors" \\
+curl -sS "$ARENA_URL/api/errors?team=$TEAM" \\
   | python3 -c 'import json,sys; [print(e.get("t"), e.get("source"), e.get("error")) for e in json.load(sys.stdin).get("rejects", [])]'
 ```
 
@@ -440,9 +449,9 @@ Once a round's match has ended, every team's rejects for that match are on `GET 
 DUCKDB_RECIPE = """Download whole tables as Parquet (or CSV) and chart them locally with DuckDB:
 
 ```bash
-export ARENA_URL=https://arena.gameplan-science.com TEAM_KEY=ccworkshop_gaul_4821
-curl -sS -H "X-Team-Key: $TEAM_KEY" -o team_series.parquet  "$ARENA_URL/api/data/export/team_series.parquet"
-curl -sS -H "X-Team-Key: $TEAM_KEY" -o team_results.parquet "$ARENA_URL/api/data/export/team_results.parquet"
+export ARENA_URL=https://arena.gameplan-science.com
+curl -sS -o team_series.parquet  "$ARENA_URL/api/data/export/team_series.parquet"
+curl -sS -o team_results.parquet "$ARENA_URL/api/data/export/team_results.parquet"
 ```
 
 ```python
@@ -473,20 +482,24 @@ about it opens to every key, forever: these JSON routes (any team, spectator or 
 - `GET /api/tournament/standings`: the cumulative standings (same numbers as `tournament_standings`).
 
 The organiser's full database (`ARENA_DB`, default `data/arena.db`) holds the same per-match rows with the
-upload hashes, for dashboards: `team_match_results` (one row per slot per ended match, migration 005 + 006
-columns) and the view `tournament_standings` (per tournament, kind and team of people). For example:
+upload hashes, for dashboards: `team_match_results` (one row per slot per ended match, migration 005, 006 and
+008 columns) and the view `tournament_standings` (per tournament, kind and team = nation slot). The main metrics
+come first: `infantry_killed`, `civilians_killed`, `civic_centres_destroyed`, `rounds_won`; points break ties.
+For example:
 
 ```sql
-SELECT s.tournament_id, w.name, s.matches, s.wins, s.points, s.units_killed, s.resources_spent
-FROM tournament_standings AS s JOIN workshop_teams AS w ON w.id = s.workshop_team_id
+SELECT s.tournament_id, s.slot, s.infantry_killed, s.civilians_killed, s.civic_centres_destroyed,
+       s.rounds_won, s.points
+FROM tournament_standings AS s
 WHERE s.kind = 'live'
-ORDER BY s.tournament_id, s.points DESC, s.wins DESC, s.average_score DESC;
+ORDER BY s.tournament_id, s.infantry_killed DESC, s.civilians_killed DESC,
+         s.civic_centres_destroyed DESC, s.rounds_won DESC, s.points DESC;
 ```
 
 Teams and people in the full database (migration 007; not in the public database, which shows names only):
 
 - `workshop_teams`: one row per team. The teams are the nations: `name` = the nation (`Rome`), `key_slug` = `slot` =
-  the slug (`rome`, key `ccworkshop_rome_4821`). The row is created when the nation's first person joins; its id is what
+  the slug (`rome`, team page `/team/rome`). The row is created when the nation's first person joins; its id is what
   `team_match_results.workshop_team_id` points at. `members_json` mirrors the people on it now. `slot` is empty while
   nobody is on it (the house bot plays it). Self-named teams from before migration 007 are kept with `removed_at` set.
 - `workshop_people`: one row per person who joined: `id`, `name`, `team_slug` (the team they are on now),
@@ -599,8 +612,8 @@ Ask questions about finished games with read-only SQL. Same data in your browser
 ## How to query
 
 ```bash
-export ARENA_URL=https://arena.gameplan-science.com TEAM_KEY=ccworkshop_gaul_4821
-curl -sS -H "X-Team-Key: $TEAM_KEY" -H 'Content-Type: application/json' \\
+export ARENA_URL=https://arena.gameplan-science.com
+curl -sS -H 'Content-Type: application/json' \\
   -d '{{"sql": "SELECT slug, wins, score FROM leaderboard ORDER BY rank", "format": "json"}}' \\
   "$ARENA_URL/api/data/sql"
 ```
@@ -620,7 +633,7 @@ curl -sS -H "X-Team-Key: $TEAM_KEY" -H 'Content-Type: application/json' \\
 {render_tables_markdown(schema, docs)}
 ## Example queries
 
-Replace `'gaul'` with your own slug (your key is `ccworkshop_<slug>_<PIN>`).
+Replace `'gaul'` with your own team's slug (the one in `/team/<slug>`).
 
 {render_examples_markdown()}
 **Timeline of rejected orders**

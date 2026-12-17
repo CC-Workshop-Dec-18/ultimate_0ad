@@ -113,6 +113,7 @@ _DDL = {
         "match_id TEXT, kind TEXT, team_id INTEGER, team_name TEXT, members TEXT, slot TEXT, civ TEXT, "
         "version_no INTEGER, placement INTEGER, result TEXT, score REAL, eliminated_t REAL, ended_at TEXT, "
         "tournament_id TEXT, round INTEGER, points INTEGER, ended_by TEXT, " + _STAT_DDL + ", peak_population INTEGER, "
+        "infantry_killed INTEGER, civilians_killed INTEGER, civic_centres_destroyed INTEGER, "
         "PRIMARY KEY (match_id, slot)"
     ),
     "team_records": (
@@ -125,10 +126,11 @@ _DDL = {
         "average_score REAL, first_played_at TEXT, last_played_at TEXT, PRIMARY KEY (team_id, kind, version_no)"
     ),
     "tournament_standings": (
-        "tournament_id TEXT, kind TEXT, rank INTEGER, team_id INTEGER, name TEXT, members TEXT, matches INTEGER, "
-        "wins INTEGER, points INTEGER, average_placement REAL, best_placement INTEGER, average_score REAL, "
+        "tournament_id TEXT, kind TEXT, rank INTEGER, slot TEXT, team_id INTEGER, name TEXT, members TEXT, "
+        "infantry_killed INTEGER, civilians_killed INTEGER, civic_centres_destroyed INTEGER, rounds_won INTEGER, "
+        "matches INTEGER, wins INTEGER, points INTEGER, average_placement REAL, best_placement INTEGER, average_score REAL, "
         + _STAT_DDL + ", resources_spent INTEGER, peak_population INTEGER, eliminations INTEGER, "
-        "average_eliminated_t REAL, versions TEXT, nations TEXT, PRIMARY KEY (tournament_id, kind, team_id)"
+        "average_eliminated_t REAL, versions TEXT, nations TEXT, PRIMARY KEY (tournament_id, kind, slot)"
     ),
 }
 
@@ -357,6 +359,7 @@ def team_table_rows(
                 row.slot, row.civ, tr.version_of(row, numbers), row.placement, row.result, row.score,
                 row.eliminated_t, row.ended_at, row.tournament_id, row.round, row.points, row.ended_by,
                 *(getattr(row, name) for name in tr.STAT_COLUMNS),
+                *(getattr(row, name) for name in tr.MAIN_METRICS),
             )
             for row in ended_rows
         ],
@@ -374,12 +377,13 @@ def team_table_rows(
 
 
 def standings_table_rows(ended_rows: Sequence[tr.ResultRow], teams: dict[int, tr.TeamIdentity]) -> list[tuple[Any, ...]]:
-    """`tournament_standings`: one row per (tournament, kind, team of people). Pure."""
+    """`tournament_standings`: one row per (tournament, kind, team = nation slot). Pure."""
     scopes = sorted({(row.tournament_id, row.kind) for row in ended_rows if row.tournament_id})
     return [
         (
-            standing.tournament_id, standing.kind, standing.rank, standing.workshop_team_id, standing.name,
-            members_text(standing.members), standing.matches, standing.wins, standing.points,
+            standing.tournament_id, standing.kind, standing.rank, standing.slot, standing.workshop_team_id, standing.name,
+            members_text(standing.members), standing.infantry_killed, standing.civilians_killed,
+            standing.civic_centres_destroyed, standing.rounds_won, standing.matches, standing.wins, standing.points,
             standing.average_placement, standing.best_placement, standing.average_score,
             *(getattr(standing, name) for name in tr.SUMMED_STATS),
             standing.resources_spent, standing.peak_population, standing.eliminations, standing.average_eliminated_t,
