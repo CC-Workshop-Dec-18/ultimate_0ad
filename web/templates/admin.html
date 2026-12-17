@@ -100,6 +100,16 @@
         <h2 style="margin-top:12px">Records <span class="secondary">per team, main game and practice apart</span></h2>
         <div style="overflow:auto"><table class="records" id="tm-records"></table></div>
       </div>
+      <div class="card" id="bug-reports">
+        <h2>Bug reports <span class="secondary" id="br-summary"></span></h2>
+        <div class="btnrow" style="align-items:center"><button type="button" id="br-retry">Retry now</button> <span class="k" id="br-queue"></span></div>
+        <div style="overflow:auto;margin-top:8px">
+          <table>
+            <thead><tr><th>#</th><th>Filed</th><th>What happened</th><th>Page · device</th><th>Who</th><th>Linear</th></tr></thead>
+            <tbody id="br-rows"><tr><td colspan="6" class="k">loading…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
       <div class="card">
         <h2>Admin actions</h2>
         <ul id="rd-log" class="rd-log"></ul>
@@ -135,5 +145,7 @@
   <script src="/static/js/admin.js?v=mc8"></script>
   <script src="/static/js/tourney.js?v=r2"></script>
   <script src="/static/js/adminteams.js?v=t3"></script>
+  <script src="/static/js/adminreports.js?v=b1"></script>
+  <script src="/static/js/footer.js?v=b1"></script>
 </body>
 </html>

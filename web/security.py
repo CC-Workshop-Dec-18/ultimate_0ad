@@ -113,6 +113,7 @@ def retry_after_header_s(retry_after_s: float) -> int:
 ROUTE_CLASSES: tuple[tuple[str, str], ...] = (
     ("admin", "/api/admin/"),
     ("admin", "/api/tournament/admin"),
+    ("admin", "/api/report/"),
     ("orders", "/api/orders"),
     ("state", "/api/state"),
     ("state", "/api/logs"),
@@ -149,7 +150,7 @@ ANONYMOUS_CLASS = "anon"
 WRONG_KEY_TRIES = 10
 WRONG_KEY_WINDOW_S = 60.0
 WRONG_KEY_BACKOFF_S = 300.0
-ADMIN_PATH_PREFIXES = ("/admin/", "/api/admin/", "/api/tournament/admin", "/api/qr")
+ADMIN_PATH_PREFIXES = ("/admin/", "/api/admin/", "/api/tournament/admin", "/api/qr", "/api/report/")
 KEY_PAGE_PREFIXES = ("admin",)
 
 # Generous enough for a page plus a 2 Hz sidecar; tight enough to stop a loop gone wrong.
@@ -316,6 +317,8 @@ ORDERS_MAX_BODY_BYTES = 256 * 1024
 SUBMIT_FORM_OVERHEAD_BYTES = 64 * 1024
 # /api/submit records oversize uploads itself (team feed), so the edge never cuts it off.
 SELF_CAPPED_PATHS = frozenset({"/api/submit"})
+# POST /api/report: a 3 MB screenshot plus the text fields (web/bug_reports.py ReportPolicy).
+REPORT_MAX_BODY_BYTES = 3 * 1024 * 1024 + 64 * 1024
 
 
 def max_body_bytes(path: str, max_zip_bytes: int) -> int:
@@ -323,6 +326,8 @@ def max_body_bytes(path: str, max_zip_bytes: int) -> int:
         return max_zip_bytes + SUBMIT_FORM_OVERHEAD_BYTES
     if path == "/api/orders":
         return ORDERS_MAX_BODY_BYTES
+    if path == "/api/report":
+        return REPORT_MAX_BODY_BYTES
     return DEFAULT_MAX_BODY_BYTES
 
 
