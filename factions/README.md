@@ -1,7 +1,27 @@
-# Uploading your bot
+# Sending your prompt (participants)
 
-Participants: send your team's prompt from your team page `/team/<slug>` (details coming). There are no team keys
-or PINs. Rules: `$ARENA_URL/bot/AGENTS.md`; starter: `$ARENA_URL/bot/starter/general.py`.
+Your team's bot is written by your team's **engineer**, a Claude Code session, from your team's **prompt**. Send it
+from the prompt box on your team page `/team/<slug>`, or:
+
+```bash
+curl -F team=rome -F name=Ada -F prompt=@strategy.md "$ARENA_URL/api/submit"     # or -F prompt='Rush at minute 4 ...'
+```
+
+```json
+{"status": "accepted", "id": "20261218T150201123456Z-rome-3f2a9c1b0d4e", "team": "rome", "name": "Ada", "round": 3, "queued_for_round": 3,
+ "note": "Prompt from Ada at 15:02 UTC, for round 3. ..."}
+```
+
+- No key, no Python. At most 8000 characters. The **last** prompt your team sends for a round wins.
+- A prompt sent during a match or in the first 2 minutes of the review is for the next match (later: the one after).
+- The engineer follows your prompt faithfully, starts from your previous bot and last round's reveal, and tests the bot
+  offline. If it fails the checks twice, your last good bot plays and the team page says why.
+- `GET /api/prompts?team=rome`: your prompts and their status (`queued`, `writing`, `ready`, `failed`). A prompt's
+  text and code are public once its match ends (`GET /api/rounds/<n>/prompts`, `/rounds/<n>`), hidden before.
+
+Rules the engineer follows: `$ARENA_URL/bot/AGENTS.md`; the bot it starts from: `$ARENA_URL/bot/starter/general.py`.
+
+# Uploading a bot file (organiser)
 
 **Organiser only:** a direct file upload needs the admin key, plus `team=<slug>` and `name=<who>` (anyone else gets 403,
 "send a prompt instead"). A single `general.py` or a zip with `strategy.py` or `general.py` at the top:

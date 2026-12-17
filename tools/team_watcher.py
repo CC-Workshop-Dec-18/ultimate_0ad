@@ -148,6 +148,16 @@ def context_tokens(transcript_rows: Iterable[Mapping[str, Any]]) -> int:
     return last
 
 
+def upload_name(sender: str | None) -> str:
+    """Who the upload shows as: "<sender>'s prompt" when it fits the site's name rules, else "engineer"."""
+    from web.routes_bot import uploader_name
+
+    for candidate in (f"{(sender or '').strip()}'s prompt" if (sender or "").strip() else "", (sender or "").strip(), "engineer"):
+        if candidate and uploader_name(candidate)[1] is None:
+            return candidate
+    return "engineer"
+
+
 def note(team: str, round_no: Any, text: str) -> str:
     return f"{team} R{round_no} {text}"
 
@@ -388,7 +398,7 @@ def progress(site: Site, team: str, team_state: dict[str, Any], root: Path) -> N
         problems = []  # the session gave up, but the file passes: use it
     if not problems:
         team_state["status"] = "checking"
-        name = f"engineer for {team_state.get('by') or team} (prompt {team_state['prompt_id'][:24]})"
+        name = upload_name(team_state.get("by"))
         status, payload = site.upload(team, name, source)
         if status == 200 and (payload or {}).get("status") == "accepted":
             sha = hashlib.sha256(source).hexdigest()
