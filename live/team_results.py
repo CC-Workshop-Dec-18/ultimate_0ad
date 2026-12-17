@@ -11,6 +11,8 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
+import snapshot_deaths
+
 
 @dataclass(frozen=True)
 class Standing:
@@ -76,6 +78,12 @@ def engine_stat_columns(statistics: Mapping[str, Any] | None) -> dict[str, int |
 STAT_COLUMNS = tuple(engine_stat_columns({}).keys())
 
 
+def with_snapshot_deaths(stats: Mapping[str, int | None], from_snapshots: Mapping[str, int]) -> dict[str, int | None]:
+    """Kill and loss columns from the snapshots wherever the engine's counter says 0 or nothing
+    (it read 0 all match in the Dec 17 rehearsals). A real engine count wins. Pure."""
+    return {**stats, **{name: value for name, value in from_snapshots.items() if not stats.get(name)}}
+
+
 def timeout_winner(standings: Sequence[Standing]) -> str | None:
     """Highest score when the time limit hits: still standing, then population, then kills."""
     standing = [s for s in standings if not s.is_defeated]
@@ -112,10 +120,12 @@ def record_team_results(connection: sqlite3.Connection, match_id: str, engine_st
     samples: dict[str, list[SeriesSample]] = {}
     for row in connection.execute("SELECT slug, t_game, pop, cc_lost FROM history_series WHERE match_id = ? ORDER BY t_game", (match_id,)):
         samples.setdefault(row["slug"], []).append(SeriesSample(float(row["t_game"]), int(row["pop"]), int(row["cc_lost"])))
+    deaths = snapshot_deaths.match_deaths(snapshot_deaths.load_frames(connection, match_id))
     connection.execute("DELETE FROM team_match_results WHERE match_id = ?", (match_id,))
     tournament_id = match["tournament_id"] if match["tournament_id"] not in (None, "default") else None
     for row in results:
         stats = engine_stat_columns((engine_stats or {}).get(row["slug"])) if engine_stats else dict.fromkeys(STAT_COLUMNS)
+        stats = with_snapshot_deaths(stats, deaths.columns(row["slug"]))
         values = {
             "match_id": match_id, "slot": row["slug"], "civ": row["civ"], "workshop_team_id": team_ids.get(row["slug"]),
             "kind": match["kind"], "bot_sha256": row["bot_sha"], "placement": int(row["placement"]), "result": row["result"],

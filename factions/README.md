@@ -27,7 +27,7 @@ Agents: run exactly that, then read the JSON.
 - `accepted`: your bot is now what the runner loads at the next round or match start. HTTP 200.
 - `rejected`: HTTP 422 (413 if over 2 MB), `errors` says why; your previous bot stays active.
 - `429`: too many uploads (6 per minute per team); wait `Retry-After` seconds.
-- `403`: missing or wrong key. `429` after 5 wrong keys a minute from your address: check the key /join showed you.
+- `403`: missing or wrong key. `429` after 10 wrong keys in a minute from your address, for 5 minutes: check the key /join showed you.
 
 Rules: zip at most 2 MB; only `.py .md .json .toml .txt`; no `..` paths, absolute paths, hidden files or symlinks;
 `general.py` or `strategy.py` must be at the top of the zip (a single wrapping folder is fine); every `.py` must parse,

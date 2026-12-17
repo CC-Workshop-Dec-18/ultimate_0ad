@@ -29,6 +29,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+from web.config import LINEAR_PROJECTS_HOME, linear_project_urls
+
 EmptySlotMode = Literal["starter", "sit_out"]
 EMPTY_SLOT_MODES: tuple[str, ...] = ("starter", "sit_out")
 DEFAULT_EMPTY_SLOT_MODE: EmptySlotMode = "starter"
@@ -210,15 +212,15 @@ def decide_person_join(
 
 
 SLACK_WORKSPACE_URL = os.environ.get("ARENA_SLACK_URL", "https://ccworkshopdec18.slack.com").rstrip("/")
-LINEAR_PROJECTS_URL = os.environ.get("ARENA_LINEAR_URL", "https://linear.app/cc-workshop-dec-18/projects").rstrip("/")
+LINEAR_PROJECT_URLS = linear_project_urls()
 
 
 def team_links(slug: str, nation_name: str, linear_format: str,
-               slack_url: str = SLACK_WORKSPACE_URL, linear_url: str = LINEAR_PROJECTS_URL) -> dict[str, str]:
+               slack_url: str = SLACK_WORKSPACE_URL, linear_urls: Mapping[str, str] = LINEAR_PROJECT_URLS) -> dict[str, str]:
     """Where a team works together: Slack channel `#team-<slug>` and Linear project `<Nation>`, with links.
     Slack's app_redirect opens a channel by name, so no channel ids are needed."""
     return {"slack_channel": f"#team-{slug}", "slack_url": f"{slack_url}/app_redirect?channel=team-{slug}",
-            "linear_project": linear_format.format(name=nation_name, slug=slug), "linear_url": linear_url}
+            "linear_project": linear_format.format(name=nation_name, slug=slug), "linear_url": linear_urls.get(slug, LINEAR_PROJECTS_HOME)}
 
 
 def person_from_row(row: Mapping[str, Any]) -> Person:

@@ -73,9 +73,22 @@ def test_person_names_refuse_emails_markup_and_long_text():
 
 
 def test_team_links_name_the_slack_channel_and_linear_project():
-    assert reg.team_links("rome", "Rome", "{name}", "https://ws.slack.com", "https://linear.app/x/projects") == {
+    assert reg.team_links("rome", "Rome", "{name}", "https://ws.slack.com", {"rome": "https://linear.app/x/project/rome-1"}) == {
         "slack_channel": "#team-rome", "slack_url": "https://ws.slack.com/app_redirect?channel=team-rome",
-        "linear_project": "Rome", "linear_url": "https://linear.app/x/projects"}
+        "linear_project": "Rome", "linear_url": "https://linear.app/x/project/rome-1"}
+
+
+def test_every_team_links_straight_to_its_own_linear_project_and_env_can_override_one():
+    from web.config import TEAM_DEFS, linear_project_urls
+
+    urls = linear_project_urls({})
+    assert urls["rome"] == "https://linear.app/cc-workshop-dec-18/project/rome-15230f98d108"
+    assert urls["britain"] == "https://linear.app/cc-workshop-dec-18/project/britain-0acf38e76a99"
+    assert all(urls[team.slug].startswith(f"https://linear.app/cc-workshop-dec-18/project/{team.slug}-") for team in TEAM_DEFS)
+    moved = linear_project_urls({"ARENA_LINEAR_PROJECT_URLS": '{"gaul": "https://linear.app/x/project/gaul-2"}'})
+    assert moved["gaul"] == "https://linear.app/x/project/gaul-2" and moved["rome"] == urls["rome"]
+    with pytest.raises(ValueError):
+        linear_project_urls({"ARENA_LINEAR_PROJECT_URLS": '["no"]'})
 
 
 def test_empty_slot_mode_defaults_to_the_starter_bot():

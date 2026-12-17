@@ -136,9 +136,12 @@ PER_IP_CLASSES = frozenset({"public", "join", "spectate"})
 # Bucket for a missing or unknown key on a limited route (per client IP).
 ANONYMOUS_CLASS = "anon"
 # Any request that presents a key no one has (header, ?key= or a /t/<key>-style page path), on ANY
-# route, per client IP. Team keys end in a 4-digit PIN (ccworkshop_rome_4821): 5 wrong keys a minute
-# makes guessing one take days. A right key is never slowed by this bucket.
-WRONG_KEY_CLASS = "wrong_key"
+# route, per client IP. Team keys end in a 4-digit PIN (ccworkshop_rome_4821, 10,000 choices): 10
+# wrong keys in a minute, then the address is refused for 5 minutes. That is at most ~100 guesses an
+# hour, so finding a PIN takes about two days. A right key is never slowed by this.
+WRONG_KEY_TRIES = 10
+WRONG_KEY_WINDOW_S = 60.0
+WRONG_KEY_BACKOFF_S = 300.0
 KEY_PAGE_PREFIXES = ("t", "spectator", "admin", "history", "data")
 
 # Generous enough for a page plus a 2 Hz sidecar; tight enough to stop a loop gone wrong.
@@ -164,7 +167,6 @@ DEFAULT_LIMITS: Mapping[str, BucketLimit] = {
     # /api/public/ (the /standings and /spectate pages), per client IP: a room on one address polls every 5 s.
     "spectate": BucketLimit(tokens_per_s=12.0, burst_tokens=200.0),
     ANONYMOUS_CLASS: BucketLimit(tokens_per_s=2.0, burst_tokens=20.0),
-    WRONG_KEY_CLASS: BucketLimit(tokens_per_s=5.0 / 60.0, burst_tokens=5.0),
 }
 
 
@@ -190,7 +192,8 @@ def presented_keys(scope: Scope) -> tuple[str, ...]:
     return tuple(key for key in (scope_key(scope), path_key(str(scope.get("path") or ""))) if key)
 
 
-WRONG_KEY_MESSAGE = "wrong key; at most 5 wrong keys a minute per address: try again in {seconds}s (check the key /join showed you)"
+WRONG_KEY_MESSAGE = ("too many wrong keys from your address (10 a minute, then a 5-minute wait): "
+                     "try again in {seconds}s, and check the key /join showed you")
 
 
 def choose_rate_bucket(limit_class: str, key_record: KeyRecord | None, client_address: str) -> tuple[str, str]:
@@ -230,6 +233,27 @@ def rate_policy_from_env(environ: Mapping[str, str]) -> RatePolicy:
 ALWAYS_ALLOWED = BucketDecision(True, Bucket(0.0, 0.0), 0.0)
 
 
+@dataclass(frozen=True)
+class WrongKeyRecord:
+    """One address's wrong keys: when it tried (within the window) and until when it is refused."""
+
+    tries: tuple[float, ...] = ()
+    blocked_until_s: float = 0.0
+
+
+def next_wrong_key(record: WrongKeyRecord | None, now_s: float, tries_allowed: int = WRONG_KEY_TRIES,
+                   window_s: float = WRONG_KEY_WINDOW_S, backoff_s: float = WRONG_KEY_BACKOFF_S) -> tuple[WrongKeyRecord, BucketDecision]:
+    """Count one wrong key. `tries_allowed` in `window_s` are answered (403); the next one starts a
+    `backoff_s` block in which every wrong key is refused (429) without extending it. Pure."""
+    record = record or WrongKeyRecord()
+    if now_s < record.blocked_until_s:
+        return record, BucketDecision(False, Bucket(0.0, now_s), record.blocked_until_s - now_s)
+    tries = tuple(t for t in record.tries if now_s - t < window_s) + (now_s,)
+    if len(tries) > tries_allowed:
+        return WrongKeyRecord((), now_s + backoff_s), BucketDecision(False, Bucket(0.0, now_s), backoff_s)
+    return WrongKeyRecord(tries, 0.0), BucketDecision(True, Bucket(float(tries_allowed - len(tries)), now_s), 0.0)
+
+
 @dataclass
 class RateLimiter:
     """Edge state for `next_bucket`: the buckets, a lock and an injectable clock."""
@@ -237,7 +261,20 @@ class RateLimiter:
     policy: RatePolicy = field(default_factory=lambda: rate_policy_from_env(os.environ))
     clock: Callable[[], float] = time.monotonic
     buckets: dict[tuple[str, str], Bucket] = field(default_factory=dict)
+    wrong_keys: dict[str, WrongKeyRecord] = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def check_wrong_key(self, address: str) -> BucketDecision:
+        """One wrong key from `address` (see `next_wrong_key`)."""
+        if not self.policy.is_enabled:
+            return ALWAYS_ALLOWED
+        now_s = self.clock()
+        with self.lock:
+            if len(self.wrong_keys) > self.policy.max_buckets:
+                self.wrong_keys.clear()
+            record, decision = next_wrong_key(self.wrong_keys.get(address), now_s)
+            self.wrong_keys[address] = record
+        return decision
 
     def check(self, limit_class: str, bucket_id: str) -> BucketDecision:
         limit = self.policy.limits.get(limit_class)
@@ -254,6 +291,7 @@ class RateLimiter:
     def reset(self) -> None:
         with self.lock:
             self.buckets.clear()
+            self.wrong_keys.clear()
 
 
 # ---- body caps -------------------------------------------------------------
@@ -367,7 +405,7 @@ class EdgeGuard:
         """Spend from the per-IP wrong-key bucket when the request presents a key no one has."""
         if not any(lookup(self.settings, key) is None for key in presented_keys(scope)):
             return ALWAYS_ALLOWED
-        return self.limiter.check(WRONG_KEY_CLASS, f"ip:{client_ip(scope)}")
+        return self.limiter.check_wrong_key(client_ip(scope))
 
     def rate_decision(self, scope: Scope, path: str) -> BucketDecision:
         limit_class = route_class(path)
