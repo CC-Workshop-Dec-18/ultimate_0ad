@@ -81,8 +81,12 @@ def chronological(rows: Iterable[ResultRow]) -> list[ResultRow]:
     return sorted(rows, key=lambda row: (row.ended_at or "", row.match_id, row.slot))
 
 
+STARTER_SHA_MARKERS = frozenset({"", "starter"})  # the runner records a starter pin's sha as "starter"
+
+
 def is_starter_bot(bot_sha256: str | None) -> bool:
-    return not bot_sha256
+    """True for the house starter bot: no hash, or the runner's ``"starter"`` marker."""
+    return (bot_sha256 or "") in STARTER_SHA_MARKERS
 
 
 def version_numbers(rows: Iterable[ResultRow]) -> dict[tuple[int, str], int]:
