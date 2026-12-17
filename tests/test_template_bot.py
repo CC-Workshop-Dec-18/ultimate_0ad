@@ -127,6 +127,25 @@ def test_is_ready_to_fight_by_size_or_time():
     assert template.is_ready_to_fight(3, 0.0, small)
 
 
+TOURNAMENT_MATCH_GAME_S = 30 * 60.0  # a 5-wall-minute match at about 6x
+
+
+def test_attacks_early_enough_for_a_tournament_match():
+    """Fights must start in the first fifth of a match, so there is time to break capitals."""
+    assert POLICY.fight_after_game_s <= TOURNAMENT_MATCH_GAME_S / 5
+    state, orders = template.decide(fake_view(game_s=TOURNAMENT_MATCH_GAME_S / 5, military=army(3)), template.StarterState(), POLICY)
+    assert state.is_fighting and any(order.type == "attack-walk" for order in orders)
+
+
+def test_a_small_army_attacks_before_the_time_limit():
+    state, _ = template.decide(fake_view(game_s=200.0, military=army(16)), template.StarterState(), POLICY)
+    assert state.is_fighting
+
+
+def test_a_blocked_scouting_point_is_dropped_within_two_game_minutes():
+    assert POLICY.scout_give_up_game_s <= 120.0
+
+
 def test_is_rebuilding_only_without_army():
     assert template.is_rebuilding([])
     assert not template.is_rebuilding(fake_view(military=army(1)).units("infantry"))
