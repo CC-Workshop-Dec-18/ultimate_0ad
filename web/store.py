@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import asyncio
 import json
 from pathlib import Path
@@ -47,6 +49,8 @@ from web.keys import admin_record, spectator_record
 from web.nodes import NodeBook, apply_to_snap, payloads_of, with_payloads
 from web.models import Member
 
+
+log = logging.getLogger("arena.web")
 
 class ControlBus:
     """Admin stubs share this with the in-process fake publisher."""
@@ -525,6 +529,11 @@ class Store:
                 ),
             }
         if rec.role == "team" and rec.player is not None:
+            problem = roster_problem(full, rec.player, rec.slug)
+            if problem:
+                # Never serve another team's fogged view: the runner's player ids disagree with the roster.
+                log.error("refusing team state for %s: %s", rec.slug, problem)
+                return None
             return {"type": "snap", "role": "team", **dump_team(team_state(full, rec.player))}
         return None
 
@@ -621,3 +630,19 @@ def _normalize_runner_snap(msg: dict[str, Any]) -> dict[str, Any]:
     if t > 0:
         out["t"] = t
     return out
+
+
+def roster_problem(full: dict[str, Any], player: int, slug: str) -> str | None:
+    """None when the snapshot's team at `player` is `slug` (or names no slug at all)."""
+    for t in full.get("teams") or []:
+        try:
+            pid = int(t.get("player"))
+        except (TypeError, ValueError):
+            continue
+        if pid != int(player):
+            continue
+        got = str(t.get("team") or t.get("slug") or "")
+        if got and got != slug:
+            return f"runner player {pid} is {got!r}, roster says {slug!r} (check ARENA_ROSTER / match JSON)"
+        return None
+    return None

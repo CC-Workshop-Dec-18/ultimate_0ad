@@ -183,6 +183,11 @@ class View:
         px, pz = _xy(point)
         r2 = float(radius) * float(radius)
         out: list[Entity] = []
+        if not self._resources and self._nodes:
+            # The runner sends fogged `nodes`, not `map_resources`: answer from explored nodes.
+            near = [n for n in _of_kind(self._nodes, kind) if (n.x - px) ** 2 + (n.z - pz) ** 2 <= r2]
+            near.sort(key=lambda n: (n.x - px) ** 2 + (n.z - pz) ** 2)
+            return near  # type: ignore[return-value]  # ResourceNode has id/x/z/kind like Entity
         for res in self._resources:
             if kind and not res.has_class(kind) and res.kind != kind:
                 continue
