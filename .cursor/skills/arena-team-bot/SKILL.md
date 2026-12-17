@@ -34,9 +34,10 @@ Matches run **`conquest_units`**: eliminate every enemy’s **military units** a
 ## HTTP agent checklist
 
 ```text
-GET  {BASE}/api/state?key={TEAM_KEY}
-POST {BASE}/api/orders?key={TEAM_KEY}  body: {"orders":[...], "note":"..."}
-GET  {BASE}/api/errors?key={TEAM_KEY}&since={last_id}
+header on every call: X-Team-Key: {TEAM_KEY}   (?key={TEAM_KEY} still works)
+GET  {BASE}/api/state
+POST {BASE}/api/orders  body: {"orders":[...], "note":"..."}
+GET  {BASE}/api/errors?since={last_id}
 ```
 
 On HTTP 400 or silent failures, **poll errors** — do not guess.

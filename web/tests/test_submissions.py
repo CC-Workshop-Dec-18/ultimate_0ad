@@ -451,3 +451,11 @@ def test_team_and_home_pages_link_participant_files(web, settings):
     for page in (home, team):
         assert "/bot/AGENTS.md" in page and "/bot/starter/general.py" in page
     assert 'id="upload"' in team
+
+
+def test_read_endpoints_take_header_key(web, settings):
+    key = key_of(settings, "sparta")
+    for path in ("/api/state", "/api/errors", "/api/rejects", "/api/logs"):
+        assert web.get(path, headers={"X-Team-Key": key}).status_code == 200, path
+        assert web.get(path, params={"key": key}).status_code == 200, path
+        assert web.get(path).status_code == 403, path

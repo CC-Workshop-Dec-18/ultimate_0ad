@@ -191,9 +191,13 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
     async def logs_page():
         return page("logs.html")
 
+    def header_or_query(header_key: str | None, query_key: str) -> str:
+        """X-Team-Key header (preferred: keeps the key out of URLs and proxy logs), else ?key=."""
+        return (header_key or query_key or "").strip()
+
     @app.get("/api/state")
-    async def api_state(key: str = Query("")):
-        rec = lookup(settings, key)
+    async def api_state(key: str = Query(""), x_team_key: str | None = Header(None)):
+        rec = lookup(settings, header_or_query(x_team_key, key))
         if rec is None:
             return JSONResponse({"error": "unknown key"}, status_code=403)
         view = store.view_for(rec)
@@ -215,18 +219,18 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
         return JSONResponse({"error": "unknown key"}, status_code=403)
 
     @app.get("/api/rejects")
-    async def api_rejects(key: str = Query("")):
+    async def api_rejects(key: str = Query(""), x_team_key: str | None = Header(None)):
         """Per-team reject errors for humans (feed) and agents. Linear later."""
-        return _errors_payload(key)
+        return _errors_payload(header_or_query(x_team_key, key))
 
     @app.get("/api/errors")
-    async def api_errors(key: str = Query("")):
+    async def api_errors(key: str = Query(""), x_team_key: str | None = Header(None)):
         """Live name for reject/bot errors. Same payload as /api/rejects plus `errors`."""
-        return _errors_payload(key)
+        return _errors_payload(header_or_query(x_team_key, key))
 
     @app.get("/api/logs")
-    async def api_logs(key: str = Query("")):
-        rec = lookup(settings, key)
+    async def api_logs(key: str = Query(""), x_team_key: str | None = Header(None)):
+        rec = lookup(settings, header_or_query(x_team_key, key))
         if rec is None:
             return JSONResponse({"error": "unknown key"}, status_code=403)
         view = store.view_for(rec)

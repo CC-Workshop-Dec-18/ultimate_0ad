@@ -177,7 +177,14 @@ A zip with `general.py` at the top (plus `.md`, `.json`, `.txt` notes) still wor
 
 The server checks that the file is UTF-8 Python that parses and defines
 `act`. It does **not** run your bot: a bot that crashes during the match shows
-its error on your team page feed and in `GET /api/errors?key=$TEAM_KEY`.
+its error on your team page feed and in `GET /api/errors`:
+
+```bash
+curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/errors
+```
+
+Always send your key in the `X-Team-Key` header, as every command here does. `?key=` in
+the URL still works, but URLs end up in logs and shell history.
 
 ### What is live now
 
