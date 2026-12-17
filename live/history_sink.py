@@ -36,6 +36,21 @@ def _utc() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def unused_match_id(match_id: str, stored: set[str]) -> str:
+    """`match_id`, or the first `match_id-2`, `-3`, ... not stored yet. Pure."""
+    if match_id not in stored:
+        return match_id
+    n = 2
+    while f"{match_id}-{n}" in stored:
+        n += 1
+    return f"{match_id}-{n}"
+
+
+def like_prefix(text: str) -> str:
+    """`text` with LIKE wildcards escaped (escape character: backslash). Pure."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 class HistorySink:
     """One connection shared by the game, API and admin threads; every use holds `_lock`."""
 
@@ -100,13 +115,16 @@ class HistorySink:
         kind: str = "live",
         tournament_id: str | None = None,
     ) -> bool:
-        """Insert matches/teams/bot_versions as `running`. A re-run of the same id replaces the old rows."""
+        """Insert matches/teams/bot_versions as `running`. History is kept forever: when `match_id` is
+        already stored (a runner restart reusing R1-M1), this match gets a fresh id (R1-M1-2, R1-M1-3, ...)
+        and the old rows stay. `self.match_id` is the id actually used."""
         if not self.enabled:
             return False
         with self._lock:
             try:
                 conn = self._connect()
-                conn.execute("DELETE FROM matches WHERE id = ?", (match_id,))
+                match_id = unused_match_id(match_id, {row[0] for row in conn.execute(
+                    "SELECT id FROM matches WHERE id = ? OR id LIKE ? ESCAPE '\\'", (match_id, like_prefix(match_id) + "-%"))})
                 conn.execute(
                     "INSERT INTO matches (id, status, map, size, seed, speed, started_at, round, kind, tournament_id) VALUES (?, 'running', ?, ?, ?, ?, ?, ?, ?, ?)",
                     (match_id, map_name, map_size, seed, speed, _utc(), round_no, kind, tournament_id or "default"),

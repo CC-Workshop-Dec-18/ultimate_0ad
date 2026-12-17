@@ -101,15 +101,17 @@ arena_config_dir() {
 }
 
 # Engines run without a display unless ARENA_ENGINE_HEADLESS=0 (Mason, Dec 17: test engines that
-# inherited DISPLAY/WAYLAND_DISPLAY flipped his screen in and out of fullscreen). SDL's dummy video
-# driver is verified on R28: the RL interface answers and no window appears.
+# inherited DISPLAY/WAYLAND_DISPLAY flipped his screen in and out of fullscreen). An engine asked to
+# run -autostart-nonvisual is headless even then: with a display set, pyrogenesis still opens a window.
 arena_engine_is_headless() {
-  [[ "${ARENA_ENGINE_HEADLESS:-1}" != "0" ]]
+  [[ "${ARENA_ENGINE_HEADLESS:-1}" != "0" || " ${ARENA_GAME_ARGS:-} " == *" -autostart-nonvisual "* ]]
 }
 
+# Cut the engine off from the desktop: no X11/Wayland display, SDL's dummy video driver (verified on
+# R28: the RL interface answers and no window appears; ARENA_SDL_VIDEODRIVER=offscreen if dummy fails).
 arena_headless_env() {
-  unset DISPLAY WAYLAND_DISPLAY
-  export SDL_VIDEODRIVER=dummy ARENA_ENGINE_HEADLESS=1
+  unset DISPLAY WAYLAND_DISPLAY XAUTHORITY
+  export SDL_VIDEODRIVER="${ARENA_SDL_VIDEODRIVER:-dummy}" ARENA_ENGINE_HEADLESS=1
 }
 
 arena_have_display() {
