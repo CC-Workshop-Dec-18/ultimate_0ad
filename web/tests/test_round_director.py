@@ -65,9 +65,12 @@ class FakeRunner:
 
 
 def make_zip(body: bytes = GOOD, name: str = "general.py") -> bytes:
+    """Deterministic: a fixed member timestamp, so the same body always has the same hash.
+    (writestr(name, ...) stamps the current time, so a re-upload crossing a 2 s boundary got a
+    new hash, a new passing fingerprint, and re-armed the countdown: a flaky test.)"""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr(name, body)
+        zf.writestr(zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0)), body)
     return buf.getvalue()
 
 
