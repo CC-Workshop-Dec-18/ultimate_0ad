@@ -45,7 +45,7 @@ if arena_engine_is_headless; then
   arena_headless_env
   args="${ARENA_HEADLESS_GAME_ARGS:-$HEADLESS_DEFAULT_ARGS}"
   [[ " $args " == *" -autostart-nonvisual "* ]] || args="$args -autostart-nonvisual"
-  echo "arena-game@${MATCH}: headless (no display, SDL_VIDEODRIVER=dummy); ARENA_ENGINE_HEADLESS=0 for a window" >&2
+  echo "arena-game@${MATCH}: headless (no display, SDL_VIDEODRIVER=${SDL_VIDEODRIVER}); ARENA_ENGINE_HEADLESS=0 for a window" >&2
   # shellcheck disable=SC2086
   exec "$PYROGENESIS" -rl-interface=127.0.0.1:"$PORT" -mod=public $args
 fi
