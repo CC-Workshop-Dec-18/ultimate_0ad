@@ -225,7 +225,9 @@ class JoinTeam(BaseModel):
     size_max: int = Field(description="Most people a team can have (`ARENA_TEAM_SIZE_MAX`, default 5).")
     is_full: bool = Field(description="True when `size` reached `size_max`: pick another team.")
     slack_channel: str = Field(description="The team's Slack channel (`#team-carthage`).")
-    linear_project: str = Field(description="The team's Linear project name (`Arena Carthage`).")
+    linear_project: str = Field(description="The team's Linear project name (`Carthage`).")
+    slack_url: str = Field(description="Opens the Slack channel.")
+    linear_url: str = Field(description="The workshop's Linear projects; the team's project is named after the nation.")
 
 
 class JoinPerson(BaseModel):
@@ -252,6 +254,8 @@ class JoinResult(BaseModel):
     team_url: str = Field(description="Full URL of your team page.")
     slack_channel: str = Field(description="Your team's Slack channel (`#team-carthage`).")
     linear_project: str = Field(description="Your team's Linear project name.")
+    slack_url: str = Field(description="Opens the Slack channel.")
+    linear_url: str = Field(description="The workshop's Linear projects; the team's project is named after the nation.")
     prompt: str = Field(description="Copy-paste prompt for Claude Code, with your key filled in.")
 
 
@@ -306,6 +310,8 @@ class OwnTeamResponse(BaseModel):
     people: list[str] = Field(description="Names of the people on your team.")
     slack_channel: str = Field(description="Your team's Slack channel (`#team-carthage`).")
     linear_project: str = Field(description="Your team's Linear project name.")
+    slack_url: str = Field(description="Opens the Slack channel.")
+    linear_url: str = Field(description="The workshop's Linear projects; the team's project is named after the nation.")
     team: PublicTeam | None = Field(description="Your team's stats identity; null until its first person joins.")
     join_url: str = Field(description="Where people join (`/join`).")
     records: list[TeamRecordRow] = Field(description="Your record, main game and practice lane separately.")

@@ -114,6 +114,7 @@ ROUTE_CLASSES: tuple[tuple[str, str], ...] = (
     ("state", "/api/team"),
     ("history", "/api/scrimmages"),
     ("join", "/api/join"),
+    ("spectate", "/api/public/"),
     ("errors", "/api/errors"),
     ("errors", "/api/rejects"),
     ("data", "/api/data/"),
@@ -131,7 +132,7 @@ ROUTE_CLASSES: tuple[tuple[str, str], ...] = (
 )
 
 # Route classes whose bucket is always per client IP, whatever key is sent.
-PER_IP_CLASSES = frozenset({"public", "join"})
+PER_IP_CLASSES = frozenset({"public", "join", "spectate"})
 # Bucket for a missing or unknown key on a limited route (per client IP).
 ANONYMOUS_CLASS = "anon"
 # Any request that presents a key no one has (header, ?key= or a /t/<key>-style page path), on ANY
@@ -160,6 +161,8 @@ DEFAULT_LIMITS: Mapping[str, BucketLimit] = {
     # while they pick a team (POST /api/join has its own tighter bucket in web/routes_teams.py).
     "join": BucketLimit(tokens_per_s=12.0, burst_tokens=200.0),
     # Missing or wrong key on any limited route, per client IP.
+    # /api/public/ (the /standings and /spectate pages), per client IP: a room on one address polls every 5 s.
+    "spectate": BucketLimit(tokens_per_s=12.0, burst_tokens=200.0),
     ANONYMOUS_CLASS: BucketLimit(tokens_per_s=2.0, burst_tokens=20.0),
     WRONG_KEY_CLASS: BucketLimit(tokens_per_s=5.0 / 60.0, burst_tokens=5.0),
 }

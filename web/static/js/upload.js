@@ -91,7 +91,7 @@
     }
     send.disabled = false;
     showVerdict(status, body);
-    if (status === 200) { file.value = ""; el("up-fname").textContent = ""; }
+    if (status === 200) { file.value = ""; el("up-fname").textContent = ""; document.dispatchEvent(new Event("arena:upload")); }
     refresh();
   }
 

@@ -34,9 +34,14 @@
       </div>
       <ul class="reveal-links">
         <li><a id="reveal-page" href="#">Your team page →</a></li>
-        <li>Slack channel <code id="reveal-slack"></code></li>
-        <li>Linear project <code id="reveal-linear"></code></li>
+        <li>Slack channel <a id="reveal-slack" href="#" target="_blank" rel="noopener"></a></li>
+        <li>Linear project <a id="reveal-linear" href="#" target="_blank" rel="noopener"></a></li>
       </ul>
+      <details class="reveal-prompt">
+        <summary>Prompt for Claude Code (writes and uploads your bot)</summary>
+        <pre class="prompt" id="reveal-prompt"></pre>
+        <div class="btnrow"><button type="button" data-copy="reveal-prompt" data-label="Copy prompt">Copy prompt</button></div>
+      </details>
     </section>
 
     <section class="card" id="full" hidden>
@@ -44,6 +49,6 @@
       <p>Ask the organiser: they can make room or move someone.</p>
     </section>
   </main>
-  <script src="/static/js/join.js?v=j3"></script>
+  <script src="/static/js/join.js?v=j5"></script>
 </body>
 </html>

@@ -53,3 +53,11 @@ pre.prompt { text-align: left; white-space: pre-wrap; background: #101012; borde
 .admin-teams .person { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
 .admin-teams .person select { font-size: 12px; }
 .queued { color: var(--warn); font-weight: 700; }
+
+/* Team page: the Upload bot button in the header, and the waiting state between matches. */
+.upload-jump { margin-left: auto; padding: 6px 14px; font-weight: 600; text-decoration: none; }
+body.waiting .live-only, body.waiting .killfeed, body.waiting .mapwrap { display: none !important; }
+body.waiting main.team { display: block; height: auto; max-width: 880px; margin: 0 auto; }
+body.waiting main.team aside { overflow: visible; }
+.waiting h2 { font-size: 1.4rem; margin: 0 0 6px; }
+.waiting-bot code { font-size: 13px; }

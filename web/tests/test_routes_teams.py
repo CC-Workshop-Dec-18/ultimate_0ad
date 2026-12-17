@@ -39,7 +39,10 @@ def test_join_answers_team_key_page_slack_linear_and_prompt(app_client):
     body = join(app_client).json()
     assert body["ok"] and body["key"] == "ccworkshop_rome_1234" and body["nation"] == "Rome"
     assert body["person"]["name"] == "Ana" and body["team"]["people"] == ["Ana"]
-    assert body["slack_channel"] == "#team-rome" and body["linear_project"] == "Arena Rome"
+    assert body["slack_channel"] == "#team-rome" and body["linear_project"] == "Rome"
+    assert body["slack_url"] == "https://ccworkshopdec18.slack.com/app_redirect?channel=team-rome"
+    assert body["linear_url"] == "https://linear.app/cc-workshop-dec-18/projects"
+    assert "-F bot=@general.py" in body["prompt"] and "/api/submit" in body["prompt"]  # the one upload command
     assert body["team_page"] == "/t/ccworkshop_rome_1234" and body["team_url"].endswith(body["team_page"])
     assert body["key"] in body["prompt"] and "PASTE-YOUR-TEAM-KEY" not in body["prompt"]
 
@@ -51,7 +54,7 @@ def test_join_status_lists_every_team_its_people_and_room_without_keys(app_clien
     assert [team["slug"] for team in status["teams"]] == ["rome", "athens", "sparta", "gaul", "carthage", "persia", "maurya", "britain"]
     rome = status["teams"][0]
     assert rome["people"] == ["Ana", "Bo"] and rome["is_full"] and not status["is_all_full"]
-    assert "ccworkshop" not in str(status)
+    assert "ccworkshop_" not in str(status)  # no key (the Slack workspace is ccworkshopdec18)
 
 
 def test_join_refusals_carry_a_code(app_client):

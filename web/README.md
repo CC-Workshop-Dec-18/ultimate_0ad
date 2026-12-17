@@ -3,7 +3,7 @@
 Team page, projector spectator, and admin stubs. FastAPI + WebSocket.
 Fog and rival numbers are stripped **on the server** before `/api/state` or `/ws`.
 
-Each team has a **high-entropy secret**. The private URL `/t/<key>` **is the password**.
+Each team has a **high-entropy secret**. The team key is the password (keep it to your team); the team page is `/t/<key>`.
 Rivals cannot guess it (`demo-sparta` and team slugs are rejected). A team key cannot
 open spectator/admin or another team's `/api/state`. Spectator and admin have their
 own secrets. The index does not list keys or team URLs.

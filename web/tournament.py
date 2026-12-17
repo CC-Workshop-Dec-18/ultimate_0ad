@@ -79,9 +79,21 @@ def tournament_router(settings: Settings) -> APIRouter:
             return FileResponse(TEMPLATES / "denied.html", status_code=403, media_type="text/html")
         return FileResponse(TEMPLATES / "tournament.html", media_type="text/html")
 
+    def standings_page(key: str) -> FileResponse:
+        """The keyed Tournament tab: the same standings as the public /standings, with the tab bar."""
+        if lookup(settings, key) is None:
+            return FileResponse(TEMPLATES / "denied.html", status_code=403, media_type="text/html")
+        return FileResponse(TEMPLATES / "standings.html", media_type="text/html")
+
+    @router.get("/standings")
+    @router.get("/spectate")
+    async def public_standings():
+        """Public, no key: standings, the round's stage and countdown, revealed rounds."""
+        return FileResponse(TEMPLATES / "standings.html", media_type="text/html")
+
     @router.get("/t/{key}/tournament")
     async def team_tournament(key: str):
-        return page(key)
+        return standings_page(key)
 
     @router.get("/t/{key}/versions")
     async def team_versions(key: str):
@@ -89,11 +101,11 @@ def tournament_router(settings: Settings) -> APIRouter:
 
     @router.get("/spectator/{key}/tournament")
     async def spectator_tournament(key: str):
-        return page(key)
+        return standings_page(key)
 
     @router.get("/admin/{key}/tournament")
     async def admin_tournament(key: str):
-        return page(key)
+        return standings_page(key)
 
     @router.get("/api/tournament")
     async def api_tournament(

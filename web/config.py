@@ -335,7 +335,7 @@ class Settings:
     # maurya britain play; people join one by one, at most ARENA_TEAM_SIZE_MAX per team.
     team_count: int = field(default_factory=lambda: int(os.environ.get("ARENA_TEAM_COUNT", "8")))
     team_size_max: int = field(default_factory=lambda: int(os.environ.get("ARENA_TEAM_SIZE_MAX", "5")))
-    linear_project_format: str = field(default_factory=lambda: os.environ.get("ARENA_LINEAR_PROJECT", "Arena {name}"))
+    linear_project_format: str = field(default_factory=lambda: os.environ.get("ARENA_LINEAR_PROJECT", "{name}"))
     tournament_rounds: int = field(default_factory=lambda: int(os.environ.get("ARENA_ROUNDS", "6")))
     review_s: float = field(default_factory=lambda: 60.0 * float(os.environ.get("ARENA_REVIEW_MIN", "5")))
     match_min: float = field(default_factory=lambda: float(os.environ.get("ARENA_MATCH_MIN", "5")))

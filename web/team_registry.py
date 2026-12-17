@@ -18,6 +18,7 @@ while it has people (a team nobody is on holds no key and the house bot plays it
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 import threading
@@ -208,9 +209,16 @@ def decide_person_join(
     return PersonJoinDecision("joined", name, team=choice)
 
 
-def team_links(slug: str, nation_name: str, linear_format: str) -> dict[str, str]:
-    """Where a team works together: Slack channel and Linear project name."""
-    return {"slack_channel": f"#team-{slug}", "linear_project": linear_format.format(name=nation_name, slug=slug)}
+SLACK_WORKSPACE_URL = os.environ.get("ARENA_SLACK_URL", "https://ccworkshopdec18.slack.com").rstrip("/")
+LINEAR_PROJECTS_URL = os.environ.get("ARENA_LINEAR_URL", "https://linear.app/cc-workshop-dec-18/projects").rstrip("/")
+
+
+def team_links(slug: str, nation_name: str, linear_format: str,
+               slack_url: str = SLACK_WORKSPACE_URL, linear_url: str = LINEAR_PROJECTS_URL) -> dict[str, str]:
+    """Where a team works together: Slack channel `#team-<slug>` and Linear project `<Nation>`, with links.
+    Slack's app_redirect opens a channel by name, so no channel ids are needed."""
+    return {"slack_channel": f"#team-{slug}", "slack_url": f"{slack_url}/app_redirect?channel=team-{slug}",
+            "linear_project": linear_format.format(name=nation_name, slug=slug), "linear_url": linear_url}
 
 
 def person_from_row(row: Mapping[str, Any]) -> Person:

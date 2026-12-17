@@ -4,17 +4,17 @@ Participants without the repo: read `$ARENA_URL/bot/AGENTS.md` (rules plus a "Te
 from `$ARENA_URL/bot/starter/general.py`. A single `general.py` is enough:
 
 ```bash
-curl -sS -H "X-Team-Key: $TEAM_KEY" --data-binary @general.py $ARENA_URL/api/submit
-# or: curl -sS -H "X-Team-Key: $TEAM_KEY" -F bot=@general.py $ARENA_URL/api/submit
-# or: TEAM_KEY=... ARENA_URL=... python tools/submit.py general.py   (stdlib only; also served at /bot/submit.py)
+curl -H "X-Team-Key: $TEAM_KEY" -F bot=@general.py https://arena.gameplan-science.com/api/submit
 ```
+
+(No curl? `TEAM_KEY=... python tools/submit.py general.py`, also served at `/bot/submit.py`.)
 
 The team page `/t/<key>` has an **Upload bot** box (paste or pick a file) with the verdict and upload history.
 
 A zip still works, from the folder that holds your bot files (`strategy.py` or `general.py` at the top):
 
 ```bash
-zip -r bot.zip strategy.py strategy.md && curl -sS -H "X-Team-Key: $TEAM_KEY" -F bot=@bot.zip $ARENA_URL/api/submit
+zip -r bot.zip strategy.py strategy.md && curl -H "X-Team-Key: $TEAM_KEY" -F bot=@bot.zip https://arena.gameplan-science.com/api/submit
 ```
 
 `TEAM_KEY` is your team key `ccworkshop_<slug>_<PIN>`, shown on `/join` and in your team page URL (`/t/<key>`); `ARENA_URL` is the server, e.g. `http://127.0.0.1:8000`.

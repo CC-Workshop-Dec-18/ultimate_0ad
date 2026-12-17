@@ -176,7 +176,9 @@ def teams_router(context: AppContext) -> APIRouter:
             "team_page": f"/t/{key_record.key}",
             "team_url": f"{origin}/t/{key_record.key}",
             "slack_channel": team["slack_channel"],
+            "slack_url": team["slack_url"],
             "linear_project": team["linear_project"],
+            "linear_url": team["linear_url"],
             "prompt": join_prompt(rules_text, key_record.key, origin),
         }
 

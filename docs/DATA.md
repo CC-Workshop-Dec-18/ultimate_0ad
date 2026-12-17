@@ -137,7 +137,7 @@ How each accepted bot version of each team did in a tournament.
 
 ### `head_to_head`
 
-Each team against each rival in a tournament (current bot versions).
+Old round-robin league: each team against each rival (not used to score the workshop tournament).
 
 | Column | Type | Unit | Meaning |
 |---|---|---|---|
@@ -157,7 +157,7 @@ Each team against each rival in a tournament (current bot versions).
 
 ### `leaderboard`
 
-Current tournament standings. Every rival weighs the same: `score` is the mean of `pair_rate` over all rivals.
+The old round-robin league table (practice data, not the workshop tournament). The tournament is scored only by `tournament_standings`: placement points per match (8 for first of 8 ... 1 for last), then wins, average score, units killed.
 
 | Column | Type | Unit | Meaning |
 |---|---|---|---|
