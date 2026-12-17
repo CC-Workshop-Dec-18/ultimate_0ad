@@ -82,7 +82,7 @@ class Nation:
 # ---- pure rules -------------------------------------------------------------------
 
 _NAME_ALLOWED = re.compile(r"^[\w][\w .,'!&+\-]*$", re.UNICODE)
-_MEMBER_ALLOWED = re.compile(r"^@?[\w][\w .'\-]*$", re.UNICODE)
+_MEMBER_ALLOWED = re.compile(r"^@?[\w][\w .'()\-]*$", re.UNICODE)
 _EMAIL_LIKE = re.compile(r"\S+@\S+\.\S+")
 _SPACES = re.compile(r"\s+")
 
@@ -183,7 +183,7 @@ def team_with_room(sizes: Mapping[str, int], size_max: int) -> str | None:
 
 
 def parse_person_name(raw: Any, policy: TeamPolicy = DEFAULT_TEAM_POLICY) -> tuple[str, tuple[str, ...]]:
-    """A first name or handle: cleaned, no email, capped, letters/digits/space . ' - (leading @ ok)."""
+    """A first name or handle: cleaned, no email, capped, letters/digits/space . ' - ( ) (leading @ ok)."""
     name = clean_text(raw)
     if not name:
         return "", ("your name is required",)
@@ -192,7 +192,7 @@ def parse_person_name(raw: Any, policy: TeamPolicy = DEFAULT_TEAM_POLICY) -> tup
     if len(name) > policy.max_member_chars:
         return name, (f"names are at most {policy.max_member_chars} characters",)
     if not _MEMBER_ALLOWED.match(name):
-        return name, ("use letters, digits, spaces and . ' - only (a leading @ is fine)",)
+        return name, ("use letters, digits, spaces and . ' - ( ) only (a leading @ is fine)",)
     return name, ()
 
 

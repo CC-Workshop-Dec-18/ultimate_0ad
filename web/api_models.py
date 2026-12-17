@@ -238,7 +238,7 @@ class JoinPerson(BaseModel):
 
 
 class JoinRequest(BaseModel):
-    name: str = Field(description="Your first name or handle: up to 24 characters, letters, digits, spaces and . ' - (a leading @ is fine). No emails. Unique among people.")
+    name: str = Field(description="Your first name or handle: up to 24 characters, letters, digits, spaces and . ' - ( ) (a leading @ is fine). No emails. Unique among people.")
     team: str = Field("anywhere", description="Slug of a team with room (`rome`, `athens`, ...), or `anywhere`: the team with the fewest people.")
 
 

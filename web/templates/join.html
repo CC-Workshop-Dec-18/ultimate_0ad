@@ -18,6 +18,7 @@
       <form id="join-form" autocomplete="off">
         <label for="join-name">Your name <span class="k">(first name or handle; no email)</span></label>
         <input id="join-name" name="name" maxlength="24" required placeholder="e.g. Ana" spellcheck="false">
+        <div class="join-error" id="name-error" role="alert" aria-live="polite" hidden></div>
         <div class="join-label">Pick your team <span class="k" id="join-room"></span></div>
         <div class="team-picker" id="team-picker" role="group" aria-label="Teams"><p class="k">Loading teams…</p></div>
         <div class="btnrow"><button type="button" class="acc big-button" id="join-anywhere">Put me anywhere</button></div>
@@ -46,6 +47,6 @@
       <p>Ask the organiser: they can make room or move someone.</p>
     </section>
   </main>
-  <script src="/static/js/join.js?v=nk1"></script>
+  <script src="/static/js/join.js?v=nk2"></script>
 </body>
 </html>

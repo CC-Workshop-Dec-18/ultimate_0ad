@@ -138,3 +138,15 @@ def test_home_links_every_team_page_and_asks_for_no_key():
     home = text(TEMPLATES / "home.html")
     assert all(f'href="/team/{slug}"' in home for slug in ("rome", "athens", "sparta", "gaul", "carthage", "persia", "maurya", "britain"))
     assert 'href="/live"' in home and "password" not in home and "team key" not in home
+
+
+def test_join_checks_the_name_beside_the_field_with_the_servers_rule():
+    page, script = text(TEMPLATES / "join.html"), text(STATIC / "join.js")
+    assert page.index('id="join-name"') < page.index('id="name-error"') < page.index('id="join-anywhere"')
+    assert "nameProblem" in script and "( )" in script and 'addEventListener("input"' in script
+
+
+def test_the_team_card_reads_the_slug_from_the_path_even_with_an_old_common_js():
+    """1v1 log: 'Your team: Loading…' never finished (a cached common.js that predates /team/<slug>)."""
+    assert "pathSlug" in text(STATIC / "teamcard.js")
+    assert "common.js?v=ui39" not in text(TEMPLATES / "team.html")
