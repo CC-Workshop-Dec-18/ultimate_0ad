@@ -24,18 +24,22 @@ class Viewer:
 
     @property
     def sees_all(self) -> bool:
+        """Spectators and admins see every match and every bot hash."""
         return self.role in ("spectator", "admin")
 
 
 def can_see_match(viewer: Viewer, status: str) -> bool:
+    """Team viewers see a match only once it has ended."""
     return viewer.sees_all or status == "ended"
 
 
 def can_see_bot_sha(viewer: Viewer, owner_slug: str, revealed: bool) -> bool:
+    """A team sees its own bot hash; other teams' hashes only after the retro reveal."""
     return viewer.sees_all or revealed or viewer.slug == owner_slug
 
 
 def redact_result(viewer: Viewer, result: TeamResult, revealed: bool) -> TeamResult:
+    """``result`` with ``bot_sha`` blanked if ``viewer`` may not see it."""
     if can_see_bot_sha(viewer, result.slug, revealed):
         return result
     return replace(result, bot_sha=None)
@@ -44,15 +48,17 @@ def redact_result(viewer: Viewer, result: TeamResult, revealed: bool) -> TeamRes
 def visible_summaries(
     viewer: Viewer, summaries: tuple[MatchSummary, ...]
 ) -> tuple[MatchSummary, ...]:
-    return tuple(s for s in summaries if can_see_match(viewer, s.status))
+    """Only the match summaries ``viewer`` may see."""
+    return tuple(summary for summary in summaries if can_see_match(viewer, summary.status))
 
 
 def visible_record(
     viewer: Viewer, record: MatchRecord, revealed: bool
 ) -> MatchRecord | None:
+    """``record`` redacted for ``viewer``, or ``None`` if the match is hidden from them."""
     if not can_see_match(viewer, record.status):
         return None
     return replace(
         record,
-        results=tuple(redact_result(viewer, r, revealed) for r in record.results),
+        results=tuple(redact_result(viewer, result, revealed) for result in record.results),
     )
