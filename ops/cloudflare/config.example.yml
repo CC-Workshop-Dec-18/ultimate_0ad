@@ -2,8 +2,9 @@
 # a public workshop hostname. Do not fill real account IDs, tunnel UUIDs, or
 # credentials in git. Credentials JSON lives in ~/.config/arena/ (gitignored).
 #
-# Named tunnel (preferred once approved):
-#   cloudflared tunnel --config ~/.config/arena/cloudflared.yml run
+# Workshop tunnel: arena-workshop (2740b0a7-41ee-44cb-be2c-7bf046339973), hostname arena.gameplan-science.com.
+# Named tunnel (always pass --config; ~/.cloudflared/config.yml is a different tunnel):
+#   cloudflared tunnel --config ~/.config/arena/cloudflared.yml run arena-workshop
 #
 # Quick tunnel (fallback, still public, still Mason-gated):
 #   cloudflared tunnel --url http://localhost:8000

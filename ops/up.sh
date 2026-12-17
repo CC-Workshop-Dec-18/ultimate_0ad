@@ -35,6 +35,12 @@ CFG="$(arena_config_dir)"
 UNIT_DST="$(arena_units_dir)"
 REPO="$ARENA_ROOT"
 
+# The GitHub/Linear poller is optional; with no command, arena-sync would fail every 5 s.
+BASE_UNITS="arena-web.service arena-tunnel.service arena-backup.timer"
+if [[ -n "${ARENA_SYNC_CMD:-}" ]]; then
+  BASE_UNITS="arena-web.service arena-sync.service arena-tunnel.service arena-backup.timer"
+fi
+
 install_units() {
   mkdir -p "$CFG" "$UNIT_DST" "${HOME}/.local/share/arena/backups"
   chmod 700 "$CFG"
@@ -60,7 +66,9 @@ install_units() {
 start_stack() {
   arena_ensure_user_runtime
   arena_systemctl daemon-reload
-  arena_systemctl start arena-web.service arena-sync.service arena-tunnel.service arena-backup.timer
+  # shellcheck disable=SC2086
+  arena_systemctl start ${BASE_UNITS}
+  [[ -n "${ARENA_SYNC_CMD:-}" ]] || echo "arena: ARENA_SYNC_CMD empty; not starting arena-sync (optional)."
 
   if [[ "$WEB_ONLY" -eq 1 ]]; then
     echo "arena: --web-only; skipping game and runner."
@@ -87,7 +95,7 @@ echo "arena: matches ${ARENA_MATCHES}  tunnel ${ARENA_TUNNEL_MODE}  web ${ARENA_
 
 if [[ "$DRY" -eq 1 ]]; then
   echo "arena: dry-run; would install units to ${UNIT_DST} and start:"
-  echo "  arena-web.service arena-sync.service arena-tunnel.service arena-backup.timer"
+  echo "  ${BASE_UNITS}"
   if [[ "$WEB_ONLY" -eq 0 ]]; then
     local_matches=""
     # shellcheck disable=SC2086
