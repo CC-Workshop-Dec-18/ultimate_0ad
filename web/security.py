@@ -113,7 +113,7 @@ ROUTE_CLASSES: tuple[tuple[str, str], ...] = (
     ("state", "/api/whoami"),
     ("state", "/api/team"),
     ("history", "/api/scrimmages"),
-    ("public", "/api/join"),
+    ("join", "/api/join"),
     ("errors", "/api/errors"),
     ("errors", "/api/rejects"),
     ("data", "/api/data/"),
@@ -131,7 +131,7 @@ ROUTE_CLASSES: tuple[tuple[str, str], ...] = (
 )
 
 # Route classes whose bucket is always per client IP, whatever key is sent.
-PER_IP_CLASSES = frozenset({"public"})
+PER_IP_CLASSES = frozenset({"public", "join"})
 # Bucket for a missing or unknown key on a limited route (per client IP).
 ANONYMOUS_CLASS = "anon"
 
@@ -151,6 +151,9 @@ DEFAULT_LIMITS: Mapping[str, BucketLimit] = {
     # Public participant files (/bot/AGENTS.md, starter, submit.py), always per client IP. A whole
     # workshop room can share one IP, so the burst covers every team fetching both files at once.
     "public": BucketLimit(tokens_per_s=5.0, burst_tokens=120.0),
+    # /join, per client IP: a room of ~40 people behind one address polls GET /api/join every 5 s
+    # while they pick a team (POST /api/join has its own tighter bucket in web/routes_teams.py).
+    "join": BucketLimit(tokens_per_s=12.0, burst_tokens=200.0),
     # Missing or wrong key on any limited route, per client IP.
     ANONYMOUS_CLASS: BucketLimit(tokens_per_s=2.0, burst_tokens=20.0),
 }

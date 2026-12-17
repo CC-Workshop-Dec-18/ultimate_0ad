@@ -9,7 +9,7 @@ so it never reads ~/.config/arena/env or the real data). Stdlib only. Every proc
 stopped at the end.
 
 What it does:
-  - 8 teams join through /join; ~30 participants (3-4 per team) each poll /api/state every 2 s,
+  - 30 people join the 8 nation-teams one by one through /join (2 of them 'anywhere'); each one polls /api/state every 2 s,
     POST /api/data/sql every 15 s and GET /api/history/matches every 30 s;
   - each team uploads a changed starter bot every 3-5 minutes;
   - the admin opens and starts the next main round as soon as the last one ends (round limit
@@ -48,12 +48,21 @@ sys.path.insert(0, str(ROOT))
 from tools.rehearse import Stack, install_user_mod, port_is_free, wait_for, wait_for_port  # noqa: E402
 
 BOT_SOURCES = ("_template", "starter_economy", "starter_rush", "starter_turtle")
-TEAMS = (
-    ("Night Owls", ("Ada", "Ben", "Cal", "Dot")), ("Byte Club", ("Cy", "Dee", "Eli", "Fin")),
-    ("Root Access", ("Eve", "Gil", "Hux", "Ivy")), ("Null Pointers", ("Fay", "Gus", "Hal", "Ira")),
-    ("Merge Conflict", ("Ida", "Jem", "Kit", "Lev")), ("Stack Smash", ("Jo", "Kai", "Lin", "Mo")),
-    ("Hot Path", ("Lu", "Mae", "Ned")), ("Cold Start", ("Max", "Nia", "Oz")),
+# People join one by one on /join and pick a nation-team; the last few say "put me anywhere".
+PICKED_TEAMS = (
+    ("rome", ("Ada", "Ben", "Cal", "Dot")), ("athens", ("Cy", "Dee", "Eli", "Fin")),
+    ("sparta", ("Eve", "Gil", "Hux", "Ivy")), ("gaul", ("Fay", "Gus", "Hal", "Ira")),
+    ("carthage", ("Ida", "Jem", "Kit", "Lev")), ("persia", ("Jo", "Kai", "Lin", "Mo")),
+    ("maurya", ("Lu", "Mae")), ("britain", ("Max", "Nia")),
 )
+PEOPLE_ANYWHERE = ("Ned", "Oz")
+TEAM_SLUGS = tuple(slug for slug, _ in PICKED_TEAMS)
+
+
+def join_requests() -> tuple[tuple[str, str], ...]:
+    """(name, team) for every simulated person, in join order: picked teams first, then 'anywhere'."""
+    picked = tuple((person, slug) for slug, people in PICKED_TEAMS for person in people)
+    return picked + tuple((person, "anywhere") for person in PEOPLE_ANYWHERE)
 SQL_QUERIES = (
     "SELECT kind, COUNT(*) FROM matches_public GROUP BY kind",
     "SELECT * FROM team_records ORDER BY kind, wins DESC",
@@ -534,15 +543,18 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
         team_keys: dict[str, str] = {}
-        for index, (name, members) in enumerate(TEAMS):
-            status, raw, _ = request("POST", f"{web}/api/join", body={"name": name, "members": list(members)}, client_ip=f"10.18.{index}.1")
+        team_people: dict[str, int] = {}
+        for index, (person, team) in enumerate(join_requests()):
+            status, raw, _ = request("POST", f"{web}/api/join", body={"name": person, "team": team}, client_ip=f"10.18.{index % 8}.1")
             reply = as_json(raw) or {}
-            slot = ((reply.get("team") or {}).get("slot") or reply.get("slot"))
-            if status == 200 and slot and reply.get("key"):
-                team_keys[slot] = reply["key"]
+            slug = (reply.get("team") or {}).get("slug")
+            if status == 200 and slug and reply.get("key"):
+                team_keys[slug] = reply["key"]
+                team_people[slug] = team_people.get(slug, 0) + 1
             else:
-                recorder.note(f"join {name}: http {status} {raw[:200]!r}")
-        check("8 teams join through /join", len(team_keys) == 8 and all(k == f"ccworkshop_{s}" for s, k in team_keys.items()), f"{sorted(team_keys)}")
+                recorder.note(f"join {person} ({team}): http {status} {raw[:200]!r}")
+        check("30 people join 8 teams through /join", sorted(team_keys) == sorted(TEAM_SLUGS) and sum(team_people.values()) == len(join_requests())
+              and all(k == f"ccworkshop_{s}" for s, k in team_keys.items()), f"{team_people}")
         if len(team_keys) != 8:
             return 1
         team_ips = {slot: f"10.18.{index}" for index, slot in enumerate(sorted(team_keys))}
@@ -552,7 +564,7 @@ def main(argv: list[str] | None = None) -> int:
 
         participants = 0
         for index, (slot, key) in enumerate(sorted(team_keys.items())):
-            for member in range(len(TEAMS[index][1])):
+            for member in range(team_people[slot]):
                 participants += 1
                 threads.append(threading.Thread(target=participant, name=f"p-{slot}-{member}", daemon=True,
                                                 args=(recorder, stop, web, key, f"{team_ips[slot]}.{member + 1}", policy, args.seed * 1000 + participants)))

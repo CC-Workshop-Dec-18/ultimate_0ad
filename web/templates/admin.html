@@ -7,7 +7,7 @@
   <link rel="icon" href="/favicon.ico" type="image/svg+xml">
   <link rel="stylesheet" href="/static/css/arena.css?v=mc1">
   <link rel="stylesheet" href="/static/css/nav.css?v=n1">
-  <link rel="stylesheet" href="/static/css/teams.css?v=t1">
+  <link rel="stylesheet" href="/static/css/teams.css?v=t2">
   <link rel="stylesheet" href="/static/css/rounds.css?v=r1">
 </head>
 <body>
@@ -66,23 +66,31 @@
         </div>
       </div>
       <div class="card" id="teams-card">
-        <h2>Teams of people <span class="secondary" id="tm-count"></span></h2>
+        <h2>Teams <span class="secondary" id="tm-count"></span></h2>
+        <form id="tm-team-count" class="btnrow cfg" style="align-items:center">
+          <label>Teams playing:
+            <select id="tm-team-count-select"></select>
+          </label>
+          <button type="submit" id="tm-team-count-save">Set</button>
+          <span class="k" id="tm-team-count-note"></span>
+        </form>
         <form id="tm-empty" class="btnrow cfg" style="align-items:center">
-          <label>Nation with no team:
+          <label>Team with nobody on it:
             <select id="tm-empty-mode">
-              <option value="starter">house starter bot fills it (8 every match)</option>
-              <option value="sit_out">sits out the main game</option>
+              <option value="starter">house starter bot fills it</option>
+              <option value="sit_out">sits out the match</option>
             </select>
           </label>
           <button type="submit">Save</button>
         </form>
         <div style="overflow:auto;margin-top:8px">
           <table class="admin-teams">
-            <thead><tr><th>Team</th><th>Members</th><th>Nation</th><th>Key</th><th>Actions</th></tr></thead>
-            <tbody id="tm-rows"><tr><td colspan="5" class="k">no teams yet: share /join</td></tr></tbody>
+            <thead><tr><th>Team</th><th>People</th><th>Size</th><th>Slack · Linear</th><th>Key</th></tr></thead>
+            <tbody id="tm-rows"><tr><td colspan="5" class="k">loading…</td></tr></tbody>
           </table>
         </div>
-        <h2 style="margin-top:12px">Records <span class="secondary">main game and practice apart</span></h2>
+        <div id="tm-elsewhere"></div>
+        <h2 style="margin-top:12px">Records <span class="secondary">per team, main game and practice apart</span></h2>
         <div style="overflow:auto"><table class="records" id="tm-records"></table></div>
       </div>
       <div class="card">
@@ -119,7 +127,7 @@
   <script src="/static/js/minimap.js?v=ui37"></script>
   <script src="/static/js/admin.js?v=mc5"></script>
   <script src="/static/js/tourney.js?v=r1"></script>
-  <script src="/static/js/adminteams.js?v=t1"></script>
+  <script src="/static/js/adminteams.js?v=t2"></script>
   <script src="/static/js/nav.js?v=n3"></script>
 </body>
 </html>

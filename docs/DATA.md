@@ -205,16 +205,16 @@ Rounds of each tournament.
 
 ### `workshop_teams_public`
 
-One row per team of people. A team joins on /join with a name and members; the game assigns it a nation (slot).
+One row per team. The teams are the nations: a row is created when a nation's first person joins on /join, and its members are the people on it now. Retired self-named teams (before migration 007) stay, with `removed` = 1.
 
 | Column | Type | Unit | Meaning |
 |---|---|---|---|
-| `team_id` (key) | INTEGER | — | Stable id of the team of people (`workshop_teams_public.team_id`). Stats follow it, whatever nation the team played. |
-| `name` | TEXT | — | The name the team chose on /join. |
-| `members` | TEXT | — | Team members, comma separated (first names or handles). |
-| `nation` | TEXT | — | Nation slot it plays now (`rome`, `carthage`, ...); empty if its slot was freed. |
-| `removed` | INTEGER | 0/1 | 1 if the organiser removed the team (its history stays). |
-| `created_at` | TEXT | ISO 8601 UTC | When the team joined. |
+| `team_id` (key) | INTEGER | — | Stable id of the team (`workshop_teams_public.team_id`). Stats follow it. Since teams are nations (migration 007) it is one id per nation; older self-named teams keep their own ids. |
+| `name` | TEXT | — | Team name: the nation (`Rome`, `Carthage`, ...); a self-named team from before migration 007 keeps the name it chose. |
+| `members` | TEXT | — | The people on the team, comma separated (the names they entered on /join). |
+| `nation` | TEXT | — | The team slug (`rome`, `carthage`, ...); empty for a retired team or one nobody is on. |
+| `removed` | INTEGER | 0/1 | 1 for a retired team (its history stays). |
+| `created_at` | TEXT | ISO 8601 UTC | When its first person joined. |
 
 ### `team_match_results_public`
 
@@ -226,8 +226,8 @@ One row per nation slot per ended match (main and scrimmage), tied to the team o
 | `kind` | TEXT | — | `live` (main game) or `scrimmage` (practice lane); records are kept apart per kind. |
 | `team_id` | INTEGER | — | Team of people that played (`workshop_teams_public.team_id`); empty for the house starter bot or games from before teams joined. |
 | `team_name` | TEXT | — | That team's name (empty for the house bot). |
-| `members` | TEXT | — | Team members, comma separated (first names or handles). |
-| `slot` (key) | TEXT | — | Nation slot played in this match (`rome`, `gaul`, ...): secondary detail, it may change between rounds. |
+| `members` | TEXT | — | The people on the team, comma separated (the names they entered on /join). |
+| `slot` (key) | TEXT | — | Nation slot played in this match (`rome`, `gaul`, ...). Since migration 007 a team always plays its own nation. |
 | `civ` | TEXT | — | 0 A.D. civilisation code played (`rome`, `spart`, ...). |
 | `version_no` | INTEGER | — | Which of the team's bots played: 1, 2, ... in order of first appearance; 0 = house starter bot. |
 | `placement` | INTEGER | rank | Finishing place, 1 = winner. |
@@ -261,9 +261,9 @@ Each team of people's record, main game (`live`) and practice lane (`scrimmage`)
 
 | Column | Type | Unit | Meaning |
 |---|---|---|---|
-| `team_id` (key) | INTEGER | — | Stable id of the team of people (`workshop_teams_public.team_id`). Stats follow it, whatever nation the team played. |
-| `name` | TEXT | — | The name the team chose on /join. |
-| `members` | TEXT | — | Team members, comma separated (first names or handles). |
+| `team_id` (key) | INTEGER | — | Stable id of the team (`workshop_teams_public.team_id`). Stats follow it. Since teams are nations (migration 007) it is one id per nation; older self-named teams keep their own ids. |
+| `name` | TEXT | — | Team name: the nation (`Rome`, `Carthage`, ...); a self-named team from before migration 007 keeps the name it chose. |
+| `members` | TEXT | — | The people on the team, comma separated (the names they entered on /join). |
 | `kind` (key) | TEXT | — | `live` (main game) or `scrimmage` (practice lane); records are kept apart per kind. |
 | `games` | INTEGER | games | Games counted. |
 | `wins` | INTEGER | games | Games won. |
@@ -280,8 +280,8 @@ Each team's record per bot version and kind: did the new upload do better?
 
 | Column | Type | Unit | Meaning |
 |---|---|---|---|
-| `team_id` (key) | INTEGER | — | Stable id of the team of people (`workshop_teams_public.team_id`). Stats follow it, whatever nation the team played. |
-| `name` | TEXT | — | The name the team chose on /join. |
+| `team_id` (key) | INTEGER | — | Stable id of the team (`workshop_teams_public.team_id`). Stats follow it. Since teams are nations (migration 007) it is one id per nation; older self-named teams keep their own ids. |
+| `name` | TEXT | — | Team name: the nation (`Rome`, `Carthage`, ...); a self-named team from before migration 007 keeps the name it chose. |
 | `kind` (key) | TEXT | — | `live` (main game) or `scrimmage` (practice lane); records are kept apart per kind. |
 | `version_no` (key) | INTEGER | — | Bot version: 1, 2, ... by first appearance; 0 = house starter bot. |
 | `games` | INTEGER | games | Games counted. |
@@ -300,9 +300,9 @@ Cumulative standings of each tournament of rounds, one row per team of people an
 | `tournament_id` (key) | TEXT | — | Tournament id (`team_match_results_public.tournament_id`). |
 | `kind` (key) | TEXT | — | `live` (main game) or `scrimmage` (practice lane); records are kept apart per kind. |
 | `rank` | INTEGER | rank | Place in the standings, 1 = leader. |
-| `team_id` (key) | INTEGER | — | Stable id of the team of people (`workshop_teams_public.team_id`). Stats follow it, whatever nation the team played. |
-| `name` | TEXT | — | The name the team chose on /join. |
-| `members` | TEXT | — | Team members, comma separated (first names or handles). |
+| `team_id` (key) | INTEGER | — | Stable id of the team (`workshop_teams_public.team_id`). Stats follow it. Since teams are nations (migration 007) it is one id per nation; older self-named teams keep their own ids. |
+| `name` | TEXT | — | Team name: the nation (`Rome`, `Carthage`, ...); a self-named team from before migration 007 keeps the name it chose. |
+| `members` | TEXT | — | The people on the team, comma separated (the names they entered on /join). |
 | `matches` | INTEGER | games | Matches played in this tournament. |
 | `wins` | INTEGER | games | Games won. |
 | `points` | INTEGER | points | Placement points summed over the matches. |
@@ -485,6 +485,22 @@ SELECT s.tournament_id, w.name, s.matches, s.wins, s.points, s.units_killed, s.r
 FROM tournament_standings AS s JOIN workshop_teams AS w ON w.id = s.workshop_team_id
 WHERE s.kind = 'live'
 ORDER BY s.tournament_id, s.points DESC, s.wins DESC, s.average_score DESC;
+```
+
+Teams and people in the full database (migration 007; not in the public database, which shows names only):
+
+- `workshop_teams`: one row per team. The teams are the nations: `name` = the nation (`Rome`), `key_slug` = `slot` =
+  the slug (`rome`, key `ccworkshop_rome`). The row is created when the nation's first person joins; its id is what
+  `team_match_results.workshop_team_id` points at. `members_json` mirrors the people on it now. `slot` is empty while
+  nobody is on it (the house bot plays it). Self-named teams from before migration 007 are kept with `removed_at` set.
+- `workshop_people`: one row per person who joined: `id`, `name`, `team_slug` (the team they are on now),
+  `joined_at`, `moved_at` (last admin move) and `removed_at` (admin removed them; the row stays). Names are unique
+  (case and look-alike letters folded) among people not removed.
+
+```sql
+SELECT team_slug, COUNT(*) AS people, GROUP_CONCAT(name, ', ') AS names
+FROM workshop_people WHERE removed_at IS NULL
+GROUP BY team_slug ORDER BY people DESC;
 ```
 
 The timeline is `history_events`, the time series `history_series`, army positions `snapshots` (one row per

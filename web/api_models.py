@@ -29,10 +29,11 @@ PUBLIC_TAGS: tuple[str, ...] = (TEAMS, TEAM_VIEW, BOT_UPLOAD, TOURNAMENT, ORDERS
 
 TAG_DESCRIPTIONS: dict[str, str] = {
     TEAMS: (
-        "Teams of **people**. A group joins once on `/join` with a team name and its members; the game "
-        "assigns it a free nation (Rome, Carthage, ...) and shows its key `ccworkshop_<nation>`. Stats count "
-        "per team (stable `team_id`), whatever nation it plays. Your team key reads your team, edits your "
-        "member list and lists your practice-lane games (`GET /api/scrimmages`)."
+        "The teams are **nations** (Rome, Athens, Sparta, ...): the organiser sets how many play. Each person "
+        "joins on `/join` with their name and picks a team that still has room (or lets the game put them on "
+        "the smallest one). Everyone on a team shares its key `ccworkshop_<slug>`, its Slack channel `#<slug>` "
+        "and its Linear project. Stats count per team (stable `team_id`). Your team key reads your team and "
+        "lists your practice-lane games (`GET /api/scrimmages`)."
     ),
     TEAM_VIEW: (
         "What your team can see **right now** in the live match: your units and buildings, "
@@ -199,51 +200,80 @@ class WhoAmI(BaseModel):
 
 
 class PublicTeam(BaseModel):
+    """The team's stats identity (`workshop_teams` row): one per nation, created when its first person joins."""
+
     id: int = Field(description="Stable team id: stats follow it.")
-    name: str = Field(description="Team name chosen on /join (unique, case-insensitive).")
-    members: list[str] = Field(description="First names or handles.")
-    slot: str | None = Field(description="Nation slot it plays now (`carthage`); null once freed.")
+    name: str = Field(description="The nation's display name (`Carthage`).")
+    members: list[str] = Field(description="The people on the team now (mirrors `people`).")
+    slot: str | None = Field(description="The team slug (`carthage`); null while nobody is on it.")
     nation: str | None = Field(description="Nation display name (`Carthage`).")
     civ: str | None = Field(description="0 A.D. civ code of that nation (`cart`).")
     color: str | None = Field(description="Nation colour on the map.")
-    created_at: str = Field(description="When the team joined.", json_schema_extra={"unit": "ISO 8601 UTC"})
-    removed: bool = Field(description="True if the organiser removed the team.")
+    created_at: str = Field(description="When its first person joined.", json_schema_extra={"unit": "ISO 8601 UTC"})
+    removed: bool = Field(description="True for a retired team (a self-named team from before teams were nations).")
+
+
+class JoinTeam(BaseModel):
+    """A team as /join shows it: who is on it and whether it has room. Never its key."""
+
+    slug: str = Field(description="Team slug, also its key suffix and Slack channel (`carthage`).")
+    nation: str = Field(description="Display name (`Carthage`).")
+    civ: str = Field(description="0 A.D. civ code (`cart`).")
+    color: str = Field(description="Nation colour on the map.")
+    people: list[str] = Field(description="Names of the people on it, in join order.")
+    size: int = Field(description="How many people are on it.")
+    size_max: int = Field(description="Most people a team can have (`ARENA_TEAM_SIZE_MAX`, default 5).")
+    is_full: bool = Field(description="True when `size` reached `size_max`: pick another team.")
+    slack_channel: str = Field(description="The team's Slack channel (`#carthage`).")
+    linear_project: str = Field(description="The team's Linear project name (`Arena Carthage`).")
+
+
+class JoinPerson(BaseModel):
+    id: int = Field(description="Person id.")
+    name: str = Field(description="The name you entered.")
+    team: str = Field(description="Slug of your team.")
+    joined_at: str = Field(description="When you joined.", json_schema_extra={"unit": "ISO 8601 UTC"})
+    moved_at: str | None = Field(description="When the organiser last moved you; null if never.")
+    removed: bool = Field(description="True if the organiser removed you.")
 
 
 class JoinRequest(BaseModel):
-    name: str = Field(description="Team name, 2-32 characters: letters, digits, spaces and . , ' ! & + -")
-    members: list[str] | str = Field(description="1-8 first names or handles (24 characters each), as a list or one comma-separated string. No emails.")
+    name: str = Field(description="Your first name or handle: up to 24 characters, letters, digits, spaces and . ' - (a leading @ is fine). No emails. Unique among people.")
+    team: str = Field("anywhere", description="Slug of a team with room (`rome`, `athens`, ...), or `anywhere`: the team with the fewest people.")
 
 
 class JoinResult(BaseModel):
     ok: bool = Field(description="True: you joined.")
-    team: PublicTeam = Field(description="Your team.")
-    nation: str = Field(description="The nation the game assigned you (`Carthage`).")
-    key: str = Field(description="Your team key (`ccworkshop_carthage`). Keep it in your team; it is shown only now and on your team page.")
+    person: JoinPerson = Field(description="You.")
+    team: JoinTeam = Field(description="Your team, with you on it.")
+    nation: str = Field(description="Your team's nation (`Carthage`).")
+    key: str = Field(description="Your team key (`ccworkshop_carthage`), shared by everyone on the team. Keep it out of git and chat.")
     team_page: str = Field(description="Path of your team page (`/t/<key>`).")
     team_url: str = Field(description="Full URL of your team page.")
+    slack_channel: str = Field(description="Your team's Slack channel (`#carthage`).")
+    linear_project: str = Field(description="Your team's Linear project name.")
     prompt: str = Field(description="Copy-paste prompt for Claude Code, with your key filled in.")
 
 
 class JoinRefusal(BaseModel):
     ok: bool = Field(description="Always false.")
-    code: Literal["invalid", "name_taken", "arena_full", "rate_limited"] = Field(description="Why.")
+    code: Literal["invalid", "unknown_team", "name_taken", "team_full", "all_full", "rate_limited"] = Field(description="Why.")
     error: str = Field(description="The first problem, in plain words.")
-    problems: list[str] = Field(default_factory=list, description="Every problem (invalid name or members).")
-    teams: list[PublicTeam] | None = Field(None, description="When the arena is full: the teams you could join instead.")
+    problems: list[str] = Field(default_factory=list, description="Every problem.")
+    teams: list[JoinTeam] | None = Field(None, description="On `team_full`, `all_full` and `unknown_team`: the teams now, so you can pick again.")
 
 
 class JoinStatus(BaseModel):
-    slots_total: int = Field(description="Nations in the arena (8).")
-    slots_free: int = Field(description="Nations still free.")
-    is_full: bool = Field(description="True when every nation is taken.")
-    teams: list[PublicTeam] = Field(description="Teams that joined, with members and nation.")
+    team_count: int = Field(description="How many teams play (`ARENA_TEAM_COUNT`, default 8: the first N of rome athens sparta gaul carthage persia maurya britain).")
+    size_max: int = Field(description="Most people per team.")
+    is_all_full: bool = Field(description="True when every team is full.")
+    teams: list[JoinTeam] = Field(description="Every playing team, in order, with the people on it.")
 
 
 class TeamRecordRow(BaseModel):
     workshop_team_id: int = Field(description="Team id.")
-    name: str = Field(description="Team name.")
-    members: list[str] = Field(description="Members.")
+    name: str = Field(description="Team name (the nation).")
+    members: list[str] = Field(description="People on the team.")
     kind: str = Field(description="`live` (main game) or `scrimmage` (practice lane).")
     games: int = Field(description="Games counted.")
     wins: int = Field(description="Games won.")
@@ -269,23 +299,17 @@ class VersionRecordRow(BaseModel):
 
 
 class OwnTeamResponse(BaseModel):
-    slot: str = Field(description="The nation slot your key plays (`carthage`).")
+    slot: str = Field(description="Your team slug (`carthage`).")
     nation: str = Field(description="Nation display name.")
     civ: str = Field(description="0 A.D. civ code.")
     color: str = Field(description="Nation colour.")
-    team: PublicTeam | None = Field(description="The team of people holding this key; null if nobody joined as this nation yet.")
-    join_url: str = Field(description="Where a group joins (`/join`).")
+    people: list[str] = Field(description="Names of the people on your team.")
+    slack_channel: str = Field(description="Your team's Slack channel (`#carthage`).")
+    linear_project: str = Field(description="Your team's Linear project name.")
+    team: PublicTeam | None = Field(description="Your team's stats identity; null until its first person joins.")
+    join_url: str = Field(description="Where people join (`/join`).")
     records: list[TeamRecordRow] = Field(description="Your record, main game and practice lane separately.")
     versions: list[VersionRecordRow] = Field(description="Your record per bot version and kind.")
-
-
-class MembersRequest(BaseModel):
-    members: list[str] | str = Field(description="The new member list (replaces the old one).")
-
-
-class MembersResult(BaseModel):
-    ok: bool = Field(description="True when saved.")
-    team: PublicTeam = Field(description="Your team after the change.")
 
 
 class ScrimmageError(BaseModel):

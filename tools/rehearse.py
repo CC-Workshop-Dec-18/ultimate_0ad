@@ -53,10 +53,10 @@ class Ports:
         return 6000 + ord(self.practice_letter) - ord("A")
 
 
-TEAM_NAMES = (
-    ("Night Owls", ["Ada", "Ben"]), ("Byte Club", ["Cy", "Dee"]), ("Root Access", ["Eve"]), ("Null Pointers", ["Fay", "Gus", "Hal"]),
-    ("Merge Conflict", ["Ida"]), ("Stack Smash", ["Jo", "Kai"]), ("Hot Path", ["Lu"]), ("Cold Start", ["Max", "Nia"]),
-)
+TEAM_ORDER = ("rome", "athens", "sparta", "gaul", "carthage", "persia", "maurya", "britain")
+NATION_NAMES = ("Rome", "Athens", "Sparta", "Gaul", "Carthage", "Persia", "Maurya", "Britain")
+ROME_PEOPLE = ("Ada", "Ben", "Cy", "Dee", "Eve")  # fills Rome (ARENA_TEAM_SIZE_MAX=5)
+ANYWHERE_PEOPLE = ("Gus", "Hal", "Ida", "Jo", "Kai", "Lu", "Max")  # one per remaining team, emptiest first
 
 
 @dataclass
@@ -359,21 +359,25 @@ def main(argv: list[str] | None = None) -> int:
                              f"engine={engine_up} runner={runner_up} web={web_up} practice_off={lane_off} in {report.timings_s['stack_up']:.0f}s"):
             return 1
 
-        # 1b. eight teams of people join on /join and are assigned nations
+        # 1b. people join the pre-named teams: five pick Rome, the rest "put me anywhere"
         team_keys: dict[str, str] = {}
         join_notes = []
-        for name, members in TEAM_NAMES:
-            status, joined = http_json("POST", f"{web}/api/join", body={"name": name, "members": members})
-            team = (joined or {}).get("team") or {}
-            slot, key = team.get("slot") or (joined or {}).get("slot"), (joined or {}).get("key")
-            if status == 200 and slot and key:
-                team_keys[slot] = key
-            join_notes.append(f"{name}->{slot}:{status}")
-        taken_status, _ = http_json("POST", f"{web}/api/join", body={"name": "night owls", "members": ["Zed"]})
-        full_status, _ = http_json("POST", f"{web}/api/join", body={"name": "Ninth Team", "members": ["Zed"]})
-        report.record("1b eight teams join, nations assigned, name taken and arena full refused",
-                      len(team_keys) == 8 and taken_status in (409, 422) and full_status in (409, 422),
-                      f"{' '.join(join_notes)}; taken={taken_status} full={full_status}")
+        for name, team in [(name, "rome") for name in ROME_PEOPLE] + [(name, "anywhere") for name in ANYWHERE_PEOPLE]:
+            status, joined = http_json("POST", f"{web}/api/join", body={"name": name, "team": team})
+            slug = ((joined or {}).get("person") or {}).get("team")
+            if status == 200 and slug:
+                team_keys[slug] = joined["key"]
+            join_notes.append(f"{name}->{slug}:{status}")
+        full_status, full = http_json("POST", f"{web}/api/join", body={"name": "Fay", "team": "rome"})
+        taken_status, _ = http_json("POST", f"{web}/api/join", body={"name": "ada", "team": "gaul"})
+        _, join_status = http_json("GET", f"{web}/api/join")
+        rome = next((team for team in (join_status or {}).get("teams") or [] if team.get("slug") == "rome"), {})
+        _, last_join = http_json("GET", f"{web}/api/team", key=team_keys.get("athens", ""))
+        report.record("1b people join pre-named teams: pick, anywhere, full team and taken name refused",
+                      sorted(team_keys) == sorted(TEAM_ORDER) and all(key == f"ccworkshop_{slug}" for slug, key in team_keys.items())
+                      and full_status == 409 and (full or {}).get("code") == "team_full" and taken_status == 409
+                      and rome.get("is_full") and rome.get("people") == list(ROME_PEOPLE) and (last_join or {}).get("slack_channel") == "#athens",
+                      f"{' '.join(join_notes)}; full={full_status} taken={taken_status} rome={rome.get('people')} athens={json.dumps(last_join)[:120]}")
         if len(team_keys) != 8:
             return 1
 
@@ -515,8 +519,8 @@ def main(argv: list[str] | None = None) -> int:
         rome = team_keys["rome"]
         standings_status, standings = http_json("GET", f"{web}/api/tournament/standings", key=team_keys["rome"])
         standings_text = json.dumps(standings)
-        named = sum(1 for name, _ in TEAM_NAMES if name in standings_text)
-        report.record("5s tournament standings for all 8 teams of people", standings_status == 200 and named == 8 and "points" in standings_text,
+        named = sum(1 for name in NATION_NAMES if name in standings_text) if "Ada" in standings_text else 0
+        report.record("5s tournament standings for all 8 teams, with their people", standings_status == 200 and named == 8 and "points" in standings_text,
                       f"http={standings_status} teams named={named} {standings_text[:240]}")
         sql_status, sql = http_json("POST", f"{web}/api/data/sql", key=rome, body={"sql": "SELECT * FROM tournament_standings LIMIT 3"})
         report.record("5b /api/data/sql has tournament_standings", sql_status == 200 and "points" in json.dumps(sql), f"http={sql_status} {json.dumps(sql)[:240]}")
