@@ -26,7 +26,8 @@ def act(view: View) -> list[Order]:
     booming = len(mil) < FIGHT_AT_MIL and t < FIGHT_AFTER_S
     if (booming or rebuilding) and cap:
         orders.append(arena.orders.train(cap.id, "spearman", 3))
-        piles = view.resources_near("food", (cap.x, cap.z), 90)
+        # Workers can't hunt ("game" is for cavalry): send them to berries, else any food.
+        piles = view.resources_near("berry", (cap.x, cap.z), 120) or view.resources_near("food", (cap.x, cap.z), 90)
         if workers and piles:
             orders.append(arena.orders.gather([w.id for w in workers[:6]], piles[0].id))
         if orders:

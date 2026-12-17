@@ -105,13 +105,14 @@ Rejections: **`GET /api/errors?key=…`** or `state.errors` — don’t guess. L
 
 ## Gotchas
 
-1. **R28 templates** — don’t use Alpha paths like `units/gaul/support_civilian`; use **`arena/catalog.json`**.
+1. **Unit kinds, not paths** — `train(cc, "worker" | "spearman" | "cavalry" …)`; the SDK resolves them through **`arena/catalog.json`**, generated from the real 0.28.0 templates (every kind exists for every civ). Don’t hard-code template paths.
 2. **Player ids** — only ids present in the match / `view.diplomacy` (no phantom player 4 in a 2p duel).
 3. **Fog** — you never see the other team’s full positions; plan from `view.enemies()` / `visible_enemies`. Resource nodes are fogged too: only explored ones are listed, with last-seen amounts.
 4. **Keys** — team URLs/API keys are secrets; never commit.
 5. **`attack-walk`** for advancing armies; blind `attack` on hidden targets is a no-op.
-6. **Two different keys today** — your team page key (`/t/<key>`, used for `/api/submit`, history, data) comes from the web app; the live runner that answers `/api/state` + `/api/orders` mints its own. Use whatever key your team card gives for each URL until they are unified.
-7. **`diplomacy` / `tribute`** are in the contract, but the current live runner (`live/server_three.py`) still rejects them as `disallowed type`. Check `/api/errors` before relying on alliances.
+6. **Workers can't hunt.** `"food"` includes `game` (animals); civilians/women sent to hunt do nothing, silently. Send workers to `berry` (or fields) and hunt with cavalry.
+7. **One key per team** — the web app (`arena.gameplan-science.com`) is the only key holder; use your team key for state, orders, upload and data. Prefer the `X-Team-Key` header over `?key=`.
+8. **`diplomacy` / `tribute`** work; the target must be another player in this match (`view.diplomacy` keys). A bad order is rejected **alone** (see `/api/errors`); the rest of your orders that tick still run.
 
 ---
 
