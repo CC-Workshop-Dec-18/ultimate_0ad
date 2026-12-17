@@ -66,8 +66,8 @@ def test_the_standings_script_reads_the_public_api_when_the_page_has_no_key():
 
 def test_one_scoring_rule_the_four_main_metrics_then_placement_points():
     script = text(STATIC / "tourney.js")
-    assert "infantry killed, then civilians killed, then civic centres destroyed, then rounds won" in script
-    assert "Points break ties" in script and "8 for first of 8 down to 1 for last" in script
+    assert "rounds won, then points, then infantry killed, then civilians killed, then civic centres destroyed" in script
+    assert "8 for first of 8 down to 1 for last" in script
     projector = text(STATIC / "spectate.js")
     assert projector.index("Infantry kills") < projector.index("Civilian kills") < projector.index("CCs destroyed") < projector.index("Rounds won")
     old = text(STATIC / "tournament.js")

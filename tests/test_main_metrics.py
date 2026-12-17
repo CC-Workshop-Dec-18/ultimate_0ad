@@ -146,3 +146,18 @@ def test_a_civic_centre_lost_between_engine_reads_is_credited_at_the_next_read()
             view("rome", [2], [52], {"civicCentresDestroyed": 0})]
     _, events = history_rows.advance_track(track, read)
     assert [(event.team, event.data["by"]) for event in events if event.data.get("building")] == [("britain", "athens")]
+
+
+def test_the_history_row_takes_the_engines_civic_centre_count():
+    """Run 4 finding #17: cc_destroyed (events with a killer) said 0 while civic_centres_destroyed said 1."""
+    from team_results import align_centre_counts
+
+    connection = sqlite3.connect(":memory:")
+    connection.executescript(
+        "CREATE TABLE history_results (match_id TEXT, slug TEXT, cc_destroyed INTEGER);"
+        "CREATE TABLE team_match_results (match_id TEXT, slot TEXT, civic_centres_destroyed INTEGER);"
+        "INSERT INTO history_results VALUES ('M', 'athens', 0), ('M', 'rome', 2), ('M', 'gaul', 0);"
+        "INSERT INTO team_match_results VALUES ('M', 'athens', 1), ('M', 'rome', 2), ('M', 'gaul', NULL);"
+    )
+    assert align_centre_counts(connection, "M") == 1
+    assert dict(connection.execute("SELECT slug, cc_destroyed FROM history_results")) == {"athens": 1, "rome": 2, "gaul": 0}

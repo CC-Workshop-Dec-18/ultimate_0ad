@@ -324,11 +324,13 @@ def latest_tournament_id(rows: Iterable[ResultRow], kind: str = "live") -> str |
 
 
 def standing_sort_key(row: StandingRow) -> tuple:
-    """The main metrics in order (infantry killed, civilians killed, civic centres destroyed, rounds won),
-    then points as the tiebreak, then the name."""
+    """Rounds won, then points, then the main kill metrics (infantry killed, civilians killed, civic
+    centres destroyed), then the name. The table shows the four main metrics first, in Mason's order;
+    the rank follows rounds won and points, so a round's winner never ranks last (run 4 finding #5)."""
     return (
+        -row.rounds_won, -row.points,
         -(row.infantry_killed or 0), -(row.civilians_killed or 0), -(row.civic_centres_destroyed or 0),
-        -row.rounds_won, -row.points, row.name.casefold(),
+        row.name.casefold(),
     )
 
 

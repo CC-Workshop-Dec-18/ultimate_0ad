@@ -277,7 +277,8 @@ def test_the_post_match_view_is_omniscient_and_carries_every_teams_rejects(tourn
     assert body["match"]["id"] == "R1-M1" and body["match"]["ended_by"] == "cap" and body["match"]["winner"] == "rome"
     rome = next(team for team in body["teams"] if team["slot"] == "rome")
     assert rome["team"]["name"] == "Red Wolves" and rome["points"] == 2 and rome["units_killed"] == 6 and rome["version_no"] == 1
-    assert {"infantry_killed", "civilians_killed", "civic_centres_destroyed", "round_won"} <= set(rome)  # the main metrics
+    assert {"infantry_killed", "civilians_killed", "civic_centres_destroyed", "round_won", "civic_centres_lost"} <= set(rome)  # the main metrics
+    assert "cc_destroyed" not in rome and "cc_lost" not in rome  # one name for civic centres
     assert "ab12" not in json.dumps(body["teams"])
     assert body["rejects"]["gaul"]["count"] == 1 and "node 77" in body["rejects"]["gaul"]["rejects"][0]["text"]
     assert "round two secret" not in json.dumps(body)

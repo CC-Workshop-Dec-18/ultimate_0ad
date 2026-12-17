@@ -5,8 +5,8 @@
   fights, every team's rejects, the replay link). Only once round n's match has ended.
 - `GET /api/rounds/<n>/bots`: the source of every bot pinned for round n. Same rule.
 - `GET /api/tournament/standings`: the cumulative standings per team (nation slot, people or not; who is
-  on it as extra information), main metrics first: infantry killed, civilians killed, civic centres
-  destroyed, rounds won; points break ties.
+  on it as extra information), ranked by rounds won, then points, then infantry killed, civilians
+  killed, civic centres destroyed (the four main metrics are the first columns).
 - `GET /api/public/tournament` and `GET /api/public/rounds/<n>`: the same, with no key, for the public
   `/standings` and `/spectate` pages (no people's names, no bot sources).
 - Pages: `/rounds/<n>` and `/{t|spectator|admin}/<key>/rounds/<n>`.

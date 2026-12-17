@@ -43,7 +43,7 @@
     const t = board.tournament || {};
     $("sp-note").textContent = t.stage === "match"
       ? "Fog is on while the match plays: the map, fights and every team's stats open here when it ends."
-      : "Ranked by infantry killed, civilians killed, civic centres destroyed, rounds won. Ties: placement points (8 for first of 8 down to 1 for last).";
+      : "Ranked by rounds won, then points (8 for first of 8 down to 1 for last), then infantry, civilian and civic centre kills.";
   }
 
   function paintRound() {

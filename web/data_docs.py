@@ -217,7 +217,7 @@ TABLE_DOCS: Mapping[str, TableDoc] = {
     ),
     "leaderboard": TableDoc(
         "The old round-robin league table (practice data, not the workshop tournament). The tournament is scored only by "
-        "`tournament_standings`: infantry killed, civilians killed, civic centres destroyed, rounds won, then placement points.",
+        "`tournament_standings`: rounds won, then placement points, then infantry killed, civilians killed, civic centres destroyed.",
         {
             "tournament_id": _TOURNAMENT_ID,
             "rank": ColumnDoc("Position, 1 = top.", "rank"),
@@ -327,8 +327,8 @@ TABLE_DOCS: Mapping[str, TableDoc] = {
     ),
     "tournament_standings": TableDoc(
         "Cumulative standings of each tournament of rounds, one row per team (nation slot, people on it or not) and kind "
-        "(`live` main matches; `scrimmage` kept apart). Ranked by the main metrics in order: infantry killed, civilians "
-        "killed, civic centres destroyed, rounds won; then points. The same table as `GET /api/tournament/standings`.",
+        "(`live` main matches; `scrimmage` kept apart). Ranked by rounds won, then points, then infantry killed, "
+        "civilians killed, civic centres destroyed. The same table as `GET /api/tournament/standings`.",
         {
             "tournament_id": ColumnDoc("Tournament id (`team_match_results_public.tournament_id`)."),
             "kind": _KIND,
@@ -484,7 +484,8 @@ about it opens to every key, forever: these JSON routes (any team, spectator or 
 The organiser's full database (`ARENA_DB`, default `data/arena.db`) holds the same per-match rows with the
 upload hashes, for dashboards: `team_match_results` (one row per slot per ended match, migration 005, 006 and
 008 columns) and the view `tournament_standings` (per tournament, kind and team = nation slot). The main metrics
-come first: `infantry_killed`, `civilians_killed`, `civic_centres_destroyed`, `rounds_won`; points break ties.
+are `infantry_killed`, `civilians_killed`, `civic_centres_destroyed`, `rounds_won`; the rank follows rounds won,
+then points, then the three kill metrics.
 For example:
 
 ```sql

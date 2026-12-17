@@ -14,6 +14,14 @@
 .standings-table tr.me td { background: rgba(217, 86, 31, .12); }
 .standings-table .members { display: block; color: var(--dim); font-size: 11px; }
 .standings-wrap { overflow: auto; max-height: 420px; }
+.standings-table th:nth-child(2), .standings-table td:nth-child(2) { min-width: 8.5em; }
+/* Wide tables (run 4 finding #12): rank, team, the four main metrics and points always show; the rest
+   open with "More columns", then scroll sideways with a visible hint. main-7: the 7 main columns. */
+.standings-wrap.main-7:not(.all) th:nth-child(n+8), .standings-wrap.main-7:not(.all) td:nth-child(n+8) { display: none; }
+.cols-bar { display: flex; gap: 10px; align-items: baseline; margin: 4px 0; font-size: 12px; color: var(--dim); }
+.cols-bar button { font-size: 12px; padding: 2px 8px; }
+.cols-bar .scroll-hint { display: none; }
+.cols-bar.scrolls .scroll-hint { display: inline; }
 body.spectator .review-banner { font-size: clamp(18px, 2.4vw, 30px); text-align: center; padding: 10px; border: 2px solid var(--ok); border-radius: 10px; }
 .tourney-admin .btnrow button { min-width: 120px; }
 
@@ -53,3 +61,13 @@ main.round { max-width: 1280px; margin: 0 auto; padding: 14px; display: flex; fl
 .timeline-fold summary h2 { display: inline; }
 .armies { overflow: hidden; }
 .prompts details { margin: 6px 0; }
+.standings-table .short { display: none; }
+.standings-wrap.narrow .standings-table .long { display: none; }
+.standings-wrap.narrow .standings-table .short { display: inline; }
+.standings-wrap.narrow .standings-table th, .standings-wrap.narrow .standings-table td { padding: 3px 3px; }
+@media (max-width: 600px) {
+  .standings-table .long { display: none; }
+  .standings-table .short { display: inline; }
+  .standings-table th, .standings-table td { padding: 3px 3px; }
+  .standings-table th:nth-child(2), .standings-table td:nth-child(2) { min-width: 6.5em; }
+}

@@ -62,4 +62,4 @@ def test_the_rounds_tab_uses_the_key_in_its_url_and_never_asks(live_server, sett
 def test_the_projector_renders_without_a_key(live_server, tmp_path):
     dom = dump_dom(f"{live_server}/spectate", tmp_path / "chrome")
     assert "<title>Arena: live</title>" in dom and 'id="sp-stage">Waiting for round 1' in dom
-    assert "Ranked by infantry killed" in dom
+    assert "Ranked by rounds won, then points" in dom
