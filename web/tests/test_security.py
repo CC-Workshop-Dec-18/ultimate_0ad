@@ -292,3 +292,20 @@ def test_cross_site_post_with_a_query_key_is_refused(client):
     response = client.post("/api/orders?key=ccworkshop_gaul", content=b"{}", headers={"Content-Type": "text/plain", "Origin": "https://evil.example"})
     assert response.status_code == 403
 
+
+def test_admin_lobby_escapes_every_value():
+    """Security pass, Dec 17: the admin lobby table put names, members and keys into innerHTML raw."""
+    import re
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[1] / "static" / "js" / "admin.js").read_text()
+    lobby = source[source.index("function table(s)"):source.index('$("player-select").innerHTML')]
+    lobby += source[source.index('$("player-select").innerHTML'):].split("\n", 1)[0]
+    unescaped_scan = re.sub(r"esc\(`[^`]*`\)", "", lobby)  # a template literal passed to esc() whole
+    constant_choice = re.compile(r'^t\.\w+ \? "[^"]*" : "[^"]*"$')  # flag ? "fixed" : "text"
+    raw = [
+        found for found in re.findall(r"\$\{([^}]*)\}", unescaped_scan)
+        if not found.startswith("esc(") and found not in ("members", "bot") and not constant_choice.match(found)
+    ]
+    assert raw == [], raw
+    assert "esc((t.members" in lobby and "esc(`${t.bot.status}" in lobby
