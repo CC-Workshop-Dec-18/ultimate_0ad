@@ -310,6 +310,23 @@ class Service:
             log.warning("public db rebuild failed: %s", exc)
 
 
+def close_stale_matches(db: str | None) -> int:
+    """A runner killed mid-match leaves it 'running' forever; mark them ended with no winner at boot (schema allows lobby/running/ended only)."""
+    if not db or not Path(db).exists():
+        return 0
+    import sqlite3
+
+    conn = sqlite3.connect(db)
+    try:
+        cur = conn.execute("UPDATE matches SET status = 'ended', winner_team = NULL, ended_at = COALESCE(ended_at, ?) WHERE status = 'running'", (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),))
+        conn.commit()
+        return cur.rowcount
+    except sqlite3.Error:
+        return 0
+    finally:
+        conn.close()
+
+
 def roster_mismatch(config: MatchConfig) -> str | None:
     """The web serves team state by roster player id; a different numbering here would leak views."""
     from web.config import load_roster
@@ -362,6 +379,9 @@ def main(argv: list[str] | None = None) -> int:
         game = HttpGame(base.game_host, base.game_port, timeout=60.0)
     hub, _, _ = start_publisher("127.0.0.1", args.publish_port)
     sink = HistorySink(args.db or None)
+    closed = close_stale_matches(args.db)
+    if closed:
+        print(f"closed {closed} match(es) left 'running' by a previous runner", file=sys.stderr)
     svc = Service(
         base, game, hub, sink,
         replay_root=Path(args.replay_root), replay_index=Path(args.replay_index),
