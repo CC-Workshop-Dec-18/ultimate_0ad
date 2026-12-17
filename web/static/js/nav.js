@@ -45,5 +45,5 @@
   if (direct) {
     if (direct !== "team") return build(direct, "");
   }
-  fetch("/api/whoami?key=" + encodeURIComponent(key)).then((r) => r.json()).then((w) => build(w.role, w.slug || "")).catch(() => {});
+  fetch("/api/whoami", { headers: { "Authorization": "Bearer " + key } }).then((r) => r.json()).then((w) => build(w.role, w.slug || "")).catch(() => {});
 })();

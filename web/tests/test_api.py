@@ -264,10 +264,14 @@ def test_admin_has_keys_and_qr(client):
     body = r.json()
     assert body["role"] == "admin"
     assert body["teams"][0]["key"] == sparta == "ccworkshop_sparta"
-    qr = client.get("/api/qr", params={"data": f"http://127.0.0.1:8000/t/{sparta}"})
+    hdr = {"Authorization": f"Bearer {admin}"}
+    qr = client.get("/api/qr", params={"data": f"http://127.0.0.1:8000/t/{sparta}"}, headers=hdr)
     assert qr.status_code == 200
     assert b"<svg" in qr.content
-    assert client.get("/api/qr", params={"data": "x" * 600}).status_code == 400
+    assert client.get("/api/qr", params={"data": "x" * 600}, headers=hdr).status_code == 400
+    # QR data is a key URL: never for teams or anonymous callers.
+    assert client.get("/api/qr", params={"data": "x"}).status_code == 403
+    assert client.get("/api/qr", params={"data": "x"}, headers={"X-Team-Key": sparta}).status_code == 403
 
 
 def test_admin_actions_need_admin_key(client):

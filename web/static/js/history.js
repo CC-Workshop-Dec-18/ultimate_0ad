@@ -9,8 +9,7 @@
   const RES = [["food", "Food", "#C45C26"], ["wood", "Wood", "#6B8F3A"], ["stone", "Stone", "#A8A49A"], ["metal", "Metal", "#C9A227"]];
 
   async function api(path) {
-    const sep = path.includes("?") ? "&" : "?";
-    const r = await fetch("/api/history/" + path + sep + "key=" + encodeURIComponent(KEY));
+    const r = await fetch("/api/history/" + path, { headers: { "Authorization": "Bearer " + KEY } });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
     return r.json();
   }
