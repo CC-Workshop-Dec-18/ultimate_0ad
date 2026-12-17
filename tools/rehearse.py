@@ -185,10 +185,10 @@ def write_env(home: Path, ports: Ports, args: argparse.Namespace) -> dict[str, s
 
 
 def install_user_mod(home: Path) -> None:
+    """Copy (or refresh) the arena's user mod: a kept HOME must pick up new map scripts too."""
     target = home / ".local" / "share" / "0ad" / "mods" / "user"
-    if not target.exists():
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(ROOT / "ops" / "0ad-mod" / "user", target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(ROOT / "ops" / "0ad-mod" / "user", target, dirs_exist_ok=True)
 
 
 class Stack:
