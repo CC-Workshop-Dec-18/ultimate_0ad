@@ -31,19 +31,21 @@ KEEP_ENDED_DAYS = 90
 
 
 def repo_root() -> Path:
+    """The checkout that holds ``db/migrations`` (searched upward from this file)."""
     here = Path(__file__).resolve()
-    for p in here.parents:
-        if (p / "db" / "migrations").is_dir():
-            return p
+    for parent in here.parents:
+        if (parent / "db" / "migrations").is_dir():
+            return parent
     raise FileNotFoundError("db/migrations not found (run from the arena repo)")
 
 
 def default_db_path() -> Path:
+    """``$ARENA_DB`` if set, else ``data/arena.db`` in the repo (or the working directory)."""
     import os
 
-    env = os.environ.get("ARENA_DB")
-    if env:
-        return Path(env)
+    configured_path = os.environ.get("ARENA_DB")
+    if configured_path:
+        return Path(configured_path)
     try:
         return repo_root() / "data" / "arena.db"
     except FileNotFoundError:
@@ -51,6 +53,7 @@ def default_db_path() -> Path:
 
 
 def migrations_dir() -> Path:
+    """``db/migrations`` in the repo."""
     return repo_root() / "db" / "migrations"
 
 
@@ -58,14 +61,14 @@ def connect(path: str | Path) -> sqlite3.Connection:
     """Open arena.db with WAL, foreign keys, and a busy timeout."""
     db_path = Path(path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path), timeout=30)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA foreign_keys=ON")
-    conn.execute("PRAGMA busy_timeout=5000")
-    conn.execute("PRAGMA synchronous=NORMAL")
-    conn.execute("PRAGMA temp_store=MEMORY")
-    return conn
+    connection = sqlite3.connect(str(db_path), timeout=30)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA journal_mode=WAL")
+    connection.execute("PRAGMA foreign_keys=ON")
+    connection.execute("PRAGMA busy_timeout=5000")
+    connection.execute("PRAGMA synchronous=NORMAL")
+    connection.execute("PRAGMA temp_store=MEMORY")
+    return connection
 
 
 def _file_sha256(path: Path) -> str:
@@ -76,10 +79,10 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def migrate(conn: sqlite3.Connection, directory: Path | None = None) -> list[str]:
+def migrate(connection: sqlite3.Connection, directory: Path | None = None) -> list[str]:
     """Apply pending `db/migrations/*.sql` files. Idempotent."""
     directory = directory or migrations_dir()
-    conn.execute(
+    connection.execute(
         """
         CREATE TABLE IF NOT EXISTS schema_migrations (
           id TEXT PRIMARY KEY,
@@ -88,13 +91,13 @@ def migrate(conn: sqlite3.Connection, directory: Path | None = None) -> list[str
         ) STRICT
         """
     )
-    conn.commit()
+    connection.commit()
     applied = {
         row["id"]: row["sha256"]
-        for row in conn.execute("SELECT id, sha256 FROM schema_migrations")
+        for row in connection.execute("SELECT id, sha256 FROM schema_migrations")
     }
-    newly: list[str] = []
-    files = sorted(p for p in directory.glob("*.sql") if p.is_file())
+    newly_applied: list[str] = []
+    files = sorted(candidate for candidate in directory.glob("*.sql") if candidate.is_file())
     if not files:
         raise FileNotFoundError(f"no migrations in {directory}")
     for path in files:
@@ -107,25 +110,26 @@ def migrate(conn: sqlite3.Connection, directory: Path | None = None) -> list[str
                 )
             continue
         # executescript COMMITs internally; record the row only after it succeeds.
-        conn.executescript(path.read_text(encoding="utf-8"))
-        conn.execute(
+        connection.executescript(path.read_text(encoding="utf-8"))
+        connection.execute(
             "INSERT INTO schema_migrations (id, sha256, applied_at) VALUES (?, ?, ?)",
             (path.name, digest, _utc_now()),
         )
-        conn.commit()
-        newly.append(path.name)
-    return newly
+        connection.commit()
+        newly_applied.append(path.name)
+    return newly_applied
 
 
-def journal_mode(conn: sqlite3.Connection) -> str:
-    row = conn.execute("PRAGMA journal_mode").fetchone()
+def journal_mode(connection: sqlite3.Connection) -> str:
+    """The connection's journal mode, lower-case (``"wal"`` once connected)."""
+    row = connection.execute("PRAGMA journal_mode").fetchone()
     return str(row[0]).lower()
 
 
-def apply_retention(conn: sqlite3.Connection) -> dict[str, int]:
+def apply_retention(connection: sqlite3.Connection) -> dict[str, int]:
     """Delete aged debug / ended-match rows. Never touches lobby/running."""
     counts = {}
-    cur = conn.execute(
+    cursor = connection.execute(
         """
         DELETE FROM orders_log WHERE match_id IN (
           SELECT id FROM matches
@@ -136,9 +140,9 @@ def apply_retention(conn: sqlite3.Connection) -> dict[str, int]:
         """,
         (f"-{ORDERS_LOG_DAYS} days",),
     )
-    counts["orders_log"] = cur.rowcount
+    counts["orders_log"] = cursor.rowcount
 
-    old = conn.execute(
+    aged_matches = connection.execute(
         """
         SELECT id FROM matches
         WHERE status = 'ended'
@@ -147,22 +151,22 @@ def apply_retention(conn: sqlite3.Connection) -> dict[str, int]:
         """,
         (f"-{KEEP_ENDED_DAYS} days",),
     ).fetchall()
-    ids = [row["id"] for row in old]
     deleted_matches = 0
-    for match_id in ids:
-        conn.execute("DELETE FROM matches WHERE id = ?", (match_id,))
+    for match_id in [row["id"] for row in aged_matches]:
+        connection.execute("DELETE FROM matches WHERE id = ?", (match_id,))
         deleted_matches += 1
     counts["matches"] = deleted_matches
-    conn.commit()
+    connection.commit()
     return counts
 
 
-def vacuum(conn: sqlite3.Connection, *, apply_deletes: bool = False) -> dict[str, int]:
+def vacuum(connection: sqlite3.Connection, *, apply_deletes: bool = False) -> dict[str, int]:
+    """Checkpoint the WAL, VACUUM and ANALYZE; with ``apply_deletes`` run retention first."""
     counts: dict[str, int] = {}
     if apply_deletes:
-        counts = apply_retention(conn)
-    conn.commit()
-    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-    conn.execute("VACUUM")
-    conn.execute("ANALYZE")
+        counts = apply_retention(connection)
+    connection.commit()
+    connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    connection.execute("VACUUM")
+    connection.execute("ANALYZE")
     return counts
