@@ -209,15 +209,14 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
     ),
     ("GET", "/api/team"): RouteDoc(
         TEAMS, "Your team: people, Slack, Linear and record",
-        "The people on your team, its Slack channel and Linear project, and its record in the main game "
-        "(`kind: live`) and the practice lane (`kind: scrimmage`) kept apart, and per bot version. Only the "
-        "organiser moves or removes people.",
+        "The people on your team, its Slack channel and Linear project, and its record in the tournament's "
+        "matches (`kind: live`), overall and per bot version. Only the organiser moves or removes people.",
         documented(models.OwnTeamResponse, "Your team.", 403, 429),
     ),
     ("GET", "/api/scrimmages"): RouteDoc(
-        TEAMS, "Your latest practice games (fast lane)",
-        "The fast practice lane plays headless games back to back with every team's **newest** upload, so you see "
-        "the effect of a change within minutes. This lists your latest ones (newest first, `limit` 1-50) with your "
+        TEAMS, "Your latest practice games (practice lane; off in the workshop)",
+        "**Off in the workshop's tournament format: the list stays empty.** When an organiser turns the practice "
+        "lane on, it plays headless games back to back with every team's **newest** upload. This lists your latest ones (newest first, `limit` 1-50) with your "
         "placement, score, bot version, and **your own** rejected orders and bot errors in each game.",
         documented(models.ScrimmagesResponse, "Your practice games.", 403, 429),
     ),
@@ -257,9 +256,9 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         BOT_UPLOAD, "Upload your bot (general.py or .zip)",
         "Uploads a new bot. It is checked (it parses, defines `act(view)`, imports nothing blocked such as `socket` or "
         "`subprocess`, fits the size and file limits) and, if accepted, "
-        "becomes your team's newest bot. The **main game** pins bots at round start, so an upload during a live round "
-        "is queued: `queued_for_round` says which round it first plays in and `note` says it in words "
-        "(e.g. `queued for round 3`). The fast **practice lane** (scrimmages) picks up your newest upload within minutes.\n\n"
+        "becomes your team's newest bot. Each **match** pins every team's newest accepted bot when it starts, so an "
+        "upload during a match or a review plays in the **next match**: `queued_for_round` says which round and `note` "
+        "says it in words (e.g. `queued for round 3`). After that match, every team can read your code.\n\n"
         "```bash\ncurl -sS -H \"X-Team-Key: $TEAM_KEY\" --data-binary @general.py \"$ARENA_URL/api/submit\"\n```\n\n"
         "**200** accepted, **413** too large (1 MB for `general.py`, 2 MB for a zip), "
         "**422** stored but rejected (read `errors`: `general.py:<line>: ...`), "

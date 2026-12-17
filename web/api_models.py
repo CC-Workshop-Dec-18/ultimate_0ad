@@ -32,8 +32,8 @@ TAG_DESCRIPTIONS: dict[str, str] = {
         "The teams are **nations** (Rome, Athens, Sparta, ...): the organiser sets how many play. Each person "
         "joins on `/join` with their name and picks a team that still has room (or lets the game put them on "
         "the smallest one). Everyone on a team shares its key `ccworkshop_<slug>`, its Slack channel `#<slug>` "
-        "and its Linear project. Stats count per team (stable `team_id`). Your team key reads your team and "
-        "lists your practice-lane games (`GET /api/scrimmages`)."
+        "and its Linear project. Stats count per team (stable `team_id`). Your team key reads your team; "
+        "after each match, `GET /api/rounds/<n>` and `/api/rounds/<n>/bots` reveal every team's stats and code."
     ),
     TEAM_VIEW: (
         "What your team can see **right now** in the live match: your units and buildings, "

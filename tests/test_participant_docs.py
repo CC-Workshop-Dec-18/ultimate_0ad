@@ -114,3 +114,18 @@ def test_the_served_example_bot_passes_upload_and_returns_legal_orders():
 def test_order_snippets_are_valid_python(path):
     for block in PYTHON_BLOCK.findall(read(path)):
         compile(block, path.name, "exec")
+
+
+def test_no_participant_text_promises_the_practice_lane():
+    """The workshop format is a tournament of rounds with no practice lane (Mason, Dec 17)."""
+    for path in (SERVED_RULES, ROOT / "AGENTS.md", ROOT / "factions" / "README.md"):
+        text = read(path).lower()
+        assert "scrimmage" not in text and "practice lane" not in text, path.name
+    assert "practice" not in submit_route_text().lower()
+
+
+def test_every_text_says_uploads_play_in_the_next_match_and_get_revealed():
+    for path in (SERVED_RULES, ROOT / "AGENTS.md"):
+        text = read(path)
+        assert "/api/rounds/<n>/bots" in text and "/api/tournament/standings" in text, path.name
+    assert "next match" in submit_route_text()

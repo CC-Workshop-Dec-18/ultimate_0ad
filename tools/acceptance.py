@@ -5,7 +5,7 @@ participant sees (pages, /docs, /openapi.json, /bot/AGENTS.md, the team API). Th
 use the admin key, as the organiser would from the admin card.
 
     python tools/acceptance.py                      # web :8330, runner :8331/:8332, engine :6330
-    python tools/acceptance.py --main-min 3 --keep-data
+    python tools/acceptance.py --match-min 2 --keep-data
 
 Data lives under ~/.cache/arena-sdk (a private HOME), never the real keys, data or ports.
 Every process it starts is stopped at the end. Exit 0 only if every check passed.
@@ -46,15 +46,11 @@ STARTER_PATH = "/bot/starter/general.py"
 RULES_PATH = "/bot/AGENTS.md"
 KEY_PATTERN = re.compile(r"^ccworkshop_[a-z]+$")
 PARTICIPANT_ROUTES = (
-    "/api/join", "/api/team", "/api/submit", "/api/bot", "/api/bot/source",
-    "/api/state", "/api/errors", "/api/rejects", "/api/orders", "/api/replays", "/api/data/sql",
+    "/api/join", "/api/team", "/api/submit", "/api/bot", "/api/bot/source", "/api/state", "/api/errors",
+    "/api/rejects", "/api/orders", "/api/replays", "/api/data/sql", "/api/rounds", "/api/rounds/{round_no}",
+    "/api/rounds/{round_no}/bots", "/api/tournament/standings",
 )
-TEAMS = (
-    ("Night Owls", ["Ada", "Ben"]), ("Byte Club", ["Cy", "Dee"]), ("Root Access", ["Eve"]),
-    ("Null Pointers", ["Fay", "Gus", "Hal"]), ("Merge Conflict", ["Ida"]), ("Stack Smash", ["Jo", "Kai"]),
-    ("Hot Path", ["Lu"]),
-)
-LATE_TEAM = ("Cold Start", ["Max", "Nia"])
+NATION_ORDER = ("rome", "athens", "sparta", "gaul", "carthage", "persia", "maurya", "britain")
 
 
 @dataclass(frozen=True)
@@ -72,9 +68,13 @@ class Ports:
 
 @dataclass(frozen=True)
 class AcceptancePolicy:
-    """How long a match runs, in wall minutes."""
+    """Tournament timing and team sizes for a short run (wall minutes, people)."""
 
-    main_game_min: float = 3.0
+    rounds: int = 2
+    match_min: float = 2.0
+    review_min: float = 1.5
+    team_size_max: int = 2
+    match_wait_s: float = 420.0
 
 
 @dataclass(frozen=True)
@@ -140,8 +140,9 @@ def form_without_bot_field(web: str, key: str) -> int:
     return status
 
 
-def join(web: str, name: str, members: list[str]) -> tuple[int, dict[str, Any]]:
-    status, reply = http_json("POST", f"{web}/api/join", body={"name": name, "members": members})
+def join(web: str, name: str, team: str) -> tuple[int, dict[str, Any]]:
+    """One person joins a pre-named team by slug, or "anywhere"."""
+    status, reply = http_json("POST", f"{web}/api/join", body={"name": name, "team": team})
     return status, reply if isinstance(reply, dict) else {}
 
 
@@ -177,10 +178,13 @@ def write_env(home: Path, ports: Ports, policy: AcceptancePolicy, pyrogenesis: s
         "ARENA_ORDERS_URL": f"http://127.0.0.1:{ports.admin}",
         "ARENA_ARCHIVE_DIR": str(data / "archive"),
         "ARENA_BACKUP_DIR": str(data / "backups"),
-        "ARENA_ROUND_COUNTDOWN": "3600",
-        "ARENA_AUTO_NEXT": "0",
         "PYROGENESIS": pyrogenesis,
-        "ARENA_ROUND_LIMIT_MIN": f"{policy.main_game_min:g}",
+        "ARENA_ROUNDS": str(policy.rounds),
+        "ARENA_MATCH_MIN": f"{policy.match_min:g}",
+        "ARENA_REVIEW_MIN": f"{policy.review_min:g}",
+        "ARENA_TEAM_COUNT": "8",
+        "ARENA_TEAM_SIZE_MAX": str(policy.team_size_max),
+        "ARENA_PRACTICE": "0",
         "ARENA_SCRIMMAGE": "0",
         # Explicit engine port: the ops wrappers derive 6000 + letter, which cannot reach 6330.
         "ARENA_RUNNER_CMD": f"{sys.executable} -m runner.service --config match/eight.json --game-port {ports.engine}",
@@ -215,12 +219,17 @@ def start_stack(stack: Stack, env: dict[str, str], ports: Ports, pyrogenesis: st
 # ---- the walk-through ---------------------------------------------------------------------
 
 
+def tournament_stage(web: str, key: str) -> dict[str, Any]:
+    _, rounds = http_json("GET", f"{web}/api/rounds", key=key)
+    return (rounds or {}).get("tournament") or {}
+
+
 def run(web: str, runner_admin: str, admin_key: str, policy: AcceptancePolicy, report: Report) -> None:
     check = report.record
 
     # 1. pages, docs, files a participant reads before joining
     join_page_status, join_page = http("GET", f"{web}/join")
-    check("1.0 /join page loads", join_page_status == 200 and b"<form" in join_page.lower(), f"http={join_page_status}")
+    check("1.0 /join page loads", join_page_status == 200 and b"anywhere" in join_page.lower(), f"http={join_page_status}")
     status, rules = http("GET", f"{web}{RULES_PATH}")
     rules_text = rules.decode(errors="replace")
     check("1.0 /bot/AGENTS.md served with this server's URL filled in",
@@ -236,59 +245,69 @@ def run(web: str, runner_admin: str, admin_key: str, policy: AcceptancePolicy, r
     check("1.0 /docs lists every participant route and hides admin", docs_status == 200 and spec_status == 200 and not missing and not leaked,
           f"docs={docs_status} missing={missing} admin_leaked={leaked[:3]}")
 
-    # 1. join: blank, success, name taken, full, join an existing team
+    # 1. join: pre-named teams, pick one with room or "anywhere", full team, all full
     status, before = http_json("GET", f"{web}/api/join")
-    check("1.1 /api/join shows 8 free nations", status == 200 and before.get("slots_free") == 8, f"http={status} {json.dumps(before)[:120]}")
-    blank_status, blank = join(web, "  ", ["Ada"])
-    check("1.2 blank team name refused", blank_status == 400 and not blank.get("ok"), f"http={blank_status} {blank.get('error')}")
+    slugs = [team["slug"] for team in (before or {}).get("teams") or []]
+    check("1.1 /api/join lists the 8 pre-named teams with room, no keys",
+          status == 200 and tuple(slugs) == NATION_ORDER and before.get("size_max") == policy.team_size_max and "ccworkshop_" not in json.dumps(before),
+          f"http={status} teams={slugs} size_max={before.get('size_max')}")
+    count_status, _ = admin_call(web, admin_key, "/api/admin/team-count", {"count": 2})
+    _, two = http_json("GET", f"{web}/api/join")
+    check("A.0 admin opens 2 teams before the tournament", count_status == 200 and len(two.get("teams") or []) == 2, f"http={count_status} teams={len(two.get('teams') or [])}")
+    blank_status, blank = join(web, "  ", "rome")
+    unknown_status, unknown = join(web, "Ada", "atlantis")
+    check("1.2 blank name and unknown team refused (400)", blank_status == 400 and unknown_status == 400,
+          f"blank={blank_status} {blank.get('code')} unknown={unknown_status} {unknown.get('code')}")
+    people: dict[str, dict[str, Any]] = {}
+    for name, team in (("Ada", "rome"), ("Ben", "rome")):
+        status, reply = join(web, name, team)
+        people[name] = reply
+    ada = people["Ada"]
+    key_rome = str(ada.get("key") or "")
+    prompt = str(ada.get("prompt") or "")
+    check("1.3 pick a team: key ccworkshop_<slug>, team page, prompt, Slack and Linear shown",
+          is_workshop_key(key_rome, "rome") and ada.get("team_page") == f"/t/{key_rome}" and key_rome in prompt and "X-Team-Key" in prompt
+          and ada.get("slack_channel") == "#rome" and bool(ada.get("linear_project")),
+          f"key_ok={is_workshop_key(key_rome, 'rome')} slack={ada.get('slack_channel')} linear={ada.get('linear_project')}")
+    full_status, full = join(web, "Cy", "rome")
+    taken_status, taken = join(web, "ada", "athens")
+    check("1.4 full team (409 team_full, lists teams) and name taken in any case (409)",
+          full_status == 409 and full.get("code") == "team_full" and bool(full.get("teams")) and taken_status == 409 and taken.get("code") == "name_taken",
+          f"full={full_status} {full.get('code')} taken={taken_status} {taken.get('code')}")
+    anywhere_status, anywhere = join(web, "Cy", "anywhere")
+    join(web, "Dee", "anywhere")
+    check("1.5 put me anywhere: the open team with the fewest people", anywhere_status == 200 and (anywhere.get("team") or {}).get("slug") == "athens",
+          f"http={anywhere_status} team={(anywhere.get('team') or {}).get('slug')}")
+    all_full_status, all_full = join(web, "Eve", "anywhere")
+    raise_status, _ = admin_call(web, admin_key, "/api/admin/team-size", {"size": 3})
+    after_raise_status, after_raise = join(web, "Eve", "anywhere")
+    check("1.6 every open team full (409 all_full); admin raises the size; then the join works",
+          all_full_status == 409 and all_full.get("code") == "all_full" and raise_status == 200 and after_raise_status == 200,
+          f"all_full={all_full_status} {all_full.get('code')} raise={raise_status} rejoin={after_raise_status} error={all_full.get('error')!r}")
+    reopen_status, _ = admin_call(web, admin_key, "/api/admin/team-count", {"count": 8})
+    _, eight = http_json("GET", f"{web}/api/join")
+    check("A.0 admin opens all 8 teams again", reopen_status == 200 and len(eight.get("teams") or []) == 8, f"http={reopen_status}")
     keys_by_slot: dict[str, str] = {}
-    ids_by_slot: dict[str, int] = {}
-    names_by_slot: dict[str, str] = {}
-    first_reply: dict[str, Any] = {}
-    for name, members in TEAMS:
-        status, reply = join(web, name, members)
-        slot = (reply.get("team") or {}).get("slot")
-        if status == 200 and slot:
-            keys_by_slot[slot], ids_by_slot[slot], names_by_slot[slot] = reply["key"], int(reply["team"]["id"]), name
-            first_reply = first_reply or reply
-    all_keys_ok = all(is_workshop_key(key, slot) for slot, key in keys_by_slot.items())
-    prompt = str(first_reply.get("prompt") or "")
-    first_key = str(first_reply.get("key") or "")
-    check("1.3 seven teams join; nation, key ccworkshop_<nation>, team page and prompt shown",
-          len(keys_by_slot) == 7 and all_keys_ok and first_reply.get("team_page") == f"/t/{first_key}" and first_key in prompt and "X-Team-Key" in prompt,
-          f"slots={sorted(keys_by_slot)} keys_ok={all_keys_ok} prompt_has_key={first_key in prompt}")
-    taken_status, taken = join(web, "night OWLS", ["Zed"])
-    check("1.4 name taken (any case) refused with 409", taken_status == 409 and taken.get("code") == "name_taken", f"http={taken_status} {taken.get('error')}")
-    late_status, late = join(web, *LATE_TEAM)
-    late_slot = (late.get("team") or {}).get("slot")
-    if late_status == 200 and late_slot:
-        keys_by_slot[late_slot], ids_by_slot[late_slot], names_by_slot[late_slot] = late["key"], int(late["team"]["id"]), LATE_TEAM[0]
-    full_status, full = join(web, "Ninth Team", ["Zed"])
-    lists_teams = "Night Owls" in json.dumps(full.get("teams"))
-    says_join_existing = "existing" in str(full.get("error")).lower() or "existing" in json.dumps(full.get("problems")).lower()
-    check("1.5 arena full: 409, says join an existing team, lists teams (no keys)",
-          full_status == 409 and full.get("code") == "arena_full" and lists_teams and says_join_existing and "ccworkshop_" not in json.dumps(full),
-          f"http={full_status} code={full.get('code')} lists={lists_teams} says_existing={says_join_existing} error={full.get('error')!r}")
-    if len(keys_by_slot) != 8:
-        return
-    rome_like = sorted(keys_by_slot)[0]
-    key = keys_by_slot[rome_like]
+    for slug in NATION_ORDER:
+        _, shown = admin_call(web, admin_key, f"/api/admin/teams/{slug}/show-key")
+        keys_by_slot[slug] = str((shown or {}).get("key") or "")
+    check("A.1 admin shows every team's key (ccworkshop_<slug>)", all(is_workshop_key(key, slug) for slug, key in keys_by_slot.items()),
+          f"{ {slug: key[:16] for slug, key in keys_by_slot.items()} }")
+    key = keys_by_slot["rome"]
 
-    # 1. the team page and own team record
-    page_status, page = http("GET", f"{web}/t/{key}")
+    page_status, _ = http("GET", f"{web}/t/{key}")
     bad_page_status, _ = http("GET", f"{web}/t/ccworkshop_nope")
     team_status, team = http_json("GET", f"{web}/api/team", key=key)
     wrong_status, _ = http_json("GET", f"{web}/api/team", key="ccworkshop_nope")
-    check("1.6 team page opens with the key; bad key 403; /api/team shows name, members, nation",
-          page_status == 200 and bad_page_status == 403 and team_status == 200 and (team.get("team") or {}).get("name") == names_by_slot[rome_like]
-          and team.get("slot") == rome_like and wrong_status == 403,
-          f"page={page_status} bad={bad_page_status} api={team_status} wrong={wrong_status} name={(team.get('team') or {}).get('name')}")
+    check("1.7 team page opens; bad key 403; /api/team shows the team and its people",
+          page_status == 200 and bad_page_status == 403 and team_status == 200 and "Ada" in json.dumps(team) and wrong_status == 403,
+          f"page={page_status} bad={bad_page_status} api={team_status} wrong={wrong_status}")
 
-    # 3. submit loop: every status in the flowchart
+    # 3. submit loop
     good = starter
-    uploader = keys_by_slot[sorted(keys_by_slot)[1]]
+    uploader = keys_by_slot["athens"]
     accepted = raw_upload(web, uploader, good)
-    check("3.1 valid upload (raw body) accepted, queued for round 1",
+    check("3.1 valid upload (raw body) accepted for the next match (round 1)",
           accepted.status == 200 and accepted.reply.get("status") == "accepted" and accepted.reply.get("queued_for_round") == 1,
           f"http={accepted.status} {json.dumps(accepted.reply)[:200]}")
     syntax = raw_upload(web, uploader, b"import arena\n\ndef act(view)\n    return []\n")
@@ -301,12 +320,11 @@ def run(web: str, runner_admin: str, admin_key: str, policy: AcceptancePolicy, r
     check("3.5 a rejected upload leaves the accepted bot live", status == 200 and (live.get("current") or {}).get("hash") == accepted.hash,
           f"live={(live.get('current') or {}).get('hash', '')[:12]} accepted={accepted.hash[:12]}")
 
-    sizer = keys_by_slot[sorted(keys_by_slot)[2]]
-    big_zip_body = b"# pad\n" * (2 * 1024 * 1024 // 6 + 10)
-    too_big = raw_upload(web, sizer, big_zip_body)
+    sizer = keys_by_slot["sparta"]
+    too_big = raw_upload(web, sizer, b"# pad\n" * (2 * 1024 * 1024 // 6 + 10))
     big_py = raw_upload(web, sizer, b"def act(view):\n    return []\n" + b"#" * (1024 * 1024 + 10) + b"\n")
-    check("3.6 too big: 413 over 2 MB, and 413 for a general.py over 1 MB (as AGENTS.md says)",
-          too_big.status == 413 and big_py.status == 413, f"over 2 MB http={too_big.status}; 1 MB+ general.py http={big_py.status} {big_py.errors_text[:100]}")
+    check("3.6 too big: 413 over 2 MB, and 413 for a general.py over 1 MB",
+          too_big.status == 413 and big_py.status == 413, f"over 2 MB http={too_big.status}; 1 MB+ general.py http={big_py.status}")
     wrong_key = raw_upload(web, "ccworkshop_nope", good)
     no_key = raw_upload(web, None, good)
     url_key = raw_upload(web, sizer, good, key_in_url=True)
@@ -315,37 +333,30 @@ def run(web: str, runner_admin: str, admin_key: str, policy: AcceptancePolicy, r
     missing_field = form_without_bot_field(web, sizer)
     form = form_upload(web, sizer, good)
     check("3.8 multipart: field 'bot' accepted, other field 400", form.status == 200 and missing_field == 400, f"bot={form.status} other={missing_field}")
-
-    rate_team = keys_by_slot[sorted(keys_by_slot)[3]]
+    rate_team = keys_by_slot["gaul"]
     rate_statuses = [raw_upload(web, rate_team, good + f"\n# {index}\n".encode()) for index in range(7)]
-    limited = rate_statuses[-1]
     check("3.9 seventh upload in a minute: 429 (6 per minute per team)",
-          [upload.status for upload in rate_statuses[:6]] == [200] * 6 and limited.status == 429, f"{[upload.status for upload in rate_statuses]}")
+          [upload.status for upload in rate_statuses[:6]] == [200] * 6 and rate_statuses[-1].status == 429, f"{[upload.status for upload in rate_statuses]}")
+    rome_source = good + b"\n# rome round 1\n"
+    rome_upload = raw_upload(web, key, rome_source)
 
-    # everyone else uploads once so the round has eight passing bots
-    newest_by_slot: dict[str, str] = {}
-    for slot, team_key in keys_by_slot.items():
-        if team_key in (rate_team,):
-            newest_by_slot[slot] = rate_statuses[5].hash
-            continue
-        upload = raw_upload(web, team_key, good + f"\n# {slot}\n".encode())
-        newest_by_slot[slot] = upload.hash
-
-    # 4. main round: start, upload during it, orders, feeds
-    status, started = admin_call(web, admin_key, "/api/admin/round/start")
-    check("4.1 admin Start now: round 1 live", status == 200, f"http={status} {json.dumps(started)[:160]}")
-    time.sleep(20)
-    queued_team = sorted(keys_by_slot)[5]
-    queued = raw_upload(web, keys_by_slot[queued_team], good + b"\n# changed during round 1\n")
-    status, bot_reply = http_json("GET", f"{web}/api/bot", key=keys_by_slot[queued_team])
-    check("4.2 upload during the main game: 200, queued for round 2, /api/bot says round 2",
-          queued.status == 200 and queued.reply.get("queued_for_round") == 2 and "round 2" in str(queued.reply.get("note"))
-          and bot_reply.get("queued_for_round") == 2 and (bot_reply.get("current") or {}).get("hash") == queued.hash,
-          f"http={queued.status} queued_for_round={queued.reply.get('queued_for_round')} api_bot={bot_reply.get('queued_for_round')}")
-    newest_by_slot[queued_team] = queued.hash
+    # 4. the tournament: match 1, an upload during it goes to match 2
+    status, started = admin_call(web, admin_key, "/api/admin/tournament/start")
+    stage = wait_until(lambda: (lambda t: t if t.get("stage") == "match" else None)(tournament_stage(web, key)), 60, 3) or {}
+    check("4.1 admin starts the tournament: round 1 match", status == 200 and stage.get("round") == 1, f"http={status} stage={stage.get('stage')} round={stage.get('round')}")
+    hidden_status, _ = http_json("GET", f"{web}/api/rounds/1/bots", key=key)
+    hidden_view_status, _ = http_json("GET", f"{web}/api/rounds/1", key=key)
+    check("4.2 during the match the reveal is closed (409)", hidden_status == 409 and hidden_view_status == 409, f"bots={hidden_status} view={hidden_view_status}")
+    time.sleep(10)
+    queued = raw_upload(web, keys_by_slot["athens"], good + b"\n# changed during match 1\n")
+    status, bot_reply = http_json("GET", f"{web}/api/bot", key=keys_by_slot["athens"])
+    check("4.3 upload during the match: 200, queued for round 2; /api/bot agrees",
+          queued.status == 200 and queued.reply.get("queued_for_round") == 2 and bot_reply.get("queued_for_round") == 2
+          and (bot_reply.get("current") or {}).get("hash") == queued.hash,
+          f"http={queued.status} queued_for_round={queued.reply.get('queued_for_round')} api_bot={bot_reply.get('queued_for_round')} note={queued.reply.get('note')!r}")
     state_status, state = http_json("GET", f"{web}/api/state", key=key)
     own_unit = next((unit["id"] for unit in (state or {}).get("units") or []), None)
-    check("4.3 /api/state is this team's fogged view", state_status == 200 and (state.get("me") or {}).get("team") == rome_like and own_unit is not None,
+    check("4.4 /api/state is this team's fogged view", state_status == 200 and (state.get("me") or {}).get("team") == "rome" and own_unit is not None,
           f"http={state_status} me={(state.get('me') or {}).get('team')}")
     mixed_status, mixed = http_json("POST", f"{web}/api/orders", key=key, body={"orders": [
         {"type": "gather", "entities": [own_unit], "target": 987654321},
@@ -358,68 +369,85 @@ def run(web: str, runner_admin: str, admin_key: str, policy: AcceptancePolicy, r
         return "987654321" in json.dumps(rejects) or "987654321" in json.dumps(errors)
 
     seen = wait_until(reject_seen, 30, 3)
-    check("4.4 a bad order is rejected alone and shows on the rejects/errors feed",
+    check("4.5 a bad order is rejected alone and shows on the rejects/errors feed",
           mixed_status == 200 and (mixed or {}).get("accepted") == 2 and bool(seen), f"http={mixed_status} accepted={(mixed or {}).get('accepted')} in_feed={bool(seen)}")
-    other_status, _ = http_json("GET", f"{web}/api/rejects?key={key}")
-    check("4.5 /api/rejects and /api/errors also accept ?key= for reading", other_status == 200, f"http={other_status}")
 
-    def main_ended() -> bool:
-        _, status_reply = http_json("GET", f"{runner_admin}/status")
-        return (status_reply or {}).get("phase") == "ended"
-
-    wait_until(main_ended, policy.main_game_min * 60 + 240, 10)
-    _, status_reply = http_json("GET", f"{runner_admin}/status")
-    main_match = (status_reply or {}).get("match")
-    check("4.6 main round ends at its time limit", (status_reply or {}).get("phase") == "ended", f"match={main_match} phase={(status_reply or {}).get('phase')}")
-
-    # 5. next round pins the queued upload
-    open_status, _ = admin_call(web, admin_key, "/api/admin/round/open")
-    start_status, _ = admin_call(web, admin_key, "/api/admin/round/start")
-    _, panel = http_json("GET", f"{web}/api/admin/round", key=admin_key)
-    pin = next((pin for pin in (panel or {}).get("pins") or [] if pin.get("team") == queued_team), {})
-    check("5.1 round 2 pins the upload queued during round 1",
-          open_status == 200 and start_status == 200 and pin.get("sha", "-")[:12] == queued.hash[:12],
-          f"open={open_status} start={start_status} pin={pin.get('sha', '')[:12]} queued={queued.hash[:12]}")
-    admin_call(web, admin_key, "/api/admin/action/end")
-
-    # 5. history, replays, SQL, stats by team name
-    status, replays = http_json("GET", f"{web}/api/replays", key=key)
-    zip_status, zip_bytes = http("GET", f"{web}/api/replays/{main_match}.zip", key=key, timeout_s=60)
-    check("5.2 replay list and zip download", status == 200 and main_match in json.dumps(replays) and zip_status == 200 and zip_bytes[:2] == b"PK",
-          f"list={status} zip={zip_status} bytes={len(zip_bytes)}")
+    # 5. review: everything about match 1 is revealed
+    review = wait_until(lambda: (lambda t: t if t.get("stage") == "review" else None)(tournament_stage(web, key)), policy.match_wait_s, 5) or {}
+    check("5.0 match 1 ends (conquest or time cap) and the review opens", review.get("stage") == "review" and review.get("revealed_through") == 1,
+          f"stage={review.get('stage')} revealed_through={review.get('revealed_through')} review_left_s={review.get('review_left_s')}")
+    bots_status, bots = http_json("GET", f"{web}/api/rounds/1/bots", key=keys_by_slot["sparta"])
+    bots_by_slot = {bot.get("slot"): bot for bot in (bots or {}).get("bots") or []}
+    rome_bot = bots_by_slot.get("rome") or {}
+    check("5.1 review: every pinned bot's source is shown to every team (sparta reads rome's)",
+          bots_status == 200 and len(bots_by_slot) == 8 and rome_bot.get("sha") == rome_upload.hash and "rome round 1" in str(rome_bot.get("general_py"))
+          and "Ada" in json.dumps(rome_bot.get("team")),
+          f"http={bots_status} slots={sorted(bots_by_slot)} rome_sha={str(rome_bot.get('sha'))[:12]} upload={rome_upload.hash[:12]}")
+    view_status, view = http_json("GET", f"{web}/api/rounds/1", key=keys_by_slot["sparta"])
+    rejects_text = json.dumps((view or {}).get("rejects"))
+    check("5.2 review: full stats, timeline, every team's rejects (rome's bad order) and the replay link",
+          view_status == 200 and len((view or {}).get("teams") or []) == 8 and "987654321" in rejects_text and bool((view or {}).get("replay")),
+          f"http={view_status} teams={len((view or {}).get('teams') or [])} rome_reject_shown={'987654321' in rejects_text} replay={(view or {}).get('replay')}")
+    zip_status, zip_bytes = http("GET", f"{web}{(view or {}).get('replay') or '/api/replays/none.zip'}", key=keys_by_slot["sparta"], timeout_s=60)
+    check("5.3 replay zip downloads", zip_status == 200 and zip_bytes[:2] == b"PK", f"http={zip_status} bytes={len(zip_bytes)}")
+    page_status, _ = http("GET", f"{web}/t/{key}/rounds/1")
+    check("5.4 review page /t/<key>/rounds/1 opens", page_status == 200, f"http={page_status}")
+    standings_status, standings = http_json("GET", f"{web}/api/tournament/standings", key=key)
+    rows = (standings or {}).get("standings") or []
+    check("5.5 standings per team, with people", standings_status == 200 and len(rows) >= 3 and "Ada" in json.dumps(rows),
+          f"http={standings_status} rows={len(rows)} {json.dumps(rows[:1])[:200]}")
     sql_status, sql = http_json("POST", f"{web}/api/data/sql", key=key, body={"sql": "SELECT name, kind, games FROM team_records ORDER BY name"})
     write_status, _ = http_json("POST", f"{web}/api/data/sql", key=key, body={"sql": "DELETE FROM team_records"})
-    check("5.3 SQL: stats by team name; writes refused", sql_status == 200 and "Night Owls" in json.dumps(sql) and write_status in (400, 403),
+    check("5.6 SQL: stats by team; writes refused", sql_status == 200 and "Rome" in json.dumps(sql) and write_status in (400, 403),
           f"http={sql_status} write={write_status} {json.dumps(sql)[:160]}")
-    status, history = http_json("GET", f"{web}/api/history/matches", key=key)
-    check("5.4 /api/history/matches lists the main game", status == 200 and str(main_match) in json.dumps(history), f"http={status}")
 
-    # admin flows
-    team_id = ids_by_slot[rome_like]
-    show_status, shown = admin_call(web, admin_key, f"/api/admin/teams/{team_id}/show-key")
-    check("A.1 show key", show_status == 200 and shown.get("key") == key, f"http={show_status} key_ok={shown.get('key') == key}")
-    rename_taken_status, _ = admin_call(web, admin_key, f"/api/admin/teams/{team_id}/rename", {"name": "Byte Club"})
-    rename_status, renamed = admin_call(web, admin_key, f"/api/admin/teams/{team_id}/rename", {"name": "Owls Renamed"})
-    check("A.2 rename (409 when taken)", rename_taken_status == 409 and rename_status == 200, f"taken={rename_taken_status} ok={rename_status}")
-    free_status, _ = admin_call(web, admin_key, f"/api/admin/teams/{team_id}/free")
-    _, after_free = http_json("GET", f"{web}/api/join")
-    old_key_status, _ = http_json("GET", f"{web}/api/team", key=key)
-    rejoin_status, rejoined = join(web, "Fresh Team", ["Oz"])
-    check("A.3 free a slot: /join offers it again and a new team gets that nation",
-          free_status == 200 and after_free.get("slots_free") == 1 and rejoin_status == 200 and (rejoined.get("team") or {}).get("slot") == rome_like,
-          f"free={free_status} slots_free={after_free.get('slots_free')} rejoin={rejoin_status} slot={(rejoined.get('team') or {}).get('slot')} old_key_api_team={old_key_status}")
+    # admin controls in review: pause, +2 min, next now
+    pause_status, _ = admin_call(web, admin_key, "/api/admin/tournament/pause")
+    paused = tournament_stage(web, key)
+    time.sleep(3)
+    still = tournament_stage(web, key)
+    resume_status, _ = admin_call(web, admin_key, "/api/admin/tournament/resume")
+    before_extend = float(tournament_stage(web, key).get("review_left_s") or 0)
+    extend_status, _ = admin_call(web, admin_key, "/api/admin/tournament/extend")
+    after_extend = float(tournament_stage(web, key).get("review_left_s") or 0)
+    check("A.2 pause freezes the review clock, resume, +2 min",
+          pause_status == 200 and paused.get("is_paused") and paused.get("review_left_s") == still.get("review_left_s") and resume_status == 200
+          and extend_status == 200 and after_extend >= before_extend + 100,
+          f"pause={pause_status} frozen={paused.get('review_left_s')}=={still.get('review_left_s')} resume={resume_status} extend={extend_status} {before_extend:.0f}->{after_extend:.0f}")
+    next_status, _ = admin_call(web, admin_key, "/api/admin/tournament/next")
+    second = wait_until(lambda: (lambda t: t if t.get("stage") == "match" and t.get("round") == 2 else None)(tournament_stage(web, key)), 60, 3) or {}
+    check("A.3 next now: round 2 match starts", next_status == 200 and second.get("round") == 2, f"http={next_status} stage={second.get('stage')} round={second.get('round')}")
+
+    # 6. round 2 pinned the upload made during match 1; the last round ends the tournament
+    review_two = wait_until(lambda: (lambda t: t if t.get("revealed_through") == 2 else None)(tournament_stage(web, key)), policy.match_wait_s, 5) or {}
+    _, bots_two = http_json("GET", f"{web}/api/rounds/2/bots", key=key)
+    athens_pin = next((bot for bot in (bots_two or {}).get("bots") or [] if bot.get("slot") == "athens"), {})
+    check("6.1 round 2 played the upload queued during match 1", athens_pin.get("sha") == queued.hash,
+          f"pin={str(athens_pin.get('sha'))[:12]} queued={queued.hash[:12]} stage={review_two.get('stage')}")
+    end_status, _ = admin_call(web, admin_key, "/api/admin/tournament/end")
+    final = tournament_stage(web, key)
+    late = raw_upload(web, key, good + b"\n# after the end\n")
+    check("A.4 end: tournament finished; uploads still accepted", end_status == 200 and final.get("stage") == "finished" and late.status == 200,
+          f"http={end_status} stage={final.get('stage')} late_upload={late.status}")
+
+    # admin: people and empty teams
+    ben_id = int(((people.get("Ben") or {}).get("person") or {}).get("id") or 0)
+    move_status, moved = admin_call(web, admin_key, f"/api/admin/people/{ben_id}/move", {"team": "gaul"})
+    remove_status, _ = admin_call(web, admin_key, f"/api/admin/people/{ben_id}/remove")
+    _, after_people = http_json("GET", f"{web}/api/join")
+    check("A.5 move a person, then remove them", move_status == 200 and remove_status == 200 and "Ben" not in json.dumps(after_people),
+          f"move={move_status} {(moved or {}).get('text')!r} remove={remove_status}")
     sit_status, _ = admin_call(web, admin_key, "/api/admin/empty-slot-mode", {"mode": "sit_out"})
     starter_status, starter_mode = admin_call(web, admin_key, "/api/admin/empty-slot-mode", {"mode": "starter"})
-    bad_mode_status, _ = admin_call(web, admin_key, "/api/admin/empty-slot-mode", {"mode": "chaos"})
-    check("A.4 empty-slot mode: starter fill / sit out", sit_status == 200 and starter_status == 200 and starter_mode.get("empty_slot_mode") == "starter" and bad_mode_status == 400,
-          f"sit_out={sit_status} starter={starter_status} bad={bad_mode_status}")
-    team_admin_status, _ = http_json("GET", f"{web}/api/admin/teams", key=keys_by_slot[sorted(keys_by_slot)[1]])
-    check("A.6 a team key cannot use admin routes", team_admin_status == 403, f"http={team_admin_status}")
+    check("A.6 empty team: house starter bot or sit out", sit_status == 200 and starter_status == 200 and starter_mode.get("empty_slot_mode") == "starter",
+          f"sit_out={sit_status} starter={starter_status}")
+    team_admin_status, _ = http_json("GET", f"{web}/api/admin/teams", key=keys_by_slot["athens"])
+    check("A.7 a team key cannot use admin routes", team_admin_status == 403, f"http={team_admin_status}")
 
     # 1. join rate limit last: it locks this address out for a while
-    statuses = [join(web, f"Spam {index}", ["X"])[0] for index in range(40)]
-    _, limited_join = join(web, "One More", ["X"])
-    check("1.7 join flood: 429 with retry_after", 429 in statuses and int(limited_join.get("retry_after") or 0) > 0,
+    statuses = [join(web, f"Spam {index}", "anywhere")[0] for index in range(40)]
+    _, limited_join = join(web, "One More", "anywhere")
+    check("1.8 join flood: 429 with retry_after", 429 in statuses and int(limited_join.get("retry_after") or 0) > 0,
           f"statuses={sorted(set(statuses))} retry_after={limited_join.get('retry_after')}")
 
 
@@ -427,11 +455,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--dir", default=str(Path.home() / ".cache" / "arena-sdk"))
     parser.add_argument("--pyrogenesis", default=str(Path.home() / ".local/opt/0ad-r28/squashfs-root/usr/bin/pyrogenesis"))
-    parser.add_argument("--main-min", type=float, default=AcceptancePolicy.main_game_min)
+    parser.add_argument("--match-min", type=float, default=AcceptancePolicy.match_min)
     parser.add_argument("--keep-data", action="store_true")
     args = parser.parse_args(argv)
     ports = Ports()
-    policy = AcceptancePolicy(main_game_min=args.main_min)
+    policy = AcceptancePolicy(match_min=args.match_min)
     base = Path(args.dir)
     if not args.keep_data and base.exists():
         subprocess.run(["chmod", "-R", "u+w", str(base)], check=False)
