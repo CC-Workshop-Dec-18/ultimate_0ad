@@ -327,8 +327,7 @@ def test_admin_lobby_escapes_every_value():
     from pathlib import Path
 
     source = (Path(__file__).resolve().parents[1] / "static" / "js" / "admin.js").read_text()
-    lobby = source[source.index("function table(s)"):source.index('$("player-select").innerHTML')]
-    lobby += source[source.index('$("player-select").innerHTML'):].split("\n", 1)[0]
+    lobby = source[source.index("function table(s)"):source.index("function qrs(s)")]
     unescaped_scan = re.sub(r"esc\(`[^`]*`\)", "", lobby)  # a template literal passed to esc() whole
     constant_choice = re.compile(r'^t\.\w+ \? "[^"]*" : "[^"]*"$')  # flag ? "fixed" : "text"
     raw = [
