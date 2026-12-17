@@ -104,7 +104,7 @@ def classes_from_template(template: str, *, building: bool) -> list[str]:
     if "spear" in t or "sword" in t or "pike" in t:
         if "melee" not in found:
             found.append("melee")
-    if "female" in t or "citizen" in t:
+    if "female" in t or "citizen" in t or "civilian" in t:  # R28 support_civilian works too
         if "worker" not in found:
             found.append("worker")
     return found
@@ -285,6 +285,10 @@ def _emit_own(
             rec.hp,
             building=rec.is_building,
         )
+        if not rec.is_building:
+            # Own units only: AIProxy's `idle` (or unitAIState). Without it view.idle_workers() is empty
+            # and no bot economy ever starts.
+            entry["idle"] = bool(ent["idle"]) if "idle" in ent else str(ent.get("unitAIState") or "").upper().endswith("IDLE")
         (buildings if rec.is_building else units).append(entry)
     return units, buildings
 

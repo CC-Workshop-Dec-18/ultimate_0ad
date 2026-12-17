@@ -13,7 +13,7 @@ Full document is the workshop source of truth. This file carries **contracts (§
 - Path: `factions/<slug>/general.py` (+ helpers **inside that folder only**).
 - Entry: `def act(view: arena.View) -> list[arena.Order]`.
 - Called every `decision_interval_steps` (default **5** engine steps ≈ 1 s game time).
-- **150 ms** wall clock per call; over-budget / invalid → tick dropped; 3 crashes → benched 30 s.
+- **150 ms** wall clock per call; over budget or crash → that tick is dropped; 3 in a row → benched 30 s. Invalid orders are rejected one by one (not the tick).
 - Imports: stdlib, `arena`, `numpy`. No network, no FS outside folder, no subprocess.
 - `view.memory`: persistent dict between calls; cleared on reload.
 
@@ -44,7 +44,7 @@ Order helpers: `arena.orders.walk`, `attack_move`, `gather`, `train`, `build`, `
 
 - Entities must be owned by the bot’s player.
 - Allowed types: `walk`, `attack-walk`, `attack` (visible targets), `gather`, `train`, `construct`, `stance`, `formation`, `diplomacy`, `tribute`, `stop`, `garrison`, `ungarrison`.
-  - Known gap: the live runner `live/server_three.py` does not yet accept `diplomacy` or `tribute` (see [WORKSHOP_READINESS.md](WORKSHOP_READINESS.md)).
+  - `diplomacy`/`tribute` target must be another player in the match. An invalid order is rejected on its own (rejects feed); valid orders in the same tick still run. Only crashes/timeouts count toward benching.
 - ≤ 50 orders/tick, ≤ 200 entities/order.
 - **`/evaluate` is runner-only** — never exposed to bots or HTTP agents.
 

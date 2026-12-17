@@ -231,11 +231,21 @@ class View:
         """Enemy entities your team can see (or last saw, when ``fogged``)."""
         return [enemy for enemy in self._enemies if cls is None or enemy.has_class(cls)]
 
-    def resources_near(self, kind: str, point: Any, radius: float) -> list[Entity]:
-        """Map-resource entities of ``kind`` within ``radius`` of ``point`` (legacy; prefer
-        ``in_radius``, which works on fog-aware ``ResourceNode`` values)."""
+    def resources_near(self, kind: str, point: Any, radius: float) -> list[Entity | ResourceNode]:
+        """Resources of ``kind`` within ``radius`` of ``point``. Prefer ``in_radius``.
+
+        Answers from map-resource entities when the state has them; the runner sends
+        fogged ``nodes`` instead, and then this returns explored nodes, nearest first.
+        """
         center = point_xz(point)
         radius_squared = float(radius) * float(radius)
+        if not self._resources and self._nodes:
+            near_nodes = [
+                node
+                for node in nodes_of_kind(self._nodes, kind)
+                if distance_squared_xz((node.x, node.z), center) <= radius_squared
+            ]
+            return sorted(near_nodes, key=lambda node: distance_squared_xz((node.x, node.z), center))
         return [
             resource
             for resource in self._resources
