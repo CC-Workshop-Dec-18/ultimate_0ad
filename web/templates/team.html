@@ -8,7 +8,8 @@
   <link rel="stylesheet" href="/static/css/arena.css?v=ui37">
   <link rel="stylesheet" href="/static/css/nav.css?v=n1">
   <link rel="stylesheet" href="/static/css/upload.css?v=u1">
-  <link rel="stylesheet" href="/static/css/teams.css?v=t1">
+  <link rel="stylesheet" href="/static/css/teams.css?v=t2">
+  <link rel="stylesheet" href="/static/css/rounds.css?v=r1">
 </head>
 <body class="team">
   <header>
@@ -33,14 +34,10 @@
       <div class="card team-card" id="team-card">
         <h2>Your team <span class="nation" id="team-nation"></span></h2>
         <div id="team-who"><p class="k note">Loading…</p></div>
-        <form id="team-members-form" hidden>
-          <label class="k" for="team-members">Members (one per line or comma separated)</label>
-          <textarea id="team-members" rows="3" maxlength="400"></textarea>
-          <div class="btnrow"><button type="submit">Save members</button><span class="k" id="team-members-status" aria-live="polite"></span></div>
-        </form>
         <table class="records" id="team-records" hidden></table>
       </div>
-      <div class="card" id="scrim-card">
+      <div class="card tourney" id="tourney"></div>
+      <div class="card" id="scrim-card" hidden>
         <h2>Practice games <span class="secondary">fast lane · your newest upload</span></h2>
         <div id="scrim-summary" class="k"></div>
         <ul class="scrim-list" id="scrim-list"><li class="k">no practice games yet</li></ul>
@@ -108,8 +105,9 @@
   <script src="/static/js/briefing.js?v=h2"></script>
   <script src="/static/js/teambrief.js?v=h2"></script>
   <script src="/static/js/team.js?v=ui37"></script>
-  <script src="/static/js/nav.js?v=n2"></script>
+  <script src="/static/js/nav.js?v=n3"></script>
   <script src="/static/js/upload.js?v=u3"></script>
-  <script src="/static/js/teamcard.js?v=t1"></script>
+  <script src="/static/js/teamcard.js?v=t2"></script>
+  <script src="/static/js/tourney.js?v=r1"></script>
 </body>
 </html>

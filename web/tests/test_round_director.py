@@ -86,6 +86,7 @@ def env(tmp_path, runner, monkeypatch):
     s.league_dir = tmp_path / "league"
     s.runner_admin = runner.url
     s.round_countdown_s = 10
+    s.tournament_rounds = 0  # these tests cover the legacy round flow (auto-start countdown); see test_tournament_flow.py
     app = create_app(s, ingest=False)
     app.state.store.apply_snap(FakeMatch(s, ControlBus(), seed=28).snapshot())
     app.state.director.teams = lambda: [("sparta", "Sparta"), ("gaul", "Gaul")]

@@ -3,8 +3,8 @@
     python3 tools/qr_cards.py [--keys web/.local-keys.json] [--base https://arena.gameplan-science.com]
                               [--out ~/.cache/arena-ops/cards.html] [--per-slot]
 
-Teams of people make their own team on `/join` (name + members); the game assigns the nation and
-shows the key there, so one public JOIN card replaces the 8 team cards. `--per-slot` adds the old
+Each person joins a nation-team on `/join` (their name + a team with room, or "anywhere") and sees
+the team key there, so one public JOIN card replaces the 8 team cards. `--per-slot` adds the old
 per-nation team cards (key `ccworkshop_<slug>` + team page QR) after the JOIN card.
 
 Reads the web key file ({"teams": {slug: key}, "spectator": key, "admin": key}; default
@@ -109,9 +109,9 @@ def card_html(card: Card, base: str) -> str:
       {qr_svg(card.url)}
       <div class="key big">{escape_html(host)}/join</div>
       <ol class="steps">
-        <li><b>Scan</b> the code (one phone per team).</li>
-        <li><b>Make your team:</b> a team name and your first names. The game assigns your nation.</li>
-        <li><b>Save your key</b> and paste the prompt it shows into Claude Code. Watch the projector!</li>
+        <li><b>Scan</b> the code (everyone joins on their own phone).</li>
+        <li><b>Enter your name</b> and pick a nation with room, or <b>Put me anywhere</b>.</li>
+        <li><b>Copy your team key</b>, join your Slack channel, and paste the prompt it shows into Claude Code. Watch the projector!</li>
       </ol>
     </div>
   </section>"""

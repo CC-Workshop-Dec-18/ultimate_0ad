@@ -28,8 +28,17 @@ def test_team_names_replace_nation_names_and_carry_the_team_id():
 
 def test_a_slot_that_sits_out_plays_the_idle_bot():
     config = load_match(str(ROOT / "match" / "two.json"))
-    teams = teams_for_pins(config, (match_control.Pin("gaul", "", "", "idle"),))
+    teams = teams_for_pins(config, (match_control.Pin("sparta", "", "", "starter"), match_control.Pin("gaul", "", "", "idle")))
     assert Path(teams[1].faction_dir) == IDLE_DIR and (IDLE_DIR / "general.py").is_file()
+
+
+def test_only_the_pinned_teams_play_as_players_one_to_n():
+    """ARENA_TEAM_COUNT: Mason plays fewer than eight teams; the engine needs players 1..N."""
+    config = load_match(str(ROOT / "match" / "eight.json"))
+    pins = tuple(match_control.Pin(slug, "", "", "starter") for slug in ("rome", "athens", "sparta", "gaul"))
+    teams = teams_for_pins(config, pins)
+    assert sorted((t.player_id, t.slug) for t in teams) == [(1, "sparta"), (2, "gaul"), (3, "rome"), (4, "athens")]
+    assert len(teams_for_pins(config, ())) == 8  # no pins (a test match): everyone
 
 
 def test_standings_from_engine_state():

@@ -1,0 +1,39 @@
+/* Tournament of rounds: the stage banner, standings table, admin controls and the round page. */
+.tourney-stage { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.tourney-stage .stage { text-transform: uppercase; letter-spacing: .12em; font-weight: 700; font-size: 13px; padding: 3px 8px; border-radius: 6px; background: #101012; }
+.tourney-stage .stage.match { color: var(--acc); }
+.tourney-stage .stage.review { color: var(--ok); }
+.tourney-stage .stage.finished { color: var(--warn); }
+.tourney-stage .countdown { font-variant-numeric: tabular-nums; font-size: 22px; font-weight: 700; }
+.tourney-stage .paused { color: var(--warn); font-weight: 700; }
+.tourney-links { display: flex; gap: 10px; flex-wrap: wrap; margin: 6px 0; font-size: 13px; }
+.standings-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.standings-table th, .standings-table td { text-align: right; padding: 3px 5px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.standings-table th:nth-child(2), .standings-table td:nth-child(2) { text-align: left; white-space: normal; }
+.standings-table th { color: var(--dim); font-weight: 600; }
+.standings-table tr.me td { background: rgba(217, 86, 31, .12); }
+.standings-table .members { display: block; color: var(--dim); font-size: 11px; }
+.standings-wrap { overflow: auto; max-height: 420px; }
+body.spectator .review-banner { font-size: clamp(18px, 2.4vw, 30px); text-align: center; padding: 10px; border: 2px solid var(--ok); border-radius: 10px; }
+.tourney-admin .btnrow button { min-width: 120px; }
+
+main.round { max-width: 1280px; margin: 0 auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+.round-nav { display: flex; gap: 6px; flex-wrap: wrap; }
+.round-nav a { padding: 4px 10px; border-radius: 999px; background: var(--panel); text-decoration: none; color: var(--ink); }
+.round-nav a.on { outline: 2px solid var(--acc); }
+.round-nav a.hidden { color: var(--dim); }
+.round-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 14px; }
+@media (max-width: 900px) { .round-grid { grid-template-columns: 1fr; } }
+.armies svg { width: 100%; height: auto; background: var(--map); border-radius: 8px; display: block; }
+.armies input[type=range] { width: 100%; }
+.armies .legend-row { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--dim); }
+.timeline { list-style: none; padding: 0; margin: 0; max-height: 360px; overflow: auto; font-size: 13px; }
+.timeline li { padding: 3px 0; border-bottom: 1px solid var(--line); }
+.timeline time { color: var(--dim); font-variant-numeric: tabular-nums; margin-right: 8px; }
+.bots details, .rejects details { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; }
+.bots summary, .rejects summary { cursor: pointer; font-weight: 600; }
+.bots pre { background: #101012; border: 1px solid var(--line); border-radius: 8px; padding: 10px; overflow: auto; max-height: 520px; font-size: 12.5px; }
+.rejects .reject { font-family: ui-monospace, monospace; font-size: 12px; color: var(--bad); }
+.round-hidden { text-align: center; padding: 30px; }
+.keyform { display: flex; gap: 8px; }
+.keyform input { flex: 1; }

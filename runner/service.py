@@ -55,7 +55,7 @@ log = logging.getLogger("arena.service")
 STARTER_DIR = Path(os.environ.get("ARENA_STARTER_DIR", str(ROOT / "factions" / "_template")))
 IDLE_DIR = ROOT / "runner" / "idle_bot"
 ENGINE_VERSION = "0.28.0"
-DEFAULT_ROUND_LIMIT_MIN = 25.0
+DEFAULT_ROUND_LIMIT_MIN = 5.0  # ARENA_MATCH_MIN: tournament matches are ~5 wall-minutes
 
 
 # --- pure helpers -----------------------------------------------------------
@@ -63,8 +63,11 @@ DEFAULT_ROUND_LIMIT_MIN = 25.0
 def teams_for_pins(config: MatchConfig, pins: tuple[match_control.Pin, ...], starter: Path = STARTER_DIR) -> tuple[TeamConfig, ...]:
     """Each team's faction_dir: its pinned upload dir, the idle bot for a slot that sits out, else the starter bot."""
     by_team = {p.team: p for p in pins}
+    playing = [team for team in config.teams if team.slug in by_team] if pins else list(config.teams)
+    # Fewer teams than the config (ARENA_TEAM_COUNT): only the pinned teams play, as players 1..N.
+    renumbered = {team.slug: number for number, team in enumerate(sorted(playing, key=lambda t: t.player_id), start=1)}
     out = []
-    for team in config.teams:
+    for team in (replace(team, player_id=renumbered[team.slug]) for team in playing):
         pin = by_team.get(team.slug)
         if pin is not None and pin.source == "idle":
             out.append(replace(team, faction_dir=str(IDLE_DIR)))
@@ -122,6 +125,17 @@ def replay_dir_for(match_id: str, before: set[str], root: Path) -> Path | None:
     return max(fresh, key=lambda p: p.stat().st_mtime) if fresh else None
 
 
+def unique_match_id(match_id: str, taken: set[str]) -> str:
+    """Round ids restart (R1-M1) after a restart or in a new tournament; history must never be
+    replaced, so a taken id gets a suffix: R1-M1, R1-M1-2, R1-M1-3, ..."""
+    if match_id not in taken:
+        return match_id
+    n = 2
+    while f"{match_id}-{n}" in taken:
+        n += 1
+    return f"{match_id}-{n}"
+
+
 def is_past_limit(tally: match_control.PaceTally, limit_s: float) -> bool:
     """The safety time limit counts unpaused wall seconds; 0 means no limit."""
     return limit_s > 0 and tally.unpaused_wall_s >= limit_s
@@ -152,9 +166,20 @@ def new_replay_dir(before: set[str], root: Path) -> Path | None:
     return max(fresh, key=lambda p: p.stat().st_mtime) if fresh else None
 
 
-def engine_statistics(game: GameEngine, teams: tuple[TeamConfig, ...]) -> dict[str, dict]:
-    """Per-slot engine StatisticsTracker totals (kills, losses, gathered)."""
+def engine_statistics(game: GameEngine, teams: tuple[TeamConfig, ...], full: bool = False) -> dict[str, dict]:
+    """Per-slot engine StatisticsTracker totals (kills, losses, gathered); `full`: GetStatistics()."""
     ids = {t.player_id: t.slug for t in teams}
+    if full:
+        js = (
+            "(function(){let o={};for (let p of " + json.dumps(list(ids)) + "){"
+            "let st=QueryPlayerIDInterface(p, IID_StatisticsTracker); if(st) o[p]=st.GetStatistics();}return o;})()"
+        )
+        try:
+            raw = game.evaluate(js) or {}
+            return {ids[int(p)]: v for p, v in raw.items() if int(p) in ids and isinstance(v, dict)}
+        except Exception as exc:  # noqa: BLE001
+            log.warning("final engine statistics unavailable: %s", exc)
+            return {}
     js = (
         "(function(){let o={};for (let p of " + json.dumps(list(ids)) + "){"
         "let st=QueryPlayerIDInterface(p, IID_StatisticsTracker); if(!st) continue;"
@@ -229,6 +254,8 @@ class Service:
         self._public_lock = threading.Lock()
         self.round_limit_s = max(0.0, float(round_limit_min)) * 60.0  # 0 = no limit
         self.scrimmage: Any = None  # runner.scrimmage.ScrimmageLane when the practice lane is on
+        self.tournament_id: str | None = None  # set by the web (POST /tournament) for every match it starts
+        self.current_match_id: str | None = None  # the id in the database (unique, see unique_match_id)
 
     # admin extras (orders, replays, bots in status)
     def extra(self, method: str, parts: list[str], body: dict[str, Any]) -> tuple[int, dict[str, Any]] | None:
@@ -236,6 +263,9 @@ class Service:
             return self.post_orders(body)
         if parts == ["replays"] and method == "GET":
             return 200, {"replays": self.read_index()}
+        if parts == ["tournament"] and method == "POST":
+            self.tournament_id = str(body.get("id") or "") or None
+            return 200, {"ok": True, "tournament": self.tournament_id}
         if parts and parts[0] == "scrimmage":
             if self.scrimmage is None:
                 return 409, {"ok": False, "error": "scrimmage lane is off (ARENA_SCRIMMAGE=0 or no --scrimmage-port)"}
@@ -247,6 +277,9 @@ class Service:
         return {
             "runner": "sandbox", "bots": runner.status()["bots"] if runner else {}, "step": runner.step if runner else 0,
             "round_limit_min": self.round_limit_s / 60.0,
+            "match_limit_min": self.round_limit_s / 60.0,
+            "tournament": self.tournament_id,
+            "match_id": self.current_match_id,
             "scrimmage": self.scrimmage.status() if self.scrimmage is not None else {"enabled": False, "paused": False, "match": None, "played": 0, "last": None},
         }
 
@@ -298,6 +331,17 @@ class Service:
             return {}
         return engine_statistics(self.game, runner.config.teams)
 
+    def taken_match_ids(self, match_id: str) -> set[str]:
+        if not self.sink.enabled:
+            return set()
+        try:
+            with self.sink._lock:
+                rows = self.sink._connect().execute("SELECT id FROM matches WHERE id = ? OR id LIKE ?", (match_id, f"{match_id}-%")).fetchall()
+            return {str(row[0]) for row in rows}
+        except Exception as exc:  # noqa: BLE001
+            log.warning("could not check match ids: %s", exc)
+            return set()
+
     def joined_teams(self) -> dict[str, tuple[int, str]]:
         """Slot -> (team id, team name) of the teams of people holding a slot (web /join writes them)."""
         if not self.sink.enabled:
@@ -330,13 +374,16 @@ class Service:
     def play(self, controller: match_control.Control) -> None:
         joined = self.joined_teams()
         teams = named_teams(teams_for_pins(self.base, controller.pins), joined)
-        config = replace(self.base, id=controller.match_id, teams=teams, speed=controller.speed)
+        match_id = unique_match_id(controller.match_id, self.taken_match_ids(controller.match_id))
+        config = replace(self.base, id=match_id, teams=teams, speed=controller.speed)
+        self.current_match_id = match_id
         store = HistoryStore(self.sink, config, self.engine_stats)
         runner = MatchRunner(config, game=self.game, hub=self.hub, store=store)
         before = {p.name for p in self.replay_root.iterdir()} if self.replay_root.is_dir() else set()
         self.sink.start_match(
             config.id, controller.round_no, map_name=config.map, map_size=config.size, seed=config.seed,
             speed=config.speed, teams=team_rows(teams, joined), pins={p.team: p.sha for p in controller.pins}, kind="live",
+            tournament_id=self.tournament_id,
         )
         with self._runner_lock:
             self.runner = runner
@@ -391,7 +438,8 @@ class Service:
         replay = replay_dir_for(config.id, before, self.replay_root)
         self.write_index(config.id, replay, True)
         if self.sink.active:
-            self.sink.end_match(winner, match_control.measured_speed(pace, runner._t()), "cap" if timed_out else None)
+            final_stats = engine_statistics(self.game, teams, full=True)
+            self.sink.end_match(winner, match_control.measured_speed(pace, runner._t()), "cap" if timed_out else ("win" if winner else None), final_stats)
         self.rebuild_public()
 
     def rebuild_public(self) -> None:
@@ -458,10 +506,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--replay-index", default=os.environ.get("ARENA_REPLAY_INDEX", str(ROOT / "data" / "replays" / "index.json")))
     parser.add_argument("--snapshot-every", type=int, default=5, help="engine steps between published snapshots")
     parser.add_argument("--autostart", action="store_true", help="start round 1 with starter bots at boot")
-    parser.add_argument("--round-limit-min", type=float, default=float(os.environ.get("ARENA_ROUND_LIMIT_MIN", str(DEFAULT_ROUND_LIMIT_MIN))),
-                        help="safety limit for a main match in unpaused wall minutes; at the limit the highest score wins (recorded ended_by='cap'). 0 = off")
-    parser.add_argument("--scrimmage", default=os.environ.get("ARENA_SCRIMMAGE", "1"), choices=("0", "1"),
-                        help="1: run the fast practice lane on a second engine (needs --scrimmage-port)")
+    parser.add_argument("--round-limit-min", "--match-min", type=float,
+                        default=float(os.environ.get("ARENA_MATCH_MIN") or os.environ.get("ARENA_ROUND_LIMIT_MIN") or DEFAULT_ROUND_LIMIT_MIN),
+                        help="match time cap in unpaused wall minutes (ARENA_MATCH_MIN); at the cap the score tiebreak wins (recorded ended_by='cap'). 0 = off")
+    parser.add_argument("--scrimmage", default=os.environ.get("ARENA_PRACTICE") or os.environ.get("ARENA_SCRIMMAGE") or "0", choices=("0", "1"),
+                        help="1: run the fast practice lane on a second engine (ARENA_PRACTICE; off in the tournament flow)")
     parser.add_argument("--scrimmage-port", type=int, default=int(os.environ.get("ARENA_SCRIMMAGE_PORT", "0") or 0),
                         help="RL port of the second (practice) engine, e.g. 6001; 0 = no practice lane")
     parser.add_argument("--scrimmage-limit-min", type=float, default=float(os.environ.get("ARENA_SCRIMMAGE_LIMIT_MIN", "6")),

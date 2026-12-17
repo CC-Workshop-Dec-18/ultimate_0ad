@@ -85,7 +85,8 @@ def queued_for_round(is_locked: bool, round_number: int) -> int:
 def queue_note(row: Submission, round_number: int) -> str:
     if row.status != "accepted":
         return "not queued: fix the errors and upload again"
-    return f"queued for round {round_number}: it plays in the main game from round {round_number}, and in practice scrimmages within minutes"
+    return (f"queued for round {round_number}: if it is still your newest accepted upload when match {round_number} starts, it plays that match; "
+            f"its source is shown to everyone once that match ends")
 
 
 def bot_router(context: AppContext) -> APIRouter:

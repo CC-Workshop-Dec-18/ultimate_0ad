@@ -7,7 +7,8 @@ them: they are simply not in the file. Live (in-progress) matches are not in it.
 
 Teams of people (`workshop_teams`, migration 005) are published by name and members with their
 records split by kind (`live` main game vs `scrimmage` practice lane). Bot versions appear as
-per-team numbers (1, 2, ... by first appearance), never as hashes.
+per-team numbers (1, 2, ... by first appearance), never as hashes. `tournament_standings` is the
+cumulative table of each tournament of rounds (migration 006), per team of people and kind.
 """
 
 from __future__ import annotations
@@ -48,6 +49,15 @@ PUBLIC_TABLES = (
     "team_match_results_public",
     "team_records",
     "team_version_records",
+    "tournament_standings",
+)
+
+# Migration 006 statistics, in team_match_results_public and (summed) tournament_standings.
+_STAT_DDL = (
+    "units_killed INTEGER, units_lost INTEGER, buildings_destroyed INTEGER, buildings_lost INTEGER, "
+    "units_trained INTEGER, buildings_built INTEGER, food_gathered INTEGER, wood_gathered INTEGER, "
+    "stone_gathered INTEGER, metal_gathered INTEGER, food_spent INTEGER, wood_spent INTEGER, "
+    "stone_spent INTEGER, metal_spent INTEGER"
 )
 
 _DDL = {
@@ -102,6 +112,7 @@ _DDL = {
     "team_match_results_public": (
         "match_id TEXT, kind TEXT, team_id INTEGER, team_name TEXT, members TEXT, slot TEXT, civ TEXT, "
         "version_no INTEGER, placement INTEGER, result TEXT, score REAL, eliminated_t REAL, ended_at TEXT, "
+        "tournament_id TEXT, round INTEGER, points INTEGER, ended_by TEXT, " + _STAT_DDL + ", peak_population INTEGER, "
         "PRIMARY KEY (match_id, slot)"
     ),
     "team_records": (
@@ -112,6 +123,12 @@ _DDL = {
     "team_version_records": (
         "team_id INTEGER, name TEXT, kind TEXT, version_no INTEGER, games INTEGER, wins INTEGER, losses INTEGER, "
         "average_score REAL, first_played_at TEXT, last_played_at TEXT, PRIMARY KEY (team_id, kind, version_no)"
+    ),
+    "tournament_standings": (
+        "tournament_id TEXT, kind TEXT, rank INTEGER, team_id INTEGER, name TEXT, members TEXT, matches INTEGER, "
+        "wins INTEGER, points INTEGER, average_placement REAL, best_placement INTEGER, average_score REAL, "
+        + _STAT_DDL + ", resources_spent INTEGER, peak_population INTEGER, eliminations INTEGER, "
+        "average_eliminated_t REAL, versions TEXT, nations TEXT, PRIMARY KEY (tournament_id, kind, team_id)"
     ),
 }
 
@@ -324,7 +341,7 @@ def members_text(members: Sequence[str]) -> str:
 def team_table_rows(
     rows: Sequence[tr.ResultRow], teams: dict[int, tr.TeamIdentity], ended_match_ids: set[str]
 ) -> dict[str, list[tuple[Any, ...]]]:
-    """Rows for the four team-of-people tables. Pure; only ended matches; no hashes."""
+    """Rows for the team-of-people tables. Pure; only ended matches; no hashes."""
     ended_rows = [row for row in rows if row.match_id in ended_match_ids]
     numbers = tr.version_numbers(ended_rows)
     return {
@@ -338,7 +355,8 @@ def team_table_rows(
                 teams[row.workshop_team_id].name if row.workshop_team_id in teams else None,
                 members_text(teams[row.workshop_team_id].members) if row.workshop_team_id in teams else None,
                 row.slot, row.civ, tr.version_of(row, numbers), row.placement, row.result, row.score,
-                row.eliminated_t, row.ended_at,
+                row.eliminated_t, row.ended_at, row.tournament_id, row.round, row.points, row.ended_by,
+                *(getattr(row, name) for name in tr.STAT_COLUMNS),
             )
             for row in ended_rows
         ],
@@ -351,7 +369,25 @@ def team_table_rows(
             for record in tr.team_records(ended_rows, teams)
         ],
         "team_version_records": [astuple(record) for record in tr.version_records(ended_rows, teams)],
+        "tournament_standings": standings_table_rows(ended_rows, teams),
     }
+
+
+def standings_table_rows(ended_rows: Sequence[tr.ResultRow], teams: dict[int, tr.TeamIdentity]) -> list[tuple[Any, ...]]:
+    """`tournament_standings`: one row per (tournament, kind, team of people). Pure."""
+    scopes = sorted({(row.tournament_id, row.kind) for row in ended_rows if row.tournament_id})
+    return [
+        (
+            standing.tournament_id, standing.kind, standing.rank, standing.workshop_team_id, standing.name,
+            members_text(standing.members), standing.matches, standing.wins, standing.points,
+            standing.average_placement, standing.best_placement, standing.average_score,
+            *(getattr(standing, name) for name in tr.SUMMED_STATS),
+            standing.resources_spent, standing.peak_population, standing.eliminations, standing.average_eliminated_t,
+            ", ".join(str(version) for version in standing.versions), ", ".join(standing.nations),
+        )
+        for tournament_id, kind in scopes
+        for standing in tr.tournament_standings(ended_rows, teams, tournament_id, kind)
+    ]
 
 
 def _insert_team_tables(output: sqlite3.Connection, connection: sqlite3.Connection, ended_match_ids: set[str]) -> dict[str, int]:

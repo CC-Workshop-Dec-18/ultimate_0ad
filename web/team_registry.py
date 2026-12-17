@@ -1,23 +1,23 @@
-"""Teams of people: join, nation assignment, members, admin actions, the empty-slot setting.
+"""Pre-named teams and the people on them: join, move, remove, team count, the empty-slot setting.
 
-Mason's rule: stats follow the **team of people**, not the nation. A group joins on `/join`
-with a team name and its members; the game assigns it a free nation slot (rome, athens, ...)
-at random, and the team holds the key `ccworkshop_<slot>` while it plays that slot.
+Mason, Dec 17: the teams ARE the nations (rome, athens, sparta, ...). The admin sets how many play
+(the first N of TEAM_ORDER). A person joins on `/join` with their name and picks a team that still
+has room, or "put me anywhere" (the team with the fewest people). Everyone on a team shares its key
+`ccworkshop_<slug>`. A team with nobody on it is filled by the house bot.
 
-- Pure rules first (`validate_team_name`, `parse_members`, `decide_join`, `choose_free_slot`,
-  `parse_empty_slot_mode`, ...): frozen dataclasses in, frozen dataclasses out, no I/O.
-- `TeamRegistry` is the thin I/O edge: it reads and writes `workshop_teams` in the full
-  database (`Settings.history_db`, migration 005) and keeps the empty-slot setting in a small
-  JSON file next to that database (`<dir of ARENA_DB>/workshop_settings.json`).
+- Pure rules first (`decide_person_join`, `team_with_room`, `parse_person_name`, ...): frozen
+  dataclasses in, frozen dataclasses out, no I/O.
+- `TeamRegistry` is the thin I/O edge: `workshop_people` and `workshop_teams` in the full database
+  (migration 007) and a small JSON settings file next to it (team count, empty-slot mode).
 
-The web is the only writer of `workshop_teams`. Free a slot = `slot` NULL (the team keeps its
-id and history but no longer holds a key); remove = `removed_at` set and `slot` NULL.
+Team identity for stats: one `workshop_teams` row per nation (name = nation, key_slug = slot = slug),
+created when its first person joins. Its `members_json` mirrors the people on it, and its slot is set
+while it has people (a team nobody is on holds no key and the house bot plays it).
 """
 
 from __future__ import annotations
 
 import json
-import random
 import re
 import sqlite3
 import threading
@@ -33,7 +33,6 @@ EMPTY_SLOT_MODES: tuple[str, ...] = ("starter", "sit_out")
 DEFAULT_EMPTY_SLOT_MODE: EmptySlotMode = "starter"
 SETTINGS_FILE_NAME = "workshop_settings.json"
 
-JoinOutcome = Literal["joined", "invalid", "name_taken", "arena_full"]
 
 
 @dataclass(frozen=True)
@@ -77,31 +76,6 @@ class Nation:
     color: str = "#888888"
 
 
-@dataclass(frozen=True)
-class JoinDecision:
-    """What `decide_join` concluded. `joined` carries the clean name, members and slot."""
-
-    outcome: JoinOutcome
-    name: str = ""
-    members: tuple[str, ...] = ()
-    slot: str | None = None
-    problems: tuple[str, ...] = ()
-
-    @property
-    def is_joined(self) -> bool:
-        return self.outcome == "joined"
-
-
-@dataclass(frozen=True)
-class MembersCheck:
-    members: tuple[str, ...]
-    problems: tuple[str, ...]
-
-    @property
-    def is_ok(self) -> bool:
-        return not self.problems
-
-
 # ---- pure rules -------------------------------------------------------------------
 
 _NAME_ALLOWED = re.compile(r"^[\w][\w .,'!&+\-]*$", re.UNICODE)
@@ -142,98 +116,111 @@ def fold_team_name(name: str) -> str:
     return "".join(LATIN_LOOKALIKES.get(character, character) for character in without_marks)
 
 
-def validate_team_name(name: Any, policy: TeamPolicy = DEFAULT_TEAM_POLICY) -> tuple[str, tuple[str, ...]]:
-    """`(clean name, problems)`. Letters, digits, spaces and `. , ' ! & + -`; length capped."""
-    clean_name = clean_text(name)
-    if not clean_name:
-        return "", ("team name is required",)
-    problems: list[str] = []
-    if len(clean_name) < policy.min_name_chars:
-        problems.append(f"team name must be at least {policy.min_name_chars} characters")
-    if len(clean_name) > policy.max_name_chars:
-        problems.append(f"team name must be at most {policy.max_name_chars} characters")
-    if not _NAME_ALLOWED.match(clean_name):
-        problems.append("team name may use letters, digits, spaces and . , ' ! & + - only")
-    return clean_name, tuple(problems)
+TEAM_ORDER: tuple[str, ...] = ("rome", "athens", "sparta", "gaul", "carthage", "persia", "maurya", "britain")
+ANYWHERE = "anywhere"
+PersonJoinOutcome = Literal["joined", "invalid", "unknown_team", "team_full", "name_taken", "all_full"]
 
 
-def split_members(raw: Any) -> list[str]:
-    """A list of names, or one string separated by commas or new lines."""
-    if isinstance(raw, str):
-        return [part for part in re.split(r"[,\n;]", raw)]
-    if isinstance(raw, (list, tuple)):
-        return [part if isinstance(part, str) else "" for part in raw]
-    return []
+@dataclass(frozen=True)
+class Person:
+    id: int
+    name: str
+    team: str
+    joined_at: str
+    moved_at: str | None = None
+    removed_at: str | None = None
 
 
-def parse_members(raw: Any, policy: TeamPolicy = DEFAULT_TEAM_POLICY) -> MembersCheck:
-    """First names or handles: cleaned, de-duplicated (case-insensitive), capped. No emails."""
-    members: list[str] = []
-    seen: set[str] = set()
-    problems: list[str] = []
-    for part in split_members(raw):
-        member = clean_text(part)
-        if not member:
-            continue
-        if _EMAIL_LIKE.search(member):
-            problems.append(f"{member!r}: no email addresses, a first name or handle is enough")
-            continue
-        if len(member) > policy.max_member_chars:
-            problems.append(f"{member[:policy.max_member_chars]}…: names are at most {policy.max_member_chars} characters")
-            continue
-        if not _MEMBER_ALLOWED.match(member):
-            problems.append(f"{member!r}: use letters, digits, spaces and . ' - only (a leading @ is fine)")
-            continue
-        if member.casefold() in seen:
-            continue
-        seen.add(member.casefold())
-        members.append(member)
-    if len(members) < policy.min_members and not problems:
-        problems.append(f"list at least {policy.min_members} member")
-    if len(members) > policy.max_members:
-        problems.append(f"at most {policy.max_members} members per team")
-    return MembersCheck(tuple(members), tuple(problems))
+@dataclass(frozen=True)
+class PersonJoinDecision:
+    outcome: PersonJoinOutcome
+    name: str = ""
+    team: str | None = None
+    problems: tuple[str, ...] = ()
+
+    @property
+    def is_joined(self) -> bool:
+        return self.outcome == "joined"
 
 
-def free_slots(slot_order: Sequence[str], teams: Iterable[WorkshopTeam]) -> tuple[str, ...]:
-    """Slots with no team holding them, in roster order."""
-    taken = {team.slot for team in teams if team.holds_key}
-    return tuple(slot for slot in slot_order if slot not in taken)
+def playing_teams(team_count: int, order: Sequence[str] = TEAM_ORDER) -> tuple[str, ...]:
+    """The first N teams of the fixed order (1..len(order))."""
+    return tuple(order[: max(1, min(len(order), int(team_count)))])
 
 
-def choose_free_slot(available: Sequence[str], pick: Callable[[Sequence[str]], str]) -> str | None:
-    """A random free slot (`pick` is `random.choice` in production, fixed in tests)."""
-    return pick(available) if available else None
+def team_sizes(people: Iterable[Person], teams: Sequence[str]) -> dict[str, int]:
+    sizes = dict.fromkeys(teams, 0)
+    for person in people:
+        if person.removed_at is None and person.team in sizes:
+            sizes[person.team] += 1
+    return sizes
 
 
-def is_name_taken(name: str, teams: Iterable[WorkshopTeam], except_team_id: int | None = None) -> bool:
+def team_with_room(sizes: Mapping[str, int], size_max: int) -> str | None:
+    """'Put me anywhere': the team with the fewest people (first in order on a tie), if any has room."""
+    open_teams = [team for team, size in sizes.items() if size < size_max]
+    return min(open_teams, key=lambda team: sizes[team]) if open_teams else None
+
+
+def parse_person_name(raw: Any, policy: TeamPolicy = DEFAULT_TEAM_POLICY) -> tuple[str, tuple[str, ...]]:
+    """A first name or handle: cleaned, no email, capped, letters/digits/space . ' - (leading @ ok)."""
+    name = clean_text(raw)
+    if not name:
+        return "", ("your name is required",)
+    if _EMAIL_LIKE.search(name):
+        return name, ("no email addresses, a first name or handle is enough",)
+    if len(name) > policy.max_member_chars:
+        return name, (f"names are at most {policy.max_member_chars} characters",)
+    if not _MEMBER_ALLOWED.match(name):
+        return name, ("use letters, digits, spaces and . ' - only (a leading @ is fine)",)
+    return name, ()
+
+
+def is_person_name_taken(name: str, people: Iterable[Person], except_person_id: int | None = None) -> bool:
     folded = fold_team_name(name)
-    return any(
-        fold_team_name(team.name) == folded and team.removed_at is None and team.id != except_team_id
-        for team in teams
-    )
+    return any(fold_team_name(p.name) == folded and p.removed_at is None and p.id != except_person_id for p in people)
 
 
-def decide_join(
-    raw_name: Any,
-    raw_members: Any,
-    teams: Sequence[WorkshopTeam],
-    slot_order: Sequence[str],
-    pick: Callable[[Sequence[str]], str],
+def decide_person_join(
+    raw_name: Any, raw_team: Any, people: Sequence[Person], teams: Sequence[str], size_max: int,
     policy: TeamPolicy = DEFAULT_TEAM_POLICY,
-) -> JoinDecision:
-    """Validate, then refuse a taken name, then refuse when full, else assign a random free slot."""
-    name, name_problems = validate_team_name(raw_name, policy)
-    members_check = parse_members(raw_members, policy)
-    problems = name_problems + members_check.problems
+) -> PersonJoinDecision:
+    """Validate the name, refuse a name already on a team, then place the person on the chosen team
+    (refused when full) or, for 'anywhere' (or no choice), on the team with the fewest people."""
+    name, problems = parse_person_name(raw_name, policy)
     if problems:
-        return JoinDecision("invalid", name, members_check.members, problems=problems)
-    if is_name_taken(name, teams):
-        return JoinDecision("name_taken", name, members_check.members, problems=(f"the team name {name!r} is taken; pick another",))
-    slot = choose_free_slot(free_slots(slot_order, teams), pick)
-    if slot is None:
-        return JoinDecision("arena_full", name, members_check.members, problems=("the arena is full: all nations are taken; join an existing team",))
-    return JoinDecision("joined", name, members_check.members, slot=slot)
+        return PersonJoinDecision("invalid", name, problems=problems)
+    choice = clean_text(raw_team).lower() or ANYWHERE
+    if choice != ANYWHERE and choice not in teams:
+        return PersonJoinDecision("unknown_team", name, problems=(f"pick one of: {', '.join(teams)}, or anywhere",))
+    if is_person_name_taken(name, people):
+        holder = next(p for p in people if p.removed_at is None and fold_team_name(p.name) == fold_team_name(name))
+        return PersonJoinDecision("name_taken", name, team=holder.team,
+                                  problems=(f"{name!r} has already joined {holder.team}; add an initial if you are someone else",))
+    sizes = team_sizes(people, teams)
+    if choice == ANYWHERE:
+        team = team_with_room(sizes, size_max)
+        if team is None:
+            return PersonJoinDecision("all_full", name, problems=(f"every team is full ({size_max} people each); ask the organiser",))
+        return PersonJoinDecision("joined", name, team=team)
+    if sizes[choice] >= size_max:
+        return PersonJoinDecision("team_full", name, team=choice, problems=(f"{choice} is full ({size_max} people); pick another team or anywhere",))
+    return PersonJoinDecision("joined", name, team=choice)
+
+
+def team_links(slug: str, nation_name: str, linear_format: str) -> dict[str, str]:
+    """Where a team works together: Slack channel and Linear project name."""
+    return {"slack_channel": f"#{slug}", "linear_project": linear_format.format(name=nation_name, slug=slug)}
+
+
+def person_from_row(row: Mapping[str, Any]) -> Person:
+    return Person(id=int(row["id"]), name=str(row["name"]), team=str(row["team_slug"]), joined_at=str(row["joined_at"]),
+                  moved_at=row["moved_at"], removed_at=row["removed_at"])
+
+
+def person_to_json(person: Person) -> dict[str, Any]:
+    return {"id": person.id, "name": person.name, "team": person.team, "joined_at": person.joined_at,
+            "moved_at": person.moved_at, "removed": person.removed_at is not None}
 
 
 def parse_empty_slot_mode(value: Any) -> EmptySlotMode | None:
@@ -314,7 +301,8 @@ class TeamRegistry:
     db_path: Path
     nations: tuple[Nation, ...]
     settings_path: Path | None = None
-    pick: Callable[[Sequence[str]], str] = random.choice
+    default_team_count: int = 8
+    team_size_max: int = 5
     policy: TeamPolicy = DEFAULT_TEAM_POLICY
     _lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
 
@@ -378,8 +366,9 @@ class TeamRegistry:
         """slot -> the team holding its key now."""
         return {team.slot: team for team in self.all_teams() if team.holds_key and team.slot}
 
-    def free_slots(self) -> tuple[str, ...]:
-        return free_slots(self.slot_order, self.all_teams())
+    def empty_teams(self) -> tuple[str, ...]:
+        """Playing teams nobody is on (the house bot plays them)."""
+        return tuple(team for team, size in self.sizes().items() if size == 0)
 
     # -- settings file
 
@@ -406,103 +395,132 @@ class TeamRegistry:
             temporary_path.replace(path)
         return mode
 
-    # -- writes
+    # -- people and teams
 
-    def join(self, raw_name: Any, raw_members: Any) -> tuple[JoinDecision, WorkshopTeam | None]:
-        """Decide and insert under one write lock (and BEGIN IMMEDIATE across processes)."""
+    def team_count(self) -> int:
+        stored = self.read_settings().get("team_count")
+        try:
+            return max(1, min(len(self.nations), int(stored if stored is not None else self.default_team_count)))
+        except (TypeError, ValueError):
+            return self.default_team_count
+
+    def playing_teams(self) -> tuple[str, ...]:
+        return playing_teams(self.team_count(), self.slot_order)
+
+    def people(self, include_removed: bool = False) -> tuple[Person, ...]:
+        connection = self._read_connection()
+        if connection is None:
+            return ()
+        try:
+            has_people = connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workshop_people'").fetchone()
+            rows = connection.execute("SELECT * FROM workshop_people ORDER BY id").fetchall() if has_people else []
+        finally:
+            connection.close()
+        people = tuple(person_from_row(row) for row in rows)
+        return people if include_removed else tuple(p for p in people if p.removed_at is None)
+
+    def sizes(self) -> dict[str, int]:
+        return team_sizes(self.people(), self.playing_teams())
+
+    def write_setting(self, name: str, value: Any) -> None:
+        with self._lock:
+            stored = {**self.read_settings(), name: value}
+            path = Path(self.settings_path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary_path = path.with_name(path.name + ".tmp")
+            temporary_path.write_text(json.dumps(stored, indent=2) + "\n")
+            temporary_path.replace(path)
+
+    def set_team_count(self, value: Any) -> int:
+        try:
+            count = int(value)
+        except (TypeError, ValueError):
+            raise RegistryError(f"team count must be a number 1..{len(self.nations)}") from None
+        if not 1 <= count <= len(self.nations):
+            raise RegistryError(f"team count must be 1..{len(self.nations)}")
+        on_dropped = [p for p in self.people() if p.team not in playing_teams(count, self.slot_order)]
+        if on_dropped:
+            raise RegistryError(f"{len(on_dropped)} people are on teams beyond the first {count}; move or remove them first", 409)
+        self.write_setting("team_count", count)
+        return count
+
+    def sync_team(self, connection: sqlite3.Connection, slug: str) -> None:
+        """Mirror the people on `slug` into its workshop_teams row (created at the first person)."""
+        names = [row[0] for row in connection.execute(
+            "SELECT name FROM workshop_people WHERE team_slug = ? AND removed_at IS NULL ORDER BY id", (slug,))]
+        row = connection.execute("SELECT id FROM workshop_teams WHERE key_slug = ? AND name_folded = ? ORDER BY id DESC LIMIT 1",
+                                 (slug, fold_team_name(self.nations_by_slug[slug].name))).fetchone()
+        if row is None:
+            if not names:
+                return
+            nation = self.nations_by_slug[slug]
+            connection.execute(
+                "INSERT INTO workshop_teams (name, name_folded, members_json, key_slug, slot, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (nation.name, fold_team_name(nation.name), json.dumps(names), slug, slug, utc_now_iso()))
+            return
+        connection.execute("UPDATE workshop_teams SET members_json = ?, slot = ?, removed_at = NULL WHERE id = ?",
+                           (json.dumps(names), slug if names else None, row[0]))
+
+    def _write_people(self, change: Callable[[sqlite3.Connection, tuple[Person, ...]], Any]) -> Any:
         with self._lock:
             connection = self._write_connection()
             try:
                 connection.execute("BEGIN IMMEDIATE")
-                teams = tuple(team_from_row(row) for row in connection.execute("SELECT * FROM workshop_teams"))
-                decision = decide_join(raw_name, raw_members, teams, self.slot_order, self.pick, self.policy)
-                if not decision.is_joined:
-                    connection.execute("ROLLBACK")
-                    return decision, None
-                cursor = connection.execute(
-                    "INSERT INTO workshop_teams (name, name_folded, members_json, key_slug, slot, created_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
-                    (decision.name, fold_team_name(decision.name), json.dumps(list(decision.members)),
-                     decision.slot, decision.slot, utc_now_iso()),
-                )
+                people = tuple(person_from_row(row) for row in connection.execute("SELECT * FROM workshop_people WHERE removed_at IS NULL"))
+                result = change(connection, people)
                 connection.execute("COMMIT")
-                row = connection.execute("SELECT * FROM workshop_teams WHERE id = ?", (cursor.lastrowid,)).fetchone()
-                return decision, team_from_row(row)
-            except sqlite3.IntegrityError:
-                connection.execute("ROLLBACK")
-                return JoinDecision("name_taken", clean_text(raw_name), problems=("that team name or nation was just taken; try again",)), None
-            finally:
-                connection.close()
-
-    def _update(self, team_id: int, check: Callable[[WorkshopTeam, tuple[WorkshopTeam, ...]], dict[str, Any]]) -> WorkshopTeam:
-        with self._lock:
-            connection = self._write_connection()
-            try:
-                connection.execute("BEGIN IMMEDIATE")
-                teams = tuple(team_from_row(row) for row in connection.execute("SELECT * FROM workshop_teams"))
-                current = next((team for team in teams if team.id == team_id), None)
-                if current is None:
-                    raise RegistryError(f"no team with id {team_id}", 404)
-                changes = check(current, teams)
-                if changes:
-                    assignments = ", ".join(f"{column} = ?" for column in changes)
-                    connection.execute(f"UPDATE workshop_teams SET {assignments} WHERE id = ?", (*changes.values(), team_id))
-                connection.execute("COMMIT")
-                row = connection.execute("SELECT * FROM workshop_teams WHERE id = ?", (team_id,)).fetchone()
-                return team_from_row(row)
+                return result
             except sqlite3.IntegrityError as conflict:
                 connection.execute("ROLLBACK")
-                raise RegistryError(f"conflict: {conflict}", 409) from conflict
-            except RegistryError:
+                raise RegistryError(f"conflict: {conflict}; try again", 409) from conflict
+            except Exception:
                 if connection.in_transaction:
                     connection.execute("ROLLBACK")
                 raise
             finally:
                 connection.close()
 
-    def update_members(self, team_id: int, raw_members: Any) -> WorkshopTeam:
-        members_check = parse_members(raw_members, self.policy)
-        if not members_check.is_ok:
-            raise RegistryError("; ".join(members_check.problems))
+    def join_person(self, raw_name: Any, raw_team: Any) -> tuple[PersonJoinDecision, Person | None]:
+        """Decide and insert under one write lock (and BEGIN IMMEDIATE across processes)."""
+        teams, size_max = self.playing_teams(), self.team_size_max
 
-        def check(team: WorkshopTeam, _teams: tuple[WorkshopTeam, ...]) -> dict[str, Any]:
-            if team.removed_at is not None:
-                raise RegistryError("this team was removed", 409)
-            return {"members_json": json.dumps(list(members_check.members))}
+        def change(connection: sqlite3.Connection, people: tuple[Person, ...]):
+            decision = decide_person_join(raw_name, raw_team, people, teams, size_max, self.policy)
+            if not decision.is_joined or decision.team is None:
+                return decision, None
+            cursor = connection.execute("INSERT INTO workshop_people (name, name_folded, team_slug, joined_at) VALUES (?, ?, ?, ?)",
+                                        (decision.name, fold_team_name(decision.name), decision.team, utc_now_iso()))
+            self.sync_team(connection, decision.team)
+            row = connection.execute("SELECT * FROM workshop_people WHERE id = ?", (cursor.lastrowid,)).fetchone()
+            return decision, person_from_row(row)
 
-        return self._update(team_id, check)
+        return self._write_people(change)
 
-    def rename(self, team_id: int, raw_name: Any) -> WorkshopTeam:
-        name, problems = validate_team_name(raw_name, self.policy)
-        if problems:
-            raise RegistryError("; ".join(problems))
+    def move_person(self, person_id: int, raw_team: Any) -> Person:
+        """Admin: move a person to another playing team (allowed past the size limit: the admin decides)."""
+        team = clean_text(raw_team).lower()
+        if team not in self.playing_teams():
+            raise RegistryError(f"team must be one of {', '.join(self.playing_teams())}")
 
-        def check(team: WorkshopTeam, teams: tuple[WorkshopTeam, ...]) -> dict[str, Any]:
-            if is_name_taken(name, teams, except_team_id=team.id):
-                raise RegistryError(f"the team name {name!r} is taken", 409)
-            return {"name": name, "name_folded": fold_team_name(name)}
+        def change(connection: sqlite3.Connection, people: tuple[Person, ...]) -> Person:
+            person = next((p for p in people if p.id == person_id), None)
+            if person is None:
+                raise RegistryError(f"no person with id {person_id}", 404)
+            connection.execute("UPDATE workshop_people SET team_slug = ?, moved_at = ? WHERE id = ?", (team, utc_now_iso(), person_id))
+            self.sync_team(connection, person.team)
+            self.sync_team(connection, team)
+            return person_from_row(connection.execute("SELECT * FROM workshop_people WHERE id = ?", (person_id,)).fetchone())
 
-        return self._update(team_id, check)
+        return self._write_people(change)
 
-    def free_slot(self, team_id: int) -> WorkshopTeam:
-        """The team keeps its id, name and history but no longer holds a nation or key."""
-        return self._update(team_id, lambda _team, _teams: {"slot": None})
+    def remove_person(self, person_id: int) -> Person:
+        """Admin: take a person off their team. The row stays (removed_at)."""
+        def change(connection: sqlite3.Connection, people: tuple[Person, ...]) -> Person:
+            person = next((p for p in people if p.id == person_id), None)
+            if person is None:
+                raise RegistryError(f"no person with id {person_id}", 404)
+            connection.execute("UPDATE workshop_people SET removed_at = ? WHERE id = ?", (utc_now_iso(), person_id))
+            self.sync_team(connection, person.team)
+            return person_from_row(connection.execute("SELECT * FROM workshop_people WHERE id = ?", (person_id,)).fetchone())
 
-    def remove(self, team_id: int) -> WorkshopTeam:
-        """Hide the team from joining lists and free its slot. Its match history stays."""
-        return self._update(team_id, lambda team, _teams: {"slot": None, "removed_at": team.removed_at or utc_now_iso()})
-
-    def assign(self, team_id: int, slot: str) -> WorkshopTeam:
-        """Admin: put a freed team into a free slot; it then holds `ccworkshop_<slot>`."""
-        if slot not in self.slot_order:
-            raise RegistryError(f"unknown slot {slot!r}")
-
-        def check(team: WorkshopTeam, teams: tuple[WorkshopTeam, ...]) -> dict[str, Any]:
-            if team.removed_at is not None:
-                raise RegistryError("this team was removed", 409)
-            holder = next((other for other in teams if other.slot == slot and other.holds_key), None)
-            if holder is not None and holder.id != team.id:
-                raise RegistryError(f"{slot} is held by {holder.name}; free it first", 409)
-            return {"slot": slot, "key_slug": slot}
-
-        return self._update(team_id, check)
+        return self._write_people(change)

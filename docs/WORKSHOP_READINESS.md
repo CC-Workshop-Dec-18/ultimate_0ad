@@ -297,3 +297,14 @@ Re-run any time: `python tools/rehearse.py` (engine :6020 headless via `ops/bin/
   - Two engines starting together raced on mkdir, and one aborted. `run-game.sh` now creates the dirs first.
   - Join times (`…43Z`) were compared to upload times (`…43.711+00:00`) as text, so joined teams got the starter bot. They now compare as instants.
 - **Not covered:** fog showed no enemies in sight within 6 min at 1x (no contact yet). Leak checks passed, but run 6 (16x) is still the non-vacuous fog evidence. The 25-min limit itself was not run; 6 min was used.
+
+## 10. Tournament of rounds and pre-named teams (rehearsal, Dec 17)
+
+Format (Mason, Dec 17): `ARENA_ROUNDS` matches of `ARENA_MATCH_MIN` (5) wall-minutes at full speed, each followed by an `ARENA_REVIEW_MIN` (5) review where everything is revealed; the practice lane is off. Teams are the nations; people join one by one (§ RUNBOOK). `python tools/rehearse.py` (3 rounds, 3-min matches, 1-min reviews, real engine, :6020/:8140/:8240/:8050): **21/21 pass**.
+
+- **Join:** 12 people joined (5 picked Rome, 7 *anywhere*, one per remaining team); a 6th for Rome (`team_full`) and a taken name answered 409. Keys `ccworkshop_<slug>`; the team view names `#<slug>`.
+- **Speed:** requested 16x, measured **6.2–6.3x** with 8 starter-type bots (≈9x early, ≈5x once armies grow). **≈31 game-minutes per 5 wall-minutes**, short of the 35–40 hoped for.
+- **Endings:** all 3 matches hit the cap (`ended_by='cap'`, score tiebreak). The 3-minute matches (≈18.5 game-min) saw no kills yet; the earlier 50-min soak showed first wipe-outs around 74 game-min, so 5-minute matches will very likely all end at the cap with these bots.
+- **Reveal:** `/api/rounds/1/bots` answered 409 before and during match 1, then 200 with all 8 sources in review 1. Pause froze the countdown, +2 min added 120 s, *next match now* started match 2. The upload made during match 1 was pinned for match 2.
+- **Stats:** 24 `team_match_results` rows (8 teams × 3), all with points, trained, built, gathered/spent per resource, peak population; `/api/tournament/standings` and `tournament_standings` in `/api/data/sql` list all 8 teams with their people.
+- **CPU:** engine ~1.2 cores, runner + bots ~0.5 core, machine 16% of 16 cores, load average ≤ 2.6.

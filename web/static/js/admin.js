@@ -126,6 +126,9 @@
   function paintScrimmage(lane, stub) {
     const box = $("sc-status");
     if (!box) return;
+    // The practice lane is off by default (ARENA_PRACTICE=0): show its card only when the runner runs it.
+    const card = $("sc-card");
+    if (card) card.hidden = !(lane && lane.enabled);
     if (stub) { box.className = "rn-status bad"; box.textContent = "STUB MODE: no runner admin configured."; return; }
     if (!lane) { box.className = "rn-status"; box.textContent = "practice lane: the runner does not report it (off or older runner)"; return; }
     const last = lane.last ? ` · last ${lane.last.match || lane.last.id || ""}${lane.last.winner ? " won by " + lane.last.winner : ""}` : "";

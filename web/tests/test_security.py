@@ -309,3 +309,13 @@ def test_admin_lobby_escapes_every_value():
     ]
     assert raw == [], raw
     assert "esc((t.members" in lobby and "esc(`${t.bot.status}" in lobby
+
+
+def test_join_polling_has_its_own_per_ip_class():
+    """Dec 17: everyone in the room polls GET /api/join from one address while picking a team."""
+    from web.security import DEFAULT_LIMITS, route_class
+
+    assert route_class("/api/join") == "join"
+    assert choose_rate_bucket("join", None, "1.2.3.4") == ("join", "ip:1.2.3.4")
+    room_polls_per_s = 40 / 5.0
+    assert DEFAULT_LIMITS["join"].tokens_per_s >= room_polls_per_s

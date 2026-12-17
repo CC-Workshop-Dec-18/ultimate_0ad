@@ -216,6 +216,34 @@ class SinkTests(unittest.TestCase):
         house = self.rows("SELECT COUNT(*) FROM team_match_results WHERE workshop_team_id IS NULL")[0][0]
         self.assertEqual(house, 2)
 
+    def test_tournament_match_records_points_and_engine_statistics_per_team(self) -> None:
+        """Mason: kills, losses, gathered/spent by type, trained, built, peak pop, per team of people, per match."""
+        self.sink._connect().execute("INSERT INTO workshop_teams (id, name, name_folded, key_slug, slot) VALUES (7, 'Owls', 'owls', 'sparta', 'sparta')")
+        self.sink._connect().commit()
+        teams = [{**TEAMS[0], "workshop_team_id": 7}, TEAMS[1]]
+        self.assertTrue(self.sink.start_match("R2-M1", 2, map_name="m", map_size=1, seed=1, speed=16.0, teams=teams, pins={}, tournament_id="T1"))
+        self.sink.sample(0.0, [view("sparta", "Sparta", [unit(1), unit(2)], [cc(100)], {}), view("gaul", "Gaul", [unit(3)], [cc(200)], {})], force=True)
+        tracker = {
+            "enemyUnitsKilled": {"total": 12, "Infantry": 12}, "unitsLost": {"total": 3}, "enemyBuildingsDestroyed": {"total": 2},
+            "buildingsLost": {"total": 0}, "unitsTrained": {"total": 40}, "buildingsConstructed": {"total": 9},
+            "resourcesGathered": {"food": 1500, "wood": 900, "stone": 0, "metal": 120, "vegetarianFood": 1200},
+            "resourcesUsed": {"food": 1400, "wood": 800, "stone": 0, "metal": 100},
+        }
+        self.assertTrue(self.sink.end_match("sparta", ended_by="win", engine_stats={"sparta": tracker}))
+        self.assertEqual(self.errors, [])
+        owls = self.rows("SELECT * FROM team_match_results WHERE workshop_team_id = 7")[0]
+        self.assertEqual(
+            (owls["tournament_id"], owls["round"], owls["points"], owls["ended_by"], owls["units_killed"], owls["units_lost"],
+             owls["buildings_destroyed"], owls["units_trained"], owls["buildings_built"], owls["food_gathered"],
+             owls["metal_gathered"], owls["wood_spent"], owls["peak_population"]),
+            ("T1", 2, 2, "win", 12, 3, 2, 40, 9, 1500, 120, 800, 2),
+        )
+        gaul = self.rows("SELECT points, units_killed FROM team_match_results WHERE slot = 'gaul'")[0]
+        self.assertEqual(tuple(gaul), (1, None))  # not measured is NULL, never a made-up 0
+        standing = self.rows("SELECT matches, wins, points, units_killed, food_gathered FROM tournament_standings WHERE workshop_team_id = 7")[0]
+        self.assertEqual(tuple(standing), (1, 1, 2, 12, 1500))
+        self.assertEqual(self.rows("SELECT status FROM tournaments WHERE id = 'T1'")[0][0], "running")
+
     def test_timeout_is_recorded_as_cap(self) -> None:
         self.sink.start_match("R1-M1", 1, map_name="m", map_size=1, seed=1, speed=1.0, teams=TEAMS, pins={})
         self.assertTrue(self.sink.end_match("gaul", ended_by="cap"))
