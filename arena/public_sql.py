@@ -29,6 +29,8 @@ DENIED_FUNCTIONS = frozenset(
 
 @dataclass(frozen=True)
 class QueryLimits:
+    """Hard caps on one team query: rows returned, wall-clock seconds, SQL length, value size."""
+
     max_rows: int = 50_000
     timeout_s: float = 3.0
     max_sql_chars: int = 4_000
@@ -37,6 +39,8 @@ class QueryLimits:
 
 @dataclass(frozen=True)
 class QueryResult:
+    """Column names, rows (capped at ``max_rows``), whether it was cut, and time taken."""
+
     columns: tuple[str, ...]
     rows: tuple[tuple[Any, ...], ...]
     truncated: bool
@@ -47,32 +51,40 @@ class QueryRejected(ValueError):
     """The SQL is not allowed or failed; the message is safe to show to the team."""
 
 
-def _authorize(action: int, arg1: str | None, arg2: str | None, dbname: str | None, source: str | None) -> int:
+def _authorize(
+    action: int,
+    first_argument: str | None,
+    second_argument: str | None,
+    database_name: str | None,
+    source: str | None,
+) -> int:
     if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_RECURSIVE):
         return sqlite3.SQLITE_OK
     if action == sqlite3.SQLITE_READ:
-        internal = (arg1 or "").lower().startswith("sqlite_")
+        internal = (first_argument or "").lower().startswith("sqlite_")
         return sqlite3.SQLITE_DENY if internal else sqlite3.SQLITE_OK
     if action == sqlite3.SQLITE_FUNCTION:
-        denied = (arg2 or "").lower() in DENIED_FUNCTIONS
+        denied = (second_argument or "").lower() in DENIED_FUNCTIONS
         return sqlite3.SQLITE_DENY if denied else sqlite3.SQLITE_OK
     return sqlite3.SQLITE_DENY
 
 
 def open_readonly(path: str | Path, limits: QueryLimits = QueryLimits()) -> sqlite3.Connection:
+    """Open ``path`` read-only with SQLite limits and the SELECT-only authorizer installed."""
     uri = f"file:{Path(path).resolve()}?mode=ro"
-    conn = sqlite3.connect(uri, uri=True, check_same_thread=False)
-    conn.execute("PRAGMA query_only = ON")
-    conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, limits.max_value_bytes)
-    conn.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, limits.max_sql_chars)
-    conn.setlimit(sqlite3.SQLITE_LIMIT_COMPOUND_SELECT, 10)
-    conn.setlimit(sqlite3.SQLITE_LIMIT_EXPR_DEPTH, 50)
-    conn.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
-    conn.set_authorizer(_authorize)
-    return conn
+    connection = sqlite3.connect(uri, uri=True, check_same_thread=False)
+    connection.execute("PRAGMA query_only = ON")
+    connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, limits.max_value_bytes)
+    connection.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, limits.max_sql_chars)
+    connection.setlimit(sqlite3.SQLITE_LIMIT_COMPOUND_SELECT, 10)
+    connection.setlimit(sqlite3.SQLITE_LIMIT_EXPR_DEPTH, 50)
+    connection.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
+    connection.set_authorizer(_authorize)
+    return connection
 
 
 def run_query(path: str | Path, sql: str, limits: QueryLimits = QueryLimits()) -> QueryResult:
+    """Run one SELECT under ``limits``. Raises ``QueryRejected`` with a team-safe message."""
     sql = sql.strip().rstrip(";").strip()
     if not sql:
         raise QueryRejected("empty query")
@@ -80,17 +92,17 @@ def run_query(path: str | Path, sql: str, limits: QueryLimits = QueryLimits()) -
         raise QueryRejected(f"query longer than {limits.max_sql_chars} characters")
     if not sql.lower().startswith(("select", "with")):
         raise QueryRejected("only SELECT queries are allowed")
-    conn = open_readonly(path, limits)
+    connection = open_readonly(path, limits)
     started = time.monotonic()
 
     def too_slow() -> int:
         return 1 if time.monotonic() - started > limits.timeout_s else 0
 
-    conn.set_progress_handler(too_slow, 1000)
+    connection.set_progress_handler(too_slow, 1000)
     try:
-        cur = conn.execute(sql)
-        columns = tuple(d[0] for d in (cur.description or ()))
-        fetched = cur.fetchmany(limits.max_rows + 1)
+        cursor = connection.execute(sql)
+        columns = tuple(description[0] for description in (cursor.description or ()))
+        fetched = cursor.fetchmany(limits.max_rows + 1)
     except sqlite3.OperationalError as exc:
         text = str(exc)
         if "interrupted" in text:
@@ -101,23 +113,25 @@ def run_query(path: str | Path, sql: str, limits: QueryLimits = QueryLimits()) -
     except sqlite3.Warning as exc:
         raise QueryRejected(str(exc)) from None
     finally:
-        conn.close()
+        connection.close()
     truncated = len(fetched) > limits.max_rows
-    return QueryResult(columns, tuple(tuple(r) for r in fetched[: limits.max_rows]), truncated, time.monotonic() - started)
+    return QueryResult(columns, tuple(tuple(row) for row in fetched[: limits.max_rows]), truncated, time.monotonic() - started)
 
 
 def to_csv(result: QueryResult) -> str:
-    buf = io.StringIO()
-    writer = csv.writer(buf, lineterminator="\n")
+    """The result as CSV text with a header row."""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(result.columns)
     writer.writerows(result.rows)
-    return buf.getvalue()
+    return buffer.getvalue()
 
 
 def to_json(result: QueryResult) -> dict[str, Any]:
+    """The result as the JSON body the data API returns."""
     return {
         "columns": list(result.columns),
-        "rows": [list(r) for r in result.rows],
+        "rows": [list(row) for row in result.rows],
         "row_count": len(result.rows),
         "truncated": result.truncated,
         "elapsed_s": round(result.elapsed_s, 4),
@@ -126,26 +140,33 @@ def to_json(result: QueryResult) -> dict[str, Any]:
 
 def schema(path: str | Path) -> dict[str, Any]:
     """Table and column names, row counts and the public revision."""
-    conn = open_readonly(path)
+    connection = open_readonly(path)
     try:
-        counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in PUBLIC_TABLES}
-        meta = dict(conn.execute("SELECT name, value FROM meta").fetchall())
+        counts = {
+            table: connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in PUBLIC_TABLES
+        }
+        meta = dict(connection.execute("SELECT name, value FROM meta").fetchall())
     finally:
-        conn.close()
-    cols = public_columns()
+        connection.close()
+    columns = public_columns()
     return {
         "revision": int(meta.get("public_revision", 0)),
         "built_at": meta.get("built_at"),
-        "tables": [{"name": t, "columns": list(cols[t]), "rows": counts[t]} for t in PUBLIC_TABLES],
+        "tables": [
+            {"name": table, "columns": list(columns[table]), "rows": counts[table]}
+            for table in PUBLIC_TABLES
+        ],
     }
 
 
 def revision(path: str | Path) -> int:
-    conn = open_readonly(path)
+    """The ``public_revision`` stamped in the file's meta table (0 if missing)."""
+    connection = open_readonly(path)
     try:
-        row = conn.execute("SELECT value FROM meta WHERE name = 'public_revision'").fetchone()
+        row = connection.execute("SELECT value FROM meta WHERE name = 'public_revision'").fetchone()
     finally:
-        conn.close()
+        connection.close()
     return int(row[0]) if row else 0
 
 
@@ -153,7 +174,7 @@ def allow_query(
     history: Sequence[float], now: float, *, limit: int = 30, window_s: float = 60.0
 ) -> tuple[bool, tuple[float, ...]]:
     """Sliding-window rate limit. Returns (allowed, new history). Pure."""
-    recent = tuple(t for t in history if now - t < window_s)
+    recent = tuple(asked_at for asked_at in history if now - asked_at < window_s)
     if len(recent) >= limit:
         return False, recent
     return True, recent + (now,)
