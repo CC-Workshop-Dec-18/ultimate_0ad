@@ -342,9 +342,11 @@ def run(web: str, runner_admin: str, admin_key: str, policy: AcceptancePolicy, r
     practice_team = sorted(keys_by_slot)[4]
 
     def practice_game() -> dict[str, Any] | None:
+        """The newest practice game that played this team's newest upload (a game already
+        running when the upload landed fairly plays the previous bot)."""
         status, reply = http_json("GET", f"{web}/api/scrimmages", key=keys_by_slot[practice_team])
         games = (reply or {}).get("scrimmages") or [] if status == 200 else []
-        return games[0] if games else None
+        return next((game for game in games if game.get("bot_hash") == newest_by_slot[practice_team]), None)
 
     # 4. main round: start, upload during it, orders, feeds
     status, started = admin_call(web, admin_key, "/api/admin/round/start")
@@ -379,10 +381,11 @@ def run(web: str, runner_admin: str, admin_key: str, policy: AcceptancePolicy, r
     check("4.5 /api/rejects and /api/errors also accept ?key= for reading", other_status == 200, f"http={other_status}")
 
     game = wait_until(practice_game, policy.practice_wait_s, 10)
-    played_hash = str((game or {}).get("bot_hash") or "")
-    check("3b practice result appears and names the newest upload it played",
-          bool(game) and bool(played_hash) and newest_by_slot[practice_team].startswith(played_hash[:12]),
-          f"game={json.dumps(game)[:220]} newest={newest_by_slot[practice_team][:12]}")
+    _, all_games = http_json("GET", f"{web}/api/scrimmages", key=keys_by_slot[practice_team])
+    starter_versions = [g.get("version_no") for g in (all_games or {}).get("scrimmages") or [] if g.get("bot_hash") is None]
+    check("3b practice result appears for the newest upload (bot_hash), starter games are version 0",
+          bool(game) and game.get("version_no", 0) >= 1 and all(version == 0 for version in starter_versions),
+          f"game={json.dumps(game)[:200]} newest={newest_by_slot[practice_team][:12]} starter_versions={starter_versions}")
 
     def main_ended() -> bool:
         _, status_reply = http_json("GET", f"{runner_admin}/status")
