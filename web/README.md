@@ -41,7 +41,13 @@ Env: `ARENA_WEB_HOST`, `ARENA_WEB_PORT`, `ARENA_RUNNER_WS` (default
 
 ## Bot upload
 
-`POST /api/submit` (zip in multipart field `bot`, team key in `X-Team-Key`) and `GET /api/submissions`.
+`POST /api/submit` (team key in `X-Team-Key`) takes a zip or a single `general.py`: multipart field `bot` (a `.zip`, a `.py`,
+or plain text), or the raw body (any non-multipart body; zip if it starts with `PK`, else Python source). `GET /api/bot`
+(team key) returns the live bot and the last uploads; `GET /api/bot/source` returns its `general.py`. `GET /api/submissions`
+lists manifest rows. The team page has an **Upload bot** card (`static/js/upload.js`).
+
+Public, no key: `/bot/AGENTS.md` (participant rules, `participant/AGENTS.md` with `{{ARENA_URL}}` filled from the request
+host), `/bot/starter/general.py` (`factions/_template/general.py`) and `/bot/submit.py` (`tools/submit.py`).
 Rules, response shape and the one-line curl are in [factions/README.md](../factions/README.md).
 Code: `web/submissions.py` (pure validation and rate limit), `web/submit_store.py` (disk). Set `ARENA_LEAGUE_DIR` to move `league/`.
 

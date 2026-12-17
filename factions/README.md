@@ -1,6 +1,17 @@
 # Uploading your bot
 
-One line, from the folder that holds your bot files (`strategy.py` or `general.py` at the top):
+Participants without the repo: read `$ARENA_URL/bot/AGENTS.md` (rules plus a "Tell Claude Code:" prompt) and start
+from `$ARENA_URL/bot/starter/general.py`. A single `general.py` is enough:
+
+```bash
+curl -sS -H "X-Team-Key: $TEAM_KEY" --data-binary @general.py $ARENA_URL/api/submit
+# or: curl -sS -H "X-Team-Key: $TEAM_KEY" -F bot=@general.py $ARENA_URL/api/submit
+# or: TEAM_KEY=... ARENA_URL=... python tools/submit.py general.py   (stdlib only; also served at /bot/submit.py)
+```
+
+The team page `/t/<key>` has an **Upload bot** box (paste or pick a file) with the verdict and upload history.
+
+A zip still works, from the folder that holds your bot files (`strategy.py` or `general.py` at the top):
 
 ```bash
 zip -r bot.zip strategy.py strategy.md && curl -sS -H "X-Team-Key: $TEAM_KEY" -F bot=@bot.zip $ARENA_URL/api/submit
@@ -19,13 +30,19 @@ Agents: run exactly that, then read the JSON.
 - `403`: missing or wrong key.
 
 Rules: zip at most 2 MB; only `.py .md .json .toml .txt`; no `..` paths, absolute paths, hidden files or symlinks;
-`general.py` or `strategy.py` must be at the top of the zip (a single wrapping folder is fine); every `.py` must parse.
+`general.py` or `strategy.py` must be at the top of the zip (a single wrapping folder is fine); every `.py` must parse,
+and the entry file must define a top-level `act`. A single `.py` upload is checked as a zip holding just `general.py`
+(1 MB cap); it is stored as a deterministic one-file `upload.zip`, so the same source always gets the same hash.
 A `strategy.py` bot is also given a `general.py` copy, because that is the name the runner loads.
 
-Results also show up on your team page feed and in `/api/rejects`. Your upload history:
+- `423`: a round is live and bots are pinned; submit again when the next round opens.
+
+Results also show up on your team page feed and in `/api/rejects`. Your live bot and recent uploads:
 
 ```bash
-curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/submissions
+curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/bot          # {"current": {...} | null, "history": [{id, hash, status, errors, time}], "uploads_open": true}
+curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/bot/source   # the live general.py
+curl -sS -H "X-Team-Key: $TEAM_KEY" $ARENA_URL/api/submissions  # full manifest rows
 ```
 
 A spectator or admin key lists every team (`?team=<slug>` to filter), for the meta agent.
