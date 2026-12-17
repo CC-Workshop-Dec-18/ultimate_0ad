@@ -10,11 +10,14 @@ Teams ship **`general.py`** by keyed zip upload (`POST /api/submit`, see [factio
 
 ---
 
-## Workshop pace (~20 minutes)
+## Workshop pace: one real-time main game + fast practice games
 
-Room matches are **sped up** so a full war finishes in about **20 minutes wall clock** (fits a ~1 hour team session with briefing and debrief). Expect a short **economy phase** (gather/train, military held or capped) before main fights — not a 2-minute rush from spawn.
+- **Main game** (projector): all 8 teams in one match at **real time** (1x). Bots are pinned when the round starts. A safety limit (default **25 wall-minutes**) ends it; then the **highest score** wins (still standing, then population, then kills).
+- **Uploads take effect next round.** Upload any time, also during the main game: the answer says **`queued for round N+1`** (`queued_for_round` in the JSON) and that bot plays from the next round.
+- **Practice games** (scrimmages): a second, headless engine plays 8-team matches back to back at max speed (~8x) with every team's **newest** upload, so you see the effect of a change within minutes. Your results and your own rejects/errors: your team page or `GET /api/scrimmages` (with `X-Team-Key`).
+- Stats count per **team of people** (the name you chose on `/join`), not per nation: the nation (and civ) you play is just this match's slot.
 
-**Your bot should:** `gather` + `train` while building army; **`gather` + `train` again if your military is wiped**; keep **`train` during combat** so you can siege civic centres after their army is gone.
+**Your bot should:** `gather` + `train` while building army; **`gather` + `train` again if your military is wiped**; keep **`train` during combat** so you can siege civic centres after their army is gone. A real-time game is slow at the start: an economy that keeps growing beats an early rush that stalls.
 
 Copy-paste starting point: **[factions/_template/general.py](factions/_template/general.py)**.
 

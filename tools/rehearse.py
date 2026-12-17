@@ -1,7 +1,9 @@
-"""Full dress rehearsal on isolated ports: upload → round → real win → history/data/replay/archive → round 2.
+"""Full dress rehearsal on isolated ports, in the Dec 18 format: teams join on /join, one main game at
+real time (time limit → highest score wins), the fast practice lane beside it, an upload during the
+main game that lands in round 2, then history/data/replay/archive and team roll-ups.
 
-    python tools/rehearse.py                 # engine :6020 (match letter U), runner :8140/:8240, web :8050
-    python tools/rehearse.py --max-match-min 60 --speed 16
+    python tools/rehearse.py                 # engines :6020 (U, main) + :6021 (V, practice), runner :8140/:8240, web :8050
+    python tools/rehearse.py --main-min 6
 
 Starts the stack with the ops wrappers (ops/bin/run-game.sh, run-runner.sh, run-web.sh) and the
 commands from ops/env.example, under a private HOME (default ~/.cache/arena-rehearsal/home), so
@@ -36,6 +38,7 @@ LOS_SLACK_M = 150.0  # generous: no R28 unit or building sees further than ~100 
 @dataclass(frozen=True)
 class Ports:
     engine_letter: str = "U"  # 6000 + ord("U") - ord("A") = 6020
+    practice_letter: str = "V"  # 6021: the scrimmage engine
     publish: int = 8140
     admin: int = 8240
     web: int = 8050
@@ -43,6 +46,16 @@ class Ports:
     @property
     def engine(self) -> int:
         return 6000 + ord(self.engine_letter) - ord("A")
+
+    @property
+    def practice(self) -> int:
+        return 6000 + ord(self.practice_letter) - ord("A")
+
+
+TEAM_NAMES = (
+    ("Night Owls", ["Ada", "Ben"]), ("Byte Club", ["Cy", "Dee"]), ("Root Access", ["Eve"]), ("Null Pointers", ["Fay", "Gus", "Hal"]),
+    ("Merge Conflict", ["Ida"]), ("Stack Smash", ["Jo", "Kai"]), ("Hot Path", ["Lu"]), ("Cold Start", ["Max", "Nia"]),
+)
 
 
 @dataclass
@@ -146,6 +159,10 @@ def write_env(home: Path, ports: Ports, args: argparse.Namespace) -> dict[str, s
         "ARENA_AUTO_NEXT": "0",
         "PYROGENESIS": args.pyrogenesis,
         "ARENA_GAME_ARGS": "-mod=user -autostart-nonvisual -autostart=scenarios/arcadia",
+        "ARENA_ROUND_LIMIT_MIN": f"{args.main_min:g}",
+        "ARENA_SCRIMMAGE": "1",
+        "ARENA_SCRIMMAGE_MATCH": ports.practice_letter,
+        "ARENA_SCRIMMAGE_PORT": str(ports.practice),
     }
     text = (ROOT / "ops" / "env.example").read_text()
     # Same commands as env.example, but with this interpreter (a private HOME hides mise/pyenv shims).
@@ -248,6 +265,40 @@ def army_counts(ports: Ports) -> tuple:
     return tuple(sorted(rows))
 
 
+def group_cpu_s(root_pid: int) -> tuple[float, int, int]:
+    """(CPU seconds, processes, processes at nice > 0) of a process and all its descendants
+    (bots run in their own sessions, so a process group would miss them). Exited children are
+    counted through cutime/cstime of their parents."""
+    ticks = os.sysconf("SC_CLK_TCK")
+    stats: dict[int, list[str]] = {}
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            stats[int(stat.parent.name)] = stat.read_text().rsplit(")", 1)[1].split()
+        except (OSError, ValueError):
+            continue
+    family, frontier = {root_pid}, [root_pid]
+    while frontier:
+        parent = frontier.pop()
+        for pid, fields in stats.items():
+            if int(fields[1]) == parent and pid not in family:  # field 4 (ppid)
+                family.add(pid)
+                frontier.append(pid)
+    total_s, count, niced = 0.0, 0, 0
+    for pid in family & stats.keys():
+        fields = stats[pid]
+        total_s += sum(int(v) for v in fields[11:15]) / ticks  # utime stime cutime cstime
+        count += 1
+        niced += int(fields[16]) > 0  # nice
+    return total_s, count, niced
+
+
+def machine_busy_s() -> tuple[float, float]:
+    """(busy, total) jiffies from /proc/stat, for whole-machine CPU use."""
+    values = [int(v) for v in Path("/proc/stat").read_text().splitlines()[0].split()[1:]]
+    idle = values[3] + values[4]
+    return float(sum(values) - idle), float(sum(values))
+
+
 def snapshot_tree(*folders: Path) -> set[str]:
     out: set[str] = set()
     for folder in folders:
@@ -260,9 +311,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--dir", default=str(Path.home() / ".cache" / "arena-rehearsal"))
     parser.add_argument("--pyrogenesis", default=str(Path.home() / ".local/opt/0ad-r28/squashfs-root/usr/bin/pyrogenesis"))
-    parser.add_argument("--speed", type=float, default=16.0, help="sim speed for round 1 (ladder: 0.5..16)")
-    parser.add_argument("--max-match-min", type=float, default=60.0, help="wall-clock cap waiting for a win")
-    parser.add_argument("--stalemate-min", type=float, default=8.0, help="end the match if no team's unit/building count changes for this long")
+    parser.add_argument("--main-min", type=float, default=6.0, help="main game at 1x runs this many wall minutes, then its time limit ends it")
     parser.add_argument("--keep-data", action="store_true", help="do not wipe the previous rehearsal's data")
     args = parser.parse_args(argv)
     ports = Ports()
@@ -275,7 +324,7 @@ def main(argv: list[str] | None = None) -> int:
         subprocess.run(["chmod", "-R", "u+w", str(base)], check=False)
         shutil.rmtree(base)
     logs.mkdir(parents=True, exist_ok=True)
-    for port in (ports.engine, ports.publish, ports.admin, ports.web):
+    for port in (ports.engine, ports.practice, ports.publish, ports.admin, ports.web):
         if not port_is_free(port):
             print(f"port {port} is busy; stop whatever uses it first", file=sys.stderr)
             return 2
@@ -286,165 +335,204 @@ def main(argv: list[str] | None = None) -> int:
     stack = Stack(home, logs)
     started = time.monotonic()
     try:
-        # 1. stack via the ops wrappers
-        stack.start("engine", ["bash", "ops/bin/run-game.sh", ports.engine_letter])
-        engine_up = wait_for_port(ports.engine, 120)
-        stack.start("runner", ["bash", "ops/bin/run-runner.sh", ports.engine_letter])
+        # 1. stack via the ops wrappers: main engine, practice engine (nice), runner, web
+        main_engine = stack.start("engine", ["bash", "ops/bin/run-game.sh", ports.engine_letter])
+        engines_up = wait_for_port(ports.engine, 120)
+        practice_engine = stack.start("practice-engine", ["bash", "ops/bin/run-game.sh", ports.practice_letter])
+        engines_up = engines_up and wait_for_port(ports.practice, 120)
+        runner = stack.start("runner", ["bash", "ops/bin/run-runner.sh", ports.engine_letter])
         stack.start("web", ["bash", "ops/bin/run-web.sh"])
         runner_up = wait_for(f"{admin_api}/status", 90)
         web_up = wait_for(f"{web}/api/health", 90)
+        _, runner_status = http_json("GET", f"{admin_api}/status")
+        lane_on = bool(((runner_status or {}).get("scrimmage") or {}).get("enabled"))
         keys = json.loads(Path(env["ARENA_KEYS_FILE"]).read_text()) if Path(env["ARENA_KEYS_FILE"]).exists() else {}
-        team_keys: dict[str, str] = keys.get("teams") or {}
         admin_key = keys.get("admin") or ""
-        is_workshop = keys.get("mode") == "workshop" and all(k == f"ccworkshop_{s}" for s, k in team_keys.items())
         report.timings_s["stack_up"] = time.monotonic() - started
-        if not report.record("1 stack up (env.example commands, workshop keys)", engine_up and runner_up and web_up and is_workshop and len(team_keys) == 8,
-                             f"engine={engine_up} runner={runner_up} web={web_up} keys={len(team_keys)} workshop={is_workshop} in {report.timings_s['stack_up']:.0f}s"):
+        if not report.record("1 stack up (env.example commands, two engines, practice lane on)", engines_up and runner_up and web_up and lane_on and bool(admin_key),
+                             f"engines={engines_up} runner={runner_up} web={web_up} practice_lane={lane_on} in {report.timings_s['stack_up']:.0f}s"):
             return 1
 
-        # 2. eight uploads, open, start
+        # 1b. eight teams of people join on /join and are assigned nations
+        team_keys: dict[str, str] = {}
+        team_ids: dict[str, int] = {}
+        join_notes = []
+        for name, members in TEAM_NAMES:
+            status, joined = http_json("POST", f"{web}/api/join", body={"name": name, "members": members})
+            team = (joined or {}).get("team") or {}
+            slot, key = team.get("slot") or (joined or {}).get("slot"), (joined or {}).get("key")
+            if status == 200 and slot and key:
+                team_keys[slot], team_ids[slot] = key, int(team.get("id") or 0)
+            join_notes.append(f"{name}->{slot}:{status}")
+        taken_status, taken = http_json("POST", f"{web}/api/join", body={"name": "night owls", "members": ["Zed"]})
+        full_status, full = http_json("POST", f"{web}/api/join", body={"name": "Ninth Team", "members": ["Zed"]})
+        is_full_listed = "Night Owls" in json.dumps(full)
+        is_workshop_keys = all(key == f"ccworkshop_{slot}" for slot, key in team_keys.items())
+        report.record("1b eight teams join, nations assigned, name taken and arena full refused",
+                      len(team_keys) == 8 and is_workshop_keys and taken_status in (409, 422) and full_status in (409, 422) and is_full_listed,
+                      f"{' '.join(join_notes)}; taken={taken_status} full={full_status} lists_teams={is_full_listed}")
+        if len(team_keys) != 8:
+            return 1
+
+        # 2. eight uploads, start round 1: one main game at real time
         upload_results = {}
         for index, (slug, key) in enumerate(sorted(team_keys.items())):
             source = (ROOT / "factions" / BOT_SOURCES[index % len(BOT_SOURCES)] / "general.py").read_bytes()
             status, reply = upload_bot(web, key, source)
-            upload_results[slug] = (status, (reply or {}).get("status"))
-        uploads_ok = all(status == 200 and verdict == "accepted" for status, verdict in upload_results.values())
-        report.record("2a eight uploads accepted", uploads_ok, json.dumps(upload_results))
-        _, round_panel = http_json("GET", f"{web}/api/admin/round", key=admin_key)
+            upload_results[slug] = (status, (reply or {}).get("status"), (reply or {}).get("queued_for_round"))
+        report.record("2a eight uploads accepted, queued for round 1", all(s == 200 and v == "accepted" and q == 1 for s, v, q in upload_results.values()), json.dumps(upload_results))
         status, start_reply = http_json("POST", f"{web}/api/admin/round/start", key=admin_key)
         match_started = time.monotonic()
         _, round_panel = http_json("GET", f"{web}/api/admin/round", key=admin_key)
         pins = {pin["team"]: pin for pin in (round_panel or {}).get("pins") or []}
         pinned_uploads = sum(1 for pin in pins.values() if pin.get("source") == "bot")
-        report.record("2b round 1 started with uploads pinned", status == 200 and pinned_uploads == 8,
-                      f"http={status} pinned_uploads={pinned_uploads} {start_reply.get('text') if isinstance(start_reply, dict) else start_reply}")
-        speed_status, _ = http_json("POST", f"{web}/api/admin/action/speed-{args.speed:g}x", key=admin_key)
-        report.record("2c speed set", speed_status == 200, f"{args.speed:g}x http={speed_status}")
+        time.sleep(5)
+        _, runner_status = http_json("GET", f"{admin_api}/status")
+        main_speed = (runner_status or {}).get("speed")
+        report.record("2b round 1 main game started at 1x with uploads pinned", status == 200 and pinned_uploads == 8 and main_speed == 1.0,
+                      f"http={status} pinned_uploads={pinned_uploads} speed={main_speed} {start_reply.get('text') if isinstance(start_reply, dict) else start_reply}")
+        main_match = (runner_status or {}).get("match")
 
-        # 4. mid-match checks (after the ceasefire so armies move)
+        # 4. during the main game: orders, an upload that waits for round 2, fog, CPU, practice throughput
+        cpu_start = {name: group_cpu_s(process.pid)[0] for name, process in (("main engine", main_engine), ("practice engine", practice_engine), ("runner + bots", runner))}
+        busy_start, total_start = machine_busy_s()
+        load_samples: list[float] = []
+        _, lane = http_json("GET", f"{admin_api}/scrimmage")
+        played_start = (lane or {}).get("played", 0)
         time.sleep(20)
-        watched = ["carthage", "gaul"]  # carthage runs the rush bot, so it meets enemies
+        watched = ["carthage", "gaul"]
         fog_ok, fog_samples, most_enemies_seen, fog_notes = True, 0, 0, []
         is_ok, seen, notes = sample_fog(web, team_keys, watched)
         fog_ok, fog_samples, most_enemies_seen, fog_notes = fog_ok and is_ok, 1, max(most_enemies_seen, seen), notes
-
         _, sparta_view = http_json("GET", f"{web}/api/state", key=team_keys["sparta"])
         own_unit = next((u["id"] for u in sparta_view.get("units") or []), None)
-        bad_target_status, bad_target = http_json("POST", f"{web}/api/orders", key=team_keys["sparta"],
-                                                  body={"orders": [{"type": "diplomacy", "player": 99, "status": "ally"}]})
+        bad_target_status, _ = http_json("POST", f"{web}/api/orders", key=team_keys["sparta"],
+                                         body={"orders": [{"type": "diplomacy", "player": 99, "status": "ally"}]})
         mixed_status, mixed = http_json("POST", f"{web}/api/orders", key=team_keys["sparta"], body={"note": "rehearsal", "orders": [
             {"type": "gather", "entities": [own_unit], "target": 987654321},  # unknown node → runner rejects only this
             {"type": "stop", "entities": [own_unit]},
         ]})
         time.sleep(8)
         _, errors = http_json("GET", f"{web}/api/errors", key=team_keys["sparta"])
-        error_text = json.dumps(errors)[:4000]
-        runner_rejected = "987654321" in error_text
+        runner_rejected = "987654321" in json.dumps(errors)[:4000]
         report.record("4b bad orders via /api/orders", bad_target_status == 400 and mixed_status == 200 and (mixed or {}).get("accepted") == 2 and runner_rejected,
                       f"bad target http={bad_target_status}; mixed http={mixed_status} accepted={(mixed or {}).get('accepted')}; runner reject in /api/errors={runner_rejected}")
-        locked_status, locked = upload_bot(web, team_keys["gaul"], b"def act(view):\n    return []\n")
-        report.record("4c submit locked mid-match", locked_status == 423, f"http={locked_status} {locked}")
+        changed = (ROOT / "factions" / "_template" / "general.py").read_bytes() + b"\n# rehearsal: changed during round 1\n"
+        queued_status, queued = upload_bot(web, team_keys["gaul"], changed)
+        queued_hash = (queued or {}).get("hash") or ""
+        report.record("4c upload during the main game is accepted and queued for round 2",
+                      queued_status == 200 and (queued or {}).get("queued_for_round") == 2 and "queued for round 2" in str((queued or {}).get("note")),
+                      f"http={queued_status} queued_for_round={(queued or {}).get('queued_for_round')} note={(queued or {}).get('note')!r}")
 
-        # 3. run to a real win
-        match_id = None
-        winner = None
-        last_print = 0.0
-        last_counts: tuple = ()
-        last_change = time.monotonic()
-        is_stalemate = False
-        deadline = time.monotonic() + args.max_match_min * 60
+        # 3. the main game runs until its safety time limit; the highest score wins
+        winner, phase, last_print = None, None, 0.0
+        deadline = time.monotonic() + args.main_min * 60 + 240
         while time.monotonic() < deadline:
             _, status_reply = http_json("GET", f"{admin_api}/status")
             status_reply = status_reply or {}
-            match_id = status_reply.get("match") or match_id
-            winner = status_reply.get("winner") or winner
-            phase = status_reply.get("phase")
-            if winner or phase == "ended":
+            phase, winner = status_reply.get("phase"), status_reply.get("winner") or winner
+            if phase == "ended" and status_reply.get("match") == main_match:
                 break
-            counts = army_counts(ports)
-            if counts != last_counts:
-                last_counts, last_change = counts, time.monotonic()
-            elif time.monotonic() - last_change > args.stalemate_min * 60:
-                is_stalemate = True
-                print(f"  stalemate: nothing changed for {args.stalemate_min:g} wall min: {counts}", flush=True)
-                break
+            load_samples.append(os.getloadavg()[0])
             if time.monotonic() - last_print > 60:
                 last_print = time.monotonic()
-                if any(team_keys):  # fog stays checked all war long, not only before first contact
-                    is_ok, seen, notes = sample_fog(web, team_keys, watched)
-                    fog_ok, fog_samples = fog_ok and is_ok, fog_samples + 1
-                    most_enemies_seen = max(most_enemies_seen, seen)
-                    fog_notes = notes if not is_ok or seen else fog_notes
-                print(f"  ... {match_id} phase={phase} game_t={status_reply.get('sim_t')} wall={(time.monotonic() - match_started) / 60:.1f} min", flush=True)
+                is_ok, seen, notes = sample_fog(web, team_keys, watched)
+                fog_ok, fog_samples = fog_ok and is_ok, fog_samples + 1
+                most_enemies_seen = max(most_enemies_seen, seen)
+                fog_notes = notes if not is_ok or seen else fog_notes
+                lane = (status_reply.get("scrimmage") or {})
+                print(f"  ... {main_match} game_t={status_reply.get('sim_t')} wall={(time.monotonic() - match_started) / 60:.1f} min; "
+                      f"practice played={lane.get('played')} now={lane.get('match')} last={lane.get('last')}", flush=True)
             time.sleep(5)
-        # Non-vacuous: at least one sample must have had enemies in sight, or the check proved nothing.
-        report.record("4a fog isolation (carthage, gaul), sampled all match", fog_ok and fog_samples >= 2 and most_enemies_seen > 0,
+        window_s = time.monotonic() - match_started
+        cpu_used = {name: group_cpu_s(process.pid) for name, process in (("main engine", main_engine), ("practice engine", practice_engine), ("runner + bots", runner))}
+        busy_end, total_end = machine_busy_s()
+        _, lane = http_json("GET", f"{admin_api}/scrimmage")
+        scrimmages = (lane or {}).get("played", 0) - played_start
+        report.record("4a fog isolation (carthage, gaul) during the main game", fog_ok and fog_samples >= 2,
                       f"{fog_samples} samples, most enemies in sight at once={most_enemies_seen}; " + "; ".join(fog_notes[-4:]))
-        match_wall_s = time.monotonic() - match_started
-        _, final_status = http_json("GET", f"{admin_api}/status")
-        game_s = float((final_status or {}).get("sim_t") or 0)
-        report.timings_s["match_wall"] = match_wall_s
-        report.timings_s["match_game"] = game_s
-        report.record("3 real win under conquest_units", bool(winner),
-                      f"match={match_id} winner={winner} stalemate={is_stalemate} wall={match_wall_s / 60:.1f} min game={game_s / 60:.1f} min "
-                      f"at {args.speed:g}x requested (measured {game_s / max(match_wall_s, 1):.1f}x); survivors={last_counts}")
-        if not winner:
-            http_json("POST", f"{web}/api/admin/action/end", key=admin_key)
-        time.sleep(8)
-
-        # 3b-3d: auto-next stays off, speed recorded, no train rejects at foundations
-        if winner:
-            time.sleep(30)
-            _, after_win = http_json("GET", f"{admin_api}/status")
-            after_win = after_win or {}
-            report.record("3b stays ended after the win (ARENA_AUTO_NEXT=0)",
-                          after_win.get("match") == match_id and after_win.get("phase") == "ended",
-                          f"30 s later: match={after_win.get('match')} phase={after_win.get('phase')} auto_next_in={after_win.get('auto_next_in')}")
         with sqlite3.connect(env["ARENA_DB"]) as history:
-            speed_row = history.execute("SELECT speed, measured_speed FROM matches WHERE id = ?", (match_id,)).fetchone()
-            reject_rows = history.execute(
-                "SELECT text, COUNT(*) FROM events WHERE match = ? AND text LIKE '%order rejected%' GROUP BY text ORDER BY 2 DESC",
-                (match_id,),
-            ).fetchall()
-        report.record("3c match row records speed and measured_speed",
-                      bool(speed_row) and speed_row[0] == args.speed and (speed_row[1] or 0) > 0,
-                      f"speed={speed_row and speed_row[0]} measured_speed={speed_row and speed_row[1]}")
+            main_row = history.execute("SELECT kind, ended_by, winner_team, speed, measured_speed, status FROM matches WHERE id = ?", (main_match,)).fetchone()
+            practice_rows = history.execute("SELECT id, ended_by, measured_speed FROM matches WHERE kind = 'scrimmage' AND status = 'ended' ORDER BY started_at").fetchall()
+            reject_rows = history.execute("SELECT text, COUNT(*) FROM events WHERE match = ? AND text LIKE '%order rejected%' GROUP BY text", (main_match,)).fetchall()
+        report.timings_s["main_wall"] = window_s
+        report.record("3 main game ends at its time limit; highest score wins (ended_by='cap'), real time",
+                      bool(main_row) and main_row[0] == "live" and main_row[1] == "cap" and bool(main_row[2]) and main_row[3] == 1.0 and 0.85 <= (main_row[4] or 0) <= 1.1,
+                      f"match={main_match} row(kind, ended_by, winner, speed, measured_speed, status)={main_row} wall={window_s / 60:.1f} min")
+        cpu_text = ", ".join(f"{name} {used / window_s * 100:.0f}% of one core ({count} procs, {niced} niced)" for name, (used, count, niced) in
+                             ((n, (cpu_used[n][0] - cpu_start[n], cpu_used[n][1], cpu_used[n][2])) for n in cpu_used))
+        machine_pct = (busy_end - busy_start) / max(1.0, total_end - total_start) * 100
+        per_10_min = scrimmages / window_s * 600
+        practice_speeds = [row[2] for row in practice_rows if row[2]]
+        report.record("3e both lanes on one desktop: CPU and practice throughput",
+                      scrimmages >= 1 and cpu_used["practice engine"][2] >= 1,
+                      f"{cpu_text}; machine {machine_pct:.0f}% of {os.cpu_count()} cores, load avg max {max(load_samples or [0]):.1f}; "
+                      f"{scrimmages} scrimmages in {window_s / 60:.1f} min = {per_10_min:.1f} per 10 min; practice measured speed {practice_speeds[-5:]}")
+        report.timings_s["scrimmages_per_10_min"] = per_10_min
         train_rejects = [(text, count) for text, count in reject_rows if "train" in text.lower()]
-        report.record("3d no train rejects (foundations)", not train_rejects,
-                      f"train rejects={sum(c for _, c in train_rejects)} {train_rejects[:3]}; all rejects={sum(c for _, c in reject_rows)} {reject_rows[:3]}")
+        report.record("3d no train rejects (foundations)", not train_rejects, f"train rejects={sum(c for _, c in train_rejects)}")
 
-        # 5. history, data, replay, archive, nothing deleted
+        # 5. history, data, replays (both kinds), team roll-ups, archive, nothing deleted
         data_dir = Path(env["ARENA_DB"]).parent
         before = snapshot_tree(data_dir, Path(env["ARENA_LEAGUE_DIR"]), Path(env["ARENA_REPLAY_ROOT"]))
-        _, history = http_json("GET", f"{web}/api/history/matches", key=team_keys["rome"])
+        rome = team_keys["rome"]
+        _, history = http_json("GET", f"{web}/api/history/matches", key=rome)
         rows = history.get("matches", history) if isinstance(history, dict) else history
-        history_row = next((row for row in rows or [] if row.get("id") == match_id), None)
-        report.record("5a /api/history/matches", bool(history_row) and history_row.get("status") == "ended",
-                      json.dumps(history_row)[:200] if history_row else "missing")
-        sql_status, sql = http_json("POST", f"{web}/api/data/sql", key=team_keys["rome"],
-                                    body={"sql": f"SELECT * FROM matches_public WHERE match_id = '{match_id}'"})
-        report.record("5b /api/data/sql", sql_status == 200 and match_id in json.dumps(sql), f"http={sql_status} {json.dumps(sql)[:200]}")
-        zip_status, zip_bytes = http("GET", f"{web}/api/replays/{match_id}.zip", key=team_keys["rome"], timeout_s=60)
-        report.record("5c replay zip", zip_status == 200 and zip_bytes[:2] == b"PK", f"http={zip_status} bytes={len(zip_bytes)}")
-        archive_run = stack.run(["bash", "ops/archive.sh"])
+        history_row = next((row for row in rows or [] if row.get("id") == main_match), None)
+        report.record("5a /api/history/matches", bool(history_row) and history_row.get("status") == "ended", json.dumps(history_row)[:200] if history_row else "missing")
+        sql_status, sql = http_json("POST", f"{web}/api/data/sql", key=rome, body={"sql": "SELECT kind, COUNT(*) FROM matches_public GROUP BY kind"})
+        report.record("5b /api/data/sql has both kinds", sql_status == 200 and "live" in json.dumps(sql) and "scrimmage" in json.dumps(sql), f"http={sql_status} {json.dumps(sql)[:200]}")
+        with sqlite3.connect(env["ARENA_DB"]) as history_db:
+            rollup = history_db.execute(
+                "SELECT w.name, r.kind, COUNT(*), SUM(r.result = 'win'), ROUND(AVG(r.score), 3), COUNT(DISTINCT r.slot) "
+                "FROM team_match_results r JOIN workshop_teams w ON w.id = r.workshop_team_id GROUP BY w.id, r.kind ORDER BY w.name, r.kind"
+            ).fetchall()
+        teams_with_live = {name for name, kind, *_ in rollup if kind == "live"}
+        teams_with_practice = {name for name, kind, *_ in rollup if kind == "scrimmage"}
+        report.record("5f stats roll up by team of people (live and scrimmage separately)",
+                      len(teams_with_live) == 8 and len(teams_with_practice) == 8,
+                      f"live teams={len(teams_with_live)} scrimmage teams={len(teams_with_practice)}; {rollup[:4]}")
+        names_status, names = http_json("POST", f"{web}/api/data/sql", key=rome, body={"sql": "SELECT * FROM team_records ORDER BY kind, wins DESC"})
+        versions_status, versions = http_json("POST", f"{web}/api/data/sql", key=rome, body={"sql": "SELECT * FROM team_version_records"})
+        report.record("5g public data shows team names, members and records (live and scrimmage)",
+                      names_status == 200 and versions_status == 200 and "Night Owls" in json.dumps(names) and "scrimmage" in json.dumps(names),
+                      f"team_records http={names_status} {json.dumps(names)[:240]}; team_version_records http={versions_status}")
+        scrimmage_status, scrimmage_reply = http_json("GET", f"{web}/api/scrimmages", key=rome)
+        report.record("5h team sees its own scrimmage results (/api/scrimmages)", scrimmage_status == 200 and bool(practice_rows) and practice_rows[0][0] in json.dumps(scrimmage_reply),
+                      f"http={scrimmage_status} {json.dumps(scrimmage_reply)[:200]}")
+        replay_index = json.loads(Path(env["ARENA_REPLAY_INDEX"]).read_text())
+        practice_replays = [m for m in replay_index if m.startswith("S")]
+        distinct_dirs = len({v["dir"] for v in replay_index.values()}) == len(replay_index)
+        zip_status, zip_bytes = http("GET", f"{web}/api/replays/{main_match}.zip", key=rome, timeout_s=60)
+        report.record("5c replays: main zip, scrimmages indexed, one dir per match", zip_status == 200 and zip_bytes[:2] == b"PK" and bool(practice_replays) and distinct_dirs,
+                      f"main zip http={zip_status} bytes={len(zip_bytes)}; scrimmage replays={len(practice_replays)}; distinct dirs={distinct_dirs}")
+        archive_run = stack.run(["bash", "ops/archive.sh"], timeout_s=300)
         archive_list = stack.run(["bash", "ops/archive.sh", "--list"])
-        archive_verify = stack.run(["bash", "ops/archive.sh", "--verify"])
-        report.record("5d archive --list / --verify", archive_list.returncode == 0 and str(match_id) in archive_list.stdout and archive_verify.returncode == 0,
-                      f"archive={archive_run.returncode} list={archive_list.returncode} verify={archive_verify.returncode} {archive_list.stdout.strip()[-200:]} {archive_verify.stderr.strip()[-200:]}")
+        archive_verify = stack.run(["bash", "ops/archive.sh", "--verify"], timeout_s=300)
+        archived = archive_list.stdout
+        report.record("5d archive keeps both lanes (--list / --verify)",
+                      archive_list.returncode == 0 and str(main_match) in archived and any(m in archived for m in practice_replays) and archive_verify.returncode == 0,
+                      f"archive={archive_run.returncode} list={archive_list.returncode} verify={archive_verify.returncode} {archived.strip()[-160:]} {archive_verify.stderr.strip()[-160:]}")
 
-        # 6. round 2 with one changed bot
+        # 6. round 2 pins the upload made during round 1 (no new upload now)
         open_status, _ = http_json("POST", f"{web}/api/admin/round/open", key=admin_key)
-        changed = (ROOT / "factions" / "_template" / "general.py").read_bytes() + b"\n# rehearsal round 2 change\n"
-        upload_status, upload_reply = upload_bot(web, team_keys["gaul"], changed)
-        new_hash = (upload_reply or {}).get("hash") or ""
+        _, open_panel = http_json("GET", f"{web}/api/admin/round", key=admin_key)
+        gaul_status = next((t.get("status") for t in (open_panel or {}).get("teams") or [] if t.get("slug") == "gaul"), None)
         start_status, _ = http_json("POST", f"{web}/api/admin/round/start", key=admin_key)
         _, round_panel = http_json("GET", f"{web}/api/admin/round", key=admin_key)
         gaul_pin = next((pin for pin in (round_panel or {}).get("pins") or [] if pin["team"] == "gaul"), {})
         time.sleep(15)
         _, runner_status = http_json("GET", f"{admin_api}/status")
-        report.record("6 round 2 pins the changed bot", open_status == 200 and upload_status == 200 and start_status == 200 and bool(new_hash) and new_hash.startswith(gaul_pin.get("sha", "-")[:8]),
-                      f"open={open_status} upload={upload_status} start={start_status} hash={new_hash[:12]} pin={gaul_pin.get('sha', '')[:12]} round={(round_panel or {}).get('round')} runner_match={(runner_status or {}).get('match')}")
+        report.record("6 round 2 pins the upload made during round 1",
+                      open_status == 200 and start_status == 200 and bool(queued_hash) and gaul_pin.get("sha", "-")[:12] == queued_hash[:12] and gaul_status == "passed",
+                      f"open={open_status} gaul panel={gaul_status} start={start_status} queued={queued_hash[:12]} pin={gaul_pin.get('sha', '')[:12]} round={(round_panel or {}).get('round')} runner_match={(runner_status or {}).get('match')}")
         http_json("POST", f"{web}/api/admin/action/end", key=admin_key)
+        pause_status, paused = http_json("POST", f"{web}/api/admin/scrimmage/pause", key=admin_key)
+        time.sleep(3)
+        _, lane = http_json("GET", f"{admin_api}/scrimmage")
+        resume_status, _ = http_json("POST", f"{web}/api/admin/scrimmage/resume", key=admin_key)
+        report.record("6b admin pauses and resumes the practice lane", pause_status == 200 and resume_status == 200 and bool((lane or {}).get("paused")),
+                      f"pause={pause_status} paused={(lane or {}).get('paused')} resume={resume_status}")
         time.sleep(5)
         after = snapshot_tree(data_dir, Path(env["ARENA_LEAGUE_DIR"]), Path(env["ARENA_REPLAY_ROOT"]))
         missing = sorted(before - after)

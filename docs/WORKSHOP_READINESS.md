@@ -273,3 +273,27 @@ Re-run any time: `python tools/rehearse.py` (engine :6020 headless via `ops/bin/
 3. Team pages and `/api/state` never showed enemies with `runner.service`: the runner now publishes its per-team engine visibility (`visibility`, shared LOS applied) and the web filters with it. A first attempt that used the spectator envelope's per-player lists would have leaked (they are omniscient); the rehearsal's fog check caught it before commit.
 4. `ops/env.example` had empty `ARENA_WEB_CMD`/`ARENA_RUNNER_CMD` (the wrappers refused to start); now filled and quoted.
 5. Nothing installed the vendored `user` mod that `-mod=user` needs; `install-0ad.sh` now copies it when missing (never overwrites).
+
+## 9. Two lanes and teams of people (rehearsal, Dec 17)
+
+`python tools/rehearse.py --main-min 6` on spare ports (engines :6020 main + :6021 practice, runner :8140/:8240, web :8050): **21/21 steps pass**.
+
+- **Join:** 8 teams joined on `/join` and got random nations and `ccworkshop_<slug>` keys. A taken name and a 9th team (arena full, lists the teams) both answered 409.
+- **Main game:** one 8-team match at 1x with all 8 uploads pinned. Measured speed was **1.0** with the practice lane running beside it. The 6-minute limit ended it and the highest score won (`ended_by='cap'`).
+- **Next-round uploads:** an upload during the main game answered 200 `queued for round 2`, and round 2 pinned it.
+- **Practice lane:** 8-team scrimmages with the newest uploads run at **6.8–6.9x** measured. A starter-bot scrimmage takes about 30 game-min (~4.5 wall-min), so there are **~1.6 scrimmages per 10 minutes** (fewer if they hit the 6-min limit). Pause and resume from the admin API work.
+- **CPU, on one 16-core desktop:**
+
+  | Process | CPU |
+  |---|---|
+  | Main engine | ~1 core |
+  | Practice engine (nice 10) | ~1.1 cores |
+  | Runner + 24 bot processes | ~0.6 core; the practice bots are niced (24 of 25) |
+  | Whole machine | ~35% busy; load average ≤ 6.1 |
+
+  One desktop carries both lanes with room to spare.
+- **Stats by team:** each team has live and scrimmage results under its stable id. `team_records` and `team_version_records` in `/api/data/sql` show team names and members. `/api/scrimmages` returns a team's own results. Replays for both kinds are indexed, zipped and archived, and nothing was deleted.
+- **Bugs the rehearsal found and fixed:**
+  - Two engines starting together raced on mkdir, and one aborted. `run-game.sh` now creates the dirs first.
+  - Join times (`…43Z`) were compared to upload times (`…43.711+00:00`) as text, so joined teams got the starter bot. They now compare as instants.
+- **Not covered:** fog showed no enemies in sight within 6 min at 1x (no contact yet). Leak checks passed, but run 6 (16x) is still the non-vacuous fog evidence. The 25-min limit itself was not run; 6 min was used.
