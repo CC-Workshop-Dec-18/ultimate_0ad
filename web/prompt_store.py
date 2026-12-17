@@ -1,0 +1,231 @@
+"""Team prompts and what the team engineers made of them. Append-only, like uploads.
+
+    <league>/prompts/manifest.jsonl     one row per prompt: id, team, name, tournament_id, round, time, text, sha
+    <league>/prompts/generations.jsonl  one row per status change of a prompt's generation (the newest row wins)
+
+Participants send only prompts (POST /api/submit with team, name, prompt). Each prompt is for one
+round of one tournament: the round whose match starts next, or the one after once the review's
+prompt cutoff has passed. The team's newest prompt for a round is the one its engineer (a Claude
+Code session, tools/team_agents.py) turns into general.py; tools/team_watcher.py uploads the result
+with the admin key and reports each step here.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import threading
+from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterable, Literal, Mapping
+
+MAX_PROMPT_CHARS = 8000
+GENERATION_STATUSES = ("waiting", "queued", "writing", "checking", "ready", "failed")
+GenerationStatus = Literal["waiting", "queued", "writing", "checking", "ready", "failed"]
+
+
+@dataclass(frozen=True)
+class Prompt:
+    id: str
+    team: str
+    name: str
+    tournament_id: str | None
+    round: int
+    time: str
+    text: str
+    sha: str
+
+
+@dataclass(frozen=True)
+class Generation:
+    """Where one prompt is on its way to a bot."""
+
+    prompt_id: str
+    team: str
+    round: int
+    status: GenerationStatus
+    time: str
+    upload_id: str | None = None
+    sha: str | None = None  # sha256 of the general.py that was uploaded
+    reason: str | None = None
+    attempts: int = 0
+    seconds: float | None = None
+    tokens: dict[str, int] = field(default_factory=dict)
+    usd: float | None = None
+
+
+# ---- pure ------------------------------------------------------------------------------------
+
+
+def prompt_problem(text: str) -> str | None:
+    if not text.strip():
+        return "the prompt is empty: describe your team's strategy in plain words"
+    if len(text) > MAX_PROMPT_CHARS:
+        return f"the prompt is too long ({len(text)} characters; at most {MAX_PROMPT_CHARS})"
+    return None
+
+
+def prompt_round(is_locked: bool, round_no: int, stage: str | None, review_left_s: float | None, review_s: float, cutoff_s: float) -> int:
+    """The round a prompt sent now is for.
+
+    During a match (`is_locked`) the next one; before it, this one. In a review, prompts close
+    `cutoff_s` into it: after that they wait for the round after the next match.
+    """
+    upcoming = round_no + 1 if is_locked else round_no
+    if stage == "review" and review_left_s is not None and review_s - review_left_s >= cutoff_s:
+        return upcoming + 1
+    return upcoming
+
+
+def prompt_id(stamp: str, team: str, sha: str) -> str:
+    return f"{stamp}-{team}-{sha[:12]}"
+
+
+def newest_by_team(prompts: Iterable[Prompt], round_no: int, tournament_id: str | None) -> dict[str, Prompt]:
+    """Each team's last prompt for this round of this tournament: the last submission wins."""
+    newest: dict[str, Prompt] = {}
+    for prompt in prompts:
+        if prompt.round == round_no and prompt.tournament_id == tournament_id:
+            if prompt.team not in newest or prompt.time >= newest[prompt.team].time:
+                newest[prompt.team] = prompt
+    return newest
+
+
+def latest_generations(rows: Iterable[Generation]) -> dict[str, Generation]:
+    """Newest status of each prompt's generation (rows are oldest first)."""
+    latest: dict[str, Generation] = {}
+    for row in rows:
+        latest[row.prompt_id] = row
+    return latest
+
+
+def generation_for_upload(rows: Iterable[Generation], upload_id: str | None, sha: str | None = None) -> Generation | None:
+    """The ready generation that produced an upload (by upload id, else by the file's hash)."""
+    for row in reversed(list(rows)):
+        if row.status == "ready" and ((upload_id and row.upload_id == upload_id) or (sha and row.sha == sha)):
+            return row
+    return None
+
+
+def total_usd(rows: Iterable[Generation]) -> float:
+    """Spend so far: the newest cost of every prompt (a row carries the prompt's running total)."""
+    return round(sum(row.usd or 0.0 for row in latest_generations(rows).values()), 4)
+
+
+def team_panel(teams: Iterable[str], newest: Mapping[str, Prompt], generations: Mapping[str, Generation], round_no: int) -> list[dict[str, Any]]:
+    """One row per team for the admin page: its prompt for this round and where its bot is."""
+    rows = []
+    for team in teams:
+        prompt = newest.get(team)
+        generation = generations.get(prompt.id) if prompt else None
+        rows.append({
+            "team": team,
+            "round": round_no,
+            "status": generation.status if generation else ("queued" if prompt else "waiting"),
+            "prompt_id": prompt.id if prompt else None,
+            "by": prompt.name if prompt else None,
+            "sent": prompt.time if prompt else None,
+            "sha": generation.sha if generation else None,
+            "reason": generation.reason if generation else None,
+            "seconds": generation.seconds if generation else None,
+            "usd": generation.usd if generation else None,
+        })
+    return rows
+
+
+def prompt_to_json(prompt: Prompt, *, with_text: bool = True) -> dict[str, Any]:
+    out = asdict(prompt)
+    if not with_text:
+        out.pop("text")
+    return out
+
+
+def prompt_from_json(raw: Mapping[str, Any]) -> Prompt | None:
+    try:
+        return Prompt(str(raw["id"]), str(raw["team"]), str(raw.get("name") or ""), raw.get("tournament_id"), int(raw["round"]),
+                      str(raw["time"]), str(raw.get("text") or ""), str(raw.get("sha") or ""))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def generation_from_json(raw: Mapping[str, Any]) -> Generation | None:
+    try:
+        status = str(raw["status"])
+        if status not in GENERATION_STATUSES:
+            return None
+        return Generation(
+            prompt_id=str(raw["prompt_id"]), team=str(raw["team"]), round=int(raw["round"]), status=status,  # type: ignore[arg-type]
+            time=str(raw.get("time") or ""), upload_id=raw.get("upload_id"), sha=raw.get("sha"), reason=raw.get("reason"),
+            attempts=int(raw.get("attempts") or 0), seconds=None if raw.get("seconds") is None else float(raw["seconds"]),
+            tokens={str(k): int(v) for k, v in (raw.get("tokens") or {}).items()},
+            usd=None if raw.get("usd") is None else float(raw["usd"]),
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def iso(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).isoformat(timespec="milliseconds")
+
+
+# ---- disk ------------------------------------------------------------------------------------
+
+
+def read_rows(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    rows = []
+    for line in path.read_text("utf-8").splitlines():
+        try:
+            rows.append(json.loads(line))
+        except ValueError:
+            continue
+    return rows
+
+
+def append_row(path: Path, row: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        os.write(descriptor, (json.dumps(row, separators=(",", ":")) + "\n").encode())
+    finally:
+        os.close(descriptor)
+
+
+class PromptStore:
+    def __init__(self, league_dir: Path) -> None:
+        self.root = Path(league_dir) / "prompts"
+        self._lock = threading.Lock()
+
+    @property
+    def manifest(self) -> Path:
+        return self.root / "manifest.jsonl"
+
+    @property
+    def generations_file(self) -> Path:
+        return self.root / "generations.jsonl"
+
+    def record(self, team: str, name: str, text: str, tournament_id: str | None, round_no: int, moment: datetime | None = None) -> Prompt:
+        moment = moment or datetime.now(timezone.utc)
+        sha = hashlib.sha256(text.encode()).hexdigest()
+        prompt = Prompt(prompt_id(moment.strftime("%Y%m%dT%H%M%S%fZ"), team, sha), team, name, tournament_id, round_no, iso(moment), text, sha)
+        with self._lock:
+            append_row(self.manifest, prompt_to_json(prompt))
+        return prompt
+
+    def prompts(self) -> list[Prompt]:
+        return [p for p in (prompt_from_json(r) for r in read_rows(self.manifest)) if p is not None]
+
+    def prompt(self, prompt_id_text: str) -> Prompt | None:
+        return next((p for p in self.prompts() if p.id == prompt_id_text), None)
+
+    def report(self, generation: Generation) -> Generation:
+        generation = replace(generation, time=generation.time or iso(datetime.now(timezone.utc)))
+        with self._lock:
+            append_row(self.generations_file, asdict(generation))
+        return generation
+
+    def generations(self) -> list[Generation]:
+        return [g for g in (generation_from_json(r) for r in read_rows(self.generations_file)) if g is not None]
