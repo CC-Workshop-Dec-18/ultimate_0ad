@@ -78,13 +78,14 @@ arena_load_env() {
 
 # Match instance "A" -> RL port 6000, "B" -> 6001, … (SPEC: ports 6000, 6001, …).
 # Not a player cap: extra letters are extra matches, not extra factions.
+# ARENA_RL_PORT_BASE moves the whole block (a soak or rehearsal on spare ports: base 6320 -> A=6320, B=6321).
 arena_rl_port() {
   local id="${1:-A}"
   local letter="${id:0:1}"
   letter="${letter^^}"
   local ord
   ord="$(printf '%d' "'$letter")"
-  echo $((6000 + ord - 65))
+  echo $(( ${ARENA_RL_PORT_BASE:-6000} + ord - 65))
 }
 
 arena_units_dir() {
