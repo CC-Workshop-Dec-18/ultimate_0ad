@@ -1,0 +1,12 @@
+/* /spectate: the public projector page. */
+body.projector-live header { display: flex; align-items: baseline; gap: 18px; padding: 12px 20px; }
+body.projector-live header h1 { font-size: 30px; margin: 0; }
+body.projector-live .stage { font-size: 22px; font-weight: 600; }
+body.projector-live .countdown { font-size: 34px; font-variant-numeric: tabular-nums; font-weight: 700; }
+main.spectate { display: grid; grid-template-columns: minmax(320px, 520px) minmax(0, 1fr); gap: 14px; padding: 0 20px 20px; }
+.sp-table { width: 100%; border-collapse: collapse; font-size: 20px; }
+.sp-table td, .sp-table th { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--line); }
+.sp-table td.num, .sp-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.sp-table .sw { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
+.sp-round iframe { width: 100%; height: calc(100vh - 110px); border: 0; border-radius: 10px; background: var(--panel); }
+@media (max-width: 900px) { main.spectate { grid-template-columns: 1fr; } }

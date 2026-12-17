@@ -227,7 +227,7 @@ class JoinTeam(BaseModel):
     slack_channel: str = Field(description="The team's Slack channel (`#team-carthage`).")
     linear_project: str = Field(description="The team's Linear project name (`Carthage`).")
     slack_url: str = Field(description="Opens the Slack channel.")
-    linear_url: str = Field(description="The workshop's Linear projects; the team's project is named after the nation.")
+    linear_url: str = Field(description="Opens the team's own Linear project.")
 
 
 class JoinPerson(BaseModel):
@@ -255,7 +255,7 @@ class JoinResult(BaseModel):
     slack_channel: str = Field(description="Your team's Slack channel (`#team-carthage`).")
     linear_project: str = Field(description="Your team's Linear project name.")
     slack_url: str = Field(description="Opens the Slack channel.")
-    linear_url: str = Field(description="The workshop's Linear projects; the team's project is named after the nation.")
+    linear_url: str = Field(description="Opens the team's own Linear project.")
     prompt: str = Field(description="Copy-paste prompt for Claude Code, with your key filled in.")
 
 
@@ -311,7 +311,7 @@ class OwnTeamResponse(BaseModel):
     slack_channel: str = Field(description="Your team's Slack channel (`#team-carthage`).")
     linear_project: str = Field(description="Your team's Linear project name.")
     slack_url: str = Field(description="Opens the Slack channel.")
-    linear_url: str = Field(description="The workshop's Linear projects; the team's project is named after the nation.")
+    linear_url: str = Field(description="Opens the team's own Linear project.")
     team: PublicTeam | None = Field(description="Your team's stats identity; null until its first person joins.")
     join_url: str = Field(description="Where people join (`/join`).")
     records: list[TeamRecordRow] = Field(description="Your record, main game and practice lane separately.")

@@ -325,6 +325,12 @@ def rounds_router(context: AppContext) -> APIRouter:
             "standings": [public_standing(row) for row in standings["standings"]],
         }
 
+    @router.get("/api/public/live")
+    async def api_public_live():
+        """For the projector (/spectate) during a match: only what every team already sees on its own page:
+        the match clock, the map's name and which nations play. No positions, armies, kills or rival numbers."""
+        return public_live(context.store.full, tournament_status(director))
+
     @router.get("/api/public/rounds/{round_no}")
     async def api_public_round(round_no: int):
         """A finished round's revealed view (409/404 before its match ends, like /api/rounds/<n>), without people's names."""
@@ -351,3 +357,18 @@ def without_members(value: Any) -> Any:
 def public_round(view: dict[str, Any]) -> dict[str, Any]:
     """A revealed round for the public pages: no people's names. Pure."""
     return {**view, "teams": without_members(view.get("teams") or [])}
+
+
+def public_live(full: dict[str, Any] | None, status: dict[str, Any]) -> dict[str, Any]:
+    """The fog-safe live facts of the current match. Pure."""
+    from web.deaths import sim_t
+
+    is_live = bool(full) and status.get("stage") == "match"
+    teams = (full or {}).get("teams") or [] if is_live else []
+    return {
+        "is_live": is_live,
+        "round": status.get("round"),
+        "game_time_s": round(sim_t(full), 1) if is_live else None,
+        "map": ((full or {}).get("map") or {}).get("name") if is_live else None,
+        "teams": [{"slug": team.get("team"), "name": team.get("name"), "color": team.get("color")} for team in teams],
+    }

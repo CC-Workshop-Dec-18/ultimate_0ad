@@ -164,7 +164,7 @@ NOT_REVEALED = {
 
 JOIN_TEAM_EXAMPLE = {
     "slug": "carthage", "nation": "Carthage", "civ": "cart", "color": "#7B3FA0", "people": ["Ana", "Bo", "@chen"],
-    "size": 3, "size_max": 5, "is_full": False, "slack_channel": "#team-carthage", "slack_url": "https://ccworkshopdec18.slack.com/app_redirect?channel=team-carthage", "linear_project": "Carthage", "linear_url": "https://linear.app/cc-workshop-dec-18/projects",
+    "size": 3, "size_max": 5, "is_full": False, "slack_channel": "#team-carthage", "slack_url": "https://ccworkshopdec18.slack.com/app_redirect?channel=team-carthage", "linear_project": "Carthage", "linear_url": "https://linear.app/cc-workshop-dec-18/project/carthage-ab2b3de00f89",
 }
 JOIN_EXAMPLE = {
     "ok": True,
@@ -172,7 +172,7 @@ JOIN_EXAMPLE = {
     "team": JOIN_TEAM_EXAMPLE,
     "nation": "Carthage", "key": "ccworkshop_carthage_4821", "team_page": "/t/ccworkshop_carthage_4821",
     "team_url": "https://arena.gameplan-science.com/t/ccworkshop_carthage_4821",
-    "slack_channel": "#team-carthage", "slack_url": "https://ccworkshopdec18.slack.com/app_redirect?channel=team-carthage", "linear_project": "Carthage", "linear_url": "https://linear.app/cc-workshop-dec-18/projects",
+    "slack_channel": "#team-carthage", "slack_url": "https://ccworkshopdec18.slack.com/app_redirect?channel=team-carthage", "linear_project": "Carthage", "linear_url": "https://linear.app/cc-workshop-dec-18/project/carthage-ab2b3de00f89",
     "prompt": "We are playing the Arena bot game. Our team key is ccworkshop_carthage_4821.\n...",
 }
 JOIN_REFUSALS = {
@@ -412,6 +412,15 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
             "rounds": [{"round": 1, "is_revealed": True, "match_id": "R1-M1", "ended_at": "2026-12-18T15:12:00Z", "ended_by": "cap", "winner": "rome", "api": "/api/rounds/1", "bots_api": None}],
             "standings": [{"rank": 1, "name": "Rome", "points": 8, "wins": 1, "matches": 1}],
         }),
+        needs_key=False,
+    ),
+    ("GET", "/api/public/live"): RouteDoc(
+        TOURNAMENT, "Public: the live match's clock (no key)",
+        "No key needed: for the projector (`/spectate`) while a match plays. Only what every team already sees: "
+        "whether a match is live, the round, the game clock, the map's name and the nations playing. No positions, "
+        "armies, kills or rival numbers until the match ends (then `GET /api/public/rounds/<n>`).",
+        models.ok(dict, "Live facts.", {"is_live": True, "round": 2, "game_time_s": 812.4, "map": "Mainland",
+                                        "teams": [{"slug": "rome", "name": "Rome", "color": "#c0392b"}]}),
         needs_key=False,
     ),
     ("GET", "/api/public/rounds/{round_no}"): RouteDoc(

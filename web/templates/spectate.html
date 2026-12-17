@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Arena: live</title>
+  <link rel="icon" href="/favicon.ico" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/arena.css?v=ui37">
+  <link rel="stylesheet" href="/static/css/spectate.css?v=s1">
+</head>
+<body class="projector-live">
+  <header>
+    <h1>Arena: live</h1>
+    <span class="stage" id="sp-stage">…</span>
+    <span class="countdown" id="sp-count" aria-live="polite"></span>
+  </header>
+  <main class="spectate">
+    <section class="card sp-board">
+      <h2 id="sp-board-title">Standings</h2>
+      <table class="sp-table" id="sp-table"></table>
+      <p class="k" id="sp-note"></p>
+    </section>
+    <section class="sp-round" id="sp-round" hidden>
+      <iframe id="sp-frame" title="The revealed round: map, fights and timeline"></iframe>
+    </section>
+  </main>
+  <script src="/static/js/spectate.js?v=s1"></script>
+</body>
+</html>

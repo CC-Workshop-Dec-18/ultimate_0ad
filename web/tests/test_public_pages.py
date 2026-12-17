@@ -23,11 +23,26 @@ def text(path: Path) -> str:
 
 
 def test_standings_and_spectate_are_public_and_linked_from_home(client):
-    for path in ("/standings", "/spectate"):
-        reply = client.get(path)
-        assert reply.status_code == 200 and 'id="tourney"' in reply.text, path
+    assert 'id="tourney"' in client.get("/standings").text
+    projector = client.get("/spectate")
+    assert projector.status_code == 200 and "<title>Arena: live</title>" in projector.text and "spectate.js" in projector.text
     home = client.get("/").text
     assert 'href="/standings"' in home and 'href="/spectate"' in home
+    assert "own secret" not in home and "No key needed" in home  # one story: these pages are open
+
+
+def test_the_projector_live_feed_is_fog_safe(client):
+    from web.routes_rounds import public_live
+
+    full = {"t": 812.4, "map": {"name": "Mainland"}, "teams": [
+        {"team": "rome", "name": "Rome", "color": "#c00", "units": [{"id": 1, "x": 5, "z": 5}], "res": {"food": 900}, "pop": 40}]}
+    live = public_live(full, {"stage": "match", "round": 2})
+    assert live == {"is_live": True, "round": 2, "game_time_s": 812.4, "map": "Mainland",
+                    "teams": [{"slug": "rome", "name": "Rome", "color": "#c00"}]}
+    assert public_live(full, {"stage": "review", "round": 2})["teams"] == []
+    assert client.get("/api/public/live").json()["is_live"] is False
+    script = text(STATIC / "spectate.js")
+    assert "/api/public/live" in script and '"/rounds/" + through' in script and "units" not in script
 
 
 def test_the_public_tournament_answers_without_a_key_and_says_how_many_rounds_are_planned(client, settings):

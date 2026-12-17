@@ -86,10 +86,14 @@ def tournament_router(settings: Settings) -> APIRouter:
         return FileResponse(TEMPLATES / "standings.html", media_type="text/html")
 
     @router.get("/standings")
-    @router.get("/spectate")
     async def public_standings():
         """Public, no key: standings, the round's stage and countdown, revealed rounds."""
         return FileResponse(TEMPLATES / "standings.html", media_type="text/html")
+
+    @router.get("/spectate")
+    async def public_projector():
+        """Public, no key: the projector. Stage, countdown, public scoreboard; the revealed round after each match."""
+        return FileResponse(TEMPLATES / "spectate.html", media_type="text/html")
 
     @router.get("/t/{key}/tournament")
     async def team_tournament(key: str):

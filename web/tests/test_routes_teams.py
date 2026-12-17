@@ -41,7 +41,7 @@ def test_join_answers_team_key_page_slack_linear_and_prompt(app_client):
     assert body["person"]["name"] == "Ana" and body["team"]["people"] == ["Ana"]
     assert body["slack_channel"] == "#team-rome" and body["linear_project"] == "Rome"
     assert body["slack_url"] == "https://ccworkshopdec18.slack.com/app_redirect?channel=team-rome"
-    assert body["linear_url"] == "https://linear.app/cc-workshop-dec-18/projects"
+    assert body["linear_url"] == "https://linear.app/cc-workshop-dec-18/project/rome-15230f98d108"
     assert "-F bot=@general.py" in body["prompt"] and "/api/submit" in body["prompt"]  # the one upload command
     assert body["team_page"] == "/t/ccworkshop_rome_1234" and body["team_url"].endswith(body["team_page"])
     assert body["key"] in body["prompt"] and "PASTE-YOUR-TEAM-KEY" not in body["prompt"]

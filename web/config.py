@@ -99,6 +99,30 @@ def key_policy_from_env(environ: Mapping[str, str] = os.environ) -> KeyPolicy:
     return KeyPolicy(mode=mode, prefix=prefix)  # type: ignore[arg-type]
 
 
+# Each team's Linear project, opened straight from /join and the team page. One table; override any of
+# them with ARENA_LINEAR_PROJECT_URLS='{"rome": "https://linear.app/..."}' (JSON, merged over this).
+LINEAR_PROJECTS_HOME = "https://linear.app/cc-workshop-dec-18/projects"
+DEFAULT_LINEAR_PROJECT_URLS: Mapping[str, str] = {
+    "rome": "https://linear.app/cc-workshop-dec-18/project/rome-15230f98d108",
+    "athens": "https://linear.app/cc-workshop-dec-18/project/athens-60bd91004db1",
+    "sparta": "https://linear.app/cc-workshop-dec-18/project/sparta-da31c8aabb22",
+    "gaul": "https://linear.app/cc-workshop-dec-18/project/gaul-35f7f4feb5b5",
+    "carthage": "https://linear.app/cc-workshop-dec-18/project/carthage-ab2b3de00f89",
+    "persia": "https://linear.app/cc-workshop-dec-18/project/persia-cc959f649f65",
+    "maurya": "https://linear.app/cc-workshop-dec-18/project/maurya-e32b64c89782",
+    "britain": "https://linear.app/cc-workshop-dec-18/project/britain-0acf38e76a99",
+}
+
+
+def linear_project_urls(environ: Mapping[str, str] = os.environ) -> dict[str, str]:
+    """The table above, with ARENA_LINEAR_PROJECT_URLS (a JSON object of slug -> URL) on top."""
+    raw = environ.get("ARENA_LINEAR_PROJECT_URLS", "").strip()
+    overrides = json.loads(raw) if raw else {}
+    if not isinstance(overrides, dict) or not all(isinstance(value, str) for value in overrides.values()):
+        raise ValueError("ARENA_LINEAR_PROJECT_URLS must be a JSON object of team slug -> URL")
+    return {**DEFAULT_LINEAR_PROJECT_URLS, **overrides}
+
+
 PIN_DIGITS = 4
 
 
