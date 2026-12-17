@@ -12,7 +12,7 @@
   <main class="join">
     <section class="card join-form" id="join-step">
       <h1>Join the Arena</h1>
-      <p class="lede">Enter your name, then pick a nation that still has room, or let us put you on the smallest team. Everyone on a team shares one key and builds one bot together.</p>
+      <p class="lede">Enter your name, then pick a nation that still has room, or let us put you on the smallest team. Everyone on a team builds one bot together. No keys or PINs.</p>
       <form id="join-form" autocomplete="off">
         <label for="join-name">Your name <span class="k">(first name or handle; no email)</span></label>
         <input id="join-name" name="name" maxlength="24" required placeholder="e.g. Ana" spellcheck="false">
@@ -27,11 +27,6 @@
       <p class="reveal-kicker">Welcome to your team</p>
       <h1 class="reveal-nation" id="reveal-nation">You are …</h1>
       <p class="reveal-team" id="reveal-team"></p>
-      <div class="reveal-key">
-        <div class="k">Your team key: everyone on your team uses this same key. Keep it out of git and public chat.</div>
-        <code id="reveal-key"></code>
-        <button type="button" data-copy="reveal-key" data-label="Copy key">Copy key</button>
-      </div>
       <ul class="reveal-links">
         <li><a id="reveal-page" href="#">Your team page →</a></li>
         <li>Slack channel <a id="reveal-slack" href="#" target="_blank" rel="noopener"></a></li>
