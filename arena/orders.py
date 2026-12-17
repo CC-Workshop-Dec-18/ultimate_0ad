@@ -111,6 +111,10 @@ def _add_construction(order: Order, command: dict[str, Any], civ: str | None) ->
     command["x"] = float(order.x)
     command["z"] = float(order.z)
     command["angle"] = float(order.angle or 0.0)
+    # Without these the engine only places a foundation: the builders never start on it
+    # (so houses never finish), and they would stop after it instead of helping on the next one.
+    command["autorepair"] = True
+    command["autocontinue"] = True
 
 
 def _add_name(order: Order, command: dict[str, Any], civ: str | None) -> None:

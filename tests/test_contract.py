@@ -260,6 +260,21 @@ def test_orders_map_to_allowlisted_engine_commands():
     validate_orders(engine, owned_ids=view.owned_ids(), visible_enemy_ids=view.visible_enemy_ids())
 
 
+def test_build_tells_the_builders_to_construct_and_the_runner_keeps_it():
+    """The engine only starts building a new foundation when the command asks for
+    `autorepair`; without it every house stays an unbuilt foundation."""
+    from runner.orders import validate_orders as runner_validate
+
+    view = View.from_state(sample_state())
+    workers = view.idle_workers()
+    command = orders.build(workers, "house", 5, 6).to_engine(civ=view.me.civ, view=view)
+    assert command["autorepair"] is True
+    assert command["autocontinue"] is True
+    accepted, drops = runner_validate([command], owned_ids=view.owned_ids())
+    assert not drops
+    assert accepted[0]["autorepair"] is True and accepted[0]["autocontinue"] is True
+
+
 def test_validate_rejects_cheats_and_foreign_units():
     owned = {1, 2}
     with pytest.raises(InvalidOrders):
