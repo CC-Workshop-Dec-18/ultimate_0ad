@@ -11,9 +11,9 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const num = (v) => (v == null ? "—" : Number(v).toLocaleString());
   const clock = (s) => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
-  const SCORING_RULE = "Scoring: each match gives points by placement, 8 for first of 8 down to 1 for last, summed over the rounds. " +
-    "A match ends when one side has conquered the rest, or at the time cap, where teams still standing rank first, then by score and population, then kills. " +
-    "Ties in the table go to more wins, then the higher average score, then more units killed.";
+  const SCORING_RULE = "Ranking: infantry killed, then civilians killed, then civic centres destroyed, then rounds won, summed over the rounds. " +
+    "Points break ties: each match gives points by placement, 8 for first of 8 down to 1 for last. " +
+    "A match ends when one side has conquered the rest, or at the time cap, where teams still standing rank first, then by score and population, then kills.";
   const STAGE = { idle: "Not started", match: "Match", review: "Review", finished: "Finished" };
   let status = null, statusAt = 0, mySlot = "";
 
@@ -80,15 +80,18 @@
   }
 
   function standingsRows(rows) {
-    const head = "<tr><th>#</th><th>Team</th><th title='matches'>M</th><th>W</th><th>Pts</th><th title='placements by round'>Places</th>" +
+    const head = "<tr><th>#</th><th>Team</th><th title='enemy infantry killed'>Infantry kills</th><th title='enemy civilians killed'>Civilian kills</th>" +
+      "<th title='enemy civic centres destroyed'>CCs destroyed</th><th title='rounds won'>Rounds won</th>" +
+      "<th title='placement points (tiebreak)'>Pts</th><th title='matches'>M</th><th title='placements by round'>Places</th>" +
       "<th title='units killed / lost'>Units K/L</th><th title='buildings destroyed / lost'>Bldg K/L</th><th>Food</th><th>Wood</th><th>Stone</th><th>Metal</th>" +
       "<th>Spent</th><th title='units trained'>Trained</th><th title='buildings built'>Built</th><th title='peak population'>Peak pop</th>" +
       "<th title='average elimination time'>Elim</th><th title='average score'>Score</th><th title='bot versions'>Bots</th></tr>";
     return head + rows.map((s) => {
       const places = (s.rounds || []).map((r) => r.placement).join(" ") || "—";
-      const mine = mySlot && (s.nations || []).slice(-1)[0] === mySlot;
+      const mine = mySlot && (s.slot || (s.nations || []).slice(-1)[0]) === mySlot;
       return `<tr class="${mine ? "me" : ""}"><td>${s.rank}</td><td><b>${esc(s.name)}</b><span class="members">${esc((s.members || []).join(", "))}</span></td>` +
-        `<td>${s.matches}</td><td>${s.wins}</td><td><b>${s.points}</b></td><td>${places}</td>` +
+        `<td><b>${num(s.infantry_killed)}</b></td><td><b>${num(s.civilians_killed)}</b></td><td><b>${num(s.civic_centres_destroyed)}</b></td>` +
+        `<td><b>${num(s.rounds_won)}</b></td><td>${s.points}</td><td>${s.matches}</td><td>${places}</td>` +
         `<td>${num(s.units_killed)}/${num(s.units_lost)}</td><td>${num(s.buildings_destroyed)}/${num(s.buildings_lost)}</td>` +
         `<td>${num(s.food_gathered)}</td><td>${num(s.wood_gathered)}</td><td>${num(s.stone_gathered)}</td><td>${num(s.metal_gathered)}</td>` +
         `<td>${num(s.resources_spent)}</td><td>${num(s.units_trained)}</td><td>${num(s.buildings_built)}</td><td>${num(s.peak_population)}</td>` +

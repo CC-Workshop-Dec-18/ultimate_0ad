@@ -4,8 +4,9 @@
 - `GET /api/rounds/<n>`: round n's omniscient post-match view (teams' stats, timeline, armies map,
   fights, every team's rejects, the replay link). Only once round n's match has ended.
 - `GET /api/rounds/<n>/bots`: the source of every bot pinned for round n. Same rule.
-- `GET /api/tournament/standings`: the cumulative standings per team of people (main games; the
-  practice lane apart).
+- `GET /api/tournament/standings`: the cumulative standings per team (nation slot, people or not; who is
+  on it as extra information), main metrics first: infantry killed, civilians killed, civic centres
+  destroyed, rounds won; points break ties.
 - `GET /api/public/tournament` and `GET /api/public/rounds/<n>`: the same, with no key, for the public
   `/standings` and `/spectate` pages (no people's names, no bot sources).
 - Pages: `/rounds/<n>` and `/{t|spectator|admin}/<key>/rounds/<n>`.
@@ -284,16 +285,19 @@ def rounds_router(context: AppContext) -> APIRouter:
         def build() -> dict[str, Any]:
             connection = rv.open_read_only(settings.history_db)
             if connection is None:
-                rows, teams = (), {}
+                rows, teams, names = (), {}, {}
             else:
                 try:
-                    rows, teams = tr.load_result_rows(connection), tr.load_teams(connection)
+                    rows, teams, names = tr.load_result_rows(connection), tr.load_teams(connection), tr.load_slot_names(connection)
                 finally:
                     connection.close()
+            registry = context.registry
+            if registry is not None:
+                names = {**names, **{slug: nation.name for slug, nation in registry.nations_by_slug.items()}}
             tournament_id = tournament or tournament_id_of(status) or tr.latest_tournament_id(rows)
             is_current = tournament_id is not None and tournament_id == tournament_id_of(status)
-            joined = [team.id for team in teams.values() if team.slot and not team.is_removed] if is_current else []
-            main = tr.tournament_standings(rows, teams, tournament_id, "live", include_team_ids=joined)
+            playing = list(registry.playing_teams()) if is_current and registry is not None else []
+            main = tr.tournament_standings(rows, teams, tournament_id, "live", include_slots=playing, slot_names=names)
             practice = tr.tournament_standings(rows, teams, tournament_id, "scrimmage")
             return {
                 "tournament_id": tournament_id,

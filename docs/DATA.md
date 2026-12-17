@@ -157,7 +157,7 @@ Old round-robin league: each team against each rival (not used to score the work
 
 ### `leaderboard`
 
-The old round-robin league table (practice data, not the workshop tournament). The tournament is scored only by `tournament_standings`: placement points per match (8 for first of 8 ... 1 for last), then wins, average score, units killed.
+The old round-robin league table (practice data, not the workshop tournament). The tournament is scored only by `tournament_standings`: infantry killed, civilians killed, civic centres destroyed, rounds won, then placement points.
 
 | Column | Type | Unit | Meaning |
 |---|---|---|---|
@@ -254,6 +254,9 @@ One row per nation slot per ended match (main and scrimmage), tied to the team o
 | `stone_spent` | INTEGER | resource units | Stone spent. Empty when not measured (games from before the tournament statistics). |
 | `metal_spent` | INTEGER | resource units | Metal spent. Empty when not measured (games from before the tournament statistics). |
 | `peak_population` | INTEGER | units | Highest population reached. Empty when not measured (games from before the tournament statistics). |
+| `infantry_killed` | INTEGER | units | Enemy infantry killed (main metric 1). Empty when not measured (games from before the tournament statistics). |
+| `civilians_killed` | INTEGER | units | Enemy civilians killed: women, traders, any unit that is not infantry, cavalry, siege or a ship (main metric 2). Empty when not measured (games from before the tournament statistics). |
+| `civic_centres_destroyed` | INTEGER | buildings | Enemy civic centres destroyed (main metric 3). A civic centre a defeated team hands to Gaia counts for nobody. Empty when not measured (games from before the tournament statistics). |
 
 ### `team_records`
 
@@ -293,16 +296,21 @@ Each team's record per bot version and kind: did the new upload do better?
 
 ### `tournament_standings`
 
-Cumulative standings of each tournament of rounds, one row per team of people and kind (`live` main matches; `scrimmage` kept apart). Ranked by points, then wins, then average score, then units killed. House bots are not ranked. The same table as `GET /api/tournament/standings`.
+Cumulative standings of each tournament of rounds, one row per team (nation slot, people on it or not) and kind (`live` main matches; `scrimmage` kept apart). Ranked by the main metrics in order: infantry killed, civilians killed, civic centres destroyed, rounds won; then points. The same table as `GET /api/tournament/standings`.
 
 | Column | Type | Unit | Meaning |
 |---|---|---|---|
 | `tournament_id` (key) | TEXT | — | Tournament id (`team_match_results_public.tournament_id`). |
 | `kind` (key) | TEXT | — | `live` (main game) or `scrimmage` (practice lane); records are kept apart per kind. |
 | `rank` | INTEGER | rank | Place in the standings, 1 = leader. |
-| `team_id` (key) | INTEGER | — | Stable id of the team (`workshop_teams_public.team_id`). Stats follow it. Since teams are nations (migration 007) it is one id per nation; older self-named teams keep their own ids. |
-| `name` | TEXT | — | Team name: the nation (`Rome`, `Carthage`, ...); a self-named team from before migration 007 keeps the name it chose. |
-| `members` | TEXT | — | The people on the team, comma separated (the names they entered on /join). |
+| `slot` (key) | TEXT | — | Team slug (`rome`, `gaul`, ...). Your own team is the slug in your key `ccworkshop_<slug>_<PIN>`. |
+| `team_id` | INTEGER | — | The team of people on this nation now (`workshop_teams_public.team_id`); empty if nobody joined it. |
+| `name` | TEXT | — | The nation (`Rome`, `Gaul`, ...). |
+| `members` | TEXT | — | The people on the team now, comma separated (empty if nobody joined it). |
+| `infantry_killed` | INTEGER | units | Summed over the matches: enemy infantry killed (main metric 1). Empty when not measured (games from before the tournament statistics). |
+| `civilians_killed` | INTEGER | units | Summed over the matches: enemy civilians killed: women, traders, any unit that is not infantry, cavalry, siege or a ship (main metric 2). Empty when not measured (games from before the tournament statistics). |
+| `civic_centres_destroyed` | INTEGER | buildings | Summed over the matches: enemy civic centres destroyed (main metric 3). A civic centre a defeated team hands to Gaia counts for nobody. Empty when not measured (games from before the tournament statistics). |
+| `rounds_won` | INTEGER | games | Rounds won (main metric 4). |
 | `matches` | INTEGER | games | Matches played in this tournament. |
 | `wins` | INTEGER | games | Games won. |
 | `points` | INTEGER | points | Placement points summed over the matches. |
@@ -399,8 +407,8 @@ Replace `'Red Wolves'` with your team name.
 **7. Tournament standings (main matches)**
 
 ```sql
-SELECT rank, name, members, matches, wins, points, units_killed, units_lost,
-       food_gathered + wood_gathered + stone_gathered + metal_gathered AS gathered, versions
+SELECT rank, name, infantry_killed, civilians_killed, civic_centres_destroyed, rounds_won, points,
+       units_killed, units_lost, members
 FROM tournament_standings
 WHERE kind = 'live'
   AND tournament_id = (SELECT tournament_id FROM team_match_results_public
@@ -477,14 +485,18 @@ about it opens to every key, forever: these JSON routes (any team, spectator or 
 - `GET /api/tournament/standings`: the cumulative standings (same numbers as `tournament_standings`).
 
 The organiser's full database (`ARENA_DB`, default `data/arena.db`) holds the same per-match rows with the
-upload hashes, for dashboards: `team_match_results` (one row per slot per ended match, migration 005 + 006
-columns) and the view `tournament_standings` (per tournament, kind and team of people). For example:
+upload hashes, for dashboards: `team_match_results` (one row per slot per ended match, migration 005, 006 and
+008 columns) and the view `tournament_standings` (per tournament, kind and team = nation slot). The main metrics
+come first: `infantry_killed`, `civilians_killed`, `civic_centres_destroyed`, `rounds_won`; points break ties.
+For example:
 
 ```sql
-SELECT s.tournament_id, w.name, s.matches, s.wins, s.points, s.units_killed, s.resources_spent
-FROM tournament_standings AS s JOIN workshop_teams AS w ON w.id = s.workshop_team_id
+SELECT s.tournament_id, s.slot, s.infantry_killed, s.civilians_killed, s.civic_centres_destroyed,
+       s.rounds_won, s.points
+FROM tournament_standings AS s
 WHERE s.kind = 'live'
-ORDER BY s.tournament_id, s.points DESC, s.wins DESC, s.average_score DESC;
+ORDER BY s.tournament_id, s.infantry_killed DESC, s.civilians_killed DESC,
+         s.civic_centres_destroyed DESC, s.rounds_won DESC, s.points DESC;
 ```
 
 Teams and people in the full database (migration 007; not in the public database, which shows names only):

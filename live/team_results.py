@@ -46,12 +46,51 @@ def match_points(placement: int, team_count: int) -> int:
 RESOURCES = ("food", "wood", "stone", "metal")
 
 
-def _total(counter: Any) -> int | None:
-    """A StatisticsTracker counter: {"total": n, "Infantry": ...} or a plain number."""
+def _total(counter: Any, every: str = "") -> int | None:
+    """A StatisticsTracker counter: {"total": n, "Unit": n, "Infantry": ...} or a plain number.
+
+    0 A.D. R28 never raises `total` for kills and losses (KilledEntity and LostEntity only count per
+    class), so it read 0 all match. `every` names the class every counted entity has (`Unit` or
+    `Structure`): its count is the real total."""
     if isinstance(counter, Mapping):
-        counter = counter.get("total")
+        whole = counter.get(every) if every else None
+        counter = whole if whole else counter.get("total")
     try:
         return int(counter) if counter is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+# Classes in the engine's StatisticsTracker <UnitClasses> that are not civilians (no R28 template
+# has the `Civilian` class, so the engine's own civilian counter is always 0).
+MILITARY_COUNTER_CLASSES = ("Infantry", "Cavalry", "Siege", "Ship")
+
+
+def engine_kill_counts(statistics: Mapping[str, Any] | None) -> dict[str, int | None]:
+    """Kills and losses from one player's StatisticsTracker counters, by what was killed. Pure.
+
+    `civiliansKilled` is every unit kill that was not infantry, cavalry, siege or a ship (women, traders)."""
+    stats = statistics or {}
+    killed = stats.get("enemyUnitsKilled")
+    units = _total(killed, "Unit")
+    military = [_counter_class(killed, name) for name in MILITARY_COUNTER_CLASSES]
+    civilians = None if units is None or not isinstance(killed, Mapping) else max(0, units - sum(value or 0 for value in military))
+    return {
+        "enemyUnitsKilled": units,
+        "unitsLost": _total(stats.get("unitsLost"), "Unit"),
+        "enemyBuildingsDestroyed": _total(stats.get("enemyBuildingsDestroyed"), "Structure"),
+        "buildingsLost": _total(stats.get("buildingsLost"), "Structure"),
+        "infantryKilled": _counter_class(killed, "Infantry"),
+        "civiliansKilled": civilians,
+        "civicCentresDestroyed": _counter_class(stats.get("enemyBuildingsDestroyed"), "CivCentre"),
+    }
+
+
+def _counter_class(counter: Any, name: str) -> int | None:
+    if not isinstance(counter, Mapping) or counter.get(name) is None:
+        return None
+    try:
+        return int(counter[name])
     except (TypeError, ValueError):
         return None
 
@@ -61,11 +100,15 @@ def engine_stat_columns(statistics: Mapping[str, Any] | None) -> dict[str, int |
     stats = statistics or {}
     gathered = stats.get("resourcesGathered") or {}
     used = stats.get("resourcesUsed") or {}
+    counts = engine_kill_counts(stats)
     columns: dict[str, int | None] = {
-        "units_killed": _total(stats.get("enemyUnitsKilled")),
-        "units_lost": _total(stats.get("unitsLost")),
-        "buildings_destroyed": _total(stats.get("enemyBuildingsDestroyed")),
-        "buildings_lost": _total(stats.get("buildingsLost")),
+        "units_killed": counts["enemyUnitsKilled"],
+        "units_lost": counts["unitsLost"],
+        "buildings_destroyed": counts["enemyBuildingsDestroyed"],
+        "buildings_lost": counts["buildingsLost"],
+        "infantry_killed": counts["infantryKilled"],
+        "civilians_killed": counts["civiliansKilled"],
+        "civic_centres_destroyed": counts["civicCentresDestroyed"],
         "units_trained": _total(stats.get("unitsTrained")),
         "buildings_built": _total(stats.get("buildingsConstructed")),
     }
@@ -121,6 +164,7 @@ def record_team_results(connection: sqlite3.Connection, match_id: str, engine_st
     for row in connection.execute("SELECT slug, t_game, pop, cc_lost FROM history_series WHERE match_id = ? ORDER BY t_game", (match_id,)):
         samples.setdefault(row["slug"], []).append(SeriesSample(float(row["t_game"]), int(row["pop"]), int(row["cc_lost"])))
     deaths = snapshot_deaths.match_deaths(snapshot_deaths.load_frames(connection, match_id))
+    present = {str(info[1]) for info in connection.execute("PRAGMA table_info(team_match_results)")}
     connection.execute("DELETE FROM team_match_results WHERE match_id = ?", (match_id,))
     tournament_id = match["tournament_id"] if match["tournament_id"] not in (None, "default") else None
     for row in results:
@@ -135,31 +179,75 @@ def record_team_results(connection: sqlite3.Connection, match_id: str, engine_st
             "points": match_points(int(row["placement"]), len(results)), "ended_by": match["ended_by"],
             "peak_population": row["pop_peak"], **stats,
         }
+        values = {name: value for name, value in values.items() if name in present}  # a database before 008
         connection.execute(
             f"INSERT INTO team_match_results ({', '.join(values)}) VALUES ({', '.join('?' for _ in values)})", tuple(values.values())
         )
     connection.commit()
+    backfill_series_kills(connection, match_id)
     return len(results)
 
 
-DEATH_COLUMNS = ("units_killed", "units_lost", "buildings_destroyed", "buildings_lost")
+DEATH_COLUMNS = (
+    "units_killed", "units_lost", "buildings_destroyed", "buildings_lost",
+    "infantry_killed", "civilians_killed", "civic_centres_destroyed",
+)
 
 
 def backfill_deaths(connection: sqlite3.Connection, match_id: str) -> int:
     """Fill a stored match's kill and loss columns from its snapshots where they are 0 or NULL (the
     engine's counters read 0). Every other column is left alone. Returns the rows changed."""
     deaths = snapshot_deaths.match_deaths(snapshot_deaths.load_frames(connection, match_id))
+    present = {str(info[1]) for info in connection.execute("PRAGMA table_info(team_match_results)")}
+    columns = [name for name in DEATH_COLUMNS if name in present]
     changed = 0
     for slot, *current in connection.execute(
-        f"SELECT slot, {', '.join(DEATH_COLUMNS)} FROM team_match_results WHERE match_id = ?", (match_id,)
+        f"SELECT slot, {', '.join(columns)} FROM team_match_results WHERE match_id = ?", (match_id,)
     ).fetchall():
-        filled = with_snapshot_deaths(dict(zip(DEATH_COLUMNS, current)), deaths.columns(slot))
+        measured = {name: value for name, value in deaths.columns(slot).items() if name in present}
+        filled = with_snapshot_deaths(dict(zip(columns, current)), measured)
         if list(filled.values()) != list(current):
             connection.execute(
-                f"UPDATE team_match_results SET {', '.join(f'{name} = ?' for name in DEATH_COLUMNS)} WHERE match_id = ? AND slot = ?",
+                f"UPDATE team_match_results SET {', '.join(f'{name} = ?' for name in columns)} WHERE match_id = ? AND slot = ?",
                 (*filled.values(), match_id, slot),
             )
             changed += 1
+    connection.commit()
+    return changed
+
+
+def backfill_series_kills(connection: sqlite3.Connection, match_id: str) -> int:
+    """The Past matches page's kills chart and top killer read `history_series` / `history_results`
+    kills and losses, which came from the engine's per-tick counters (0 all match before the R28
+    class-counter fix). Where a team's series reads 0 all match, fill it from the snapshot ledger, by
+    time. A real engine series is left alone. Returns the teams changed."""
+    deaths = snapshot_deaths.match_deaths(snapshot_deaths.load_frames(connection, match_id))
+    if not deaths.seen_slots:
+        return 0
+    changed = 0
+    slugs = [row[0] for row in connection.execute("SELECT DISTINCT slug FROM history_series WHERE match_id = ?", (match_id,))]
+    for slug in slugs:
+        if slug not in deaths.seen_slots:
+            continue
+        measured = connection.execute(
+            "SELECT MAX(kills), MAX(losses) FROM history_series WHERE match_id = ? AND slug = ?", (match_id, slug)
+        ).fetchone()
+        kill_times, loss_times = deaths.units.kill_times.get(slug, ()), deaths.units.loss_times.get(slug, ())
+        fill_kills, fill_losses = not measured[0] and bool(kill_times), not measured[1] and bool(loss_times)
+        if not (fill_kills or fill_losses):
+            continue
+        for (t_game,) in connection.execute("SELECT t_game FROM history_series WHERE match_id = ? AND slug = ?", (match_id, slug)).fetchall():
+            if fill_kills:
+                connection.execute("UPDATE history_series SET kills = ? WHERE match_id = ? AND slug = ? AND t_game = ?",
+                                   (snapshot_deaths.count_by(kill_times, t_game), match_id, slug, t_game))
+            if fill_losses:
+                connection.execute("UPDATE history_series SET losses = ? WHERE match_id = ? AND slug = ? AND t_game = ?",
+                                   (snapshot_deaths.count_by(loss_times, t_game), match_id, slug, t_game))
+        if fill_kills:
+            connection.execute("UPDATE history_results SET kills = ? WHERE match_id = ? AND slug = ? AND kills = 0", (len(kill_times), match_id, slug))
+        if fill_losses:
+            connection.execute("UPDATE history_results SET losses = ? WHERE match_id = ? AND slug = ? AND losses = 0", (len(loss_times), match_id, slug))
+        changed += 1
     connection.commit()
     return changed
 

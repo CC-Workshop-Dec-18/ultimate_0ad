@@ -274,6 +274,7 @@ def test_the_post_match_view_is_omniscient_and_carries_every_teams_rejects(tourn
     assert body["match"]["id"] == "R1-M1" and body["match"]["ended_by"] == "cap" and body["match"]["winner"] == "rome"
     rome = next(team for team in body["teams"] if team["slot"] == "rome")
     assert rome["team"]["name"] == "Red Wolves" and rome["points"] == 2 and rome["units_killed"] == 6 and rome["version_no"] == 1
+    assert {"infantry_killed", "civilians_killed", "civic_centres_destroyed", "round_won"} <= set(rome)  # the main metrics
     assert "ab12" not in json.dumps(body["teams"])
     assert body["rejects"]["gaul"]["count"] == 1 and "node 77" in body["rejects"]["gaul"]["rejects"][0]["text"]
     assert "round two secret" not in json.dumps(body)
@@ -282,12 +283,15 @@ def test_the_post_match_view_is_omniscient_and_carries_every_teams_rejects(tourn
     assert body["replay"] == "/api/replays/R1-M1.zip" and body["series"]["rome"][0][0] == 5.0
 
 
-def test_standings_rank_teams_of_people_without_keys_or_hashes(tournament_app, settings):
+def test_standings_rank_every_nation_slot_without_keys_or_hashes(tournament_app, settings):
     tournament_app.stand_in.through = 1
     body = tournament_app.get("/api/tournament/standings", headers=team_headers(settings)).json()
     assert body["tournament_id"] == "T1" and body["kind"] == "live"
-    first = body["standings"][0]
-    assert first["name"] == "Red Wolves" and first["points"] == 2 and first["versions"] == [1] and first["rank"] == 1
+    rows = {row["slot"]: row for row in body["standings"]}
+    rome = rows["rome"]
+    assert rome["name"] == "Rome" and rome["members"] == ["Ana", "Bo"] and rome["points"] == 2 and rome["versions"] == [1]
+    assert {"infantry_killed", "civilians_killed", "civic_centres_destroyed", "rounds_won"} <= set(rome)
+    assert "gaul" in rows and "sparta" in rows  # house-bot slots are teams too
     assert "ab12" not in json.dumps(body) and "ccworkshop_" not in json.dumps(body)
 
 
@@ -327,7 +331,7 @@ def test_a_director_without_tournament_methods_answers_501(settings, tmp_path):
 def test_standings_join_teams_with_no_match_yet(settings, tmp_path):
     rows = (tr.ResultRow("m", "rome", "rome", 1, "live", "", 1, "win", 1.0, None, "t", tournament_id="T"),)
     teams = {1: tr.TeamIdentity(1, "A", (), "rome"), 2: tr.TeamIdentity(2, "B", (), "gaul")}
-    assert [row.name for row in tr.tournament_standings(rows, teams, "T", include_team_ids=[2])] == ["A", "B"]
+    assert [row.slot for row in tr.tournament_standings(rows, teams, "T", include_team_ids=[2])] == ["rome", "gaul"]
 
 
 # ---- public, no key (/standings, /spectate) ----------------------------------------------

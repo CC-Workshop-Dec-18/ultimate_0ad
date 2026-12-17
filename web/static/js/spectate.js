@@ -25,20 +25,25 @@
       : t.stage === "match" && live && live.is_live ? `game time ${clock(live.game_time_s)}` : "";
   }
 
+  const count = (value) => (value == null ? "—" : Number(value).toLocaleString());
+
   function paintBoard() {
     if (!board) return;
     const rows = board.standings || [];
     const playing = (live && live.teams) || [];
     const color = Object.fromEntries(playing.map((team) => [team.name, team.color]));
     $("sp-table").innerHTML = rows.length
-      ? "<tr><th>#</th><th>Team</th><th class='num'>Points</th><th class='num'>Wins</th><th class='num'>Matches</th></tr>" +
+      ? "<tr><th>#</th><th>Team</th><th class='num'>Infantry kills</th><th class='num'>Civilian kills</th><th class='num'>CCs destroyed</th>" +
+        "<th class='num'>Rounds won</th><th class='num'>Points</th></tr>" +
         rows.map((row) => `<tr><td>${row.rank}</td><td><span class="sw" style="background:${esc(color[row.name] || "#888")}"></span>${esc(row.name)}</td>` +
-          `<td class="num"><b>${row.points}</b></td><td class="num">${row.wins}</td><td class="num">${row.matches}</td></tr>`).join("")
+          `<td class="num"><b>${count(row.infantry_killed)}</b></td><td class="num"><b>${count(row.civilians_killed)}</b></td>` +
+          `<td class="num"><b>${count(row.civic_centres_destroyed)}</b></td><td class="num"><b>${count(row.rounds_won)}</b></td>` +
+          `<td class="num">${row.points}</td></tr>`).join("")
       : "<tr><td class='k'>No match has finished yet.</td></tr>";
     const t = board.tournament || {};
     $("sp-note").textContent = t.stage === "match"
       ? "Fog is on while the match plays: the map, fights and every team's stats open here when it ends."
-      : "Points per match: 8 for first of 8 down to 1 for last. Ties: more wins, then score, then kills.";
+      : "Ranked by infantry killed, civilians killed, civic centres destroyed, rounds won. Ties: placement points (8 for first of 8 down to 1 for last).";
   }
 
   function paintRound() {

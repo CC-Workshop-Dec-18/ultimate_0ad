@@ -94,6 +94,11 @@ _ENGINE_STATS = {
     "metal_spent": ColumnDoc("Metal spent." + _MEASURED, "resource units"),
     "peak_population": ColumnDoc("Highest population reached." + _MEASURED, "units"),
 }
+_MAIN_METRICS = {
+    "infantry_killed": ColumnDoc("Enemy infantry killed (main metric 1)." + _MEASURED, "units"),
+    "civilians_killed": ColumnDoc("Enemy civilians killed: women, traders, any unit that is not infantry, cavalry, siege or a ship (main metric 2)." + _MEASURED, "units"),
+    "civic_centres_destroyed": ColumnDoc("Enemy civic centres destroyed (main metric 3). A civic centre a defeated team hands to Gaia counts for nobody." + _MEASURED, "buildings"),
+}
 
 TABLE_DOCS: Mapping[str, TableDoc] = {
     "meta": TableDoc(
@@ -212,7 +217,7 @@ TABLE_DOCS: Mapping[str, TableDoc] = {
     ),
     "leaderboard": TableDoc(
         "The old round-robin league table (practice data, not the workshop tournament). The tournament is scored only by "
-        "`tournament_standings`: placement points per match (8 for first of 8 ... 1 for last), then wins, average score, units killed.",
+        "`tournament_standings`: infantry killed, civilians killed, civic centres destroyed, rounds won, then placement points.",
         {
             "tournament_id": _TOURNAMENT_ID,
             "rank": ColumnDoc("Position, 1 = top.", "rank"),
@@ -285,6 +290,7 @@ TABLE_DOCS: Mapping[str, TableDoc] = {
             "points": ColumnDoc("Placement points: teams in the match - placement + 1 (8 for first of 8, 1 for last).", "points"),
             "ended_by": ColumnDoc("`win` (conquest) or `cap` (time cap: placement by the score tiebreak)."),
             **_ENGINE_STATS,
+            **_MAIN_METRICS,
         },
     ),
     "team_records": TableDoc(
@@ -320,16 +326,19 @@ TABLE_DOCS: Mapping[str, TableDoc] = {
         },
     ),
     "tournament_standings": TableDoc(
-        "Cumulative standings of each tournament of rounds, one row per team of people and kind (`live` main matches; "
-        "`scrimmage` kept apart). Ranked by points, then wins, then average score, then units killed. House bots are not ranked. "
-        "The same table as `GET /api/tournament/standings`.",
+        "Cumulative standings of each tournament of rounds, one row per team (nation slot, people on it or not) and kind "
+        "(`live` main matches; `scrimmage` kept apart). Ranked by the main metrics in order: infantry killed, civilians "
+        "killed, civic centres destroyed, rounds won; then points. The same table as `GET /api/tournament/standings`.",
         {
             "tournament_id": ColumnDoc("Tournament id (`team_match_results_public.tournament_id`)."),
             "kind": _KIND,
             "rank": ColumnDoc("Place in the standings, 1 = leader.", "rank"),
-            "team_id": _TEAM_ID,
-            "name": _TEAM_NAME,
-            "members": _MEMBERS,
+            "slot": _SLUG,
+            "team_id": ColumnDoc("The team of people on this nation now (`workshop_teams_public.team_id`); empty if nobody joined it."),
+            "name": ColumnDoc("The nation (`Rome`, `Gaul`, ...)."),
+            "members": ColumnDoc("The people on the team now, comma separated (empty if nobody joined it)."),
+            **{name: ColumnDoc("Summed over the matches: " + doc.meaning[0].lower() + doc.meaning[1:], doc.unit) for name, doc in _MAIN_METRICS.items()},
+            "rounds_won": ColumnDoc("Rounds won (main metric 4).", "games"),
             "matches": ColumnDoc("Matches played in this tournament.", "games"),
             "wins": _WINS,
             "points": ColumnDoc("Placement points summed over the matches.", "points"),
@@ -401,8 +410,8 @@ EXAMPLE_QUERIES: tuple[ExampleQuery, ...] = (
     ),
     ExampleQuery(
         "Tournament standings (main matches)",
-        "SELECT rank, name, members, matches, wins, points, units_killed, units_lost,\n"
-        "       food_gathered + wood_gathered + stone_gathered + metal_gathered AS gathered, versions\n"
+        "SELECT rank, name, infantry_killed, civilians_killed, civic_centres_destroyed, rounds_won, points,\n"
+        "       units_killed, units_lost, members\n"
         "FROM tournament_standings\n"
         "WHERE kind = 'live'\n"
         "  AND tournament_id = (SELECT tournament_id FROM team_match_results_public\n"
@@ -473,14 +482,18 @@ about it opens to every key, forever: these JSON routes (any team, spectator or 
 - `GET /api/tournament/standings`: the cumulative standings (same numbers as `tournament_standings`).
 
 The organiser's full database (`ARENA_DB`, default `data/arena.db`) holds the same per-match rows with the
-upload hashes, for dashboards: `team_match_results` (one row per slot per ended match, migration 005 + 006
-columns) and the view `tournament_standings` (per tournament, kind and team of people). For example:
+upload hashes, for dashboards: `team_match_results` (one row per slot per ended match, migration 005, 006 and
+008 columns) and the view `tournament_standings` (per tournament, kind and team = nation slot). The main metrics
+come first: `infantry_killed`, `civilians_killed`, `civic_centres_destroyed`, `rounds_won`; points break ties.
+For example:
 
 ```sql
-SELECT s.tournament_id, w.name, s.matches, s.wins, s.points, s.units_killed, s.resources_spent
-FROM tournament_standings AS s JOIN workshop_teams AS w ON w.id = s.workshop_team_id
+SELECT s.tournament_id, s.slot, s.infantry_killed, s.civilians_killed, s.civic_centres_destroyed,
+       s.rounds_won, s.points
+FROM tournament_standings AS s
 WHERE s.kind = 'live'
-ORDER BY s.tournament_id, s.points DESC, s.wins DESC, s.average_score DESC;
+ORDER BY s.tournament_id, s.infantry_killed DESC, s.civilians_killed DESC,
+         s.civic_centres_destroyed DESC, s.rounds_won DESC, s.points DESC;
 ```
 
 Teams and people in the full database (migration 007; not in the public database, which shows names only):
