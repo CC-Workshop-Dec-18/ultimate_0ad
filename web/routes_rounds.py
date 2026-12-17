@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from fastapi import APIRouter, Query
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from arena import team_records as tr
 from web import round_reveal as rv
@@ -42,6 +42,11 @@ IDLE_TOURNAMENT: dict[str, Any] = {
 }
 RUNNER_STATUS_TTL_S = 15.0
 CACHE_ENTRIES = 12
+
+
+def is_round_in_tournament(round_no: int, rounds_total: int) -> bool:
+    """Pure: a round page exists for 1..rounds_total (any round >= 1 while the total is unknown)."""
+    return round_no >= 1 and (rounds_total <= 0 or round_no <= rounds_total)
 
 
 def tournament_status(director: Any) -> dict[str, Any]:
@@ -175,17 +180,17 @@ def rounds_router(context: AppContext) -> APIRouter:
     @router.get("/rounds")
     @router.get("/rounds/{round_no}")
     async def rounds_page(round_no: int | None = None):
+        if round_no is not None and not is_round_in_tournament(round_no, int(tournament_status(director).get("rounds_total") or 0)):
+            return page("denied.html", 404)
         return page("round.html")
 
+    # Old keyed links (a team key or the spectator token in the path): the round pages are public now.
     @router.get("/t/{key}/rounds")
     @router.get("/t/{key}/rounds/{round_no}")
-    async def team_rounds_page(key: str, round_no: int | None = None):
-        return keyed_page(key, "team")
-
     @router.get("/spectator/{key}/rounds")
     @router.get("/spectator/{key}/rounds/{round_no}")
-    async def spectator_rounds_page(key: str, round_no: int | None = None):
-        return keyed_page(key, "spectator")
+    async def old_keyed_rounds_page(key: str, round_no: int | None = None):
+        return RedirectResponse("/rounds" + (f"/{round_no}" if round_no is not None else ""), status_code=307)
 
     @router.get("/admin/{key}/rounds")
     @router.get("/admin/{key}/rounds/{round_no}")

@@ -338,26 +338,31 @@ def declared_body_bytes(headers: Any) -> int | None:
 
 # ---- headers ---------------------------------------------------------------
 
+# Cloudflare Web Analytics injects its beacon on the public site: allow its script and where it reports.
+ANALYTICS_SCRIPT_ORIGIN = "https://static.cloudflareinsights.com"
+ANALYTICS_REPORT_ORIGIN = "https://cloudflareinsights.com"
+
 CSP = "; ".join(
     (
         "default-src 'self'",
         # Templates still carry a few inline <script>/<style> blocks and handlers.
-        "script-src 'self' 'unsafe-inline'",
+        f"script-src 'self' 'unsafe-inline' {ANALYTICS_SCRIPT_ORIGIN}",
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data: blob:",
-        "connect-src 'self' ws: wss:",
+        f"connect-src 'self' ws: wss: {ANALYTICS_REPORT_ORIGIN}",
         "font-src 'self' data:",
         "object-src 'none'",
         "base-uri 'none'",
         "form-action 'self'",
-        "frame-ancestors 'none'",
+        # Our own pages may frame each other (/spectate shows /rounds/<n>); no other site may.
+        "frame-ancestors 'self'",
     )
 )
 
 SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     (b"x-content-type-options", b"nosniff"),
     (b"referrer-policy", b"no-referrer"),
-    (b"x-frame-options", b"DENY"),
+    (b"x-frame-options", b"SAMEORIGIN"),
     (b"content-security-policy", CSP.encode()),
     (b"cross-origin-opener-policy", b"same-origin"),
     (b"cross-origin-resource-policy", b"same-origin"),
