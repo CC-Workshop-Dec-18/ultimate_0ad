@@ -32,7 +32,7 @@ You don't need a GitHub account to play. You can upload bots with your team key 
 
 ## 2. Join the Slack
 
-1. Open the invite link: **SLACK_INVITE_LINK**.
+1. Open the invite link: <https://app.slack.com/t/ccworkshopdec18/join/cpSdPzrwqKv>.
 2. Sign up with any email. Use a display name people will recognise.
 3. Open `#all-cc-workshop-dec-18` and read the pinned welcome message.
 
@@ -40,7 +40,7 @@ On the day you'll join your team's channel (`#team-rome`, `#team-gaul`, …). Op
 
 ## 3. Join the Linear workspace
 
-1. Open the invite link: **LINEAR_INVITE_LINK**.
+1. Open the invite link: <https://linear.app/cc-workshop-dec-18/join/04876dd6d98d0126ca29d813f8ded8c2?s=5>.
 2. Sign up with any email. Make sure you land in **CC Workshop Dec 18**: use the switcher at the top left if you have other Linear workspaces.
 3. Open **Projects**. There's one project per team (Rome, Athens, Sparta, Gaul, Carthage, Persia, Maurya, Britain). Your team's project is where your agents file work.
 
