@@ -22,7 +22,6 @@
   }
 
   // The key box (used only if a key is refused) starts filled with the key from the URL or this tab.
-  if ($("rp-key") && key) $("rp-key").defaultValue = key;
 
   async function get(path) {
     if (!key && /\/bots$/.test(path)) return { status: 403, body: {} };
@@ -52,6 +51,26 @@
   }
 
   function teamName(t) { return t.team ? t.team.name : (t.nation || t.slot) + " (house bot)"; }
+
+  function localTime(iso) {
+    const when = new Date(iso);
+    return isNaN(when) ? "" : when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
+
+  // One card per team: result and the four main numbers. Reads well on a phone; the full table is folded below.
+  function teamCards(teams, colors) {
+    const cards = teams.map((t) => {
+      const won = t.result === "win";
+      const who = t.team && t.team.members && t.team.members.length ? `<div class="tc-who">${esc(t.team.members.join(", "))}</div>` : "";
+      const metric = (label, value) => `<div class="tc-m"><b>${num(value)}</b><span>${label}</span></div>`;
+      return `<div class="team-card${won ? " won" : ""}" style="--team:${esc(colors[t.slot])}">
+        <div class="tc-head"><span class="sw" style="background:${esc(colors[t.slot])}"></span><b>${esc(t.nation || t.slot)}</b>
+          <span class="tc-result">${won ? "Won" : esc(t.result || "—")}${t.eliminated_t == null ? "" : " · out at " + clock(t.eliminated_t)}</span></div>${who}
+        <div class="tc-metrics">${metric("Infantry kills", t.infantry_killed)}${metric("Civilian kills", t.civilians_killed)}${metric("CCs destroyed", t.civic_centres_destroyed)}${metric("Peak pop", t.peak_population != null ? t.peak_population : t.pop_peak)}</div>
+      </div>`;
+    }).join("");
+    return `<div class="team-cards">${cards}</div>`;
+  }
 
   function resultsTable(teams, colors) {
     const rows = teams.map((t) => `<tr>
@@ -135,8 +154,8 @@
 
   function timeline(view) {
     const events = view.timeline || [];
-    return `<div class="card"><h2>Timeline</h2><ul class="timeline">${events.map((e) =>
-      `<li><time>${clock(e.t)}</time>${esc(e.text)}</li>`).join("") || "<li class='k'>no key events</li>"}</ul></div>`;
+    return `<div class="card"><details class="timeline-fold"><summary><h2>Timeline <span class="secondary">${events.length} events</span></h2></summary><ul class="timeline">${events.map((e) =>
+      `<li><time>${clock(e.t)}</time>${esc(e.text)}</li>`).join("") || "<li class='k'>no key events</li>"}</ul></details></div>`;
   }
 
   function rejectsBlock(view, teams) {
@@ -168,11 +187,11 @@
     if (!prompts || !(prompts.teams || []).length) return "";
     const rows = prompts.teams.map((p) => {
       const made = p.played === "prompt" ? "its engineer wrote the bot from this prompt" : esc(p.played);
-      const sent = p.sent ? ` · ${esc(p.by || "someone")} at ${esc(String(p.sent).slice(11, 16))} UTC` : "";
-      const body = p.prompt == null ? `<div class="k">no prompt for this round</div>` : `<pre class="prompt-text">${esc(p.prompt)}</pre>`;
-      return `<details${p.prompt ? " open" : ""}><summary><b>${esc(p.team)}</b>${sent} · ${made} · <a href="#bot-${esc(p.team)}" data-bot="${esc(p.team)}">the code</a></summary>${body}</details>`;
+      const sent = p.sent ? ` · ${esc(p.by || "someone")} · ${esc(localTime(p.sent))}` : "";
+      const body = p.prompt == null ? `<div class="k">no prompt for this round</div>` : `<div class="prompt-text">${esc(p.prompt)}</div>`;
+      return `<details${p.prompt ? " open" : ""}><summary><b>${esc(p.team.charAt(0).toUpperCase() + p.team.slice(1))}</b><span class="secondary">${sent}</span> · <a href="#bot-${esc(p.team)}" data-bot="${esc(p.team)}">see the code</a></summary>${body}</details>`;
     }).join("");
-    return `<div class="card prompts"><h2>Prompts</h2><p class="k">What each team asked its engineer for this round.</p>${rows}</div>`;
+    return `<div class="card prompts"><h2>Prompts</h2><p class="k">What each team asked its engineer to build this round.</p>${rows}</div>`;
   }
 
   async function getPrompts(n) {
@@ -210,15 +229,17 @@
     const colors = colorOf(v.teams || []);
     const match = v.match || {};
     $("rp-body").innerHTML = `
-      <div class="card"><h2>Match ${esc(match.id)} <span class="secondary">${esc(match.map || "")} · ${match.duration_s ? clock(match.duration_s) + " game time" : ""} · ${match.ended_by === "cap" ? "time cap: decided by the score tiebreak" : "won by conquest"}</span></h2>
-        ${resultsTable(v.teams || [], colors)}
-        <p class="tourney-links"><a href="#" id="rp-replay">Download the replay (.zip)</a> <span class="k">open it in 0 A.D. 0.28.0</span></p></div>
-      <div class="round-grid">${armiesMap(v, colors)}${timeline(v)}</div>
+      <div class="card"><h2>Round ${roundNo} <span class="secondary">${match.duration_s ? clock(match.duration_s) + " game time · " : ""}${match.ended_by === "cap" ? "time cap: decided by the score tiebreak" : "won by conquest"}</span></h2>
+        ${teamCards(v.teams || [], colors)}
+        <details class="all-stats"><summary>All stats</summary>${resultsTable(v.teams || [], colors)}</details>
+        <p class="tourney-links"><a href="${esc(v.replay || "#")}" id="rp-replay" download>Download the replay (.zip)</a> <span class="k">open it in 0 A.D. 0.28.0</span></p></div>
       ${promptsHtml}
+      ${armiesMap(v, colors)}
+      ${timeline(v)}
       ${botsBlock(bots.status === 200 ? bots.body : null)}
       ${rejectsBlock(v, v.teams || [])}`;
     wireSlider(v, colors);
-    $("rp-replay").addEventListener("click", (ev) => { ev.preventDefault(); downloadReplay(v.replay, match.id); });
+    if (key) $("rp-replay").addEventListener("click", (ev) => { ev.preventDefault(); downloadReplay(v.replay, match.id); });
     document.querySelectorAll("[data-bot]").forEach((link) => link.addEventListener("click", () => {
       const bot = document.getElementById("bot-" + link.dataset.bot);
       if (bot) bot.open = true;
@@ -240,14 +261,6 @@
     paintCountdown();
     return true;
   }
-
-  $("rp-keyform").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    key = $("rp-key").value.trim();
-    sessionStorage.setItem("arena_key", key);
-    $("rp-keyform").hidden = true;
-    if (await refresh()) showRound();
-  });
 
   (async () => {
     if (await refresh()) await showRound();
