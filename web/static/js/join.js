@@ -67,7 +67,7 @@
     el("reveal-nation").textContent = `${reply.person.name}, you are ${reply.nation}`;
     el("reveal-team").innerHTML = teamLine(reply.team);
     try { localStorage.setItem("arena_name", reply.person.name); } catch (_) { /* private mode */ }
-    el("reveal-page").href = reply.team_page;
+    el("reveal-page").href = reply.team_page + "#name=" + encodeURIComponent(reply.person.name);  // the team page prefills it
     el("reveal-slack").textContent = reply.slack_channel;
     el("reveal-slack").href = reply.slack_url;
     el("reveal-linear").textContent = reply.linear_project;

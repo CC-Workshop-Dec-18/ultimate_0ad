@@ -9,11 +9,12 @@ curl -F team=rome -F name=Ada -F prompt=@strategy.md "$ARENA_URL/api/submit"    
 
 ```json
 {"status": "accepted", "id": "20261218T150201123456Z-rome-3f2a9c1b0d4e", "team": "rome", "name": "Ada", "round": 3, "queued_for_round": 3,
- "note": "Prompt from Ada at 15:02 UTC, for round 3. ..."}
+ "time": "2026-12-18T15:02:01.123+00:00", "note": "Prompt from Ada at 15:02, for round 3. ..."}
 ```
 
 - No key, no Python. At most 8000 characters. The **last** prompt your team sends for a round wins.
 - A prompt sent during a match or in the first 2 minutes of the review is for the next match (later: the one after).
+  The engineer takes about 2–2.5 minutes to write and test the bot.
 - The engineer follows your prompt faithfully, starts from your previous bot and last round's reveal, and tests the bot
   offline. If it fails the checks twice, your last good bot plays and the team page says why.
 - `GET /api/prompts?team=rome`: your prompts and their status (`queued`, `writing`, `ready`, `failed`). A prompt's

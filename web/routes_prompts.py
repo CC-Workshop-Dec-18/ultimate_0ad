@@ -17,6 +17,7 @@ import asyncio
 import json
 import os
 import time
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -53,8 +54,16 @@ def clean_name(raw: Any) -> str:
     return " ".join(str(raw or "").split())[:MAX_NAME_CHARS]
 
 
+def local_clock(iso_time: str) -> str:
+    """`2026-12-18T22:29:05.123+00:00` → `14:29` in the server's local time (the room's clock, as the upload notes). Pure but for the zone."""
+    try:
+        return datetime.fromisoformat(iso_time.replace("Z", "+00:00")).astimezone().strftime("%H:%M")
+    except ValueError:
+        return iso_time
+
+
 def round_note(prompt_round_no: int, name: str, sent: str) -> str:
-    return (f"Prompt from {name or 'your team'} at {sent[11:16]} UTC, for round {prompt_round_no}. Your team's engineer turns your team's "
+    return (f"Prompt from {name or 'your team'} at {local_clock(sent)}, for round {prompt_round_no}. Your team's engineer turns your team's "
             f"newest prompt for that round into its bot; send another one to replace it. Everyone sees it, and the code, once that match ends.")
 
 
@@ -99,7 +108,7 @@ def prompts_router(context: AppContext) -> APIRouter:
         tournament_id, _, round_no, _, _ = tournament_now()
         prompt = await asyncio.to_thread(store.record, team, name, text, tournament_id, round_no)
         return JSONResponse({"status": "accepted", "id": prompt.id, "team": team, "name": name, "tournament_id": tournament_id,
-                             "round": round_no, "queued_for_round": round_no, "note": round_note(round_no, name, prompt.time)})
+                             "round": round_no, "queued_for_round": round_no, "time": prompt.time, "note": round_note(round_no, name, prompt.time)})
 
     async def read_prompt_fields(request: Request) -> dict[str, str]:
         content_type = request.headers.get("content-type", "").lower()
