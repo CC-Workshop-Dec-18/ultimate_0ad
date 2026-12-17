@@ -1,9 +1,11 @@
 """Public-edge hardening for the web app: key extraction, per-key rate limits,
 request size caps and security headers.
 
-The token bucket is pure (frozen state in, frozen state out); `RateLimiter` only
-holds the dict of buckets and a lock. Buckets are keyed by the *role and slug*
-of a valid key (never the raw key), or by client IP for missing/unknown keys.
+The token bucket is pure: `next_bucket` takes a frozen `Bucket` and a `BucketLimit`
+and returns a frozen `BucketDecision`. `choose_rate_bucket` decides which bucket a
+request spends from. `RateLimiter` is the edge: it holds the buckets, a lock and
+the clock. Buckets are keyed by the *role and slug* of a valid key (never the raw
+key), or by client IP for missing/unknown keys.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from urllib.parse import parse_qs
 
 from fastapi import Request
 
-from web.config import Settings
+from web.config import KeyRecord, Settings
 from web.keys import key_from, lookup
 
 Scope = dict[str, Any]
@@ -35,19 +37,22 @@ def request_key(request: Request) -> str:
 
 
 def scope_key(scope: Scope) -> str:
-    headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers") or ()}
-    qs = parse_qs((scope.get("query_string") or b"").decode("latin-1"))
-    return key_from(headers, {k: v[0] for k, v in qs.items() if v})
+    headers = {name.decode("latin-1").lower(): value.decode("latin-1") for name, value in scope.get("headers") or ()}
+    query = parse_qs((scope.get("query_string") or b"").decode("latin-1"))
+    return key_from(headers, {name: values[0] for name, values in query.items() if values})
+
+
+LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
 
 
 def client_ip(scope: Scope) -> str:
     """Peer address; behind cloudflared (loopback peer) use `CF-Connecting-IP`."""
-    peer = (scope.get("client") or ("", 0))[0] or "?"
-    if peer in ("127.0.0.1", "::1", "localhost", "testclient"):
-        for k, v in scope.get("headers") or ():
-            if k.lower() == b"cf-connecting-ip":
-                return v.decode("latin-1").strip()[:64] or peer
-    return peer
+    peer_address = (scope.get("client") or ("", 0))[0] or "?"
+    if peer_address in LOOPBACK_PEERS:
+        for name, value in scope.get("headers") or ():
+            if name.lower() == b"cf-connecting-ip":
+                return value.decode("latin-1").strip()[:64] or peer_address
+    return peer_address
 
 
 # ---- token bucket (pure) -------------------------------------------------
@@ -56,33 +61,44 @@ def client_ip(scope: Scope) -> str:
 @dataclass(frozen=True)
 class Bucket:
     tokens: float
-    at: float
+    updated_at_s: float
 
 
 @dataclass(frozen=True)
-class Limit:
-    """`rate` tokens per second, up to `burst` saved."""
+class BucketLimit:
+    """Refill `tokens_per_s`, save at most `burst_tokens`."""
 
-    rate: float
-    burst: float
+    tokens_per_s: float
+    burst_tokens: float
 
 
 @dataclass(frozen=True)
-class Decision:
-    allowed: bool
+class BucketDecision:
+    is_allowed: bool
     bucket: Bucket
-    retry_after: float
+    retry_after_s: float
 
 
-def take(bucket: Bucket | None, now: float, limit: Limit, cost: float = 1.0) -> Decision:
-    if bucket is None:
-        bucket = Bucket(limit.burst, now)
-    tokens = min(limit.burst, bucket.tokens + max(0.0, now - bucket.at) * limit.rate)
-    if tokens >= cost:
-        return Decision(True, Bucket(tokens - cost, now), 0.0)
-    need = cost - tokens
-    wait = need / limit.rate if limit.rate > 0 else 60.0
-    return Decision(False, Bucket(tokens, now), wait)
+# With a zero refill rate a refused caller is told to come back in a minute.
+NO_REFILL_RETRY_S = 60.0
+
+
+def next_bucket(previous: Bucket | None, now_s: float, limit: BucketLimit, cost_tokens: float = 1.0) -> BucketDecision:
+    """Refill since the last request, then spend `cost_tokens` if there are enough."""
+    if previous is None:
+        previous = Bucket(limit.burst_tokens, now_s)
+    elapsed_s = max(0.0, now_s - previous.updated_at_s)
+    tokens = min(limit.burst_tokens, previous.tokens + elapsed_s * limit.tokens_per_s)
+    if tokens >= cost_tokens:
+        return BucketDecision(True, Bucket(tokens - cost_tokens, now_s), 0.0)
+    missing_tokens = cost_tokens - tokens
+    retry_after_s = missing_tokens / limit.tokens_per_s if limit.tokens_per_s > 0 else NO_REFILL_RETRY_S
+    return BucketDecision(False, Bucket(tokens, now_s), retry_after_s)
+
+
+def retry_after_header_s(retry_after_s: float) -> int:
+    """Whole seconds for `Retry-After`, never 0."""
+    return max(1, int(retry_after_s + 0.999))
 
 
 # ---- route classes --------------------------------------------------------
@@ -107,65 +123,100 @@ ROUTE_CLASSES: tuple[tuple[str, str], ...] = (
     ("ws", "/ws"),
 )
 
+# Route classes whose bucket is always per client IP, whatever key is sent.
+PER_IP_CLASSES = frozenset({"public"})
+# Bucket for a missing or unknown key on a limited route (per client IP).
+ANONYMOUS_CLASS = "anon"
+
 # Generous enough for a page plus a 2 Hz sidecar; tight enough to stop a loop gone wrong.
-DEFAULT_LIMITS: Mapping[str, Limit] = {
-    "state": Limit(rate=5.0, burst=20.0),
-    "orders": Limit(rate=5.0, burst=20.0),
-    "errors": Limit(rate=2.0, burst=10.0),
+DEFAULT_LIMITS: Mapping[str, BucketLimit] = {
+    "state": BucketLimit(tokens_per_s=5.0, burst_tokens=20.0),
+    "orders": BucketLimit(tokens_per_s=5.0, burst_tokens=20.0),
+    "errors": BucketLimit(tokens_per_s=2.0, burst_tokens=10.0),
     # Above the 30 queries/min SQL limit in web/data.py, which stays authoritative.
-    "data": Limit(rate=1.0, burst=40.0),
-    "history": Limit(rate=2.0, burst=30.0),
-    "ws": Limit(rate=0.5, burst=10.0),
-    "admin": Limit(rate=5.0, burst=40.0),
-    "qr": Limit(rate=2.0, burst=40.0),
+    "data": BucketLimit(tokens_per_s=1.0, burst_tokens=40.0),
+    "history": BucketLimit(tokens_per_s=2.0, burst_tokens=30.0),
+    "ws": BucketLimit(tokens_per_s=0.5, burst_tokens=10.0),
+    "admin": BucketLimit(tokens_per_s=5.0, burst_tokens=40.0),
+    "qr": BucketLimit(tokens_per_s=2.0, burst_tokens=40.0),
     # GET /api/bot and /api/bot/source: the team page polls every 15 s; agents check after each upload.
-    "bot": Limit(rate=1.0, burst=20.0),
+    "bot": BucketLimit(tokens_per_s=1.0, burst_tokens=20.0),
     # Public participant files (/bot/AGENTS.md, starter, submit.py), always per client IP. A whole
     # workshop room can share one IP, so the burst covers every team fetching both files at once.
-    "public": Limit(rate=5.0, burst=120.0),
+    "public": BucketLimit(tokens_per_s=5.0, burst_tokens=120.0),
     # Missing or wrong key on any limited route, per client IP.
-    "anon": Limit(rate=2.0, burst=20.0),
+    ANONYMOUS_CLASS: BucketLimit(tokens_per_s=2.0, burst_tokens=20.0),
 }
 
 
-def route_class(path: str) -> str | None:
-    for name, prefix in ROUTE_CLASSES:
+def route_class(path: str, route_classes: tuple[tuple[str, str], ...] = ROUTE_CLASSES) -> str | None:
+    """The limit class for a path (first matching prefix), or None if unlimited."""
+    for class_name, prefix in route_classes:
         if prefix.endswith("/"):
             if path.startswith(prefix):
-                return name
+                return class_name
         elif path == prefix or path.startswith(prefix + "/"):
-            return name
+            return class_name
     return None
 
 
-def _limits_from_env() -> dict[str, Limit]:
-    out = dict(DEFAULT_LIMITS)
-    scale = os.environ.get("ARENA_RATE_SCALE", "").strip()
-    if scale:
-        f = float(scale)
-        out = {k: Limit(v.rate * f, max(1.0, v.burst * f)) for k, v in out.items()}
-    return out
+def choose_rate_bucket(limit_class: str, key_record: KeyRecord | None, client_address: str) -> tuple[str, str]:
+    """`(class, bucket id)` to spend from: per role:slug for a valid key, else per client IP."""
+    if limit_class in PER_IP_CLASSES:
+        return limit_class, f"ip:{client_address}"
+    if key_record is None:
+        return ANONYMOUS_CLASS, f"ip:{client_address}"
+    return limit_class, f"{key_record.role}:{key_record.slug}"
+
+
+@dataclass(frozen=True)
+class RatePolicy:
+    limits: Mapping[str, BucketLimit] = field(default_factory=lambda: dict(DEFAULT_LIMITS))
+    is_enabled: bool = True
+    # Above this many live buckets, forget them all (bounds memory under a key-guessing flood).
+    max_buckets: int = 10_000
+
+
+RATE_LIMITS_OFF_VALUES = frozenset({"off", "0", "false", "no"})
+
+
+def rate_policy_from_env(environ: Mapping[str, str]) -> RatePolicy:
+    """`ARENA_RATE_LIMITS=off` disables; `ARENA_RATE_SCALE=<factor>` scales every limit."""
+    limits = dict(DEFAULT_LIMITS)
+    scale_text = environ.get("ARENA_RATE_SCALE", "").strip()
+    if scale_text:
+        scale = float(scale_text)
+        limits = {
+            name: BucketLimit(limit.tokens_per_s * scale, max(1.0, limit.burst_tokens * scale))
+            for name, limit in limits.items()
+        }
+    is_enabled = environ.get("ARENA_RATE_LIMITS", "on").strip().lower() not in RATE_LIMITS_OFF_VALUES
+    return RatePolicy(limits=limits, is_enabled=is_enabled)
+
+
+ALWAYS_ALLOWED = BucketDecision(True, Bucket(0.0, 0.0), 0.0)
 
 
 @dataclass
 class RateLimiter:
-    limits: Mapping[str, Limit] = field(default_factory=_limits_from_env)
-    enabled: bool = field(default_factory=lambda: os.environ.get("ARENA_RATE_LIMITS", "on").strip().lower() not in ("off", "0", "false", "no"))
+    """Edge state for `next_bucket`: the buckets, a lock and an injectable clock."""
+
+    policy: RatePolicy = field(default_factory=lambda: rate_policy_from_env(os.environ))
     clock: Callable[[], float] = time.monotonic
     buckets: dict[tuple[str, str], Bucket] = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
-    max_buckets: int = 10_000
 
-    def check(self, cls: str, who: str) -> Decision:
-        if not self.enabled or cls not in self.limits:
-            return Decision(True, Bucket(0, 0), 0.0)
-        now = self.clock()
+    def check(self, limit_class: str, bucket_id: str) -> BucketDecision:
+        limit = self.policy.limits.get(limit_class)
+        if not self.policy.is_enabled or limit is None:
+            return ALWAYS_ALLOWED
+        now_s = self.clock()
         with self.lock:
-            if len(self.buckets) > self.max_buckets:
+            if len(self.buckets) > self.policy.max_buckets:
                 self.buckets.clear()
-            d = take(self.buckets.get((cls, who)), now, self.limits[cls])
-            self.buckets[(cls, who)] = d.bucket
-        return d
+            decision = next_bucket(self.buckets.get((limit_class, bucket_id)), now_s, limit)
+            self.buckets[(limit_class, bucket_id)] = decision.bucket
+        return decision
 
     def reset(self) -> None:
         with self.lock:
@@ -174,16 +225,30 @@ class RateLimiter:
 
 # ---- body caps -------------------------------------------------------------
 
-DEFAULT_BODY_CAP = 64 * 1024
-ORDERS_BODY_CAP = 256 * 1024
+DEFAULT_MAX_BODY_BYTES = 64 * 1024
+ORDERS_MAX_BODY_BYTES = 256 * 1024
+# Multipart framing around the zip itself.
+SUBMIT_FORM_OVERHEAD_BYTES = 64 * 1024
+# /api/submit records oversize uploads itself (team feed), so the edge never cuts it off.
+SELF_CAPPED_PATHS = frozenset({"/api/submit"})
 
 
-def body_cap(path: str, settings: Settings) -> int:
+def max_body_bytes(path: str, max_zip_bytes: int) -> int:
     if path == "/api/submit":
-        return settings.submit_policy.max_zip_bytes + 64 * 1024
+        return max_zip_bytes + SUBMIT_FORM_OVERHEAD_BYTES
     if path == "/api/orders":
-        return ORDERS_BODY_CAP
-    return DEFAULT_BODY_CAP
+        return ORDERS_MAX_BODY_BYTES
+    return DEFAULT_MAX_BODY_BYTES
+
+
+def declared_body_bytes(headers: Any) -> int | None:
+    for name, value in headers or ():
+        if name.lower() == b"content-length":
+            try:
+                return int(value)
+            except ValueError:
+                return None
+    return None
 
 
 # ---- headers ---------------------------------------------------------------
@@ -236,86 +301,80 @@ class EdgeGuard:
         self.settings = settings
         self.limiter = limiter
 
-    def who(self, scope: Scope) -> str:
-        rec = lookup(self.settings, scope_key(scope))
-        if rec is None:
-            return ""
-        return f"{rec.role}:{rec.slug}"
+    def rate_decision(self, scope: Scope, path: str) -> BucketDecision:
+        limit_class = route_class(path)
+        if limit_class is None:
+            return ALWAYS_ALLOWED
+        key_record = None if limit_class in PER_IP_CLASSES else lookup(self.settings, scope_key(scope))
+        bucket_class, bucket_id = choose_rate_bucket(limit_class, key_record, client_ip(scope))
+        return self.limiter.check(bucket_class, bucket_id)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        kind = scope.get("type")
-        if kind not in ("http", "websocket"):
+        scope_type = scope.get("type")
+        if scope_type not in ("http", "websocket"):
             await self.app(scope, receive, send)
             return
         path = scope.get("path") or ""
-        cls = route_class(path)
-        if cls == "public":
-            decision = self.limiter.check(cls, f"ip:{client_ip(scope)}")
-        elif cls is not None:
-            who = self.who(scope)
-            decision = self.limiter.check(cls if who else "anon", who or f"ip:{client_ip(scope)}")
-        if cls is not None:
-            if not decision.allowed:
-                retry = str(max(1, int(decision.retry_after + 0.999)))
-                if kind == "websocket":
-                    # Deny the handshake; Starlette turns this into HTTP 403. Browsers back off.
-                    await send({"type": "websocket.close", "code": 1013, "reason": "rate limited"})
-                    return
-                start, body = _json(429, {"error": f"rate limit: try again in {retry}s", "retry_after": int(retry)}, ((b"retry-after", retry.encode()),))
-                start["headers"].extend(SECURITY_HEADERS)
-                await send(start)
-                await send(body)
+        decision = self.rate_decision(scope, path)
+        if not decision.is_allowed:
+            retry_after_s = retry_after_header_s(decision.retry_after_s)
+            if scope_type == "websocket":
+                # Deny the handshake; Starlette turns this into HTTP 403. Browsers back off.
+                await send({"type": "websocket.close", "code": 1013, "reason": "rate limited"})
                 return
-        if kind == "websocket":
+            start, body = _json(
+                429,
+                {"error": f"rate limit: try again in {retry_after_s}s", "retry_after": retry_after_s},
+                ((b"retry-after", str(retry_after_s).encode()),),
+            )
+            start["headers"].extend(SECURITY_HEADERS)
+            await send(start)
+            await send(body)
+            return
+        if scope_type == "websocket":
             await self.app(scope, receive, send)
             return
 
-        cap = body_cap(path, self.settings)
-        declared = None
-        for k, v in scope.get("headers") or ():
-            if k.lower() == b"content-length":
-                try:
-                    declared = int(v)
-                except ValueError:
-                    declared = None
-        # /api/submit records oversize uploads itself (team feed); others are refused here.
-        if declared is not None and declared > cap and path != "/api/submit":
-            await self._too_large(send, cap)
+        body_limit_bytes = max_body_bytes(path, self.settings.submit_policy.max_zip_bytes)
+        is_capped_here = path not in SELF_CAPPED_PATHS
+        declared_bytes = declared_body_bytes(scope.get("headers"))
+        if is_capped_here and declared_bytes is not None and declared_bytes > body_limit_bytes:
+            await self._too_large(send, body_limit_bytes)
             return
 
-        no_store = path.startswith(_NO_STORE_PREFIXES)
-        started = False
-        seen = 0
+        is_no_store = path.startswith(_NO_STORE_PREFIXES)
+        has_started_response = False
+        received_bytes = 0
 
         async def capped_receive() -> dict[str, Any]:
-            nonlocal seen
-            msg = await receive()
-            if msg.get("type") == "http.request":
-                seen += len(msg.get("body") or b"")
-                if seen > cap and path != "/api/submit":
+            nonlocal received_bytes
+            message = await receive()
+            if message.get("type") == "http.request":
+                received_bytes += len(message.get("body") or b"")
+                if is_capped_here and received_bytes > body_limit_bytes:
                     raise _BodyTooLarge()
-            return msg
+            return message
 
-        async def send_with_headers(msg: dict[str, Any]) -> None:
-            nonlocal started
-            if msg.get("type") == "http.response.start":
-                started = True
-                headers = list(msg.get("headers") or [])
-                present = {k.lower() for k, _ in headers}
-                headers.extend(h for h in SECURITY_HEADERS if h[0] not in present)
-                if no_store and b"cache-control" not in present:
+        async def send_with_headers(message: dict[str, Any]) -> None:
+            nonlocal has_started_response
+            if message.get("type") == "http.response.start":
+                has_started_response = True
+                headers = list(message.get("headers") or [])
+                present = {name.lower() for name, _ in headers}
+                headers.extend(header for header in SECURITY_HEADERS if header[0] not in present)
+                if is_no_store and b"cache-control" not in present:
                     headers.append((b"cache-control", b"no-store"))
-                msg = {**msg, "headers": headers}
-            await send(msg)
+                message = {**message, "headers": headers}
+            await send(message)
 
         try:
             await self.app(scope, capped_receive, send_with_headers)
         except _BodyTooLarge:
-            if not started:
-                await self._too_large(send, cap)
+            if not has_started_response:
+                await self._too_large(send, body_limit_bytes)
 
-    async def _too_large(self, send: Send, cap: int) -> None:
-        start, body = _json(413, {"error": f"request body too large (cap {cap} bytes)"})
+    async def _too_large(self, send: Send, body_limit_bytes: int) -> None:
+        start, body = _json(413, {"error": f"request body too large (cap {body_limit_bytes} bytes)"})
         start["headers"].extend(SECURITY_HEADERS)
         await send(start)
         await send(body)

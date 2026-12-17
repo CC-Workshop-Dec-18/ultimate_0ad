@@ -7,7 +7,16 @@ import logging
 import pytest
 
 from web.keys import by_role, by_slug
-from web.security import Bucket, Limit, route_class, take
+from web.config import KeyRecord
+from web.security import (
+    Bucket,
+    BucketLimit,
+    choose_rate_bucket,
+    next_bucket,
+    rate_policy_from_env,
+    retry_after_header_s,
+    route_class,
+)
 
 
 def _key(client, slug: str | None = None, role: str = "team") -> str:
@@ -27,10 +36,10 @@ class FakeClock:
 
 @pytest.fixture
 def clock(client) -> FakeClock:
-    c = FakeClock()
-    client.app.state.limiter.clock = c
+    fake_clock = FakeClock()
+    client.app.state.limiter.clock = fake_clock
     client.app.state.limiter.reset()
-    return c
+    return fake_clock
 
 
 TEAM_ENDPOINTS = ("/api/state", "/api/errors", "/api/rejects", "/api/logs", "/api/whoami", "/api/submissions")
@@ -48,16 +57,38 @@ ADMIN_ENDPOINTS = (
 # ---- token bucket (pure) ----------------------------------------------------
 
 
-def test_take_refills_and_reports_retry_after():
-    lim = Limit(rate=2.0, burst=3.0)
-    b: Bucket | None = None
+def test_next_bucket_refills_and_reports_retry_after():
+    limit = BucketLimit(tokens_per_s=2.0, burst_tokens=3.0)
+    bucket: Bucket | None = None
     for _ in range(3):
-        d = take(b, 0.0, lim)
-        assert d.allowed
-        b = d.bucket
-    d = take(b, 0.0, lim)
-    assert not d.allowed and d.retry_after == pytest.approx(0.5)
-    assert take(d.bucket, 0.5, lim).allowed
+        decision = next_bucket(bucket, 0.0, limit)
+        assert decision.is_allowed
+        bucket = decision.bucket
+    decision = next_bucket(bucket, 0.0, limit)
+    assert not decision.is_allowed and decision.retry_after_s == pytest.approx(0.5)
+    assert next_bucket(decision.bucket, 0.5, limit).is_allowed
+    assert retry_after_header_s(0.01) == 1 and retry_after_header_s(1.2) == 2
+
+
+def test_next_bucket_without_refill_says_one_minute():
+    limit = BucketLimit(tokens_per_s=0.0, burst_tokens=1.0)
+    first = next_bucket(None, 0.0, limit)
+    assert first.is_allowed
+    assert next_bucket(first.bucket, 100.0, limit).retry_after_s == 60.0
+
+
+def test_choose_rate_bucket():
+    gaul = KeyRecord("k" * 24, "team", "gaul", "Gaul", "#fff", "gaul", 2)
+    assert choose_rate_bucket("state", gaul, "1.2.3.4") == ("state", "team:gaul")
+    assert choose_rate_bucket("state", None, "1.2.3.4") == ("anon", "ip:1.2.3.4")
+    assert choose_rate_bucket("public", gaul, "1.2.3.4") == ("public", "ip:1.2.3.4")
+
+
+def test_rate_policy_from_env():
+    assert rate_policy_from_env({}).is_enabled
+    assert not rate_policy_from_env({"ARENA_RATE_LIMITS": "off"}).is_enabled
+    doubled = rate_policy_from_env({"ARENA_RATE_SCALE": "2"})
+    assert doubled.limits["state"] == BucketLimit(tokens_per_s=10.0, burst_tokens=40.0)
 
 
 def test_route_classes():
