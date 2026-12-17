@@ -211,6 +211,7 @@ def collect_hq_badges(
         out.append(
             {
                 "player": pid,
+                "name": str(team.get("name") or team.get("nation") or team.get("slot") or team.get("team") or ""),
                 "color": str(team.get("color") or "#888"),
                 "x": xz[0],
                 "z": xz[1],
