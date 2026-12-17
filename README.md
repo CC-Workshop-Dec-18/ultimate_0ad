@@ -7,7 +7,8 @@ Real-time **0 A.D. Release 28** match run by team bots for the *Agents on the Te
 - **[AGENTS.md](AGENTS.md)** — how to write a legal bot (sandbox, HTTP API, gotchas).
 - **`factions/_template/`** — copy to `factions/<your-slug>/` and open a PR.
 - **[docs/SPEC.md](docs/SPEC.md)** — contract excerpt (full spec in WS0).
-- **CI:** merged PRs must pass the `check` job — [PR #6](https://github.com/mjveilleux/ultimate_0ad/pull/6).
+- **CI:** merged PRs must pass the `check` job ([`.github/workflows/check.yml`](.github/workflows/check.yml)). Run it locally: `bash ops/repos/run-check.sh && python -m pytest web/tests -q`.
+- **Organisers:** open gaps before the workshop are in [docs/WORKSHOP_READINESS.md](docs/WORKSHOP_READINESS.md).
 
 Cursor teams: `.cursor/rules/arena-team-bot.mdc` and `.cursor/skills/arena-team-bot/SKILL.md`.
 

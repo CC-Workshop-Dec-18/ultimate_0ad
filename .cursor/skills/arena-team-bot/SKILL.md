@@ -22,6 +22,7 @@ Matches run **`conquest_units`**: eliminate every enemy’s **military units** a
 - Strategy state: pure functions + `view.memory` (or frozen dataclass serialized to memory).
 - ≤ 50 orders per tick; allowed command types per SPEC §4.3.
 - Strategy should pursue **conquest_units** (destroy enemy army + civic centres).
+- Ship it by zip upload (`factions/README.md`): `curl -H "X-Team-Key: $TEAM_KEY" -F bot=@bot.zip $ARENA_URL/api/submit`.
 
 ## Choosing resource nodes
 
@@ -51,7 +52,7 @@ On HTTP 400 or silent failures, **poll errors** — do not guess.
 
 ## CI
 
-Merged bot PRs must pass **`check`** — see [PR #6](https://github.com/mjveilleux/ultimate_0ad/pull/6). Do not modify `ops/repos/` in bot PRs.
+Merged bot PRs must pass **`check`** — see `.github/workflows/check.yml` (run locally: `bash ops/repos/run-check.sh`). Do not modify `ops/repos/` in bot PRs.
 
 ## Template
 

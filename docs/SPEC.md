@@ -42,6 +42,7 @@ Order helpers: `arena.orders.walk`, `attack_move`, `gather`, `train`, `build`, `
 
 - Entities must be owned by the bot’s player.
 - Allowed types: `walk`, `attack-walk`, `attack` (visible targets), `gather`, `train`, `construct`, `stance`, `formation`, `diplomacy`, `tribute`, `stop`, `garrison`, `ungarrison`.
+  - Known gap: the live runner `live/server_three.py` does not yet accept `diplomacy` or `tribute` (see [WORKSHOP_READINESS.md](WORKSHOP_READINESS.md)).
 - ≤ 50 orders/tick, ≤ 200 entities/order.
 - **`/evaluate` is runner-only** — never exposed to bots or HTTP agents.
 
@@ -49,7 +50,7 @@ Gather-by-id: the target must be an own entity or a resource node the team has e
 
 ### 4.4 Team state API
 
-`GET /api/state?key=<team_key>` → JSON including `me`, `units`, `buildings`, `visible_enemies`, `diplomacy`, `stats`, `feed`, `errors`. Fog applied **before** response.
+`GET /api/state?key=<team_key>` (runner) → JSON including `me`, `units`, `buildings`, `visible_enemies`, `diplomacy`, `stats`, `feed`, `errors`. Fog applied **before** response.
 
 Spectator key → full match (projector only).
 

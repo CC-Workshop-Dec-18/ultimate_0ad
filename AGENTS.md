@@ -1,6 +1,6 @@
 # Agent rules: legal Arena bots
 
-Teams ship **`factions/<slug>/general.py`** in merged PRs. Runner calls `act(view)` in **bubblewrap**: **150 ms**/tick, **no network**, stdlib + `arena` (+ `numpy`). Keys and contracts: [docs/SPEC.md](docs/SPEC.md) §4, [docs/python-style.md](docs/python-style.md). CI: pass **`check`** ([PR #6](https://github.com/mjveilleux/ultimate_0ad/pull/6)) — don’t touch `ops/repos/` in bot PRs.
+Teams ship **`general.py`** by keyed zip upload (`POST /api/submit`, see [factions/README.md](factions/README.md)); a merged PR into **`factions/<slug>/`** is the optional/retro path. Runner calls `act(view)` in **bubblewrap**: **150 ms**/tick, **no network**, stdlib + `arena` (+ `numpy`). Keys and contracts: [docs/SPEC.md](docs/SPEC.md) §4, [docs/python-style.md](docs/python-style.md). CI: pass **`check`** ([`.github/workflows/check.yml`](.github/workflows/check.yml); locally `bash ops/repos/run-check.sh`) — don’t touch `ops/repos/` in bot PRs.
 
 ---
 
@@ -110,6 +110,8 @@ Rejections: **`GET /api/errors?key=…`** or `state.errors` — don’t guess. L
 3. **Fog** — you never see the other team’s full positions; plan from `view.enemies()` / `visible_enemies`. Resource nodes are fogged too: only explored ones are listed, with last-seen amounts.
 4. **Keys** — team URLs/API keys are secrets; never commit.
 5. **`attack-walk`** for advancing armies; blind `attack` on hidden targets is a no-op.
+6. **Two different keys today** — your team page key (`/t/<key>`, used for `/api/submit`, history, data) comes from the web app; the live runner that answers `/api/state` + `/api/orders` mints its own. Use whatever key your team card gives for each URL until they are unified.
+7. **`diplomacy` / `tribute`** are in the contract, but the current live runner (`live/server_three.py`) still rejects them as `disallowed type`. Check `/api/errors` before relying on alliances.
 
 ---
 
