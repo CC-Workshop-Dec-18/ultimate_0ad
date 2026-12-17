@@ -154,29 +154,15 @@
   setInterval(paintRound, 500);
   refreshRound();
 
-  $("add-member").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const fd = new FormData(ev.target);
-    const u = new URL("/api/admin/member", location.origin);
-    u.searchParams.set("player", fd.get("player"));
-    u.searchParams.set("name", fd.get("name"));
-    u.searchParams.set("github_login", fd.get("github_login") || "");
-    const r = await fetch(u, { method: "POST", headers: { "Authorization": "Bearer " + ARENA_KEY } });
-    const d = await r.json();
-    toast(d.ok ? "member added (stub)" : (d.detail || "failed"));
-  });
-
   function table(s) {
     const teams = s.teams || [];
     table._teams = teams;  // the click handlers read the latest teams
     const html = teams.map((t) => {
-      const members = esc((t.members || []).map((m) => m.name + (m.github_login ? " @" + m.github_login : "")).join(", ") || "—");
       const bot = t.bot ? esc(`${t.bot.status} ${t.bot.sha || ""}`) : "—";
       return `<tr>
         <td><span class="sw" style="background:${esc(t.color)}"></span> ${esc(t.name)}</td>
         <td>${esc(t.civ)}</td>
         <td>${esc(t.player)}</td>
-        <td>${members}</td>
         <td>${bot}${t.benched ? " · benched" : ""}</td>
         <td><a href="/team/${esc(t.team)}" target="_blank" rel="noopener">/team/${esc(t.team)}</a></td>
         <td>
@@ -198,9 +184,6 @@
     $("lobby").querySelectorAll(".starter").forEach((b) => {
       b.addEventListener("click", () => act("starter-" + b.getAttribute("data-pid")));
     });
-    const select = $("player-select"), chosen = select.value;
-    setHtml(select, teams.map((t) => `<option value="${esc(t.player)}">${esc(t.name)}</option>`).join(""));
-    if (chosen) select.value = chosen;
   }
 
   function qrs() {
@@ -209,7 +192,7 @@
       label: "Join (the door)",
       href: origin + "/join",
       sub: "/join",
-      note: "public · one QR at the door: groups make their team here"
+      note: "public · one QR at the door: each person picks a team here"
     }, {
       label: "Live map",
       href: origin + "/live",
@@ -247,6 +230,7 @@
     });
   }
 
+  qrs();  // the two cards are fixed public URLs: paint them before (or without) a snapshot
   startArena((d) => {
     snap = d;
     const st = d.status === "ended" ? "ended" : (d.paused ? "paused" : (d.status || "running"));

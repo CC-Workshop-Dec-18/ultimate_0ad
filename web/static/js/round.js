@@ -1,12 +1,11 @@
 /* The round page: everything about a finished round's match, revealed after it ends.
- * /t/<key>/rounds/<n>, /spectator/<key>/rounds/<n>, /admin/<key>/rounds/<n>, or /rounds/<n>.
- * The key comes from the URL, else the one this browser tab already used (sessionStorage). With no key at
- * all the page still shows the revealed round through /api/public/; only the bots' source needs a key. */
+ * /rounds/<n> (public, no key) or /admin/<key>/rounds/<n>. Without a key it reads /api/public/ and the
+ * bots' source from /api/rounds/<n>/bots, which opens to everyone once the round's match has ended. */
 (function () {
   const parts = location.pathname.split("/").filter(Boolean);
-  const keyed = ["t", "spectator", "admin"].includes(parts[0]);
+  const keyed = parts[0] === "admin";
   const roundAt = keyed ? 3 : 1;
-  let key = keyed ? parts[1] : (new URLSearchParams(location.search).get("key") || sessionStorage.getItem("arena_key") || "");
+  const key = keyed ? parts[1] : "";
   let roundNo = Number(parts[roundAt]) || 0;
   const base = keyed ? "/" + parts[0] + "/" + parts[1] + "/rounds/" : "/rounds/";
   const $ = (id) => document.getElementById(id);
@@ -21,12 +20,8 @@
     return path.replace(/^\/api\/rounds\/(\d+)$/, "/api/public/rounds/$1");
   }
 
-  // The key box (used only if a key is refused) starts filled with the key from the URL or this tab.
-  if ($("rp-key") && key) $("rp-key").defaultValue = key;
-
   async function get(path) {
-    if (!key && /\/bots$/.test(path)) return { status: 403, body: {} };
-    const r = await fetch(key ? path : publicPath(path), { headers: key ? { "X-Team-Key": key } : {}, cache: "no-store" });
+    const r = await fetch(key || /\/bots$/.test(path) ? path : publicPath(path), { headers: key ? { "X-Team-Key": key } : {}, cache: "no-store" });
     const d = await r.json().catch(() => ({}));
     return { status: r.status, body: d };
   }
@@ -166,6 +161,12 @@
       else { $("rp-body").innerHTML = `<div class="card round-hidden"><h2>No round has finished yet</h2><p class="k">Everything about a match opens here when it ends.</p></div>`; return; }
     }
     $("rp-title").textContent = "Round " + roundNo;
+    // Not revealed yet (its match is playing or to come): say so without asking (a 409 is a console error).
+    if (tournament && roundNo > (tournament.revealed_through || 0)) {
+      shownRound = null;
+      $("rp-body").innerHTML = `<div class="card round-hidden"><h2>Round ${roundNo}</h2><p>Everything about this round opens here when its match ends.</p></div>`;
+      return;
+    }
     const [view, bots] = await Promise.all([get(`/api/rounds/${roundNo}`), get(`/api/rounds/${roundNo}/bots`)]);
     if (view.status === 409 || view.status === 404 && !view.body.match) {
       shownRound = null;
@@ -194,7 +195,6 @@
 
   async function refresh() {
     const listing = await get("/api/rounds");
-    if (listing.status === 403 && key) { key = ""; sessionStorage.removeItem("arena_key"); return refresh(); }  // a stale key: show the public view
     if (listing.status !== 200) return false;
     tournament = listing.body.tournament;
     tournamentAt = Date.now();
@@ -203,14 +203,6 @@
     paintCountdown();
     return true;
   }
-
-  $("rp-keyform").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    key = $("rp-key").value.trim();
-    sessionStorage.setItem("arena_key", key);
-    $("rp-keyform").hidden = true;
-    if (await refresh()) showRound();
-  });
 
   (async () => {
     if (await refresh()) await showRound();

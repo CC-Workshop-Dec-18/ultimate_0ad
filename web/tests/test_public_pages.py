@@ -78,11 +78,10 @@ def test_one_scoring_rule_the_four_main_metrics_then_placement_points():
 # ---- 6. the Rounds tab never asks for the key again -------------------------------------------
 
 
-def test_the_rounds_page_takes_the_key_from_the_url_or_the_tab_and_never_asks():
-    script = text(STATIC / "round.js")
-    assert "Paste your team key" not in script and 'sessionStorage.getItem("arena_key")' in script
-    assert "/api/public/rounds/" in script
-    assert 'sessionStorage.setItem("arena_key"' in text(STATIC / "common.js")
+def test_the_rounds_page_is_public_and_never_asks_for_a_key():
+    script, page = text(STATIC / "round.js"), text(TEMPLATES / "round.html")
+    assert "rp-key" not in script and "rp-key" not in page and "team key" not in page.lower()
+    assert "/api/public/rounds/" in script and "revealed_through" in script  # an unrevealed round is not fetched (no 409)
 
 
 # ---- 4 and 9. the team page ----------------------------------------------------------------

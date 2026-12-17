@@ -10,7 +10,9 @@ textarea { background: #101012; color: var(--ink); border: 1px solid var(--line)
 .team-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
 .team-choice { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 10px; min-height: 72px;
   border: 1px solid var(--line); border-left: 6px solid var(--nation, #888); border-radius: 8px; background: #101012; color: var(--ink); cursor: pointer; font: inherit; }
-.team-choice:hover:not(:disabled), .team-choice:focus-visible { border-color: var(--nation, var(--acc)); }
+.team-choice:focus-visible { border-color: var(--nation, var(--acc)); }
+/* Hover only where a real pointer hovers: a resting or synthetic pointer must not look like a pick. */
+@media (hover: hover) and (pointer: fine) { .team-choice:hover:not(:disabled) { border-color: var(--nation, var(--acc)); } }
 .team-choice:disabled { cursor: not-allowed; }
 .team-choice.is-full { opacity: .4; filter: grayscale(1); }
 .team-choice-head { display: flex; align-items: center; gap: 6px; }
