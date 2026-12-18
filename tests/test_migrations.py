@@ -34,7 +34,7 @@ def test_migrate_creates_wal_and_tables(db_path: Path) -> None:
         row["id"]
         for row in conn.execute("SELECT id FROM schema_migrations ORDER BY id")
     ]
-    assert applied == ["001_initial.sql", "002_history.sql", "003_tournament.sql", "004_measured_speed.sql", "005_teams_and_scrimmage.sql", "006_tournament_stats.sql", "007_people_on_named_teams.sql", "008_main_metrics.sql", "009_bug_reports.sql", "010_tournament_plans.sql", "011_people_per_tournament.sql", "012_tournament_name.sql", "013_tournament_hidden.sql"]
+    assert applied == ["001_initial.sql", "002_history.sql", "003_tournament.sql", "004_measured_speed.sql", "005_teams_and_scrimmage.sql", "006_tournament_stats.sql", "007_people_on_named_teams.sql", "008_main_metrics.sql", "009_bug_reports.sql", "010_tournament_plans.sql", "011_people_per_tournament.sql", "012_tournament_name.sql", "013_tournament_hidden.sql", "014_tournament_next_round.sql"]
     conn.close()
 
 
@@ -42,7 +42,7 @@ def test_migrate_is_idempotent(db_path: Path) -> None:
     conn = connect(db_path)
     first = migrate(conn)
     second = migrate(conn)
-    assert first == ["001_initial.sql", "002_history.sql", "003_tournament.sql", "004_measured_speed.sql", "005_teams_and_scrimmage.sql", "006_tournament_stats.sql", "007_people_on_named_teams.sql", "008_main_metrics.sql", "009_bug_reports.sql", "010_tournament_plans.sql", "011_people_per_tournament.sql", "012_tournament_name.sql", "013_tournament_hidden.sql"]
+    assert first == ["001_initial.sql", "002_history.sql", "003_tournament.sql", "004_measured_speed.sql", "005_teams_and_scrimmage.sql", "006_tournament_stats.sql", "007_people_on_named_teams.sql", "008_main_metrics.sql", "009_bug_reports.sql", "010_tournament_plans.sql", "011_people_per_tournament.sql", "012_tournament_name.sql", "013_tournament_hidden.sql", "014_tournament_next_round.sql"]
     assert second == []
     conn.close()
 
@@ -57,7 +57,7 @@ def test_cli_migrate(db_path: Path) -> None:
     conn = connect(db_path)
     assert journal_mode(conn) == "wal"
     n = conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0]
-    assert n == 13
+    assert n == 14
     conn.close()
 
 

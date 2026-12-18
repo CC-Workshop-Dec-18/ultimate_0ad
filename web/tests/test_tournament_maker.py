@@ -82,7 +82,7 @@ def test_a_plan_keeps_the_nation_order_and_refuses_bad_forms():
     assert plan.teams == ("rome", "gaul") and plan.rounds == 2 and plan.match_min == 2.0 and plan.review_s == 60.0
     for change, words in (({"teams": ["rome"]}, "pick 2 to 8"), ({"teams": ["rome", "atlantis"]}, "unknown nation"),
                           ({"rounds": 0}, "rounds"), ({"rounds": 2.5}, "whole"), ({"match_min": 0.2}, "match minutes"),
-                          ({"review_min": "x"}, "review minutes"), ({"empty_slots": "robots"}, "empty slots"),
+                          ({"review_min": "x"}, "review minutes"),
                           ({"team_size": 0}, "team size"), ({"teams": "rome"}, "list")):
         refusal = tp.parse_plan({**FORM, **change}, NATIONS, "T1", "2026-12-18T10:00:00Z")
         assert isinstance(refusal, tp.PlanRefusal) and words in refusal.error, change
@@ -429,3 +429,59 @@ def test_replacing_a_setup_tournament_archives_it_and_the_new_one_starts_empty(m
     assert old not in [t["id"] for t in client.get("/api/tournaments").json().get("tournaments", [])]
     assert client.post("/api/admin/tournament/start", headers=head).json()["ok"]
     assert client.post(f"/api/admin/tournaments/{new['id']}/archive", headers=head).status_code == 409  # a running one: never
+
+
+# ---- manual rounds and the starter bot (Mason, Dec 17 night) --------------------------------------------------
+
+
+def test_next_round_is_auto_unless_manual_and_empty_slots_are_always_the_starter_bot():
+    plan = tp.parse_plan({**FORM, "empty_slots": "sit_out"}, NATIONS, "T1", "2026-12-18T10:00:00Z")
+    assert plan.next_round == "auto" and plan.empty_slots == "starter"  # the field is accepted but ignored
+    manual = tp.parse_plan({**FORM, "next_round": "manual"}, NATIONS, "T1", "2026-12-18T10:00:00Z")
+    assert manual.next_round == "manual"
+    assert isinstance(tp.parse_plan({**FORM, "next_round": "later"}, NATIONS, "T1", "x"), tp.PlanRefusal)
+    review = tf.Tournament(id="T1", stage="review", round=1, rounds_total=3, review_deadline=0.0)
+    assert tf.next_step(review, 10.0) == "start_match" and tf.next_step(review, 10.0, is_manual=True) == "none"
+
+
+def test_a_manual_review_waits_for_the_admin(make_client, settings):
+    runner = RecordingRunner()
+    client, app = make_client(runner)
+    head = admin(settings)
+    tid = client.post("/api/admin/tournament/new", headers=head, json={**FORM, "rounds": 3, "next_round": "manual"}).json()["plan"]["id"]
+    assert client.post("/api/admin/tournament/start", headers=head).json()["ok"]
+    director = app.state.director
+    director.set_tournament(tf.match_ended(director.tournament, director.clock()))  # match 1 over: review
+    director.set_tournament(replace_review(director.tournament, director.clock() - 1))  # its countdown is long over
+    director.tick_tournament()
+    status = client.get("/api/admin/tournament", headers=head).json()["tournament"]
+    assert status["stage"] == "review" and status["next_round_mode"] == "manual"  # no auto-advance
+    assert client.get("/api/public/tournament").json()["tournament"]["next_round_mode"] == "manual"
+    assert client.post("/api/admin/tournament/next", headers=head).json()["ok"]  # 'Start round 2'
+    assert client.get("/api/admin/tournament", headers=head).json()["tournament"]["round"] == 2
+    # switching to auto while it runs: the next review ends by itself
+    assert client.patch(f"/api/admin/tournaments/{tid}", headers=head, json={"next_round": "auto"}).json()["plan"]["next_round"] == "auto"
+    director.set_tournament(tf.match_ended(director.tournament, director.clock()))
+    director.set_tournament(replace_review(director.tournament, director.clock() - 1))
+    director.tick_tournament()
+    assert client.get("/api/admin/tournament", headers=head).json()["tournament"]["stage"] == "match"
+
+
+def replace_review(tournament, deadline):
+    from dataclasses import replace
+
+    return replace(tournament, review_deadline=deadline)
+
+
+def test_the_last_tournaments_people_never_block_the_next_ones_teams(make_client, settings):
+    client, _ = make_client(RecordingRunner())
+    head = admin(settings)
+    client.post("/api/admin/tournament/new", headers=head, json={**FORM, "teams": ["rome", "gaul", "sparta"]})
+    for name, team in (("Ana", "sparta"), ("Ben", "sparta"), ("Cy", "sparta")):
+        assert client.post("/api/join", json={"name": name, "team": team}).status_code == 200
+    assert client.post("/api/admin/tournament/start", headers=head).json()["ok"]
+    assert client.post("/api/admin/tournament/end", headers=head).json()["ok"]
+    # the next group: Sparta does not play and the team size is 2, though 3 people were on Sparta last time
+    made = client.post("/api/admin/tournament/new", headers=head, json={**FORM, "name": "Next", "team_size": 2}).json()
+    assert made["ok"], made
+    assert all(team["people"] == [] for team in client.get("/api/admin/teams", headers=head).json()["teams"])

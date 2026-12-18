@@ -1,18 +1,20 @@
 /* Admin in place (FLOW-2 "Admin = the same site with admin powers", ~/.cache/arena-work/ADMIN-INPLACE.md).
- * The admin uses the same pages as everyone; in a browser that holds the admin key this script adds the controls
- * into the empty slots the tournament pages carry:
- *   [data-admin-slot="tournaments-actions"]   /tournaments, top right: Create tournament (name + every setting)
- *   [data-admin-slot="tournament-actions"]    a tournament page: Edit (rename any time, settings in Setup), Start,
- *                                             Pause / Resume, End review now, End tournament, the zip, Archive
- *   [data-admin-slot="person-actions"]        each sidebar member (li[data-person][data-team]): move / remove
+ * The admin uses the same pages as everyone; in a browser that holds the admin key this script turns them into the
+ * admin's views (Mason: the admin manages, they don't play):
+ *   [data-admin-slot="tournaments-actions"]  /tournaments, top right: QR code · Create tournament
+ *   [data-admin-slot="tournament-actions"]   a tournament page: the admin bar (stage, round N of M, countdown, the
+ *                                            next action; quiet tools, one primary button, Archive apart) and, in
+ *                                            the main area, the admin dashboard: the lobby table (team, players,
+ *                                            prompt for the next round, bot) and each finished round's result
+ *   [data-admin-slot="person-actions"]       each sidebar member (li[data-person][data-team]): move / remove
+ * body.is-admin hides what is only for players ([data-player-only]: Join buttons, How it works, ...).
  * The key: localStorage "arena_admin_key", written when the admin opens /admin/<key> (that page loads this script)
  * or any page with ?key=<admin key> or #admin_key=<admin key> (then stripped from the URL). localStorage is per host
  * and no cookie carries the key (a parent-domain cookie would reach every *.gameplan-science.com app): on an admin.*
  * host the admin bar links to the same page on arena.* with #admin_key=<key>, a URL fragment no server ever sees.
- * It is checked once (GET /api/admin/whoami); a key
- * the server refuses is forgotten. For everyone else nothing happens: the pages load this script only when a key
- * is in the browser. Every confirm is in the page (a <dialog>), never alert()/confirm().
- * window.ArenaAdmin = {isAdmin(), call(method, path, body)}. The pure parts are exported for node tests. */
+ * It is checked once (GET /api/admin/whoami); a key the server refuses is forgotten. For everyone else nothing
+ * happens: the pages load this script only when a key is in the browser. Every confirm is in the page (a <dialog>),
+ * never alert()/confirm(). window.ArenaAdmin = {isAdmin(), call(method, path, body)}. Pure parts: node tests. */
 (function (root) {
   const STORE = "arena_admin_key";
   const NATION_NAMES = { rome: "Rome", athens: "Athens", sparta: "Sparta", gaul: "Gaul", carthage: "Carthage", persia: "Persia", maurya: "Maurya", britain: "Britain" };
@@ -34,14 +36,12 @@
     if (parts[0] === "admin" && parts[1]) {
       try { return decodeURIComponent(parts[1]); } catch (_) { return ""; }
     }
-    const params = new URLSearchParams(search || "");
-    return params.get("key") || "";
+    return new URLSearchParams(search || "").get("key") || "";
   }
 
   /** The key in a URL fragment (#admin_key=<key>), "" if none. Pure. */
   function keyFromHash(hash) {
-    const params = new URLSearchParams(String(hash || "").replace(/^#/, ""));
-    return params.get("admin_key") || "";
+    return new URLSearchParams(String(hash || "").replace(/^#/, "")).get("admin_key") || "";
   }
 
   /** The fragment without admin_key=… Pure. */
@@ -79,29 +79,65 @@
     return "other";
   }
 
-  /** The buttons a tournament page shows its admin, in order: [{action, label, tone}]. Pure. */
+  function isManual(maker) {
+    const t = (maker && maker.tournament) || {};
+    return (t.next_round_mode || (maker && maker.plan && maker.plan.next_round)) === "manual";
+  }
+
+  /** The admin bar's buttons: {primary, quiet: [], danger}, each {action, label}. Pure. */
   function tournamentButtons(maker, tournamentId) {
     const t = (maker && maker.tournament) || {};
     const state = tournamentState(maker, tournamentId);
-    const edit = { action: "edit", label: state === "setup" ? "Edit" : "Rename", tone: "" };
-    if (state === "setup") return [{ action: "start", label: "Start tournament", tone: "acc" }, edit, { action: "qr", label: "Join QR", tone: "" },
-      { action: "archive", label: "Archive", tone: "danger" }];
+    const qr = { action: "qr", label: "QR code" };
+    const archive = { action: "archive", label: "Archive" };
+    if (state === "setup") return { primary: { action: "start", label: "Start tournament" }, quiet: [{ action: "edit", label: "Edit" }, qr], danger: archive };
     if (state === "running") {
-      const out = [t.is_paused ? { action: "resume", label: "Resume", tone: "acc" } : { action: "pause", label: "Pause", tone: "" }];
-      if (t.stage === "review") out.push({ action: "next", label: "End review now", tone: "" });
-      return out.concat([edit, { action: "end", label: "End tournament", tone: "danger" }]);
+      const quiet = [];
+      let primary = null;
+      if (t.is_paused) primary = { action: "resume", label: "Resume" };
+      else quiet.push({ action: "pause", label: "Pause" });
+      if (t.stage === "review") {
+        const next = { action: "next", label: `Start round ${(t.round || 0) + 1}` };
+        if (isManual(maker) && !primary) primary = next;
+        else if (isManual(maker)) quiet.push(next);
+        else quiet.push({ action: "next", label: "End review now" });
+      }
+      return { primary, quiet: quiet.concat([{ action: "edit", label: "Edit" }, qr]), danger: { action: "end", label: "End tournament" } };
     }
-    if (state === "finished") return [{ action: "zip", label: "Download the zip", tone: "" }, edit, { action: "archive", label: "Archive", tone: "danger" }];
-    return [edit, { action: "archive", label: "Archive", tone: "danger" }];
+    if (state === "finished") return { primary: { action: "zip", label: "Download the zip" }, quiet: [{ action: "edit", label: "Rename" }, qr], danger: archive };
+    return { primary: null, quiet: [{ action: "edit", label: "Rename" }, qr], danger: archive };
   }
 
-  /** The Create / Edit form's values → the JSON body, or the reason it is wrong. Pure. */
+  /** The bar's words: {stage, detail, countdown (s or null)}. Pure. */
+  function barText(maker, tournamentId) {
+    const t = (maker && maker.tournament) || {};
+    const state = tournamentState(maker, tournamentId);
+    const roundOf = `Round ${t.round || 1} of ${t.rounds_total || t.rounds_planned || "?"}`;
+    if (state === "setup") return { stage: "Setup", detail: "People are joining. Start when you are ready.", countdown: null };
+    if (state === "finished") return { stage: "Finished", detail: `${plural(t.revealed_through || 0, "round")} played`, countdown: null };
+    if (state !== "running") return { stage: "Admin", detail: "", countdown: null };
+    if (t.stage === "match") return { stage: roundOf, detail: t.is_paused ? "Match paused" : "Match playing · time cap in about", countdown: t.is_paused ? null : t.match_left_s };
+    if (t.is_paused) return { stage: roundOf, detail: "Review paused", countdown: null };
+    if (isManual(maker)) return { stage: roundOf, detail: "Review: waiting for the admin", countdown: null };
+    return { stage: roundOf, detail: `Review · round ${(t.round || 0) + 1} starts in`, countdown: t.review_left_s };
+  }
+
+  function clockText(seconds) {
+    if (seconds == null || !Number.isFinite(Number(seconds))) return "";
+    const s = Math.max(0, Math.round(Number(seconds)));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }
+
+  /** The Create / Edit form's values → the JSON body, or the reason it is wrong. mode: all | running | name. Pure. */
   function formBody(values, limits) {
     const l = limits || {};
     const name = String(values.name || "").split(/\s+/).filter(Boolean).join(" ");
     if (!name) return { error: "Give the tournament a name, e.g. “Our First Tournament”." };
     if (name.length > (l.max_name_chars || 80)) return { error: `The name is too long: at most ${l.max_name_chars || 80} characters.` };
-    if (values.nameOnly) return { body: { name } };
+    const mode = values.mode || "all";
+    if (mode === "name") return { body: { name } };
+    const nextRound = values.next_round === "manual" ? "manual" : "auto";
+    if (mode === "running") return { body: { name, next_round: nextRound } };
     const teams = values.teams || [];
     const most = l.max_teams || 8;
     if (teams.length < (l.min_teams || 2) || teams.length > most) return { error: `Pick ${l.min_teams || 2} to ${most} teams.` };
@@ -111,7 +147,7 @@
       ["review_min", "Review minutes", l.min_review_min || 0.5, l.max_review_min || 60, false],
       ["team_size", "Team size", 1, l.max_team_size || 20, true],
     ];
-    const body = { name, teams: teams.slice(), empty_slots: values.empty_slots === "sit_out" ? "sit_out" : "starter" };
+    const body = { name, teams: teams.slice(), next_round: nextRound };
     for (const [field, label, low, high, whole] of fields) {
       const raw = values[field], n = Number(raw);
       if (raw === "" || raw == null || !Number.isFinite(n) || n < low || n > high) return { error: `${label} must be ${low} to ${high}.` };
@@ -127,35 +163,54 @@
     return Math.round(r * m + (r - 1) * v);
   }
 
-  /** One team's bot for the coming round: {tone, label}. Pure. */
-  function botStatus(row, members, emptySlots, roundNo) {
-    const status = row && row.status;
-    if (status === "ready") return { tone: "good", label: "bot ready" };
-    if (status === "failed") return { tone: "bad", label: Number(roundNo) > 1 ? "bot failed: its last bot plays" : "bot failed: starter bot plays" };
-    if (BUILDING.has(status)) return { tone: "warn", label: status === "queued" ? "prompt in, waiting" : `prompt in, bot ${status}` };
-    if (!members) return { tone: "dim", label: emptySlots === "sit_out" ? "nobody: sits out" : "nobody: starter bot" };
-    return { tone: "dim", label: Number(roundNo) > 1 ? "no prompt: its last bot plays" : "no prompt yet" };
+  /** The lobby table's Prompt cell for a team's engineer row: {tone, label}. Pure. */
+  function promptCell(row, timeText) {
+    if (!row || !row.prompt_id) return { tone: "dim", label: "— not yet" };
+    const when = row.sent ? ` at ${timeText ? timeText(row.sent) : row.sent}` : "";
+    return { tone: "good", label: `✓ sent${row.by ? " by " + row.by : ""}${when}` };
   }
 
-  /** Before Start (warn, never block): the teams without a ready bot. Pure. */
-  function startWarnings(planTeams, peopleByTeam, rows, emptySlots, nations) {
+  /** The lobby table's Bot cell: {tone, label}. Nobody on the team, or no bot yet in round 1: the starter bot. Pure. */
+  function botCell(row, members, roundNo) {
+    const status = row && row.status;
+    if (status === "ready") return { tone: "good", label: "Ready" };
+    if (status === "failed") return { tone: "bad", label: "Failed" + (row.reason ? `: ${row.reason}` : "") };
+    if (BUILDING.has(status)) return { tone: "warn", label: status === "queued" ? "Queued" : status === "writing" ? "Writing…" : "Checking…" };
+    if (!members || Number(roundNo) <= 1) return { tone: "dim", label: "Starter bot" };
+    return { tone: "dim", label: "Last round's bot" };
+  }
+
+  /** Before Start / Start round N (warn, never block): the teams without a ready bot. Pure. */
+  function startWarnings(planTeams, peopleByTeam, rows, nations, roundNo) {
     const byTeam = {};
     (rows || []).forEach((row) => { byTeam[row.team] = row; });
+    const fallback = Number(roundNo) > 1 ? "its last round's bot plays" : "the starter bot plays";
     const warnings = [];
     for (const slug of planTeams || []) {
       const members = (peopleByTeam[slug] || []).length;
       const status = (byTeam[slug] || {}).status;
       if (status === "ready") continue;
       const name = nationName(slug, nations);
-      if (!members) warnings.push(emptySlots === "sit_out" ? `${name}: nobody joined, it sits out.` : `${name}: nobody joined, the starter bot plays.`);
-      else if (BUILDING.has(status)) warnings.push(`${name}: its bot is still being written; the starter bot plays if it is not ready in time.`);
-      else if (status === "failed") warnings.push(`${name}: its bot failed the checks; the starter bot plays.`);
-      else warnings.push(`${name}: no prompt yet; the starter bot plays.`);
+      if (!members) warnings.push(`${name}: nobody joined, the starter bot plays.`);
+      else if (BUILDING.has(status)) warnings.push(`${name}: its bot is still being written; ${fallback} if it is not ready in time.`);
+      else if (status === "failed") warnings.push(`${name}: its bot failed the checks; ${fallback}.`);
+      else warnings.push(`${name}: no prompt yet; ${fallback}.`);
     }
     return warnings;
   }
 
-  const api = { keyFromUrl, searchWithoutKey, keyFromHash, hashWithoutKey, arenaHandOver, tournamentState, tournamentButtons, formBody, totalMinutes, botStatus, startWarnings, plural, nationName };
+  /** The QR maker's presets: [{id, label, url}] (the Slack invite only when there is one). Pure. */
+  function qrPresets(origin, tournamentId, slackUrl) {
+    const out = [];
+    if (tournamentId) out.push({ id: "tournament", label: "This tournament", url: `${origin}/tournaments/${encodeURIComponent(tournamentId)}` });
+    out.push({ id: "join", label: "Join page", url: `${origin}/join` });
+    if (slackUrl) out.push({ id: "slack", label: "Slack invite", url: slackUrl });
+    out.push({ id: "landing", label: "Landing page", url: `${origin}/` });
+    return out;
+  }
+
+  const api = { keyFromUrl, searchWithoutKey, keyFromHash, hashWithoutKey, arenaHandOver, tournamentState, tournamentButtons, barText, clockText,
+                formBody, totalMinutes, promptCell, botCell, startWarnings, qrPresets, plural, nationName };
   if (typeof module === "object" && module.exports) module.exports = api;
   if (typeof document === "undefined") return;
 
@@ -196,24 +251,44 @@
 
   // ---- state ---------------------------------------------------------------------------------------
 
-  let maker = null, teams = null, generations = null;
+  let maker = null, teams = null, generations = null, detail = null, detailFor = "";
+  let polledAt = Date.now();
   let toastTimer = 0;
+  const timeText = (iso) => {
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  };
 
   async function refresh() {
-    const wantLobby = !!document.querySelector('[data-admin-slot="tournament-actions"]');
+    const onTournament = !!document.querySelector('[data-admin-slot="tournament-actions"]');
     const [m, t, gens] = await Promise.all([
       call("GET", "/api/admin/tournament/maker"),
-      wantLobby ? call("GET", "/api/admin/teams") : Promise.resolve(null),
-      wantLobby ? call("GET", "/api/admin/generations") : Promise.resolve(null)]);
+      onTournament ? call("GET", "/api/admin/teams") : Promise.resolve(null),
+      onTournament ? call("GET", "/api/admin/generations") : Promise.resolve(null)]);
     if (m.ok !== false && m.tournament) maker = m;
     if (t && t.teams) teams = t;
     if (gens && gens.teams) generations = gens;
+    polledAt = Date.now();
+    const id = pageTournamentId();
+    const revealed = ((maker || {}).tournament || {}).revealed_through || 0;
+    if (onTournament && id && detailFor !== `${id}:${revealed}`) {  // round results: again only when a round ends
+      try {
+        const r = await fetch(`/api/tournaments/${encodeURIComponent(id)}`, { cache: "no-store" });
+        if (r.ok) { detail = await r.json(); detailFor = `${id}:${revealed}`; }
+      } catch (_) { /* next poll */ }
+    }
     fill();
   }
 
   function peopleByTeam() {
     const out = {};
     for (const team of (teams && teams.teams) || []) out[team.slug] = team.people || [];
+    return out;
+  }
+
+  function genByTeam() {
+    const out = {};
+    for (const row of (generations && generations.teams) || []) out[row.team] = row;
     return out;
   }
 
@@ -225,7 +300,7 @@
     const slot = document.querySelector('[data-admin-slot="tournament-actions"]');
     if (slot) return slotTournamentId(slot);
     const match = location.pathname.match(/^\/tournaments\/([^/]+)/);
-    return match ? decodeURIComponent(match[1]) : ((maker && maker.tournament) || {}).id || "";
+    return match ? decodeURIComponent(match[1]) : "";
   }
 
   // ---- shared UI: a dialog, a toast ----------------------------------------------------------------
@@ -233,7 +308,7 @@
   const dialog = document.createElement("dialog");
   dialog.className = "ai-dialog";
   dialog.setAttribute("aria-labelledby", "ai-dialog-title");
-  dialog.innerHTML = `<form method="dialog" id="ai-dialog-form"><h2 id="ai-dialog-title"></h2><div id="ai-dialog-body"></div>
+  dialog.innerHTML = `<form method="dialog" id="ai-dialog-form" novalidate><h2 id="ai-dialog-title"></h2><div id="ai-dialog-body"></div>
     <p class="ai-error" id="ai-dialog-error" role="alert"></p>
     <div class="ai-dialog-buttons"><button value="cancel" type="button" class="btn" id="ai-dialog-cancel">Cancel</button>
     <button value="ok" class="btn acc" id="ai-dialog-ok"></button></div></form>`;
@@ -245,6 +320,7 @@
   document.body.appendChild(toast);
   const $ = (id) => document.getElementById(id);
   let dialogSubmit = null;
+  let qrObjectUrl = "";
 
   function say(text, tone) {
     toast.textContent = text;
@@ -254,20 +330,24 @@
   }
 
   /** Open the in-page dialog. `onOk` returns an error text to keep it open, or "" to close it. */
-  function openDialog(title, bodyHtml, okText, onOk, danger) {
+  function openDialog(title, bodyHtml, okText, onOk, opts) {
+    const o = opts || {};
+    dialog.classList.toggle("wide", !!o.wide);
     $("ai-dialog-title").textContent = title;
     $("ai-dialog-body").innerHTML = bodyHtml;
     $("ai-dialog-error").textContent = "";
     $("ai-dialog-ok").textContent = okText;
     $("ai-dialog-ok").hidden = !okText;
-    $("ai-dialog-ok").className = "btn " + (danger ? "danger" : "acc");
+    $("ai-dialog-ok").className = "btn " + (o.danger ? "danger" : "acc");
+    $("ai-dialog-cancel").textContent = okText ? "Cancel" : "Close";
     dialogSubmit = onOk;
     if (!dialog.open) dialog.showModal();
-    const first = dialog.querySelector("input:not([disabled]), select, #ai-dialog-cancel");
+    const first = dialog.querySelector("input[type=text]:not([disabled]), select, #ai-dialog-cancel");
     if (first) first.focus();
   }
 
   $("ai-dialog-cancel").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => { if (qrObjectUrl) { URL.revokeObjectURL(qrObjectUrl); qrObjectUrl = ""; } });
   $("ai-dialog-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!dialogSubmit) { dialog.close(); return; }
@@ -281,54 +361,80 @@
     } finally { ok.disabled = false; }
   });
   dialog.addEventListener("input", () => paintTotal());
+  dialog.addEventListener("change", (event) => {
+    if (event.target.closest("#ai-nations")) paintTotal();
+  });
   dialog.addEventListener("click", (event) => {
     const first = event.target.closest("[data-first]");
-    if (!first) return;
-    const n = Number(first.dataset.first);
-    dialog.querySelectorAll("#ai-nations input").forEach((input, i) => { input.checked = i < n; });
-    paintTotal();
+    if (first) {
+      const n = Number(first.dataset.first);
+      dialog.querySelectorAll("#ai-nations input").forEach((input, i) => { input.checked = i < n; });
+      paintTotal();
+      return;
+    }
+    const preset = event.target.closest("[data-qr-url]");
+    if (preset) { $("ai-qr-text").value = preset.dataset.qrUrl; drawQr(); return; }
+    if (event.target.closest("#ai-qr-full")) {
+      const box = $("ai-qr-box");
+      if (box && box.requestFullscreen) box.requestFullscreen().catch(() => say("Full screen is not allowed here.", "bad"));
+      return;
+    }
+    if (event.target.closest("#ai-qr-png") && qrObjectUrl) {
+      const link = document.createElement("a");
+      link.href = qrObjectUrl;
+      link.download = "qr-code.png";
+      document.body.appendChild(link); link.click(); link.remove();
+    }
   });
 
   // ---- the Create / Edit form ----------------------------------------------------------------------
 
-  function formHtml(values, settingsLocked) {
+  function formHtml(values, mode) {
     const nations = (maker && maker.nations) || [];
     const picked = new Set(values.teams || []);
     const l = (maker && maker.limits) || {};
-    const lock = settingsLocked ? " disabled" : "";
-    const firsts = [2, 4, 6, 8].filter((n) => n <= nations.length).map((n) => `<button type="button" class="btn ai-first" data-first="${n}">${n}</button>`).join("");
-    return `<label class="ai-name">Name <input id="ai-name" type="text" maxlength="${l.max_name_chars || 80}" required
+    const settings = mode === "all";
+    const quick = [2, 4, 6, 8].filter((n) => n <= nations.length).map((n) => `<button type="button" data-first="${n}">${n}</button>`).join("");
+    const number = (id, label, value, min, max, step, mode2) =>
+      `<label class="ai-field"><span>${label}</span><input id="${id}" type="number" min="${min}" max="${max}" step="${step}" inputmode="${mode2}" value="${esc(value)}"></label>`;
+    const manual = values.next_round === "manual";
+    return `<div class="ai-form">
+      <label class="ai-field"><span>Name</span><input id="ai-name" type="text" maxlength="${l.max_name_chars || 80}" required
         placeholder="Our First Tournament" autocomplete="off" value="${esc(values.name || "")}"></label>
-      ${settingsLocked ? '<p class="k">The settings are fixed once the tournament has started: only the name can change.</p>' : ""}
-      <fieldset class="ai-nations"${lock}><legend>Teams <span class="k" id="ai-team-count"></span> <span class="ai-firsts">First ${firsts}</span></legend>
-        <div id="ai-nations">${nations.map((n) => `<label class="ai-nation" style="--c:${esc(n.color || "#888")}"><input type="checkbox" value="${esc(n.slug)}"${picked.has(n.slug) ? " checked" : ""}>` +
-          `<span class="sw"></span>${esc(n.name)}</label>`).join("")}</div></fieldset>
-      <fieldset class="ai-numbers"${lock}>
-        <label>Rounds <input id="ai-rounds" type="number" min="1" max="${l.max_rounds || 30}" step="1" inputmode="numeric" value="${esc(values.rounds)}"></label>
-        <label>Match minutes <input id="ai-match" type="number" min="1" max="${l.max_match_min || 60}" step="0.5" inputmode="decimal" value="${esc(values.match_min)}"></label>
-        <label>Review minutes <input id="ai-review" type="number" min="0.5" max="${l.max_review_min || 60}" step="0.5" inputmode="decimal" value="${esc(values.review_min)}"></label>
-        <label>Team size max <input id="ai-size" type="number" min="1" max="${l.max_team_size || 20}" step="1" inputmode="numeric" value="${esc(values.team_size)}"></label>
-      </fieldset>
-      <fieldset class="ai-empty"${lock}><legend>Teams with no prompt</legend>
-        <label><input type="radio" name="ai-empty" value="starter"${values.empty_slots !== "sit_out" ? " checked" : ""}> Starter bot plays</label>
-        <label><input type="radio" name="ai-empty" value="sit_out"${values.empty_slots === "sit_out" ? " checked" : ""}> Sit out</label>
-      </fieldset>
-      <p class="k" id="ai-total"></p>`;
+      ${settings ? `<section class="ai-section"><div class="ai-section-head"><span>Teams</span><span class="k" id="ai-team-count"></span></div>
+        <div class="ai-quick"><span class="k">Quick pick</span><div class="ai-seg small">${quick}</div></div>
+        <div class="ai-teams" id="ai-nations">${nations.map((n) => `<label class="ai-team" style="--c:${esc(n.color || "#888")}">` +
+          `<input type="checkbox" value="${esc(n.slug)}"${picked.has(n.slug) ? " checked" : ""}><span class="ai-dot"></span>${esc(n.name)}</label>`).join("")}</div></section>
+      <section class="ai-section ai-numbers">
+        ${number("ai-rounds", "Rounds", values.rounds, 1, l.max_rounds || 30, 1, "numeric")}
+        ${number("ai-match", "Match min", values.match_min, 1, l.max_match_min || 60, 0.5, "decimal")}
+        ${number("ai-review", "Review min", values.review_min, 0.5, l.max_review_min || 60, 0.5, "decimal")}
+        ${number("ai-size", "Team size max", values.team_size, 1, l.max_team_size || 20, 1, "numeric")}
+      </section>` : ""}
+      ${mode !== "name" ? `<section class="ai-section"><div class="ai-section-head"><span>Next round starts</span></div>
+        <div class="ai-seg full" role="radiogroup" aria-label="Next round starts">
+          <label><input type="radio" name="ai-next" value="auto"${manual ? "" : " checked"}><span>Automatically after the review</span></label>
+          <label><input type="radio" name="ai-next" value="manual"${manual ? " checked" : ""}><span>When I start it</span></label>
+        </div></section>` : ""}
+      ${mode === "running" ? '<p class="k">Teams, rounds and minutes are fixed once the tournament has started.</p>' : ""}
+      ${mode === "name" ? '<p class="k">A finished tournament keeps its settings: only the name can change.</p>' : ""}
+      <p class="ai-total" id="ai-total"></p></div>`;
   }
 
-  function formValues(nameOnly) {
+  function formValues(mode) {
+    const value = (id) => ($(id) ? $(id).value : "");
     return {
-      nameOnly, name: $("ai-name").value,
+      mode, name: value("ai-name"),
       teams: Array.from(dialog.querySelectorAll("#ai-nations input:checked")).map((input) => input.value),
-      rounds: $("ai-rounds").value, match_min: $("ai-match").value, review_min: $("ai-review").value, team_size: $("ai-size").value,
-      empty_slots: (dialog.querySelector('input[name="ai-empty"]:checked') || {}).value,
+      rounds: value("ai-rounds"), match_min: value("ai-match"), review_min: value("ai-review"), team_size: value("ai-size"),
+      next_round: (dialog.querySelector('input[name="ai-next"]:checked') || {}).value,
     };
   }
 
   function paintTotal() {
-    if (!$("ai-rounds")) return;
-    const v = formValues(false);
-    $("ai-team-count").textContent = `· ${v.teams.length} picked`;
+    if (!$("ai-rounds") || !$("ai-team-count")) return;
+    const v = formValues("all");
+    $("ai-team-count").textContent = `${v.teams.length} picked`;
     const total = totalMinutes(v.rounds, v.match_min, v.review_min);
     $("ai-total").textContent = total ? `About ${total} minutes in all: ${plural(Number(v.rounds), "match")} and a review after each but the last.` : "";
   }
@@ -336,7 +442,7 @@
   function createDefaults() {
     const d = (maker && maker.defaults) || {};
     return { name: "", teams: ((maker && maker.nations) || []).map((n) => n.slug), rounds: 5, match_min: d.match_min || 5,
-             review_min: d.review_min || 5, team_size: 5, empty_slots: d.empty_slots || "starter" };
+             review_min: d.review_min || 5, team_size: 5, next_round: "auto" };
   }
 
   async function openCreate() {
@@ -345,61 +451,91 @@
     const t = maker.tournament || {};
     const current = tournamentState(maker, t.id);
     if (current === "running") {
-      openDialog("Create a tournament", `<p><b>End the running tournament first.</b></p><p>${esc(t.name || t.id)} is on round ${esc(t.round)} of ${esc(t.rounds_total)}.</p>`,
-        "End tournament", () => endTournament(), true);
+      openDialog("Create a tournament", `<p><b>End the running tournament first.</b></p><p>${esc(t.name || "The tournament")} is on round ${esc(t.round)} of ${esc(t.rounds_total)}.</p>`,
+        "End tournament", () => endTournament(), { danger: true });
       return;
     }
     if (current === "setup") {
       const plan = maker.plan;
       // One tournament at a time: replacing the one in Setup archives it (never deleted; a started one is never touched).
-      openDialog("Create a tournament", `<p>There's a tournament that hasn't started yet: <b>${esc(plan.name || plan.id)}</b>. Remove it and make a new one?</p>` +
+      openDialog("Create a tournament", `<p>There's a tournament that hasn't started yet: <b>${esc(plan.name || t.name || "unnamed")}</b>. Remove it and make a new one?</p>` +
         `<p class="k">It leaves the list with its people and prompts; nothing is deleted.</p>`, "Remove and create new", async () => {
         const d = await call("POST", `/api/admin/tournaments/${encodeURIComponent(plan.id)}/archive`);
         if (!d.ok) return d.error || "Not removed.";
         await refresh();
         openCreateForm();
         return "";
-      }, true);
+      }, { danger: true });
       return;
     }
     openCreateForm();
   }
 
   function openCreateForm() {
-    openDialog("Create a tournament", formHtml(createDefaults(), false), "Create tournament", async () => {
-      const parsed = formBody(formValues(false), maker.limits);
+    openDialog("Create a tournament", formHtml(createDefaults(), "all"), "Create tournament", async () => {
+      const parsed = formBody(formValues("all"), maker.limits);
       if (parsed.error) return parsed.error;
       const d = await call("POST", "/api/admin/tournament/new", parsed.body);
       if (!d.ok) return d.error || "Not created.";
       location.href = `/tournaments/${encodeURIComponent(d.plan.id)}`;
       return "";
-    });
+    }, { wide: true });
     paintTotal();
   }
 
-  async function openEdit(tournamentId) {
+  function openEdit(tournamentId) {
     const state = tournamentState(maker, tournamentId);
-    const plan = state === "setup" || (maker.plan && maker.plan.id === tournamentId) ? maker.plan : null;
+    const plan = maker.plan && maker.plan.id === tournamentId ? maker.plan : null;
     const heading = document.querySelector(".t-head h1, .t-title, h1");
     const nameNow = (plan && plan.name) || (state !== "other" && maker.tournament.name) || (heading ? heading.textContent.trim() : "");
-    const values = plan ? { ...plan, name: nameNow } : { ...createDefaults(), name: nameNow };
-    const nameOnly = state !== "setup";
-    openDialog(nameOnly ? "Rename the tournament" : "Edit the tournament", formHtml(values, nameOnly), nameOnly ? "Rename" : "Save", async () => {
-      const parsed = formBody(formValues(nameOnly), maker.limits);
+    const mode = state === "setup" ? "all" : state === "running" ? "running" : "name";
+    const values = { ...(plan || createDefaults()), name: nameNow, next_round: (plan && plan.next_round) || maker.tournament.next_round_mode || "auto" };
+    openDialog(mode === "name" ? "Rename tournament" : "Edit tournament", formHtml(values, mode), mode === "name" ? "Rename" : "Save", async () => {
+      const parsed = formBody(formValues(mode), maker.limits);
       if (parsed.error) return parsed.error;
       const d = await call("PATCH", `/api/admin/tournaments/${encodeURIComponent(tournamentId)}`, parsed.body);
       if (!d.ok) return d.error || "Not saved.";
-      say(nameOnly ? "Renamed." : "Settings saved.", "good");
+      say(mode === "name" ? "Renamed." : "Saved.", "good");
       setTimeout(() => location.reload(), 400);  // the page shows the new name and settings
       return "";
-    });
-    if (nameOnly) dialog.querySelectorAll("fieldset").forEach((set) => { set.hidden = true; });
+    }, { wide: mode === "all" });
     paintTotal();
+  }
+
+  // ---- the QR maker --------------------------------------------------------------------------------
+
+  function openQr(tournamentId) {
+    const presets = qrPresets(location.origin, tournamentId, maker && maker.slack_invite_url);
+    openDialog("QR code", `<div class="ai-qr-maker">
+      <div class="ai-seg small ai-presets">${presets.map((p) => `<button type="button" data-qr-url="${esc(p.url)}">${esc(p.label)}</button>`).join("")}</div>
+      <label class="ai-field"><span>Text or link</span><input id="ai-qr-text" type="text" value="${esc(presets[0].url)}" autocomplete="off"></label>
+      <div class="ai-qr-box" id="ai-qr-box"><img id="ai-qr-img" alt="QR code"><p id="ai-qr-url"></p></div>
+      <div class="ai-qr-tools"><button type="button" class="btn" id="ai-qr-full">Full screen</button><button type="button" class="btn" id="ai-qr-png">Download PNG</button></div>
+      </div>`, "", null, { wide: true });
+    let timer = 0;
+    $("ai-qr-text").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(drawQr, 300); });
+    drawQr();
+  }
+
+  /** The admin's own request (Authorization header), so any text works; the public /api/qr stays links-to-this-site only. */
+  async function drawQr() {
+    const text = ($("ai-qr-text") || {}).value || "";
+    if (!$("ai-qr-img")) return;
+    $("ai-qr-url").textContent = text.replace(/^https?:\/\//, "");
+    if (!text.trim()) { $("ai-qr-img").removeAttribute("src"); return; }
+    try {
+      const r = await fetch(`/api/qr?format=png&data=${encodeURIComponent(text)}`, { headers: { "Authorization": "Bearer " + store.get() }, cache: "no-store" });
+      if (!r.ok) { $("ai-dialog-error").textContent = (await r.json().catch(() => ({}))).error || "No QR code for that text (too long?)."; return; }
+      $("ai-dialog-error").textContent = "";
+      if (qrObjectUrl) URL.revokeObjectURL(qrObjectUrl);
+      qrObjectUrl = URL.createObjectURL(await r.blob());
+      $("ai-qr-img").src = qrObjectUrl;
+    } catch (_) { $("ai-dialog-error").textContent = "The QR code did not load: try again."; }
   }
 
   // ---- actions -------------------------------------------------------------------------------------
 
-  async function action(name, path, done) {
+  async function action(path, done) {
     const d = await call("POST", path);
     say(d.ok ? done : d.error || "That did not work.", d.ok ? "good" : "bad");
     await refresh();
@@ -407,27 +543,40 @@
   }
 
   async function endTournament() {
-    const error = await action("end", "/api/admin/tournament/end", "The tournament has ended.");
+    const error = await action("/api/admin/tournament/end", "The tournament has ended.");
     if (!error) setTimeout(() => location.reload(), 600);
     return error;
   }
 
+  function warningsHtml(roundNo) {
+    const plan = maker.plan || { teams: [] };
+    const warnings = startWarnings(plan.teams, peopleByTeam(), (generations && generations.teams) || [], maker.nations, roundNo);
+    return warnings.length ? `<p class="ai-warn-title">Not every team has a ready bot (you can still start):</p><ul class="ai-warn">${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>`
+      : "<p>Every team has a ready bot.</p>";
+  }
+
   function startTournament() {
     const plan = maker.plan;
-    const warnings = startWarnings(plan.teams, peopleByTeam(), (generations && generations.teams) || [], plan.empty_slots, maker.nations);
-    const body = `<p><b>${esc(plan.name || plan.id)}</b>: ${plural(plan.teams.length, "team")}, ${plural(plan.rounds, "round")} of ${esc(plan.match_min)} min + ${esc(plan.review_min)} min review. Round 1 starts now.</p>` +
-      (warnings.length ? `<p class="ai-warn-title">Not every team has a ready bot (you can still start):</p><ul class="ai-warn">${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : "<p>Every team has a ready bot.</p>");
-    openDialog("Start the tournament?", body, "Start tournament", async () => {
-      const error = await action("start", "/api/admin/tournament/start", "Round 1 is starting.");
+    openDialog("Start the tournament?", `<p><b>${esc(plan.name || "The tournament")}</b>: ${plural(plan.teams.length, "team")}, ${plural(plan.rounds, "round")} of ` +
+      `${esc(plan.match_min)} min + ${esc(plan.review_min)} min review. Round 1 starts now.</p>${warningsHtml(1)}`, "Start tournament", async () => {
+      const error = await action("/api/admin/tournament/start", "Round 1 is starting.");
       if (!error) setTimeout(() => location.reload(), 600);
       return error;
     });
   }
 
+  function startNextRound(label) {
+    const t = maker.tournament || {};
+    const roundNo = (t.round || 0) + 1;
+    if (!isManual(maker)) { action("/api/admin/tournament/next", "The next match is starting."); return; }
+    openDialog(`${label}?`, `<p>The review ends and match ${roundNo} starts now.</p>${warningsHtml(roundNo)}`, label,
+      () => action("/api/admin/tournament/next", `Round ${roundNo} is starting.`));
+  }
+
   function confirmEnd() {
     const t = maker.tournament || {};
-    openDialog("End the tournament?", `<p>${esc(t.name || t.id)} ends now, after round ${esc(t.round)}.` +
-      (t.stage === "match" ? " The match playing ends too and counts as it stands." : "") + " This cannot be undone.</p>", "End tournament", endTournament, true);
+    openDialog("End the tournament?", `<p>${esc(t.name || "The tournament")} ends now, after round ${esc(t.round)}.` +
+      (t.stage === "match" ? " The match playing ends too and counts as it stands." : "") + " This cannot be undone.</p>", "End tournament", endTournament, { danger: true });
   }
 
   function confirmArchive(tournamentId) {
@@ -438,7 +587,7 @@
       if (!d.ok) return d.error || "Not archived.";
       location.href = "/tournaments";
       return "";
-    }, true);
+    }, { danger: true });
   }
 
   async function downloadZip(button) {
@@ -456,32 +605,26 @@
     } catch (_) { say("The zip did not download: try again.", "bad"); } finally { button.disabled = false; }
   }
 
-  function showQr(tournamentId) {
-    const url = `${location.origin}/tournaments/${encodeURIComponent(tournamentId)}`;
-    openDialog("Join this tournament", `<div class="ai-qr"><img alt="QR code to the tournament page" src="/api/qr?data=${encodeURIComponent(url)}"><p>${esc(url.replace(/^https?:\/\//, ""))}</p></div>`, "", null);
-  }
+  // ---- people --------------------------------------------------------------------------------------
 
-  // ---- people (the sidebar's members) ---------------------------------------------------------------
-
-  function personTeams() {
+  function planTeams() {
     const id = pageTournamentId();
     if (maker && maker.plan && maker.plan.id === id) return maker.plan.teams;
     return Array.from(new Set(Array.from(document.querySelectorAll("li[data-team]")).map((li) => li.dataset.team)));
   }
 
-  function openPerson(li) {
-    const name = (li.firstChild && li.firstChild.textContent || li.textContent || "").trim();
-    const team = li.dataset.team, personId = li.dataset.person;
-    const options = personTeams().filter((slug) => slug !== team)
+  function openPerson(personId, team, name) {
+    const options = planTeams().filter((slug) => slug !== team)
       .map((slug) => `<option value="${esc(slug)}">${esc(nationName(slug, maker && maker.nations))}</option>`).join("");
     openDialog(name, `<p class="k">On ${esc(nationName(team, maker && maker.nations))}.</p>
-      <label class="ai-move">Move to <select id="ai-move-team"><option value="">another team…</option>${options}</select></label>
-      <p><button type="button" class="btn danger" id="ai-remove">Remove ${esc(name)} from the team</button></p>`, "Move", async () => {
+      <label class="ai-field"><span>Move to</span><select id="ai-move-team"><option value="">another team…</option>${options}</select></label>
+      <p><button type="button" class="ai-textbtn danger" id="ai-remove">Remove ${esc(name)} from the team</button></p>`, "Move", async () => {
       const target = $("ai-move-team").value;
       if (!target) return "Pick a team to move to (or Remove).";
       const d = await call("POST", `/api/admin/people/${encodeURIComponent(personId)}/move`, { team: target });
       if (!d.ok) return d.error || "Not moved.";
       say(d.text || "Moved.", "good");
+      await refresh();
       return "";
     });
     $("ai-remove").addEventListener("click", () => {
@@ -489,14 +632,14 @@
         const d = await call("DELETE", `/api/admin/people/${encodeURIComponent(personId)}`);
         if (!d.ok) return d.error || "Not removed.";
         say(d.text || "Removed.", "good");
+        await refresh();
         return "";
-      }, true);
+      }, { danger: true });
     });
   }
 
   // ---- filling the slots ---------------------------------------------------------------------------
 
-  /** On the admin host: a quiet link to the same page on the arena host, the key in the fragment. */
   function handOverHtml() {
     const href = arenaHandOver(location.hostname, location.protocol, location.pathname + location.search, store.get());
     return href ? `<a class="ai-handover" href="${esc(href)}" title="Opens this page on the public host with your admin controls">Open on ${esc(location.hostname.replace(/^admin\./, "arena."))}</a>` : "";
@@ -504,48 +647,110 @@
 
   function fillCreate(slot) {
     if (slot.querySelector(".ai-create")) return;
-    slot.innerHTML = `${handOverHtml()}<button type="button" class="btn acc ai-create">Create tournament</button>`;
+    slot.innerHTML = `<div class="ai-list-actions">${handOverHtml()}<button type="button" class="btn" data-ai="qr">QR code</button>` +
+      `<button type="button" class="btn acc ai-create">Create tournament</button></div>`;
   }
 
-  function lobbyLine(plan) {
-    const people = peopleByTeam(), rows = {};
-    for (const row of (generations && generations.teams) || []) rows[row.team] = row;
+  function barHtml(id) {
+    const buttons = tournamentButtons(maker, id);
+    const text = barText(maker, id);
+    const button = (b, cls) => `<button type="button" class="${cls}" data-ai="${esc(b.action)}">${esc(b.label)}</button>`;
+    return `<div class="ai-bar">
+      <div class="ai-state"><span class="ai-tag">Admin</span><b>${esc(text.stage)}</b>
+        <span class="ai-detail">${esc(text.detail)}${text.countdown != null ? ' <b class="ai-count" id="ai-count"></b>' : ""}</span></div>
+      <div class="ai-actions">${buttons.quiet.map((b) => button(b, "btn quiet")).join("")}${buttons.primary ? button(buttons.primary, "btn acc") : ""}</div>
+      ${buttons.danger ? `<div class="ai-danger">${button(buttons.danger, "ai-textbtn danger")}</div>` : ""}
+      ${handOverHtml() ? `<div class="ai-handover-row">${handOverHtml()}</div>` : ""}</div>`;
+  }
+
+  function lobbyHtml(id) {
+    const state = tournamentState(maker, id);
+    const plan = maker.plan;
+    if (!plan || plan.id !== id || (state !== "setup" && state !== "running")) return "";
+    const people = peopleByTeam(), rows = genByTeam();
     const roundNo = (generations && generations.round) || 1;
     const joined = plan.teams.reduce((sum, slug) => sum + (people[slug] || []).length, 0);
     const ready = plan.teams.filter((slug) => (rows[slug] || {}).status === "ready").length;
-    const chips = plan.teams.map((slug) => {
-      const status = botStatus(rows[slug], (people[slug] || []).length, plan.empty_slots, roundNo);
-      return `<li class="ai-chip ${status.tone}"><b>${esc(nationName(slug, maker.nations))}</b> ${esc(status.label)}</li>`;
+    const body = plan.teams.map((slug) => {
+      const nation = (maker.nations || []).find((n) => n.slug === slug) || {};
+      const members = people[slug] || [];
+      const prompt = promptCell(rows[slug], timeText), bot = botCell(rows[slug], members.length, roundNo);
+      const names = members.length ? members.map((p) => `<span class="ai-player">${esc(p.name)}<button type="button" class="ai-person" data-person-id="${esc(p.id)}" ` +
+        `data-person-team="${esc(slug)}" data-person-name="${esc(p.name)}" aria-label="Move or remove ${esc(p.name)}" title="Move or remove">⋯</button></span>`).join("")
+        : '<span class="k">nobody yet</span>';
+      return `<tr><th scope="row"><span class="ai-dot" style="--c:${esc(nation.color || "#888")}"></span>${esc(nationName(slug, maker.nations))}` +
+        `<span class="k ai-size">${members.length}/${esc(plan.team_size)}</span></th><td class="ai-players">${names}</td>` +
+        `<td class="${prompt.tone}" data-label="Prompt">${esc(prompt.label)}</td><td class="${bot.tone}" data-label="Bot">${esc(bot.label)}</td></tr>`;
     }).join("");
-    return `<p class="ai-summary">${plural(joined, "person")} joined · ${ready} of ${plural(plan.teams.length, "team")} with a ready bot for round ${roundNo}</p><ul class="ai-chips">${chips}</ul>`;
+    return `<section class="ai-card"><div class="ai-card-head"><h2>Lobby</h2><span class="k">${plural(joined, "player")} · ${ready} of ${plural(plan.teams.length, "team")} with a ready bot for round ${roundNo}</span></div>
+      <div class="ai-table-wrap"><table class="ai-table"><thead><tr><th>Team</th><th>Players</th><th>Prompt for round ${roundNo}</th><th>Bot</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
+  }
+
+  function roundsHtml() {
+    const rounds = (detail && detail.rounds) || [];
+    if (!rounds.length) return "";
+    const order = ((detail.charts || {}).rounds || rounds.map((r) => r.round));
+    const board = detail.leaderboard || [];
+    const items = rounds.slice().reverse().map((round) => {
+      const index = order.indexOf(round.round);
+      const placed = board.map((row) => ({ name: row.name, color: row.color, place: (row.placements || [])[index] }))
+        .filter((row) => row.place).sort((a, b) => a.place - b.place);
+      return `<li class="ai-round"><div class="ai-round-head"><b>Round ${esc(round.round)}</b>` +
+        `<span>${round.winner_name ? `Winner <span class="ai-dot" style="--c:${esc(round.winner_color || "#888")}"></span><b>${esc(round.winner_name)}</b>` : "No winner"}</span>` +
+        `<span class="k">${esc(round.how || "")}</span><a href="/rounds/${esc(round.round)}">Round page</a></div>` +
+        (placed.length ? `<ol class="ai-places">${placed.map((row) => `<li><span class="ai-dot" style="--c:${esc(row.color || "#888")}"></span>${esc(row.name)}</li>`).join("")}</ol>` : "") + "</li>";
+    }).join("");
+    return `<section class="ai-card"><div class="ai-card-head"><h2>Rounds played</h2></div><ul class="ai-rounds">${items}</ul></section>`;
+  }
+
+  function dashHost() {
+    let dash = document.querySelector(".ai-dash");
+    if (dash) return dash;
+    const main = document.getElementById("t-main");
+    if (!main) return null;
+    dash = document.createElement("section");
+    dash.className = "ai-dash";
+    dash.setAttribute("aria-label", "Admin dashboard");
+    main.parentNode.insertBefore(dash, main);
+    document.body.classList.add("ai-has-dash");
+    return dash;
   }
 
   function fillTournament(slot) {
     if (!maker) return;
     const id = slotTournamentId(slot);
-    const state = tournamentState(maker, id);
-    const buttons = tournamentButtons(maker, id).map((b) =>
-      `<button type="button" class="btn ${esc(b.tone)}" data-ai="${esc(b.action)}">${esc(b.label)}</button>`).join("");
-    const label = { setup: "Admin · Setup", running: "Admin · Running", finished: "Admin · Finished", other: "Admin" }[state];
-    const extra = state === "setup" ? lobbyLine(maker.plan) : state === "running" ? lobbyLine(maker.plan || { teams: [], empty_slots: "starter" }) : "";
-    const html = `<div class="ai-bar"><span class="ai-tag">${esc(label)}</span><div class="ai-buttons">${buttons}</div>${handOverHtml()}</div>${extra}`;
-    if (slot._aiHtml === html && slot.querySelector(".ai-bar")) return;
-    const focused = slot.contains(document.activeElement) ? document.activeElement.dataset.ai : "";
-    slot._aiHtml = html;
-    slot.innerHTML = html;
-    if (focused && slot.querySelector(`[data-ai="${focused}"]`)) slot.querySelector(`[data-ai="${focused}"]`).focus();
+    const bar = barHtml(id);
+    if (slot._aiHtml !== bar || !slot.querySelector(".ai-bar")) {
+      const focused = slot.contains(document.activeElement) ? document.activeElement.dataset.ai : "";
+      slot._aiHtml = bar;
+      slot.innerHTML = bar;
+      if (focused && slot.querySelector(`[data-ai="${focused}"]`)) slot.querySelector(`[data-ai="${focused}"]`).focus();
+    }
+    paintCount();
+    const dash = dashHost();
+    if (!dash) return;
+    const html = lobbyHtml(id) + roundsHtml() || '<section class="ai-card"><p class="k">Nothing to manage here yet.</p></section>';
+    if (dash._aiHtml !== html && !dash.contains(document.activeElement)) { dash._aiHtml = html; dash.innerHTML = html; }
+  }
+
+  function paintCount() {
+    const count = $("ai-count");
+    if (!count || !maker) return;
+    const t = maker.tournament || {};
+    const seconds = t.stage === "match" ? t.match_left_s : t.review_left_s;
+    count.textContent = clockText(seconds == null ? null : Number(seconds) - (Date.now() - polledAt) / 1000);
   }
 
   function fillPeople() {
-    const id = pageTournamentId();
-    const state = tournamentState(maker, id);
+    const state = tournamentState(maker, pageTournamentId());
     const canMove = state === "setup" || state === "running";
     document.querySelectorAll('li[data-person] [data-admin-slot="person-actions"]').forEach((slot) => {
       if (!canMove) { slot.innerHTML = ""; return; }
       if (slot.querySelector(".ai-person")) return;
       const li = slot.closest("li[data-person]");
       const name = (li.firstChild && li.firstChild.textContent || "").trim();
-      slot.innerHTML = `<button type="button" class="ai-person" aria-label="Move or remove ${esc(name)}" title="Move or remove">⋯</button>`;
+      slot.innerHTML = `<button type="button" class="ai-person" data-person-id="${esc(li.dataset.person)}" data-person-team="${esc(li.dataset.team)}" ` +
+        `data-person-name="${esc(name)}" aria-label="Move or remove ${esc(name)}" title="Move or remove">⋯</button>`;
     });
   }
 
@@ -564,18 +769,18 @@
     if (target.classList.contains("ai-create")) { openCreate(); return; }
     if (target.classList.contains("ai-person")) {
       event.preventDefault(); event.stopPropagation();
-      if (maker) openPerson(target.closest("li[data-person]"));
+      if (maker) openPerson(target.dataset.personId, target.dataset.personTeam, target.dataset.personName);
       return;
     }
     const slot = target.closest('[data-admin-slot="tournament-actions"]');
-    const id = slotTournamentId(slot);
+    const id = slot ? slotTournamentId(slot) : "";
     switch (target.dataset.ai) {
       case "start": startTournament(); break;
       case "edit": openEdit(id); break;
-      case "qr": showQr(id); break;
-      case "pause": action("pause", "/api/admin/tournament/pause", "Paused."); break;
-      case "resume": action("resume", "/api/admin/tournament/resume", "Resumed."); break;
-      case "next": action("next", "/api/admin/tournament/next", "The next match is starting."); break;
+      case "qr": openQr(id || (maker && maker.plan && !maker.plan.hidden_at ? maker.plan.id : "")); break;
+      case "pause": action("/api/admin/tournament/pause", "Paused."); break;
+      case "resume": action("/api/admin/tournament/resume", "Resumed."); break;
+      case "next": startNextRound(target.textContent); break;
       case "end": confirmEnd(); break;
       case "zip": downloadZip(target); break;
       case "archive": confirmArchive(id); break;
@@ -596,5 +801,6 @@
     fill();
     await refresh();
     setInterval(() => { if (!document.hidden && !dialog.open) refresh(); }, 4000);
+    setInterval(paintCount, 1000);
   })();
 })(typeof window !== "undefined" ? window : globalThis);

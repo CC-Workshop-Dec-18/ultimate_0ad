@@ -15,14 +15,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, Response
 
 from web.app_context import AppContext, error_json
 from web.config import KeyRecord
 from web.keys import lookup
 from web.models import Member
-from web.qr import svg_response
+from web.qr import is_public_qr_data, png_bytes, svg_response
 from web.round_director import CONTROL_ACTIONS, Reply
 from web.routes_rounds import tournament_status
 from web.security import request_key
@@ -181,12 +181,18 @@ def admin_router(context: AppContext) -> APIRouter:
         return JSONResponse({"ok": False, "action": action, "error": text, "runner_status": reply.status}, status_code=502)
 
     @router.get("/api/qr")
-    async def api_qr(data: str = Query(""), key: str = Depends(request_key)):
-        """QR cards for the admin page only. The data is a key URL, so it is never public."""
-        key_record = lookup(settings, key)
-        if key_record is None or key_record.role != "admin":
-            return error_json("admin key required", 403)
-        return svg_response(data)
+    async def api_qr(request: Request, data: str = Query(""), format: str = Query("", max_length=8), key: str = Depends(request_key)):
+        """A QR code. The admin: any data (SVG unless format=png). Everyone else (an <img> sends no key): a PNG, only
+        for a URL on the site's own hosts or the Slack invite; 400 otherwise. Same data, same picture: cached for good."""
+        key_record = lookup(settings, key) if key else None
+        if key_record is not None and key_record.role == "admin":
+            if format == "png":
+                return Response(content=await asyncio.to_thread(png_bytes, data), media_type="image/png", headers={"Cache-Control": "no-store"})
+            return svg_response(data)
+        if not is_public_qr_data(data, request.headers.get("host", ""), getattr(settings, "slack_invite_url", "") or ""):
+            return error_json("a QR code is made only for a link to this site", 400)
+        return Response(content=await asyncio.to_thread(png_bytes, data), media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
     @router.post("/api/admin/member")
     async def admin_member(key: str = Depends(request_key), player: int = Query(...), name: str = Query(""), github_login: str = Query("")):

@@ -281,9 +281,15 @@ def test_admin_has_keys_and_qr(client):
     assert qr.status_code == 200
     assert b"<svg" in qr.content
     assert client.get("/api/qr", params={"data": "x" * 600}, headers=hdr).status_code == 400
-    # QR data is a key URL: never for teams or anonymous callers.
-    assert client.get("/api/qr", params={"data": "x"}).status_code == 403
-    assert client.get("/api/qr", params={"data": "x"}, headers={"X-Team-Key": sparta}).status_code == 403
+    # Without the admin key: only a link to this site (an <img> sends no key), as a PNG; anything else 400.
+    assert client.get("/api/qr", params={"data": "x"}).status_code == 400
+    assert client.get("/api/qr", params={"data": "x"}, headers={"X-Team-Key": sparta}).status_code == 400
+    assert client.get("/api/qr", params={"data": "https://evil.example/x"}).status_code == 400
+    public = client.get("/api/qr", params={"data": "https://arena.gameplan-science.com/tournaments/T1"})
+    assert public.status_code == 200 and public.headers["content-type"] == "image/png" and public.content[:4] == b"\x89PNG"
+    assert "immutable" in public.headers["cache-control"]
+    assert client.get("/api/qr", params={"data": "http://testserver/tournaments"}).status_code == 200  # the request's own host
+    assert client.get("/api/qr", params={"data": "https://arena.gameplan-science.com/#admin_key=k"}).status_code == 400
 
 
 def test_admin_actions_need_admin_key(client):

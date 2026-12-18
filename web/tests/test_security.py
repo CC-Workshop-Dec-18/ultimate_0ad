@@ -157,7 +157,7 @@ def test_team_a_cannot_read_team_b(client, clock):
     errs = client.get("/api/errors", headers={"X-Team-Key": sparta}).json()
     assert all(e.get("team") in (None, "sparta") for e in errs.get("rejects", []) + errs.get("errors", []))
     # A team key never opens the spectator/admin/QR views that list keys.
-    assert client.get("/api/qr", params={"data": "x"}, headers={"X-Team-Key": sparta}).status_code == 403
+    assert client.get("/api/qr", params={"data": "x"}, headers={"X-Team-Key": sparta}).status_code == 400  # not a link to this site
 
 
 def test_websocket_header_key_and_rejects_bad_key(client, clock):
