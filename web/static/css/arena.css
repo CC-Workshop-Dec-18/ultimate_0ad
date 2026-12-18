@@ -434,3 +434,6 @@ input {
   body { background: #fff; color: #111; }
   .qrs { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* Long hashes, keys and paths wrap inside their card instead of running off it (team page bot commit on phones). */
+code { overflow-wrap: anywhere; }
