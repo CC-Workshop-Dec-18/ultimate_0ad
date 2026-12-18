@@ -35,12 +35,12 @@ def page(name: str, status_code: int = 200) -> FileResponse:
     return FileResponse(TEMPLATES / name, status_code=status_code, media_type="text/html")
 
 
-def invite_page(name: str, invite_url: str) -> Callable[[], FileResponse | HTMLResponse]:
-    """The page with its Slack invite filled in. Built once, when the router is made (never per request);
-    with no invite URL it is the plain file, as before."""
-    if not invite_url:
+def invite_page(name: str, invite_url: str, linear_invite_url: str = "") -> Callable[[], FileResponse | HTMLResponse]:
+    """The page with its Slack (and Linear) invites filled in. Built once, when the router is made (never per
+    request); with no invite URL it is the plain file, as before."""
+    if not invite_url and not linear_invite_url:
         return lambda: page(name)
-    body = fill_slack_invite((TEMPLATES / name).read_text(encoding="utf-8"), invite_url).encode("utf-8")
+    body = fill_slack_invite((TEMPLATES / name).read_text(encoding="utf-8"), invite_url, linear_invite_url).encode("utf-8")
     return lambda: HTMLResponse(body)
 
 

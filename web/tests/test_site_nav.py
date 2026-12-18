@@ -16,8 +16,8 @@ NAV_JS = Path(__file__).resolve().parents[1] / "static" / "js" / "nav.js"
 NAV_TAG = re.compile(r'<script src="/static/js/nav\.js\?v=([\w-]+)"></script>')
 NAV_CSS_TAG = re.compile(r'<link rel="stylesheet" href="/static/css/nav\.css\?v=([\w-]+)">')
 NODE = shutil.which("node")
-NAV_VERSION = "fl3"
-NAV_CSS_VERSION = "fl3"
+NAV_VERSION = "fl4"
+NAV_CSS_VERSION = "fl4"
 BROWSER = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
 
 
@@ -69,12 +69,12 @@ def test_the_top_bar_is_the_same_three_items_and_marks_the_current_page():
     model = run_nav('nav.navModel("/tournaments")')
     assert model["brand"] == {"label": "0 A.D. Arena", "href": "/tournaments"}
     assert [(item["label"], item["href"]) for item in model["main"]] == [
-        ("Tournaments", "/tournaments"), ("Docs for agents", "/docs"), ("Report a bug", "/report"),
+        ("Tournaments", "/tournaments"), ("Setup", "/setup"), ("Docs for agents", "/docs"), ("Report a bug", "/report"),
     ]
     assert model["tabs"] == [] and model["bottom"] == []
     for path, expected in (("/standings", ["tournaments"]), ("/tournaments/T1", ["tournaments"]), ("/rounds/3", ["tournaments"]),
                            ("/live", ["tournaments"]), ("/join", ["tournaments"]), ("/tournaments/T1/team/rome", ["tournaments"]),
-                           ("/docs", ["docs"]), ("/report", ["report"]), ("/", [])):
+                           ("/docs", ["docs"]), ("/report", ["report"]), ("/setup", ["setup"]), ("/", [])):
         assert [item["id"] for item in run_nav(f'nav.navModel("{path}")')["main"] if item["on"]] == expected, path
     html = run_nav('nav.renderNav(nav.navModel("/"))')
     assert '<a class="nav-brand" href="/tournaments">0 A.D. Arena</a>' in html and "nav-bottom" not in html

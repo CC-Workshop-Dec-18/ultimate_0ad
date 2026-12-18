@@ -168,3 +168,14 @@ body.is-admin.ai-has-dash #t-main { display: none !important; }
 .ai-agent, .ai-resend, .ai-resend-wait { display: block; margin-top: 6px; }
 .ai-resend { padding: 4px 10px; font-size: 13px; }
 @media (max-width: 620px) { .ai-table tr.ai-stuck { background: rgba(226, 75, 75, .12); box-shadow: inset 3px 0 0 var(--bad, #E24B4B); padding-left: 8px; } .ai-table tr.ai-stuck th, .ai-table tr.ai-stuck td { background: none; box-shadow: none; } }
+
+/* Teams by table: the projector view of who sits where. Each team's live member count, big; empty tables stand out. */
+.ai-tables { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.ai-table-tile { display: grid; grid-template-rows: auto 1fr auto; padding: 10px 12px 12px; border-radius: 10px; border: 1px solid var(--line, #2E2E34);
+  border-top: 8px solid var(--c, #888); background: #141417; min-height: 150px; }
+.ai-table-name { font-weight: 800; font-size: 18px; }
+.ai-table-count { font-size: clamp(56px, 7vw, 96px); font-weight: 900; line-height: 1; align-self: center; font-variant-numeric: tabular-nums; }
+.ai-table-of { color: var(--dim, #9a9aa2); font-size: 14px; }
+.ai-table-tile.is-empty { border-color: #e5484d; background: #2a1416; }
+.ai-table-tile.is-empty .ai-table-count, .ai-table-tile.is-empty .ai-table-of { color: #ff8b8e; }
+.ai-table-tile.is-full .ai-table-of { color: #6fd38f; }

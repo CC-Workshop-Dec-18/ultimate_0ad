@@ -71,7 +71,7 @@ def tournaments_router(context: AppContext) -> APIRouter:
     lists, tournaments, round_views, team_prompts = SmallCache(4), SmallCache(16), SmallCache(64), SmallCache(32)
     sources = SmallCache(64)  # bot files by (team, sha, path, source): a pinned bot never changes
     known_slugs = frozenset(team.slug for team in TEAM_DEFS)
-    team_view_response = invite_page("team_view.html", settings.slack_invite_url)
+    team_view_response = invite_page("team_view.html", settings.slack_invite_url, getattr(settings, "linear_invite_url", ""))
 
     def slot_names() -> dict[str, str]:
         registry = context.registry

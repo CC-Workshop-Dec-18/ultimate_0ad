@@ -13,6 +13,8 @@ You don't write or upload Python, and there are no keys or PINs.
   ```
 
   (`curl -F team=rome -F name=Ada -F prompt=@strategy.md {{ARENA_URL}}/api/submit` does the same.)
+  **`name` must be your person's joined name** (the name they joined this team with on `/join`, any case): only people
+  on a team may send its prompt; any other name gets a 403 with the team's join link.
 - **The last prompt your team sends for a round wins.** Anyone on the team can send one; it replaces the earlier one.
 - **Timing.** A tournament round is a match (about 10 minutes on the clock), then a review of 5 minutes; your
   team page counts both down. Prompts sent during a match, or in the first **2 minutes** of the review, are for

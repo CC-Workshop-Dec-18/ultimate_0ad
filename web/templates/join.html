@@ -6,14 +6,33 @@
   <title>Join · Arena</title>
   <link rel="icon" href="/favicon.ico" type="image/svg+xml">
   <link rel="stylesheet" href="/static/css/arena.css?v=au3">
-  <link rel="stylesheet" href="/static/css/teams.css?v=join2">
-  <link rel="stylesheet" href="/static/css/nav.css?v=fl3">
-  <link rel="stylesheet" href="/static/css/slack-invite.css?v=si1">
-  <script src="/static/js/nav.js?v=fl3"></script>
+  <link rel="stylesheet" href="/static/css/teams.css?v=join3">
+  <link rel="stylesheet" href="/static/css/nav.css?v=fl4">
+  <link rel="stylesheet" href="/static/css/slack-invite.css?v=si2">
+  <script src="/static/js/nav.js?v=fl4"></script>
 </head>
 <body>
   <main class="join">
     <!--slack-invite-->
+    <section class="card join-form seat" id="seat-step" aria-labelledby="seat-title" hidden>
+      <p class="reveal-kicker">Your table's team</p>
+      <h1 id="seat-title"><span class="reveal-chip" aria-hidden="true"></span><span id="seat-team">…</span></h1>
+      <p class="lede" id="seat-lede">Type your name, press Enter.</p>
+      <p class="join-back" id="seat-again" hidden></p>
+      <form id="seat-form" autocomplete="off" novalidate>
+        <label for="seat-name">Your name</label>
+        <input id="seat-name" name="name" maxlength="24" required placeholder="e.g. Ana" spellcheck="false"
+          autocapitalize="words" enterkeyhint="go" aria-describedby="seat-error">
+        <div class="join-error" id="seat-error" role="alert" aria-live="polite" hidden></div>
+        <div class="seat-full" id="seat-full" hidden>
+          <p id="seat-full-text"></p>
+          <button type="button" class="acc big-button" id="seat-nearest" hidden></button>
+        </div>
+        <button type="submit" class="acc big-button" id="seat-go">Join →</button>
+      </form>
+      <p class="k seat-other"><a href="/join">Not your table? Pick a team yourself</a></p>
+    </section>
+
     <section class="card join-form" id="name-step" aria-labelledby="name-title">
       <ol class="join-steps" aria-label="Steps"><li class="is-on" aria-current="step">1 · Name</li><li>2 · Tournament</li><li>3 · Team</li></ol>
       <h1 id="name-title">Join the Arena</h1>
@@ -70,7 +89,7 @@
       <p id="full-note">Ask the organiser: they can make room or move someone.</p>
     </section>
   </main>
-  <script src="/static/js/join.js?v=join5"></script>
+  <script src="/static/js/join.js?v=join6"></script>
   <script src="/static/js/footer.js?v=f52"></script>
 </body>
 </html>
