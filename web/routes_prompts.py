@@ -30,7 +30,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 
 from arena.bot_file import find_bot_file
 from web import tournament_flow as tf
-from web.round_readiness import acked_resends, readiness
+from web.round_readiness import acked_resends, kept_rounds, readiness
 from web.app_context import AppContext, error_json
 from web.keys import lookup
 from web.prompt_store import (
@@ -258,7 +258,10 @@ def prompts_router(context: AppContext) -> APIRouter:
         upcoming = upcoming_round()
         rows = store.generations()
         newest = newest_by_team(store.prompts(), upcoming, tournament_id)
-        ready = readiness(team_panel(team_slugs(), newest, latest_generations(rows), upcoming), watcher_beat, resends, time.time())
+        all_prompts = store.prompts()
+        kept = kept_rounds(all_prompts, rows, tournament_id, upcoming, belongs_to)
+        panel = [{**row, "kept_round": kept.get(row["team"])} for row in team_panel(team_slugs(), newest, latest_generations(rows), upcoming)]
+        ready = readiness(panel, watcher_beat, resends, time.time())
         return {"round": upcoming, "tournament_id": tournament_id, "total_usd": total_usd(rows), "generations": len(latest_generations(rows)),
                 "teams": ready["teams"], "summary": ready["summary"]}
 

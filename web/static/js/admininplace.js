@@ -175,14 +175,19 @@
     return { tone: "good", label: `✓ sent${row.by ? " by " + row.by : ""}${when}` };
   }
 
-  /** The lobby table's Bot cell: {tone, label}. Nobody on the team, or no bot yet in round 1: the starter bot. Pure. */
-  function botCell(row, members, roundNo) {
+  /** What plays if the round starts now, when the team has no new ready bot: its newest ready bot from an earlier
+   *  round of this tournament (row.kept_round), else the starter bot. Pure. */
+  function keptBot(row) {
+    return row && row.kept_round ? `Round ${row.kept_round} bot (kept)` : "Starter bot";
+  }
+
+  /** The lobby table's Bot cell: {tone, label}: the bot that will actually play. Pure. */
+  function botCell(row) {
     const status = row && row.status;
-    if (status === "ready") return { tone: "good", label: "Ready" };
-    if (status === "failed") return { tone: "bad", label: "Failed" + (row.reason ? `: ${row.reason}` : "") };
-    if (BUILDING.has(status)) return { tone: "warn", label: status === "queued" ? "Queued" : status === "writing" ? "Writing…" : "Checking…" };
-    if (!members || Number(roundNo) <= 1) return { tone: "dim", label: "Starter bot" };
-    return { tone: "dim", label: "Last round's bot" };
+    if (status === "ready") return { tone: "good", label: row.round ? `Round ${row.round} bot ready` : "Ready" };
+    if (status === "failed") return { tone: "bad", label: `Failed${row.reason ? ": " + row.reason : ""} · ${keptBot(row)} plays` };
+    if (BUILDING.has(status)) return { tone: "warn", label: `${status === "queued" ? "Queued" : status === "writing" ? "Writing…" : "Checking…"} · ${keptBot(row)} until it is ready` };
+    return { tone: "dim", label: keptBot(row) };
   }
 
   /** The plan's teams' rows (from /api/admin/generations), in plan order. Pure. */
@@ -201,11 +206,13 @@
   }
 
   /** Under the Start button: who plays a fallback bot if the round starts now, or "". Pure. */
-  function fallbackNote(rows, roundNo) {
-    const count = rows.filter((r) => r.status !== "ready").length;
-    if (!count) return "";
-    const verb = count === 1 ? "team will play" : "teams will play";
-    return `${count} ${verb} ${Number(roundNo) > 1 ? "its last bot (or the starter bot)" : "the starter bot"}`;
+  function fallbackNote(rows) {
+    const waiting = rows.filter((r) => r.status !== "ready");
+    const starter = waiting.filter((r) => !r.kept_round).length, kept = waiting.length - starter;
+    const parts = [];
+    if (kept) parts.push(`${kept} ${kept === 1 ? "team keeps its" : "teams keep their"} earlier bot`);
+    if (starter) parts.push(`${starter} ${starter === 1 ? "team will play" : "teams will play"} the starter bot`);
+    return parts.join(", ");
   }
 
   /** A team's way from prompt to bot, for its lobby row: [{tone, label}], oldest first. Pure. */
@@ -224,14 +231,15 @@
   function startWarnings(planTeams, peopleByTeam, rows, nations, roundNo) {
     const byTeam = {};
     (rows || []).forEach((row) => { byTeam[row.team] = row; });
-    const fallback = Number(roundNo) > 1 ? "its last round's bot plays" : "the starter bot plays";
     const warnings = [];
     for (const slug of planTeams || []) {
       const members = (peopleByTeam[slug] || []).length;
-      const status = (byTeam[slug] || {}).status;
+      const row = byTeam[slug] || {};
+      const status = row.status;
       if (status === "ready") continue;
+      const fallback = `the ${keptBot(row).charAt(0).toLowerCase() + keptBot(row).slice(1)} plays`;
       const name = nationName(slug, nations);
-      if (!members) warnings.push(`${name}: nobody joined, the starter bot plays.`);
+      if (!members && !row.kept_round) warnings.push(`${name}: nobody joined, the starter bot plays.`);
       else if (BUILDING.has(status)) warnings.push(`${name}: its bot is still being written; ${fallback} if it is not ready in time.`);
       else if (status === "failed") warnings.push(`${name}: its bot failed the checks; ${fallback}.`);
       else warnings.push(`${name}: no prompt yet; ${fallback}.`);
@@ -250,7 +258,7 @@
   }
 
   const api = { isAdminHostname, keyFromUrl, searchWithoutKey, keyFromHash, hashWithoutKey, arenaHandOver, tournamentState, tournamentButtons, barText, clockText,
-                formBody, totalMinutes, promptCell, botCell, startWarnings, planRows, readinessLine, fallbackNote, promptSteps, qrPresets, plural, nationName };
+                formBody, totalMinutes, promptCell, botCell, keptBot, startWarnings, planRows, readinessLine, fallbackNote, promptSteps, qrPresets, plural, nationName };
   if (typeof module === "object" && module.exports) module.exports = api;
   if (typeof document === "undefined") return;
 
@@ -720,7 +728,7 @@
     if (!generations || !plan || plan.id !== id || (state !== "setup" && state !== "running")) return "";
     const rows = planRows(plan.teams, generations.teams);
     const roundNo = generations.round || 1;
-    const note = fallbackNote(rows, roundNo);
+    const note = fallbackNote(rows);
     const stuck = rows.filter((r) => r.stuck).length;
     return `<div class="ai-ready-row" role="status"><b>${esc(readinessLine(rows, !!(generations.summary || {}).watcher_online))}</b>` +
       (stuck ? ` <span class="bad">· ${plural(stuck, "team")} stuck</span>` : "") +
@@ -739,7 +747,7 @@
       const nation = (maker.nations || []).find((n) => n.slug === slug) || {};
       const members = people[slug] || [];
       const row = rows[slug] || {};
-      const steps = promptSteps(rows[slug], timeText), bot = botCell(rows[slug], members.length, roundNo);
+      const steps = promptSteps(rows[slug], timeText), bot = botCell(rows[slug]);
       const resend = row.stuck || row.status === "failed"
         ? (row.resend_pending ? '<span class="k ai-resend-wait">Resend asked…</span>'
           : `<button type="button" class="btn quiet ai-resend" data-ai="resend" data-team="${esc(slug)}">Resend to agent</button>`) : "";

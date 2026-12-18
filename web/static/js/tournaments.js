@@ -549,7 +549,7 @@
     css.rel = "stylesheet"; css.href = "/static/css/admininplace.css?v=rd1";
     document.head.appendChild(css);
     const script = document.createElement("script");
-    script.src = "/static/js/admininplace.js?v=rd1";
+    script.src = "/static/js/admininplace.js?v=kb1";
     document.body.appendChild(script);
   }
 
