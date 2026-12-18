@@ -131,8 +131,9 @@ class HistorySink:
                 )
                 if tournament_id:
                     conn.execute(
-                        "INSERT INTO tournaments (id, name, status, started_at) VALUES (?, ?, 'running', ?) ON CONFLICT(id) DO NOTHING",
-                        (tournament_id, f"Workshop tournament {tournament_id}", _utc()),
+                        "INSERT INTO tournaments (id, name, status, started_at) VALUES (?, ?, 'running', ?) "
+                        "ON CONFLICT(id) DO UPDATE SET status = 'running', started_at = COALESCE(tournaments.started_at, excluded.started_at)",
+                        (tournament_id, f"Workshop tournament {tournament_id}", _utc()),  # a placeholder: the admin's name (set at creation) stays
                     )
                     conn.execute("INSERT INTO tournament_rounds (tournament_id, n) VALUES (?, ?) ON CONFLICT DO NOTHING", (tournament_id, round_no))
                 self._ids = {}

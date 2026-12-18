@@ -18,7 +18,7 @@ from web.keys import by_role
 from web.round_director import Reply
 
 NATIONS = ("rome", "athens", "sparta", "gaul", "carthage", "persia", "maurya", "britain")
-FORM = {"teams": ["gaul", "rome"], "rounds": 2, "match_min": 2, "review_min": 1, "empty_slots": "starter", "team_size": 3}
+FORM = {"name": "Our First Tournament", "teams": ["gaul", "rome"], "rounds": 2, "match_min": 2, "review_min": 1, "empty_slots": "starter", "team_size": 3}
 
 
 class RecordingRunner:
@@ -276,3 +276,141 @@ def test_clear_people_passes_the_tournament_to_a_registry_that_keeps_membership_
     registry = PerTournament()
     assert clear_people(registry, "T1") == 3 and registry.asked == ["T1"]
     assert clear_people(Older(), "T1") == 2
+
+
+# ---- the tournament's name (FLOW-2: a real field, stored at creation) -----------------------------
+
+
+def test_a_plan_needs_a_name_and_tidies_it():
+    for raw, words in ((None, "give the tournament a name"), ("   ", "give the tournament a name"), (5, "must be text"),
+                       ("x" * 81, "too long")):
+        refusal = tp.parse_plan({**FORM, "name": raw}, NATIONS, "T1", "2026-12-18T10:00:00Z")
+        assert isinstance(refusal, tp.PlanRefusal) and words in refusal.error, raw
+    plan = tp.parse_plan({**FORM, "name": "  Our   First\nTournament "}, NATIONS, "T1", "2026-12-18T10:00:00Z")
+    assert plan.name == "Our First Tournament" and plan.to_json()["name"] == "Our First Tournament"
+
+
+def test_the_name_is_stored_at_creation_and_the_history_sink_never_replaces_it(make_client, settings, tmp_path):
+    import sqlite3
+    import sys
+    from pathlib import Path
+
+    client, app = make_client(RecordingRunner())
+    head = admin(settings)
+    made = client.post("/api/admin/tournament/new", headers=head, json=FORM).json()["plan"]
+    assert made["name"] == "Our First Tournament"
+    maker = client.get("/api/admin/tournament/maker", headers=head).json()
+    assert maker["plan"]["name"] == "Our First Tournament" and maker["tournament"]["name"] == "Our First Tournament"
+    assert maker["defaults"]["name"] == ""  # the next tournament gets a name of its own
+    renamed = client.post("/api/admin/tournament/new", headers=head, json={**FORM, "name": "Friday Cup"}).json()["plan"]
+    assert renamed["id"] == made["id"] and renamed["name"] == "Friday Cup"
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "live"))
+    from history_sink import HistorySink
+
+    errors: list[str] = []
+    sink = HistorySink(settings.history_db, errors.append)
+    teams = [{"slug": "rome", "name": "Rome", "color": "#c00", "civ": "rome", "player": 1}]
+    assert sink.start_match("R1-M1", 1, map_name="m", map_size=256, seed=1, speed=1.0, teams=teams, pins={}, tournament_id=made["id"])
+    connection = sqlite3.connect(settings.history_db)
+    try:
+        row = connection.execute("SELECT name, status, started_at FROM tournaments WHERE id = ?", (made["id"],)).fetchone()
+        plan_name = connection.execute("SELECT name FROM tournament_plans WHERE id = ?", (made["id"],)).fetchone()[0]
+    finally:
+        connection.close()
+    assert row[0] == "Friday Cup" and row[1] == "running" and row[2] and plan_name == "Friday Cup" and not errors
+    listed = {t["id"]: t["name"] for t in client.get("/api/tournaments").json().get("tournaments", [])}
+    assert listed.get(made["id"]) == "Friday Cup"
+
+
+def test_new_tournament_without_a_name_is_refused(make_client, settings):
+    client, _ = make_client(RecordingRunner())
+    answer = client.post("/api/admin/tournament/new", headers=admin(settings), json={**FORM, "name": ""})
+    assert answer.status_code == 400 and "name" in answer.json()["error"]
+
+
+def test_the_admin_status_has_the_match_time_left_while_a_match_plays(make_client, settings):
+    client, app = make_client(RecordingRunner())
+    head = admin(settings)
+    client.post("/api/admin/tournament/new", headers=head, json=FORM)
+    assert client.post("/api/admin/tournament/start", headers=head).json()["ok"]
+    status = client.get("/api/admin/tournament", headers=head).json()["tournament"]
+    assert status["stage"] == "match" and status["name"] == "Our First Tournament"
+    assert 0 < status["match_left_s"] <= FORM["match_min"] * 60
+
+
+# ---- admin in place (ADMIN-INPLACE.md): whoami, PATCH a tournament, archive, remove a person ----------------
+
+
+def test_whoami_answers_the_admin_only(make_client, settings):
+    client, _ = make_client(RecordingRunner())
+    assert client.get("/api/admin/whoami", headers=admin(settings)).json() == {"ok": True, "role": "admin"}
+    assert client.get("/api/admin/whoami").status_code == 403
+    assert client.get("/api/admin/whoami", headers={"Authorization": "Bearer nope"}).status_code == 403
+
+
+def test_patch_renames_any_time_and_changes_settings_only_in_setup(make_client, settings):
+    client, _ = make_client(RecordingRunner())
+    head = admin(settings)
+    made = client.post("/api/admin/tournament/new", headers=head, json=FORM).json()["plan"]
+    tid = made["id"]
+    assert client.post("/api/join", json={"name": "Ana", "team": "rome"}).status_code == 200
+    changed = client.patch(f"/api/admin/tournaments/{tid}", headers=head, json={"rounds": 3, "teams": ["rome", "gaul", "persia"]}).json()
+    assert changed["ok"] and changed["plan"]["id"] == tid and changed["plan"]["rounds"] == 3 and changed["plan"]["name"] == "Our First Tournament"
+    assert [p["name"] for p in client.get("/api/admin/teams", headers=head).json()["teams"][0]["people"]] == ["Ana"]  # people stay
+    for bad, words in (({}, "JSON object"), ({"colour": "red"}, "unknown field"), ({"name": " "}, "name")):
+        answer = client.patch(f"/api/admin/tournaments/{tid}", headers=head, json=bad)
+        assert answer.status_code == 400 and words in answer.json()["error"], bad
+    assert client.patch(f"/api/admin/tournaments/{tid}", headers=head, json={"rounds": 0}).status_code == 400
+    assert client.patch("/api/admin/tournaments/T-nobody", headers=head, json={"name": "X"}).status_code == 404
+    assert client.patch(f"/api/admin/tournaments/{tid}", json={"name": "X"}).status_code == 403
+    assert client.post("/api/admin/tournament/start", headers=head).json()["ok"]
+    assert client.patch(f"/api/admin/tournaments/{tid}", headers=head, json={"rounds": 4}).status_code == 409
+    renamed = client.patch(f"/api/admin/tournaments/{tid}", headers=head, json={"name": "Friday Cup"}).json()
+    assert renamed["ok"] and renamed["plan"]["name"] == "Friday Cup" and renamed["plan"]["rounds"] == 3
+    assert client.get("/api/admin/tournament/maker", headers=head).json()["tournament"]["name"] == "Friday Cup"
+
+
+def test_archive_hides_a_finished_tournament_and_refuses_a_running_one(make_client, settings):
+    import sqlite3
+
+    client, app = make_client(RecordingRunner())
+    head = admin(settings)
+    tid = client.post("/api/admin/tournament/new", headers=head, json=FORM).json()["plan"]["id"]
+    assert client.post("/api/admin/tournament/start", headers=head).json()["ok"]
+    assert client.post(f"/api/admin/tournaments/{tid}/archive", headers=head).status_code == 409
+    assert client.post("/api/admin/tournament/end", headers=head).json()["ok"]
+    assert client.post(f"/api/admin/tournaments/{tid}/archive").status_code == 403
+    assert client.post("/api/admin/tournaments/T-nobody/archive", headers=head).status_code == 404
+    assert client.post(f"/api/admin/tournaments/{tid}/archive", headers=head).json()["ok"]
+    connection = sqlite3.connect(settings.history_db)
+    try:
+        hidden = [connection.execute(f"SELECT hidden_at FROM {table} WHERE id = ?", (tid,)).fetchone()[0] for table in ("tournament_plans", "tournaments")]
+        kept = connection.execute("SELECT COUNT(*) FROM tournament_plans WHERE id = ?", (tid,)).fetchone()[0]
+    finally:
+        connection.close()
+    assert all(hidden) and kept == 1  # hidden, never deleted
+    again = client.post("/api/admin/tournament/new", headers=head, json={**FORM, "name": "Next"}).json()["plan"]
+    assert again["id"] != tid and again["name"] == "Next"
+
+
+def test_a_setup_tournament_can_be_archived_and_the_next_one_gets_a_new_id(make_client, settings):
+    client, _ = make_client(RecordingRunner())
+    head = admin(settings)
+    tid = client.post("/api/admin/tournament/new", headers=head, json=FORM).json()["plan"]["id"]
+    assert client.post(f"/api/admin/tournaments/{tid}/archive", headers=head).json()["ok"]
+    assert tid not in [t["id"] for t in client.get("/api/join").json().get("tournaments", [])]
+    fresh = client.post("/api/admin/tournament/new", headers=head, json={**FORM, "name": "Second try"}).json()["plan"]
+    assert fresh["id"] != tid
+
+
+def test_delete_removes_a_person(make_client, settings):
+    client, _ = make_client(RecordingRunner())
+    head = admin(settings)
+    client.post("/api/admin/tournament/new", headers=head, json=FORM)
+    person = client.post("/api/join", json={"name": "Ana", "team": "rome"}).json()
+    person_id = (person.get("person") or {}).get("id")
+    assert person_id
+    assert client.delete(f"/api/admin/people/{person_id}").status_code == 403
+    assert client.delete(f"/api/admin/people/{person_id}", headers=head).json()["ok"]
+    assert client.get("/api/admin/teams", headers=head).json()["teams"][0]["people"] == []
