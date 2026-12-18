@@ -1,7 +1,8 @@
 /* /setup (web/setup_page.py): the Mac / Windows / Linux tabs (picked from the browser), Copy buttons, the "Done"
-   ticks (kept in this browser), step 7: your name, and the site puts you on a team (POST /api/tournaments/<id>/join
+   ticks (kept in this browser), step 1: your name, and the site puts you on a team (POST /api/tournaments/<id>/join
    with team "anywhere": one of the emptiest, at random), shown big with where it sits in the room (roommap.js);
-   step 8: say hi in the team's Slack channel; then the "You're ready" box with the setup prompt, its team filled in.
+   from then on every step shows that team's own links (its Slack channel, its Linear project); step 8: say hi in
+   the team's Slack channel; then the "You're ready" box with the setup prompt, its team filled in.
    Remembers you like /join does (localStorage arena_me). */
 const ArenaSetup = {
   /** "mac" | "windows" | "linux": the userAgent string first (Mac / Windows / Linux, CrOS → Linux), then
@@ -36,6 +37,14 @@ const ArenaSetup = {
   /** "n of m done". Pure. */
   progressText(done, total) {
     return `${done} of ${total} done`;
+  },
+  /** The team this browser joined: the one listing its name now (the organiser may have moved it), else the one
+      it joined. Pure. */
+  myTeam(teams, me) {
+    const name = String((me && me.name) || "").trim().toLowerCase();
+    const list = teams || [];
+    return list.find((t) => (t.members || []).some((m) => String(m).trim().toLowerCase() === name))
+      || list.find((t) => t.slug === (me && me.team)) || null;
   },
   /** The first message for the team's Slack channel. Pure. */
   helloText(teamName, name) {
@@ -95,7 +104,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup
   });
   paintProgress();
 
-  // ---- Step 7: your name; the site puts you on a team ----------------------------------------------
+  // ---- Step 1: your name; the site puts you on a team ----------------------------------------------
   let tournamentId = "";
   let isSending = false;
   const promptTemplate = el("su-prompt") ? el("su-prompt").textContent : "";
@@ -107,8 +116,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup
     el("su-go").disabled = isClosed || isSending;
   }
 
-  function showTeamWords(team) {  // the Slack channel name and the Linear project, once we know the team
+  function showTeamWords(team) {  // every later step: the team's own Slack channel and Linear project
     document.querySelectorAll(".su-team-slug").forEach((node) => { node.textContent = team.slug; });
+    document.querySelectorAll(".su-channel-link").forEach((link) => { link.href = team.slack_channel_url || team.slack_url || link.href; });
     const linear = document.querySelector(".su-linear-project");
     if (linear && team.linear_url) { linear.href = team.linear_url; linear.textContent = `your team's project, ${team.linear_project || team.name}`; }
   }
@@ -201,9 +211,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup
       tournamentId = ArenaSetup.openTournament(await response.json());
     } catch (_) { return; /* fail soft: the steps still read fine */ }
     const me = read("arena_me", null);
-    if (me && me.name && me.team && tournamentId && me.tournament_id === tournamentId) {
-      const team = (await teamsOf(tournamentId).catch(() => [])).find((t) => t.slug === me.team);
-      if (team) { onTeam(me, team); return; }
+    if (me && me.name && me.team && tournamentId && me.tournament_id === tournamentId) {  // this browser joined: same team
+      const team = ArenaSetup.myTeam(await teamsOf(tournamentId).catch(() => []), me);
+      if (team) { me.team = team.slug; write("arena_me", me); onTeam(me, team); return; }
     }
     setClosed(!tournamentId);
     if (!tournamentId && !waiting) waiting = setInterval(async () => { await load(); if (tournamentId) { clearInterval(waiting); waiting = null; } }, 20000);
