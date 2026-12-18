@@ -30,6 +30,16 @@ def _ro_bind(src: str, dest: str | None = None) -> list[str]:
     return ["--ro-bind", src, dest or src]
 
 
+# Maths libraries on one thread. OpenBLAS (numpy) sizes a buffer per core at import: on a many-core
+# machine those do not fit in the bot's address-space cap and `import numpy` dies before act() runs.
+# One thread is also all a bot's 150 ms tick should use.
+SINGLE_THREAD_MATH_ENV = {
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+}
+
+
 def build_bwrap_command(
     *,
     faction_dir: Path,
@@ -120,7 +130,7 @@ def build_bwrap_command(
         if site not in {"/usr", "/usr/lib", "/usr/local"} and not site.startswith("/usr/"):
             command.extend(_ro_bind(site, site))
 
-    for key, value in (extra_env or {}).items():
+    for key, value in {**SINGLE_THREAD_MATH_ENV, **(extra_env or {})}.items():
         command.extend(["--setenv", key, value])
 
     prlimit = shutil.which("prlimit")
@@ -157,6 +167,7 @@ def build_fallback_command(
     env["ARENA_SANDBOX"] = "fallback"
     env["ARENA_MEMORY_BYTES"] = str(memory_bytes)
     env["HOME"] = "/tmp"
+    env.update(SINGLE_THREAD_MATH_ENV)
     # Hide proxy env so a leaked urllib cannot auto-connect in tests.
     for key in list(env):
         if key.lower().endswith("_proxy") or key in {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"}:
