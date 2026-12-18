@@ -256,12 +256,13 @@ def round_team_entry(team: Mapping[str, Any], points: int | None, prompt: Mappin
 
 
 def bot_summary(bot: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """A bots-API entry cut to what the accordion folds open: where it came from and its files. Pure."""
+    """A bots-API entry cut to what the accordion lists: where it came from, its files' names and sizes, and the
+    link that serves their source (fetched only when someone unfolds it). Pure."""
     if not bot:
         return None
     return {
-        "source": bot.get("source"), "uploaded_by": bot.get("uploaded_by"),
-        "files": [{"path": item.get("path"), "text": item.get("text"), "note": item.get("note"), "bytes": item.get("bytes")} for item in bot.get("files") or []],
+        "source": bot.get("source"), "uploaded_by": bot.get("uploaded_by"), "code_api": bot.get("code_api"),
+        "files": [{"path": item.get("path"), "bytes": item.get("bytes"), "note": item.get("note")} for item in bot.get("files") or []],
     }
 
 

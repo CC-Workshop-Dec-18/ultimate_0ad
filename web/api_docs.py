@@ -437,11 +437,19 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
          404: {"model": models.ErrorResponse, "description": "No such tournament or team."}},
         takes_team=True,
     ),
+    ("GET", "/api/tournaments/{tournament_id}/rounds/{round_no}/bots/{slug}"): RouteDoc(
+        TOURNAMENT, "One team's bot code for one finished round",
+        "The files of the bot that team played in that round (`strategy.py` first; older rounds may hold `general.py`), each with "
+        "its `text` (or a `note` when too big or binary), where it came from (`source`) and who sent it. Never changes once "
+        "revealed: `Cache-Control: immutable`, strong ETag. **409** while the match runs; **404** when that tournament's bots of "
+        "this round are no longer on the server (they are in git: `tournament/<id>/round-<n>`).",
+        {200: {"description": "The bot's files."}, **NOT_REVEALED, 404: {"model": models.ErrorResponse, "description": "No bot kept for that team and round."}},
+    ),
     ("GET", "/api/tournaments/{tournament_id}/rounds/{round_no}"): RouteDoc(
         TOURNAMENT, "One finished round of a tournament: stats, prompts and bots",
         "The `match` (winner, how it ended, game length, replay), then every team in placement order: points, the main metrics, "
         "grouped stats (`groups`: kills, losses, army and town, gathered, spent), its `prompt` (text, who sent it, when) and its `bot` "
-        "(files with their source). A revealed round never changes: `Cache-Control: immutable` and a strong ETag (send "
+        "(its files' names and sizes, and `code_api`: the link to its source). A revealed round never changes: `Cache-Control: immutable` and a strong ETag (send "
         "`If-None-Match` for a 304). **409** while the round's match has not ended.",
         {200: {"description": "The round."}, **NOT_REVEALED, 404: {"model": models.ErrorResponse, "description": "No such round in that tournament."}},
     ),

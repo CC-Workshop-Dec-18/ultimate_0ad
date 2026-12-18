@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import re
 import time
 from pathlib import Path
@@ -35,6 +36,7 @@ from web.team_registry import team_links
 from web.routes_bot import STARTER_BOT
 from web.routes_rounds import SmallCache, revealed_through, tournament_status
 
+log = logging.getLogger("arena.web")
 TOURNAMENT_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 LIVE_REFRESH_S = 5.0
 IMMUTABLE_CACHE = "public, max-age=31536000, immutable"
@@ -67,11 +69,23 @@ def tournaments_router(context: AppContext) -> APIRouter:
     league_root = Path(context.vault.dirs.root)
     prompts = PromptStore(Path(settings.league_dir))
     lists, tournaments, round_views, team_prompts = SmallCache(4), SmallCache(16), SmallCache(64), SmallCache(32)
+    sources = SmallCache(64)  # bot files by (team, sha, path, source): a pinned bot never changes
     known_slugs = frozenset(team.slug for team in TEAM_DEFS)
 
     def slot_names() -> dict[str, str]:
         registry = context.registry
         return {slug: nation.name for slug, nation in registry.nations_by_slug.items()} if registry is not None else {}
+
+    def tournament_members(tournament_id: str) -> dict[str, list[str]] | None:
+        """slot -> the people on that team in this tournament, when the registry keeps membership per tournament."""
+        method = getattr(context.registry, "members_by_slot", None)
+        if method is None:
+            return None
+        try:
+            return {str(slot): [str(name) for name in names] for slot, names in (method(tournament_id) or {}).items()}
+        except Exception:  # noqa: BLE001 - members are extra information: never take the page down
+            log.exception("members_by_slot failed")
+            return None
 
     def live_bucket(is_finished: bool) -> int:
         """0 for a finished tournament (cached until a match ends); a few-second bucket for a running one."""
@@ -130,6 +144,10 @@ def tournaments_router(context: AppContext) -> APIRouter:
                 summary = tp.tournament_summaries([fact], {tournament_id: standings}, status)[0]
                 matches = tp.load_round_matches(connection, tournament_id)
                 payload = tp.tournament_payload(tournament_id, summary, standings, rows, matches, through if is_current else None)
+                members = tournament_members(tournament_id)
+                if members is not None:  # people join a tournament's team (join lane); else today's members
+                    payload["leaderboard"] = [{**row, "members": members.get(row["slot"], [])} for row in payload["leaderboard"]]
+                    payload["teams"] = [{**team, "members": members.get(team["slot"], [])} for team in payload["teams"]]
                 payload["teams"] = [{**team, **team_links(team["slot"], team["name"], settings.linear_project_format)} for team in payload["teams"]]
                 return {**payload, "is_current": is_current, "stage": status.get("stage") if is_current else "finished"}
 
@@ -137,39 +155,71 @@ def tournaments_router(context: AppContext) -> APIRouter:
         finally:
             connection.close()
 
-    def build_round(tournament_id: str, round_no: int, status: dict[str, Any], through: int) -> tuple[int, dict[str, Any]]:
-        is_current = tournament_id == status.get("id")
+    def revealed_round(connection, tournament_id: str, round_no: int, is_current: bool, through: int):
+        """(error status, error body) or (None, (match, our pins, pins file stamp)) for one round of one tournament."""
         if is_current and not rv.is_round_revealed(round_no, through):
             return 409, {"error": f"round {round_no} opens when its match ends", "round": round_no}
+        match = next((match for match in tp.load_round_matches(connection, tournament_id) if match.round == round_no), None)
+        if match is None:
+            return 404, {"error": f"tournament {tournament_id} has no finished round {round_no}", "round": round_no}
+        pins = rv.read_pins(league_root, round_no)
+        pins_file = league_root / "rounds" / str(round_no) / "pins.json"
+        pins_tournament = read_pins_tournament(pins_file)
+        is_pins_ours = bool(pins) and (pins_tournament == tournament_id or (pins_tournament is None and is_current))
+        return None, (match, pins if is_pins_ours else (), file_stamp(pins_file) if is_pins_ours else None)
+
+    def bot_of(pin: rv.PinRecord, match_id: str, round_no: int) -> dict[str, Any]:
+        """One pinned bot with its files' text (strategy.py first; old rounds may hold general.py)."""
+        files = sources.get((pin.team, pin.sha, pin.path, pin.source), lambda: rv.read_bot_files(pin, league_root, STARTER_BOT))
+        return rv.bots_json(round_no, (pin,), {pin.team: files}, {}, {}, match_id)["bots"][0]
+
+    def build_round(tournament_id: str, round_no: int, status: dict[str, Any], through: int) -> tuple[int, dict[str, Any]]:
+        is_current = tournament_id == status.get("id")
         connection = rv.open_read_only(settings.history_db)
         if connection is None:
             return 404, {"error": "no history yet"}
         try:
-            match = next((match for match in tp.load_round_matches(connection, tournament_id) if match.round == round_no), None)
-            if match is None:
-                return 404, {"error": f"tournament {tournament_id} has no finished round {round_no}", "round": round_no}
-            pins = rv.read_pins(league_root, round_no)
-            pins_file = league_root / "rounds" / str(round_no) / "pins.json"
-            pins_tournament = read_pins_tournament(pins_file)
-            is_pins_ours = bool(pins) and (pins_tournament == tournament_id or (pins_tournament is None and is_current))
-            key = (match.match_id, match.ended_at, is_pins_ours, file_stamp(pins_file) if is_pins_ours else None)
+            refused, found = revealed_round(connection, tournament_id, round_no, is_current, through)
+            if refused is not None:
+                return refused, found
+            match, our_pins, stamp = found
 
             def build() -> dict[str, Any]:
                 all_rows = tr.load_result_rows(connection)
                 teams = tp.load_round_teams(connection, match.match_id, all_rows)
                 in_match = [row for row in all_rows if row.match_id == match.match_id]
                 points = {row.slot: tr.points_of(row, len(in_match)) for row in in_match}
-                our_pins = pins if is_pins_ours else ()
-                bots = {pin.team: rv.bots_json(round_no, (pin,), {pin.team: rv.read_bot_files(pin, league_root, STARTER_BOT)}, {}, {}, match.match_id)["bots"][0] for pin in our_pins}
+                bots = {pin.team: {**bot_of(pin, match.match_id, round_no), "code_api": f"/api/tournaments/{tournament_id}/rounds/{round_no}/bots/{pin.team}"}
+                        for pin in our_pins}
                 prompt_rows = round_prompts(tournament_id, round_no, our_pins)
                 note = None if our_pins else (
                     f"The bots of this round are kept in git: branch tournament/{tournament_id}/round-{round_no}." if not is_current else "No bot was pinned for this round."
                 )
                 return tp.round_summary_payload(tournament_id, match, teams, points, prompt_rows, bots, tp.load_rejects_count(connection, match.match_id), is_current, note)
 
-            return 200, round_views.get(key, build)
+            return 200, round_views.get((match.match_id, match.ended_at, stamp), build)
         finally:
             connection.close()
+
+    def build_bot(tournament_id: str, round_no: int, slug: str, status: dict[str, Any], through: int) -> tuple[int, dict[str, Any]]:
+        is_current = tournament_id == status.get("id")
+        connection = rv.open_read_only(settings.history_db)
+        if connection is None:
+            return 404, {"error": "no history yet"}
+        try:
+            refused, found = revealed_round(connection, tournament_id, round_no, is_current, through)
+        finally:
+            connection.close()
+        if refused is not None:
+            return refused, found
+        match, our_pins, _ = found
+        pin = next((pin for pin in our_pins if pin.team == slug), None)
+        if pin is None:
+            return 404, {"error": f"no bot of {slug} is kept for round {round_no} of this tournament (see git: tournament/{tournament_id}/round-{round_no})"}
+        bot = bot_of(pin, match.match_id, round_no)
+        return 200, {"tournament_id": tournament_id, "round": round_no, "slot": slug, "source": bot.get("source"),
+                     "uploaded_by": bot.get("uploaded_by"), "sha": bot.get("sha"),
+                     "files": [{key: item.get(key) for key in ("path", "bytes", "text", "note")} for item in bot.get("files") or []]}
 
     def round_prompts(tournament_id: str, round_no: int, pins: tuple[rv.PinRecord, ...]) -> dict[str, dict[str, Any]]:
         """slot -> the prompt behind its pinned bot (else its newest prompt for that round of this tournament)."""
@@ -287,6 +337,17 @@ def tournaments_router(context: AppContext) -> APIRouter:
         body = await asyncio.to_thread(build_team_prompts, tournament_id, team, status, revealed_through(director))
         is_finished = tp.tournament_state(tournament_id, status) == "finished"
         return cached_json(body, FINISHED_CACHE if is_finished else LIVE_CACHE, if_none_match)
+
+    @router.get("/api/tournaments/{tournament_id}/rounds/{round_no}/bots/{slug}")
+    async def api_tournament_round_bot(tournament_id: str, round_no: int, slug: str, if_none_match: str | None = Header(None)):
+        """One team's bot for one finished round: its files with their source. 409 until the match ends."""
+        if not is_tournament_id(tournament_id) or slug not in known_slugs:
+            return error_json("no such tournament or team", 404)
+        status = tournament_status(director)
+        http_status, body = await asyncio.to_thread(build_bot, tournament_id, round_no, slug, status, revealed_through(director))
+        if http_status != 200:
+            return error_json(body.pop("error"), http_status, **body)
+        return cached_json(body, IMMUTABLE_CACHE, if_none_match)
 
     @router.get("/api/tournaments/{tournament_id}/rounds/{round_no}")
     async def api_tournament_round(tournament_id: str, round_no: int, if_none_match: str | None = Header(None)):

@@ -176,9 +176,28 @@
 
   function botBlock(bot) {
     if (!bot || !(bot.files || []).length) return "";
-    const files = bot.files.map((f) => `<details class="rs-file"><summary>${esc(f.path)} <span class="k">${num(f.bytes)} bytes</span></summary>` +
-      (f.text != null ? `<pre><code>${esc(f.text)}</code></pre>` : `<p class="k">${esc(f.note || "not shown")}</p>`) + `</details>`).join("");
-    return `<div class="rs-bot"><h5>Bot code${bot.uploaded_by ? ` <span class="k">sent by ${esc(bot.uploaded_by)}</span>` : ""}</h5>${files}</div>`;
+    const names = bot.files.map((f) => `${esc(f.path)} <span class="k">${num(f.bytes)} bytes</span>`).join(", ");
+    return `<div class="rs-bot"><h5>Bot code${bot.uploaded_by ? ` <span class="k">sent by ${esc(bot.uploaded_by)}</span>` : ""}</h5>` +
+      `<details class="rs-file" data-bot="${esc(bot.code_api || "")}"><summary>Show the code: ${names}</summary><div class="rs-code"><p class="k">Loading…</p></div></details></div>`;
+  }
+
+  // A bot's source is fetched only when someone unfolds it (a round's payload stays small).
+  function wireBots(box) {
+    box.querySelectorAll("details[data-bot]").forEach((details) => {
+      details.addEventListener("toggle", async () => {
+        if (!details.open || details.dataset.loaded || !details.dataset.bot) return;
+        details.dataset.loaded = "1";
+        const code = details.querySelector(".rs-code");
+        try {
+          const bot = await getJson(details.dataset.bot);
+          code.innerHTML = (bot.files || []).map((f) => `<p class="k rs-path">${esc(f.path)}</p>` +
+            (f.text != null ? `<pre><code>${esc(f.text)}</code></pre>` : `<p class="k">${esc(f.note || "not shown")}</p>`)).join("");
+        } catch (error) {
+          delete details.dataset.loaded;
+          code.innerHTML = `<p class="bad-note">Could not load the code: ${esc(error.message)}.</p>`;
+        }
+      });
+    });
   }
 
   function roundBody(data) {
@@ -209,6 +228,7 @@
         const body = details.querySelector(".rd-body");
         try {
           body.innerHTML = roundBody(await getJson(`/api/tournaments/${encodeURIComponent(id)}/rounds/${details.dataset.round}`));
+          wireBots(body);
         } catch (error) {
           delete details.dataset.loaded;
           body.innerHTML = `<p class="bad-note">Could not load round ${details.dataset.round}: ${esc(error.message)}. Close and open it to try again.</p>`;
