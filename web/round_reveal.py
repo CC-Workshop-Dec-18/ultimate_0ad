@@ -13,6 +13,7 @@ directory and the full database read-only.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
@@ -155,13 +156,64 @@ def read_bot_files(pin: PinRecord, league_root: Path, starter_bot: Path, policy:
     return tuple(files)
 
 
-def read_pins(league_root: Path, round_no: int) -> tuple[PinRecord, ...]:
-    """I/O: `<vault>/rounds/<n>/pins.json`; missing or unreadable gives no pins."""
+# Pins per tournament (B7, Dec 18): `<vault>/rounds/<tournament id>/<n>/pins.json`. The shared
+# `<vault>/rounds/<n>/pins.json` is still written (the newest tournament's round n) and read for rounds pinned
+# before this change; a file that says another tournament is never read for this one.
+TOURNAMENT_DIR = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")
+
+
+def shared_pins_file(league_root: Path, round_no: int) -> Path:
+    return league_root / "rounds" / str(round_no) / "pins.json"
+
+
+def tournament_pins_file(league_root: Path, round_no: int, tournament_id: str | None) -> Path | None:
+    """`<vault>/rounds/<tournament id>/<n>/pins.json`, or None for no (or an unsafe) tournament id. Pure."""
+    if not tournament_id or not TOURNAMENT_DIR.match(tournament_id) or tournament_id.isdigit():
+        return None
+    return league_root / "rounds" / tournament_id / str(round_no) / "pins.json"
+
+
+def pins_file(league_root: Path, round_no: int, tournament_id: str | None = None) -> Path:
+    """I/O: the pins.json for round n of this tournament: its own when written, else the shared one."""
+    own = tournament_pins_file(league_root, round_no, tournament_id)
+    return own if own is not None and own.exists() else shared_pins_file(league_root, round_no)
+
+
+def pins_data(league_root: Path, round_no: int, tournament_id: str | None = None) -> dict[str, Any] | None:
+    """I/O: round n's pins.json body for this tournament (None: the newest). A file written for another
+    tournament gives None; an old file that names no tournament is taken as it is."""
     try:
-        data = json.loads((league_root / "rounds" / str(round_no) / "pins.json").read_text("utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return ()
-    return parse_pins(data, round_no)
+        data = json.loads(pins_file(league_root, round_no, tournament_id).read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    if tournament_id and data.get("tournament_id") and data.get("tournament_id") != tournament_id:
+        return None
+    return data
+
+
+def read_pins(league_root: Path, round_no: int, tournament_id: str | None = None) -> tuple[PinRecord, ...]:
+    """I/O: round n's pins for this tournament (None: the newest); missing, unreadable or another tournament's gives none."""
+    data = pins_data(league_root, round_no, tournament_id)
+    return parse_pins(data, round_no) if data is not None else ()
+
+
+def tournament_pin_rounds(league_root: Path, tournament_id: str | None) -> dict[int, dict[str, Any]]:
+    """I/O: every round's pins.json body of this tournament: its own files first, then shared ones that name it."""
+    found: dict[int, dict[str, Any]] = {}
+    own_dir = tournament_pins_file(league_root, 1, tournament_id)
+    for root in ([own_dir.parent.parent] if own_dir is not None else []) + [league_root / "rounds"]:
+        for path in root.iterdir() if root.is_dir() else ():
+            if not path.name.isdigit() or int(path.name) in found:
+                continue
+            try:
+                data = json.loads((path / "pins.json").read_text("utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(data, dict) and (not tournament_id or data.get("tournament_id") == tournament_id):
+                found[int(path.name)] = data
+    return found
 
 
 # ---- the army map and fights (pure) -------------------------------------------------------------

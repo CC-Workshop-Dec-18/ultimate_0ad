@@ -230,11 +230,19 @@ class RoundDirector:
             self._scrimmage_pins_sent = pins
 
     def write_pins(self, round_no: int, pins: tuple[rd.Pin, ...]) -> None:
+        """Round n's pins, in this tournament's own folder (rounds/<tournament id>/<n>/) and in the shared
+        rounds/<n>/ (the newest tournament's, for older readers): a new tournament never overwrites an old one's."""
+        from web.round_reveal import shared_pins_file, tournament_pins_file
+
         try:
-            path = self.vault.dirs.root / "rounds" / str(round_no)
-            path.mkdir(parents=True, exist_ok=True)
-            body = {"round": round_no, "tournament_id": getattr(self.tournament, "id", None), "pins": [rd.pin_to_json(p) for p in pins]}
-            (path / "pins.json").write_text(json.dumps(body, indent=2) + "\n")
+            tournament_id = getattr(self.tournament, "id", None)
+            body = {"round": round_no, "tournament_id": tournament_id, "pins": [rd.pin_to_json(p) for p in pins]}
+            text = json.dumps(body, indent=2) + "\n"
+            root = self.vault.dirs.root
+            for path in (tournament_pins_file(root, round_no, tournament_id), shared_pins_file(root, round_no)):
+                if path is not None:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(text)
         except OSError as exc:
             log.warning("could not write pins for round %s: %s", round_no, exc)
 
