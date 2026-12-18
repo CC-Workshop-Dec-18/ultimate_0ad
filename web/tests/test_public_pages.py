@@ -146,8 +146,9 @@ def test_home_links_every_team_page_and_asks_for_no_key():
 
 def test_join_checks_the_name_beside_the_field_with_the_servers_rule():
     page, script = text(TEMPLATES / "join.html"), text(STATIC / "join.js")
-    assert page.index('id="join-name"') < page.index('id="name-error"') < page.index('id="join-anywhere"')
+    assert page.index('id="join-name"') < page.index('id="name-error"') < page.index('id="tournament-step"') < page.index('id="join-anywhere"')
     assert "nameProblem" in script and "( )" in script and 'addEventListener("input"' in script
+    assert "/api/join/name?name=" in script  # then the server's own check (rules + taken in that tournament) before step 2
 
 
 def test_the_team_card_reads_the_slug_from_the_path_even_with_an_old_common_js():
@@ -180,7 +181,10 @@ def test_a_not_found_heading_is_escaped():
 
 def test_the_join_success_card_has_one_big_button_and_folds_the_claude_code_block():
     join = (TEMPLATES / "join.html").read_text()
-    assert 'class="btn acc big-button reveal-go" id="reveal-page"' in join and "Go to your team page" in join
+    assert 'class="btn acc big-button reveal-go" id="reveal-page"' in join and "Go to your team" in join
+    assert join.count("big-button reveal-go") == 1
+    script = (STATIC / "join.js").read_text()
+    assert 'el("reveal-page").href = reply.team_page' in script  # the server's /tournaments/<id>/team/<slug>
     assert "<summary>Advanced: use your own Claude Code</summary>" in join and "<details open" not in join
 
 
