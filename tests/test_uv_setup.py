@@ -58,6 +58,10 @@ def test_arena_python_picks_the_venv_else_the_fallback(tmp_path):
 
     (tmp_path / ".venv" / "bin").mkdir(parents=True)
     venv_python = tmp_path / ".venv" / "bin" / "python"
-    venv_python.symlink_to(sys.executable)  # has fastapi, uvicorn and numpy (the tests run in the venv)
+    venv_python.write_text("#!/bin/sh\nexit 0\n")  # a stand-in whose `-c "import fastapi, ..."` check passes
+    venv_python.chmod(0o755)
     assert run_arena_python(tmp_path).stdout.strip() == str(venv_python)
     assert run_arena_python(tmp_path, ARENA_USE_VENV="0", ARENA_PYTHON_FALLBACK="/old/python").stdout.strip() == "/old/python"
+
+    venv_python.write_text("#!/bin/sh\nexit 1\n")  # a venv without the stack's packages
+    assert run_arena_python(tmp_path, ARENA_PYTHON_FALLBACK="/old/python").stdout.strip() == "/old/python"
