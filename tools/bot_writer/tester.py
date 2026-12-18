@@ -18,6 +18,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import sys
 import time
@@ -26,6 +27,8 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+if not (HERE / "arena").is_dir() and (HERE.parents[1] / "arena").is_dir():
+    sys.path.insert(1, str(HERE.parents[1]))  # run from the repo (tools/bot_writer/): its arena, not an installed one
 
 import arena  # noqa: E402
 from arena import View  # noqa: E402
@@ -124,6 +127,32 @@ def order_problems(order: Any, state: dict[str, Any], view: View) -> list[str]:
     return problems
 
 
+def with_starts(state: dict[str, Any], map_size_m: float = 1024.0) -> dict[str, Any]:
+    """The state with `starts` (every player's start), as the runner sends it, when the recording has none.
+
+    Ours is our first civic centre; the others sit around the map centre at the same distance, spaced
+    evenly, as on the symmetric workshop maps. So a bot that marches on view.enemy_starts() is tested.
+    """
+    if state.get("starts"):
+        return state
+    me = state.get("me") or {}
+    own = int(me.get("player") or me.get("id") or 0)
+    centres = [b for b in state.get("buildings") or [] if "civic" in str(b.get("kind")) or "civil" in str(b.get("kind"))]
+    if not own or not centres:
+        return state
+    home_x, home_z = float(centres[0]["x"]), float(centres[0]["z"])
+    middle = map_size_m / 2
+    radius = math.hypot(home_x - middle, home_z - middle)
+    angle = math.atan2(home_z - middle, home_x - middle)
+    players = sorted({own, *(int(player) for player in state.get("diplomacy") or {})})
+    step = 2 * math.pi / len(players)
+    turn = {player: (index - players.index(own)) * step for index, player in enumerate(players)}
+    starts = {str(player): {"x": round(middle + radius * math.cos(angle + turn[player]), 1),
+                            "z": round(middle + radius * math.sin(angle + turn[player]), 1)} for player in players}
+    starts[str(own)] = {"x": home_x, "z": home_z}
+    return {**state, "starts": starts}
+
+
 def run(bot_path: Path, states_dir: Path) -> list[str]:
     problems = [f"upload check: {p}" for p in upload_problems(bot_path)]
     if problems:
@@ -136,7 +165,7 @@ def run(bot_path: Path, states_dir: Path) -> list[str]:
         return ["no act(view) function"]
     memory: dict[str, Any] = {}
     for name, state in cases(load_states(states_dir)):
-        view = View.from_state({**state, "memory": memory})
+        view = View.from_state({**with_starts(state), "memory": memory})
         started = time.perf_counter()
         try:
             orders = bot.act(view)

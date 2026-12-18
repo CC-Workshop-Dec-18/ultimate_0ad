@@ -7,6 +7,7 @@ every team's prompt on /api/rounds/<n>/prompts (and /rounds/<n>). A team always 
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from pathlib import Path
 
 from web.keys import by_role, by_slug
 from web.prompt_store import Generation, Prompt, PromptStore, newest_by_team, prompt_problem, prompt_round, team_panel, total_usd
@@ -104,3 +105,22 @@ def test_the_admin_uploads_as_a_team_and_reads_the_watchers_view(tournament_app,
     assert tournament_app.get("/api/admin/prompts", headers={"X-Team-Key": by_slug(settings, "gaul").key}).status_code == 403
     assert tournament_app.post("/api/admin/generations", headers=admin, json={"prompt_id": "P9", "team": "gaul", "round": 1, "status": "ready", "usd": 0.03}).status_code == 200
     assert tournament_app.get("/api/admin/generations", headers=admin).json()["total_usd"] == 0.03
+
+
+def test_the_confirmation_uses_the_rooms_local_time_and_the_page_remembers_the_name(tournament_app, settings):
+    reply = tournament_app.post("/api/prompt", json={"team": "rome", "name": "Ada", "prompt": "Turtle."}).json()
+    assert "UTC" not in reply["note"] and reply["time"].startswith("20")
+    from web.routes_prompts import local_clock
+
+    assert local_clock("2026-12-18T22:29:05.123+00:00") == datetime(2026, 12, 18, 22, 29, 5, tzinfo=timezone.utc).astimezone().strftime("%H:%M")
+    static = Path(__file__).resolve().parents[1] / "static" / "js"
+    assert "#name=" in (static / "join.js").read_text()
+    prompt_js = (static / "prompt.js").read_text()
+    assert 'get("name")' in prompt_js and 'localStorage.getItem("arena_name")' in prompt_js and "UTC" not in prompt_js
+    assert "UTC" not in (static / "round.js").read_text()
+
+
+def test_the_served_rules_tell_one_story_prompts():
+    rules = (Path(__file__).resolve().parents[1] / "participant" / "AGENTS.md").read_text()
+    assert "details coming" not in rules and "/api/prompt" in rules and "2 to 2.5 minutes" in rules and "first **2 minutes**" in rules
+    assert "Improve general.py" not in rules

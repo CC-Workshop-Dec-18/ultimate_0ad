@@ -42,23 +42,25 @@
         <h2>Your team's prompt</h2>
         <p class="k">Describe your strategy in plain words. Your team's engineer (a Claude Code session) turns your team's
           newest prompt into its bot, tests it and plays it in the next match. Send another to replace it; the last one wins.
-          Everyone sees every team's prompt and code once that match ends.</p>
+          Your bot's code appears after the match it plays, for your team and everyone else at the same time (no team
+          has secrets), next to every team's prompt.</p>
         <p class="up-links">
           <a href="/bot/AGENTS.md" target="_blank" rel="noopener">What your engineer knows (the bot rules)</a>
           <a href="/bot/starter/general.py" target="_blank" rel="noopener">The starter bot it builds on</a>
         </p>
         <p class="up-status"><span id="pr-round" class="tag"></span></p>
+        <div class="up-live" id="pr-current" aria-label="Your team's current prompt (read only)"></div>
+        <details id="pr-code-box" hidden><summary>The code your prompt became</summary><pre id="pr-code"></pre></details>
+        <p class="k" id="pr-code-later" hidden></p>
         <label class="k" for="pr-name">Your name</label>
         <input id="pr-name" maxlength="40" autocomplete="name" placeholder="Ada">
-        <label class="k" for="pr-text">Prompt</label>
+        <label class="k" for="pr-text">New prompt (replaces the one above)</label>
         <textarea id="pr-text" spellcheck="true" maxlength="8000" placeholder="Boom the economy for the first 8 minutes, then mass cavalry and raid their workers. Rebuild if we lose the army."></textarea>
         <div class="btnrow">
           <button type="button" class="acc" id="pr-send">Send prompt</button>
-          <button type="button" id="pr-reuse" hidden>Edit our current prompt</button>
+          <button type="button" id="pr-reuse" hidden>Start from our current prompt</button>
         </div>
         <div class="up-verdict" id="pr-verdict" aria-live="polite"></div>
-        <div class="up-live" id="pr-current"></div>
-        <details id="pr-code-box" hidden><summary>The code your prompt became</summary><pre id="pr-code"></pre></details>
         <ul class="up-hist" id="pr-hist" aria-label="Your team's prompts"></ul>
       </div>
       <div class="card team-card" id="team-card">
@@ -76,6 +78,7 @@
       <div class="card live-only">
         <h2>Resources <span id="phase" class="k"></span></h2>
         <div class="res" id="res"></div>
+        <div class="up-verdict warn" id="stuck" role="status" hidden></div>
       </div>
       <div class="card live-only">
         <h2>Your army</h2>
@@ -112,8 +115,9 @@
   <script src="/static/js/charts.js?v=h1"></script>
   <script src="/static/js/briefing.js?v=h2"></script>
   <script src="/static/js/teambrief.js?v=h2"></script>
-  <script src="/static/js/team.js?v=ui37"></script>
-  <script src="/static/js/prompt.js?v=p1"></script>
+  <script src="/static/js/stuck.js?v=s1"></script>
+  <script src="/static/js/team.js?v=ui38"></script>
+  <script src="/static/js/prompt.js?v=p3"></script>
   <script src="/static/js/teamcard.js?v=t3"></script>
   <script src="/static/js/tourney.js?v=k1"></script>
   <script src="/static/js/teamwait.js?v=w1"></script>

@@ -96,3 +96,28 @@ def test_should_start_fake():
     assert should_start_fake("always", False) and not should_start_fake("always", True)
     assert should_start_fake("auto", False) and not should_start_fake("auto", True)
     assert not should_start_fake("never", False)
+
+
+def test_the_round_of_a_bot_comes_from_the_pins_that_happened_not_the_clock():
+    from web.routes_bot import bot_round
+
+    pinned = {1: frozenset({"a"}), 2: frozenset({"b"})}
+    assert bot_round("b", pinned, is_live=True) == (2, "playing")  # uploaded 5 s before round 2 started: it plays it
+    assert bot_round("b", pinned, is_live=False) == (2, "played")
+    assert bot_round("c", pinned, is_live=True) == (3, "queued")  # uploaded during round 2: the next one
+    assert bot_round("c", pinned, is_live=False) == (3, "queued")  # uploaded in the review after round 2
+    assert bot_round("a", {}, is_live=False) == (1, "queued")
+    assert "playing round 2 now" in queue_note(Submission("b", "gaul", "2026-12-18T17:41:05Z", "ab", 3, (), "accepted"), 2, "playing")
+
+
+def test_pins_from_an_earlier_tournament_do_not_count(tmp_path):
+    import json
+
+    from web.routes_bot import read_pinned
+
+    for number, tournament_id, upload in ((1, "t-new", "u1"), (2, "t-old", "u9"), (3, "t-old", "u8")):
+        (tmp_path / "rounds" / str(number)).mkdir(parents=True)
+        body = {"round": number, "tournament_id": tournament_id, "pins": [{"team": "rome", "sha": "x", "path": "p", "source": "bot", "upload_id": upload}]}
+        (tmp_path / "rounds" / str(number) / "pins.json").write_text(json.dumps(body))
+    assert read_pinned(tmp_path, "t-new") == {1: frozenset({"u1"})}
+    assert set(read_pinned(tmp_path, None)) == {1, 2, 3}

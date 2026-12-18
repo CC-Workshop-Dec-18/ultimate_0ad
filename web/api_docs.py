@@ -257,7 +257,8 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
     # ---- Bot upload
     ("POST", "/api/submit"): RouteDoc(
         BOT_UPLOAD, "Upload a bot file (organiser only)",
-        "**Participants send a prompt instead**; a Python or zip file needs the organiser's admin key (**403** "
+        "**Participants send a prompt instead**: `team`, `name` and `prompt` fields here (no key; same as `POST /api/prompt`). "
+        "A Python or zip file needs the organiser's admin key (**403** "
         "otherwise). Send `team` and `name` with the file. The bot is checked (it parses, defines `act(view)`, imports nothing blocked such as `socket` or "
         "`subprocess`, fits the size and file limits) and, if accepted, "
         "becomes the team's newest bot. No lock-in or confirm step: each **match** pins every team's last accepted bot "

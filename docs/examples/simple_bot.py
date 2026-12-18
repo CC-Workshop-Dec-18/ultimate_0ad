@@ -1,7 +1,7 @@
 """The smallest useful Arena bot: gather, train, and attack once the army is big enough.
 
-Use it as your team's general.py: send your team's prompt from your team page
-https://arena.gameplan-science.com/team/<slug> (details coming). No key needed.
+A reference for the team engineers (participants send a prompt from their team page
+https://arena.gameplan-science.com/team/<slug>; the engineer writes general.py from it).
 
 A team's bot plays in the next match. For a stronger start (houses, a barracks, farms, rebuilding after a
 wipe), copy factions/_template/general.py instead.

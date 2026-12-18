@@ -157,6 +157,17 @@ def game_seconds_of(state: dict[str, Any]) -> float:
     return float(seconds)
 
 
+def starts_from_state(raw: Any) -> tuple[tuple[int, float, float], ...]:
+    """``{"2": {"x": .., "z": ..}}`` from the runner → ``((2, x, z), ...)``; anything malformed is skipped."""
+    found: list[tuple[int, float, float]] = []
+    for player, point in (raw or {}).items() if isinstance(raw, dict) else ():
+        try:
+            found.append((int(player), float(point["x"]), float(point["z"])))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return tuple(sorted(found))
+
+
 @dataclass(frozen=True)
 class View:
     """What a bot sees on a decision tick. Fog is already applied by the runner.
@@ -177,6 +188,7 @@ class View:
     _enemies: tuple[Entity, ...] = ()
     _resources: tuple[Entity, ...] = ()
     _nodes: tuple[ResourceNode, ...] = ()
+    _starts: tuple[tuple[int, float, float], ...] = ()
     _logs: list[str] = field(default_factory=list)
 
     @property
@@ -214,6 +226,7 @@ class View:
                 for raw in state.get("map_resources") or state.get("resources") or []
             ),
             _nodes=tuple(ResourceNode.from_dict(raw) for raw in state.get("nodes") or []),
+            _starts=starts_from_state(state.get("starts")),
         )
 
     def units(self, cls: str | None = None) -> list[Entity]:
@@ -236,6 +249,29 @@ class View:
     def idle_workers(self) -> list[Entity]:
         """Your workers with no current order."""
         return [worker for worker in self.units("worker") if worker.idle]
+
+    def starts(self) -> dict[int, tuple[float, float]]:
+        """Every player's start position, ``{player_id: (x, z)}``: public map facts, fog or not.
+
+        The start is the player's first civic centre, so an enemy's capital is there until they move.
+        """
+        return {player: (x, z) for player, x, z in self._starts}
+
+    def my_start(self) -> tuple[float, float] | None:
+        """Your own start position ``(x, z)``, or ``None`` if the runner sent none."""
+        return self.starts().get(self.me.id)
+
+    def enemy_starts(self) -> list[tuple[float, float]]:
+        """Start positions of the players you are at war with, nearest to your start first.
+
+        Scout or attack-move there when ``enemies()`` is empty: their civic centre began there.
+        """
+        enemies = [player for player, status in self.diplomacy.items() if status == "enemy"]
+        found = [self.starts()[player] for player in enemies if player in self.starts()]
+        home = self.my_start()
+        if home is not None:
+            found.sort(key=lambda point: distance_squared_xz(point, home))
+        return found
 
     def enemies(self, cls: str | None = None) -> list[Entity]:
         """Enemy entities your team can see (or last saw, when ``fogged``)."""

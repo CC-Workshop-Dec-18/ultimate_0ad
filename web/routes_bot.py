@@ -11,11 +11,13 @@ Uploads are rate limited per team and per client address so one loop cannot floo
 from __future__ import annotations
 
 import asyncio
+import json
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
 
@@ -41,7 +43,7 @@ from web.submissions import (
     visible_submissions,
     wrap_bot_py,
 )
-from web.round_reveal import PinRecord, read_pins
+from web.round_reveal import PinRecord, parse_pins, read_pins
 from web.team_registry import parse_person_name
 
 PARTICIPANT_RULES = WEB_DIR / "participant" / "AGENTS.md"
@@ -156,12 +158,58 @@ def queued_for_round(is_locked: bool, round_number: int) -> int:
     return round_number + 1 if is_locked else round_number
 
 
-def queue_note(row: Submission, round_number: int) -> str:
+def bot_round(upload_id: str, pinned: Mapping[int, frozenset[str]], is_live: bool) -> tuple[int, str]:
+    """(round, "playing" | "played" | "queued") from the pins that actually happened, not the clock. Pure.
+
+    An upload in some round's pins played that round (or is playing it, if it is the live one); any
+    other is queued for the round after the last one pinned. So an upload seconds before or after a
+    match start is never off by one.
+    """
+    last = max(pinned, default=0)
+    played = [round_no for round_no, ids in pinned.items() if upload_id in ids]
+    if played:
+        round_no = max(played)
+        return round_no, "playing" if is_live and round_no == last else "played"
+    return last + 1, "queued"
+
+
+def read_pinned(league_root: Path, tournament_id: str | None) -> dict[int, frozenset[str]]:
+    """I/O: this tournament's pinned upload ids per round, from `<vault>/rounds/<n>/pins.json`.
+
+    Pins carry the tournament id they were made in; an earlier tournament's (or one with no id, while
+    a tournament runs) are left out, so a rehearsal's round 3 never counts in the real one.
+    """
+    rounds_dir = league_root / "rounds"
+    found: dict[int, frozenset[str]] = {}
+    for path in sorted(rounds_dir.iterdir()) if rounds_dir.is_dir() else ():
+        try:
+            data = json.loads((path / "pins.json").read_text("utf-8")) if path.name.isdigit() else None
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict) or (tournament_id and data.get("tournament_id") != tournament_id):
+            continue
+        ids = frozenset(pin.upload_id for pin in parse_pins(data, int(path.name)) if pin.upload_id)
+        if ids:
+            found[int(path.name)] = ids
+    return found
+
+
+def director_tournament_id(director: Any) -> str | None:
+    tournament = getattr(director, "tournament", None)
+    return getattr(tournament, "id", None) if getattr(tournament, "stage", "idle") != "idle" else None
+
+
+def queue_note(row: Submission, round_number: int, state: str = "queued") -> str:
     """Mason's wording: no lock-in or confirm step; the last accepted upload before a match starts plays."""
     if row.status != "accepted":
         return "not queued: fix the errors and upload again; your team's previous bot still plays"
     who = row.uploaded_by or "someone"
-    return (f"Submitted by {who} at {local_clock(row.time)}. This is your team's bot for round {round_number} "
+    sent = f"Submitted by {who} at {local_clock(row.time)}."
+    if state == "playing":
+        return f"{sent} It is playing round {round_number} now."
+    if state == "played":
+        return f"{sent} It played round {round_number}, and plays again unless someone on your team submits a newer bot."
+    return (f"{sent} This is your team's bot for round {round_number} "
             f"unless someone on your team submits again before it starts.")
 
 
@@ -290,8 +338,8 @@ def bot_router(context: AppContext) -> APIRouter:
         finally:
             director.mark_building(key_record.slug, False)
         await post_submission_event(key_record, row)
-        round_number = queued_for_round(director.locked, director.state.round_no)
-        payload = {**submit_json(row), "queued_for_round": round_number if row.status == "accepted" else None, "note": queue_note(row, round_number)}
+        round_number, state = bot_round(row.id, read_pinned(vault.dirs.root, director_tournament_id(director)), director.locked)
+        payload = {**submit_json(row), "queued_for_round": round_number if row.status == "accepted" else None, "note": queue_note(row, round_number, state)}
         return JSONResponse(payload, status_code=200 if row.status == "accepted" else 422)
 
     @router.get("/api/submissions")
@@ -315,14 +363,17 @@ def bot_router(context: AppContext) -> APIRouter:
             return team_required()
         rows = visible_submissions(vault.rows(), role="team", slug=key_record.slug)
         current = newest_accepted(rows)
-        round_number = queued_for_round(director.locked, director.state.round_no)
+        pinned = read_pinned(vault.dirs.root, director_tournament_id(director))
+        round_number, state = bot_round(current.id, pinned, director.locked) if current else (max(pinned, default=0) + 1, "queued")
         return {
             "team": key_record.slug,
             "uploads_open": True,
             "round": director.state.round_no,
-            "queued_for_round": round_number,
+            "queued_for_round": round_number if state == "queued" else max(pinned, default=0) + 1,
+            "current_round": round_number,
+            "current_state": state,
             "current": bot_version_json(current) if current else None,
-            "current_note": queue_note(current, round_number) if current else None,
+            "current_note": queue_note(current, round_number, state) if current else None,
             "history": [bot_history_json(row) for row in rows[:limit]],
         }
 
