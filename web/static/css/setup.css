@@ -10,7 +10,10 @@
 .su-md { margin: 6px 0 0; }
 
 .su-steps { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 14px; }
-.su-step { padding: 16px 18px; }
+.su-step { padding: 16px 18px; min-width: 0; }
+/* Long invite links and paths wrap inside the card: never wider than a 390 px phone (Dec 18). */
+.su-step p, .su-step a, .su-step li, .su-step code, .su-top p { overflow-wrap: anywhere; }
+.su-steps, .su-top { min-width: 0; }
 .su-step.is-done { border-color: #2f6f45; }
 .su-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
 .su-n { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--acc, #D9561F);

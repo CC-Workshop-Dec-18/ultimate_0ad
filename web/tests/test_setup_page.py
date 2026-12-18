@@ -78,3 +78,34 @@ def test_the_browser_picks_the_os_and_fills_the_team():
     out = subprocess.run([NODE, "-e", f"const m = require({json.dumps(str(js))}); console.log(JSON.stringify({script}));"],
                          capture_output=True, text=True, check=True)
     assert json.loads(out.stdout) == ["windows", "mac", "linux", "I am on team Rome.", "rome", "", "2 of 7 done"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_the_os_comes_from_the_user_agent_then_the_platform_and_falls_back_to_mac():
+    """Orchestrator, Dec 18: a Mac user agent in headless Chromium on Linux picked the Windows tab. With the user
+    agent overridden, Chromium reports userAgentData.platform 'Windows', so the string has to win."""
+    js = WEB / "static" / "js" / "setup.js"
+    cases = [
+        ("Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131 Safari/537.36", "", "mac"),
+        ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Darwin", "", "mac"),
+        ("Mozilla/5.0 (Macintosh) Chrome/131 Edg/131", "", "mac"),
+        ("anything", "macOS", "mac"), ("anything", "Windows", "windows"), ("anything", "Linux", "linux"),
+        ("anything", "Chrome OS", "linux"), ("Mozilla/5.0 (X11; CrOS x86_64 14541.0.0)", "", "linux"),
+        ("Mozilla/5.0 (Macintosh) HeadlessChrome/131", "Windows", "mac"),  # the override quirk
+        ("Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Linux", "windows"),
+        ("Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "", "windows"), ("", "", "mac"), ("curl/8.0", "", "mac"),
+    ]
+    script = "[" + ", ".join(f"m.osOf({json.dumps(ua)}, {json.dumps(platform)})" for ua, platform, _ in cases) + "]"
+    out = subprocess.run([NODE, "-e", f"const m = require({json.dumps(str(js))}); console.log(JSON.stringify({script}));"],
+                         capture_output=True, text=True, check=True)
+    assert json.loads(out.stdout) == [expected for _, _, expected in cases]
+
+
+def test_long_invite_links_wrap_inside_the_steps_on_a_phone():
+    """suborch, Dec 18: the real Slack invite is one unbroken URL; at 390 px /setup scrolled sideways (491 px)."""
+    import re
+
+    css = (WEB / "static" / "css" / "setup.css").read_text()
+    assert re.search(r"\.su-step \{[^}]*min-width: 0", css)
+    assert re.search(r"\.su-step a,[^{]*\{[^}]*overflow-wrap: anywhere", css)
+    assert "setup.css?v=su3" in (WEB / "templates" / "setup.html").read_text()
