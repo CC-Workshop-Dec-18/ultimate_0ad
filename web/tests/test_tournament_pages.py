@@ -181,7 +181,8 @@ def test_the_team_view_api_and_pages(tournament_app):
     assert body["team"] == "rome" and body["rounds"][0]["round"] == 1 and body["rounds"][0]["result"]["placement"] == 1
     assert tournament_app.get("/api/tournaments/T1/prompts?team=atlantis").status_code == 404
     page = tournament_app.get("/tournaments/T1/team/rome")
-    assert page.status_code == 200 and "prompt.js" in page.text and 'id="pr-text"' in page.text
+    assert page.status_code == 200 and "teamview.js" in page.text and 'id="strategy-text"' in page.text and "tsidebar.js" in page.text
+    assert 'id="pr-name"' not in page.text  # FLOW-2: no name field, the team sends it
     assert tournament_app.get("/tournaments/T1/team/atlantis").status_code == 404
     assert "tournaments.js" in tournament_app.get("/tournaments/T1").text and "tournaments.js" in tournament_app.get("/tournaments").text
     standings = tournament_app.get("/standings", follow_redirects=False)

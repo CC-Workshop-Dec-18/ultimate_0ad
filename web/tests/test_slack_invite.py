@@ -41,7 +41,7 @@ def test_with_an_invite_join_and_the_team_view_show_it(settings):
         assert page.count(">Join our Slack</a>") == 1 and page.count(f'href="{INVITE}"') == 2
         assert SLACK_INVITE_MARK not in page and "slack-invite.css" in page
     assert join.index("Join our Slack") < join.index('id="name-step"')  # before the name step
-    assert team.index('id="tv-hero"') < team.index("Join our Slack") < team.index('id="upload"')  # under the team's links
+    assert team.index('id="tv-hero"') < team.index("Join our Slack") < team.index('id="strategy"')  # under the team's links
 
 
 def test_without_an_invite_nothing_shows(settings):

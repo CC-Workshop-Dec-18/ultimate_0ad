@@ -218,3 +218,23 @@ def test_a_setup_prompt_belongs_to_the_next_tournament_only_and_is_never_built_a
     done = {"status": "ready", "prompt_id": "b", "done_prompt_id": "b", "built": ["a", "b"]}
     assert tw.next_step(done, {"id": "a", "round": 1}).action == "none"  # built before: never again
     assert tw.next_step(done, {"id": "c", "round": 1}).action == "start"
+
+
+def test_a_prompt_needs_no_name_and_one_for_another_tournament_is_refused(tournament_app, settings):
+    """FLOW-2: the team page has no name field; the team sends it (the name /join remembered, when there is one)."""
+    from web.routes_prompts import wrong_tournament
+
+    nameless = tournament_app.post("/api/prompt", json={"team": "rome", "prompt": "Boom, then cavalry."})
+    assert nameless.status_code == 200, nameless.text
+    assert nameless.json()["name"] == "" and store_of(settings).prompts()[-1].name == ""
+    named = tournament_app.post("/api/prompt", data={"team": "rome", "prompt": "Turtle.", "name": "Wren"})
+    assert named.status_code == 200 and store_of(settings).prompts()[-1].name == "Wren"  # still kept when given
+    taking = named.json()["tournament_id"]
+    if taking:
+        same = tournament_app.post("/api/prompt", json={"team": "rome", "prompt": "Rush.", "tournament": taking})
+        assert same.status_code == 200, same.text
+    stale = tournament_app.post("/api/prompt", json={"team": "rome", "prompt": "Rush.", "tournament": "T19990101-000000"})
+    assert stale.status_code == 409 and "T19990101-000000" in stale.json()["errors"][0]
+    assert "open its team page" in wrong_tournament("T1", "T2") and "not taking prompts" in wrong_tournament("T1", None)
+    page = (Path(__file__).resolve().parents[1] / "static" / "js" / "teamview.js").read_text(encoding="utf-8")
+    assert "tournament: tournamentId" in page and "pr-name" not in page
