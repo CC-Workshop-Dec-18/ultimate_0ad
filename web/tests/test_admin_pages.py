@@ -63,14 +63,16 @@ def test_the_old_round_controls_are_marked_to_hide_during_a_tournament():
 def test_docs_read_on_a_phone_link_back_and_deep_link():
     page = with_top_bar("<html><head><title>Arena API</title></head><body><div id=swagger-ui></div></body></html>")
     assert '<meta name="viewport"' in page and 'href="/report?from=%2Fdocs"' in page
-    assert "min-height:44px" in page and "@media (max-width: 640px)" in page and "overflow-x: hidden" in page
+    assert "@media (max-width: 640px)" in page and "overflow-x: hidden" in page and "/static/css/nav.css" in page
     assert page.index("<style>") < page.index("</head>") < page.index("docs-bar")
     assert SWAGGER_PARAMETERS["deepLinking"] is True and SWAGGER_PARAMETERS["persistAuthorization"] is False
 
 
-def test_the_docs_top_bar_wears_the_site_nav_colours_and_marks_api_docs():
+def test_the_docs_top_bar_is_the_site_bar_and_marks_docs_for_agents():
+    """FLOW-2: /docs wears the same top bar as every page (nav.css), with Docs for agents marked."""
     page = with_top_bar("<html><head></head><body></body></html>")
-    bar = page[page.index('<nav class="docs-bar"'):page.index("</nav>")]
-    assert "background:#121214" in bar and "#2E2E34" in bar and "#F4F4F5" in bar and "#A1A1A8" in bar
-    assert 'aria-current="page"' in bar and ">API docs</a>" in bar and "#D9561F" in bar
-    assert [label in bar for label in ("Home", "Join", "Live", "Standings", "Rounds", "Report a bug")] == [True] * 6
+    bar = page[page.index('<nav id="site-nav" class="site-nav docs-bar"'):page.index("</nav>")]
+    assert '<a class="nav-brand" href="/tournaments">0 A.D. Arena</a>' in bar
+    assert [label in bar for label in ("Tournaments", "Docs for agents", "Report a bug")] == [True] * 3
+    assert '<a class="nav-item on" href="/docs" aria-current="page">Docs for agents</a>' in bar
+    assert "Standings" not in bar and "Live" not in bar

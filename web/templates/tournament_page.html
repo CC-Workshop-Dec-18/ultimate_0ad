@@ -6,16 +6,25 @@
   <title>Tournament · Arena</title>
   <link rel="icon" href="/favicon.ico" type="image/svg+xml">
   <link rel="stylesheet" href="/static/css/arena.css?v=au3">
-  <link rel="stylesheet" href="/static/css/tournaments.css?v=tn6">
-  <link rel="stylesheet" href="/static/css/nav.css?v=au2">
-  <script src="/static/js/nav.js?v=tn1"></script>
+  <link rel="stylesheet" href="/static/css/tournaments.css?v=sb1">
+  <link rel="stylesheet" href="/static/css/nav.css?v=fl2">
+  <link rel="stylesheet" href="/static/css/tsidebar.css?v=sb1">
+  <script src="/static/js/nav.js?v=fl2"></script>
 </head>
 <body class="tournaments-page">
-  <main class="t-main" id="t-main">
-    <p class="k">Loading the tournament…</p>
-  </main>
+  <div class="t-wrap">
+    <div class="t-head" id="t-head"></div>
+    <div id="t-admin" class="t-admin-slot" data-admin-slot="tournament-actions"></div>
+    <div class="t-layout">
+      <aside id="t-side" class="t-side" hidden></aside>
+      <main class="t-main" id="t-main">
+        <p class="k">Loading the tournament…</p>
+      </main>
+    </div>
+  </div>
   <script src="/static/js/tchart.js?v=tn5"></script>
-  <script src="/static/js/tournaments.js?v=sc1"></script>
+  <script src="/static/js/tsidebar.js?v=sb1"></script>
+  <script src="/static/js/tournaments.js?v=sb1"></script>
   <script src="/static/js/footer.js?v=f51"></script>
 </body>
 </html>

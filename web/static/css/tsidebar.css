@@ -1,0 +1,79 @@
+/* The tournament layout and its shared left sidebar (web/static/js/tsidebar.js), used by the tournament
+   page and the team page: <div class="t-layout"><aside class="t-side">…</aside><main>…</main></div>.
+   Phones: the sidebar stacks above the main column; 900 px and up: a 300 px left column. */
+.t-wrap { max-width: 1500px; margin: 0 auto; padding: 12px max(14px, env(safe-area-inset-right)) 32px max(14px, env(safe-area-inset-left)); }
+.t-wrap .t-main { max-width: none; margin: 0; padding: 0; }
+.t-head:empty { display: none; }
+.t-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.t-layout > main { min-width: 0; }
+@media (min-width: 900px) {
+  .t-layout { grid-template-columns: 300px minmax(0, 1fr); gap: 24px; }
+  .t-layout > aside { position: sticky; top: calc(var(--tabh, 52px) + 12px); max-height: calc(100dvh - var(--tabh, 52px) - 24px); overflow-y: auto; }
+}
+
+.t-side { display: grid; gap: 12px; min-width: 0; font-size: 14px; }
+.t-side[hidden] { display: none; }
+.t-side .sb-sec { background: var(--panel, #1E1E22); border: 1px solid var(--line, #2E2E34); border-radius: 12px; padding: 12px; min-width: 0; }
+.t-side h2 { margin: 0 0 8px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim, #A1A1A8); font-weight: 750; }
+.t-side h2 .k { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.t-side p { margin: 0; }
+.t-side .k { color: var(--dim, #A1A1A8); }
+.t-side .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+
+/* 1. State and 2. live map */
+.sb-state { display: grid; gap: 4px; }
+.sb-badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 750; letter-spacing: .04em;
+  background: rgba(161, 161, 168, .14); color: var(--ink, #F4F4F5); }
+.sb-badge.round { background: rgba(61, 220, 132, .14); color: var(--ok, #3DDC84); }
+.sb-badge.review { background: rgba(240, 112, 58, .16); color: var(--link, #F0703A); }
+.sb-badge.setup { background: rgba(230, 179, 37, .14); color: var(--warn, #E6B325); }
+.sb-count-down { font-weight: 650; font-variant-numeric: tabular-nums; }
+.sb-count-down:empty, .sb-live:empty { display: none; }
+.sb-live { margin-top: 6px !important; }
+.sb-watch { width: 100%; min-height: 40px; }
+
+/* 3. Teams */
+.sb-teams { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.sb-team { border-left: 4px solid var(--c, #888); background: rgba(255, 255, 255, .03); border-radius: 8px; padding: 8px 10px; }
+.sb-team.here { background: rgba(255, 255, 255, .07); }
+.sb-top { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.sb-name { font-weight: 750; color: var(--ink, #F4F4F5); text-decoration: none; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-name:hover { text-decoration: underline; }
+.sb-room { font-size: 12px; font-variant-numeric: tabular-nums; }
+.sb-join { min-height: 32px; padding: 4px 12px; font-size: 13px; }
+.sb-you { font-size: 12px; font-weight: 750; padding: 2px 8px; border-radius: 999px; background: var(--acc-fill, #C24A15); color: #fff; }
+.sb-people { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 13px; color: var(--dim, #A1A1A8); }
+.sb-person { overflow-wrap: anywhere; }
+.sb-members { color: var(--dim, #A1A1A8); font-size: 13px; overflow-wrap: anywhere; margin-top: 2px !important; }
+.sb-ask { display: grid; gap: 6px; margin-top: 8px; }
+.sb-ask[hidden] { display: none; }
+.sb-ask label { display: grid; gap: 4px; font-size: 13px; color: var(--dim, #A1A1A8); }
+.sb-ask input { min-height: 40px; font: inherit; font-size: 16px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line, #2E2E34);
+  background: var(--bg, #141416); color: var(--ink, #F4F4F5); }
+.sb-err { color: var(--bad, #E24B4B); font-size: 13px; }
+.sb-err:empty { display: none; }
+.sb-mine:empty { display: none; }
+.sb-mine { margin-top: 10px !important; }
+.sb-mine .btn { width: 100%; }
+
+/* 4. Leaderboard */
+.sb-lb { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.sb-lb th { font-size: 11px; color: var(--dim, #A1A1A8); font-weight: 650; text-align: right; padding: 2px 4px 6px; }
+.sb-lb th:nth-child(2), .sb-lb td:nth-child(2) { text-align: left; }
+.sb-lb td { padding: 6px 4px; text-align: right; border-top: 1px solid var(--line, #2E2E34); }
+.sb-lb td:first-child, .sb-lb th:first-child { width: 22px; text-align: left; color: var(--dim, #A1A1A8); }
+.sb-row { cursor: pointer; }
+.sb-row:hover td, .sb-row:focus-visible td { background: rgba(255, 255, 255, .04); }
+.sb-row:focus-visible { outline: 2px solid var(--acc, #D9561F); outline-offset: -2px; }
+.sb-row.me td:nth-child(2) { font-weight: 750; }
+.sb-row td:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
+.sb-more td { border-top: 0; padding-top: 0; font-size: 12px; color: var(--dim, #A1A1A8); text-align: left; }
+
+/* The tournament page's Setup list of joins */
+.t-joins { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.t-joins li { padding: 6px 0; border-bottom: 1px solid var(--line, #2E2E34); }
+
+/* Slots the admin lane fills with in-place controls (admin only; empty for everyone else). */
+.t-admin-slot:empty { display: none; }
+#t-admin { margin: 0 0 12px; }
+.t-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

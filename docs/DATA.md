@@ -4,7 +4,7 @@
      (arena/public_db.py). Do not edit by hand: a test fails if this file drifts. -->
 
 Ask questions about finished games with read-only SQL. Same data in
-the interactive API docs at `/docs` (section **Data & SQL**). No key needed.
+the Docs for agents at `/docs` (section **Data & SQL**). No key needed.
 
 ## Analyst quick start
 

@@ -110,12 +110,18 @@
       `<span class="t-card-go" aria-hidden="true">Open →</span></a>`;
   }
 
+  /** ADMIN-INPLACE.md: after a re-render, "arena:rendered" lets the admin's in-place controls fill their slots again. */
+  function announce(detail) {
+    try { document.dispatchEvent(new CustomEvent("arena:rendered", { detail })); } catch (_) { /* old browser */ }
+  }
+
   async function listPage(box) {
     try {
       const data = await getJson("/api/tournaments");
       const list = data.tournaments || [];
       box.innerHTML = list.length ? `<div class="t-cards">${list.map(tournamentCard).join("")}</div>`
         : `<p class="k">No tournament yet. The organiser starts one; it shows here as soon as it does.</p>`;
+      announce({ page: "tournaments", tournaments: list, current: data.current });
     } catch (error) {
       box.innerHTML = `<p class="bad-note">Could not load the tournaments: ${esc(error.message)}. <a href="">Try again</a>.</p>`;
     }
@@ -271,13 +277,12 @@
     try { return JSON.parse(localStorage.getItem("arena_me") || "null"); } catch (_) { return null; }
   }
 
+  /** The hero's call to action: pick a team in the sidebar while the tournament can still be joined. */
   function joinButton(data) {
-    const me = remembered();
     const s = data.summary || {};
-    if (me && me.tournament_id && me.team) {
-      return `<a class="btn acc t-cta" href="/tournaments/${encodeURIComponent(me.tournament_id)}/team/${encodeURIComponent(me.team)}">My team →</a>`;
-    }
-    return `<a class="btn acc t-cta" href="/join">Join</a>`;
+    const me = remembered();
+    if (s.state === "finished" || (me && me.tournament_id === data.id && me.team)) return "";
+    return `<a class="btn acc t-cta" href="#sb-teams">Join a team</a>`;
   }
 
   function hero(data, isFront) {
@@ -288,20 +293,38 @@
     const crumb = isFront ? `<p class="crumb"><a href="/tournaments">All tournaments</a> ›</p>` : `<p class="crumb"><a href="/tournaments">Tournaments</a> ›</p>`;
     return `<div class="t-hero-row"><div>${crumb}<h1 class="t-title">${esc(s.name || "Tournament")}</h1>` +
       `<p class="t-sub">${badge(s.state || "finished")}<span>${esc(when(s.started_at))}</span><span>${esc(rounds)}${lead}</span>${live}</p></div>` +
-      `${isFront ? `<div class="t-ctas"><a class="k" href="/about">How it works</a>${joinButton(data)}</div>` : ""}</div>`;
+      `<div class="t-ctas"><a class="k" href="/about">How it works</a>${joinButton(data)}</div></div>`;
+  }
+
+  /** Setup: "Waiting for players — N joined" and the live list of joins (newest first). */
+  function waitingBlock(teamsData) {
+    const joins = (teamsData && teamsData.joins) || [];
+    const count = (teamsData && (teamsData.teams || []).reduce((sum, t) => sum + (t.members || []).length, 0)) || joins.length;
+    const colors = {};
+    ((teamsData && teamsData.teams) || []).forEach((t) => { colors[t.slug] = t.color; });
+    const items = joins.map((j) => `<li>${swatch(colors[j.team])}<b>${esc(j.name)}</b> joined ${esc(j.team_name || j.team)}` +
+      `<span class="k"> · ${esc(new Date(j.joined_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))}</span></li>`).join("");
+    return `<h2 id="h-wait">Waiting for players · ${count} joined</h2>` +
+      (items ? `<ul class="t-joins">${items}</ul>` : `<p class="k">Nobody yet. Pick a team${document.getElementById("t-side") ? " in Teams" : ""} to be the first.</p>`);
   }
 
   function render(main, data, isFront) {
     const played = (data.rounds || []).length > 0;
     const charts = data.charts || { rounds: [], metrics: [], teams: [] };
-    main.innerHTML = `<section class="t-hero">${hero(data, isFront)}</section>` +
-      `<section class="t-sec" aria-labelledby="h-lb"><h2 id="h-lb">Leaderboard</h2>${leaderboard(data.leaderboard || [], played)}` +
-      `<p class="k t-rule">${esc(data.ranking_rule || "")}</p></section>` +
+    const side = document.getElementById("t-side");
+    const head = document.getElementById("t-head");
+    const heroHtml = `<section class="t-hero">${hero(data, isFront)}</section>`;
+    if (head) head.innerHTML = heroHtml;
+    const state = (data.summary && data.summary.state) || "";
+    main.innerHTML = (head ? "" : heroHtml) +
+      (state === "setup" ? `<section class="t-sec t-wait" aria-labelledby="h-wait" aria-live="polite">${waitingBlock(lastTeams)}</section>` : "") +
+      (!side ? `<section class="t-sec" aria-labelledby="h-lb"><h2 id="h-lb">Leaderboard</h2>${leaderboard(data.leaderboard || [], played)}</section>` : "") +
       (charts.rounds.length ? `<section class="t-sec t-charts" aria-labelledby="h-ch"><h2 id="h-ch">Across the rounds</h2><p class="k tc-note">Running totals after each round (bottom axis: round). Tap a team to pick it out.</p>${legend(charts.teams)}` +
         `<div class="tc-grid4">${charts.metrics.map((m) => `<div class="tc-host" data-metric="${esc(m.id)}" data-label="${esc(m.label)}"></div>`).join("")}</div></section>` : "") +
-      `<section class="t-sec" aria-labelledby="h-rd"><h2 id="h-rd">Rounds</h2>` +
-      (played ? `<div class="rd-list">${data.rounds.slice().reverse().map(roundRow).join("")}</div>` : `<p class="k">No round has finished yet.</p>`) + `</section>` +
-      `<section class="t-sec" aria-labelledby="h-tm"><h2 id="h-tm">Teams</h2>${teamCards(data.teams || [])}</section>`;
+      (played ? `<section class="t-sec" aria-labelledby="h-rd"><h2 id="h-rd">Rounds</h2><div class="rd-list">${data.rounds.slice().reverse().map(roundRow).join("")}</div></section>` : "") +
+      (!played && state === "live" ? `<p class="k">Round 1 is playing. Its results, prompts and code show here when the match ends.</p>` : "") +
+      (played ? `<p class="k t-rule">${esc(data.ranking_rule || "")}</p>` : "") +
+      (!side ? `<section class="t-sec" aria-labelledby="h-tm"><h2 id="h-tm">Teams</h2>${teamCards(data.teams || [])}</section>` : "");
     const drawAll = () => main.querySelectorAll(".tc-host").forEach((host) => root.ArenaChart.draw(host, charts.rounds, charts.teams, host.dataset.metric, host.dataset.label));
     drawAll();
     // Redraw when a chart's width changes enough (rotating a phone, resizing the projector window).
@@ -320,10 +343,28 @@
     const chartSection = main.querySelector(".t-charts");
     if (chartSection) wireLegend(chartSection);
     wireRounds(main, data.id);
+    announce({ page: "tournament", id: data.id, summary: data.summary || {} });
     document.title = isFront ? "Leaderboard · Arena" : `${(data.summary && data.summary.name) || "Tournament"} · Arena`;
   }
 
+  let lastTeams = null;
+
+  /** The shared sidebar (tsidebar.js) for this tournament; its teams feed the Setup list of joins. */
+  function mountSidebar(id) {
+    const side = document.getElementById("t-side");
+    if (!side || !root.ArenaSidebar) { if (side) side.remove(); return; }
+    side.hidden = false;
+    root.ArenaSidebar.mount(side, { tournamentId: id, team: null, onTeams(data) {
+      lastTeams = data;
+      const wait = document.querySelector(".t-wait");
+      if (wait) wait.innerHTML = waitingBlock(data);
+    } });
+  }
+
   async function tournamentPage(main, id, isFront) {
+    const adminSlot = document.getElementById("t-admin");
+    if (adminSlot) adminSlot.dataset.tournament = id;
+    mountSidebar(id);
     let shownRounds = -1, shownState = "";
     const refresh = async () => {
       try {
@@ -336,13 +377,15 @@
         }
         return state;
       } catch (error) {
+        const side = document.getElementById("t-side");
+        if (shownRounds < 0 && side) side.hidden = true;  // nothing to list for a tournament that does not load
         if (shownRounds < 0) main.innerHTML = isFront ? frontEmpty(`The leaderboard could not load (${esc(error.message)}).`)
           : `<p class="crumb"><a href="/tournaments">Tournaments</a> ›</p><p class="bad-note">Could not load this tournament: ${esc(error.message)}. <a href="">Try again</a>.</p>`;
         return "";
       }
     };
     const state = await refresh();
-    if (state && state !== "finished") setInterval(refresh, 15000);
+    if (state !== "finished") setInterval(refresh, 15000);
   }
 
   // ---- /tournaments/<id>/team/<slug>: the participant's page --------------------------------------
@@ -435,7 +478,7 @@
 
   /** The front page with nothing to show (no tournament, or the server failed): never a bare "Loading…". */
   function frontEmpty(problem) {
-    return `<section class="t-hero"><div class="t-hero-row"><div><h1 class="t-title">Arena</h1>` +
+    return `<section class="t-hero"><div class="t-hero-row"><div><h1 class="t-title">0 A.D. Arena</h1>` +
       `<p class="t-sub">${problem ? `${problem} <a href="">Try again</a> or ` : "No tournament yet. "}join now: your team's page opens as soon as the organiser starts one.</p></div>` +
       `<div class="t-ctas"><a class="k" href="/about">How it works</a><a class="btn acc t-cta" href="/join">Join</a></div></div></section>` +
       `<p class="k"><a href="/tournaments">Every tournament →</a></p>`;
@@ -444,14 +487,31 @@
   async function frontPage(main) {
     try {
       const chosen = frontTournament(await getJson("/api/tournaments"));
-      if (!chosen) { main.innerHTML = frontEmpty(""); return; }
+      if (!chosen) { const side = document.getElementById("t-side"); if (side) side.remove(); main.innerHTML = frontEmpty(""); return; }
       await tournamentPage(main, chosen.id, true);
     } catch (error) {
+      const side = document.getElementById("t-side");
+      if (side && side.hidden) side.remove();
       main.innerHTML = frontEmpty(`The leaderboard could not load (${esc(error.message)}).`);
     }
   }
 
+  /** ADMIN-INPLACE.md: load the admin's in-place controls only in a browser that holds an admin key (or is
+   handing one over with ?key=), so everyone else makes no extra requests. */
+  function loadAdminControls() {
+    let hasKey = false;
+    try { hasKey = !!localStorage.getItem("arena_admin_key"); } catch (_) { /* private mode */ }
+    if (!hasKey && !/[?&]key=/.test(location.search)) return;
+    const css = document.createElement("link");
+    css.rel = "stylesheet"; css.href = "/static/css/admininplace.css?v=ai1";
+    document.head.appendChild(css);
+    const script = document.createElement("script");
+    script.src = "/static/js/admininplace.js?v=ai1";
+    document.body.appendChild(script);
+  }
+
   function start() {
+    loadAdminControls();
     const id = tournamentIdOf(location.pathname), team = teamOf(location.pathname);
     if (id && team) { teamView(id, team); return; }
     const main = document.getElementById("t-main");

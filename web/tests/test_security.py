@@ -370,7 +370,7 @@ def test_join_polling_has_its_own_per_ip_class():
 def test_docs_pages_have_a_way_back_to_the_site(client, clock):
     for path in ("/docs", "/redoc"):
         page = client.get(path)
-        assert page.status_code == 200 and '<a href="/"' in page.text and 'name="viewport"' in page.text, path
+        assert page.status_code == 200 and 'class="nav-brand" href="/tournaments"' in page.text and 'name="viewport"' in page.text, path
         assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
 
 
