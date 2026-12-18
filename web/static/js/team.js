@@ -23,7 +23,7 @@
   function bot(b) {
     if (!b) { $("bot").innerHTML = "<div>no bot</div>"; return; }
     $("bot").innerHTML =
-      `<div><span class="k">bot</span><br><code title="${esc(b.sha || "")}">${esc((b.sha || "—").slice(0, 12))}</code></div>` +
+      `<div><span class="k">bot</span><br>${window.arenaPlayedNow || "this match's bot"}</div>` +
       `<div><span class="k">status</span><br><span class="tag ${b.status}">${esc(b.status)}</span></div>` +
       `<div><span class="k">last reload</span><br>game time ${fmt(b.loaded_at || 0)}</div>` +
       `<div><span class="k">think time</span><br>${Math.round(b.budget_ms || 0)} / ${b.budget_limit_ms || 150} ms</div>` +
