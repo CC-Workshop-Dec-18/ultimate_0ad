@@ -48,7 +48,15 @@
     return submission.played ? `${step} · this one played` : step;
   }
 
-  const api = { pageOf, senderName, roundRows, strategyWords, statusWords };
+  /** The team's members for the hero: the live join list (GET /api/tournaments/<id>/teams) when it answered,
+      else the tournament summary's. Pure. */
+  function heroMembers(summaryTeam, liveTeams, slug) {
+    const live = (liveTeams || []).find((x) => x.slug === slug || x.slot === slug);
+    const members = live ? live.members : summaryTeam && summaryTeam.members;
+    return (members || []).map((m) => (typeof m === "string" ? m : m && m.name)).filter(Boolean);
+  }
+
+  const api = { heroMembers, pageOf, senderName, roundRows, strategyWords, statusWords };
   if (typeof module === "object" && module.exports) { module.exports = api; return; }
   if (typeof document === "undefined") return;
 
@@ -89,16 +97,17 @@
       `<span>${esc(r.rounds_won || 0)} won</span><span>${esc(r.points || 0)} pts</span></li>`).join("") + "</ol>" : "";
   }
 
-  function hero(data) {
+  function hero(data, liveTeams) {
     const s = data.summary || {};
     const t = (data.teams || []).find((x) => x.slot === team) || { name: team.charAt(0).toUpperCase() + team.slice(1), members: [] };
     el("tv-back").textContent = `← ${s.name || "Tournament"}`;
     const links = [t.slack_url ? `<a href="${esc(t.slack_url)}" target="_blank" rel="noopener">Slack ${esc(t.slack_channel || "")}</a>` : "",
       t.linear_url ? `<a href="${esc(t.linear_url)}" target="_blank" rel="noopener">Linear ${esc(t.linear_project || "")}</a>` : ""].filter(Boolean).join("");  // the live map, stage and countdown live in the sidebar
     const stage = s.state === "setup" ? "Waiting to start" : s.state === "live" ? (s.current_round ? `Round ${s.current_round} of ${s.rounds_planned || "?"}` : "Live") : "Finished";
+    const members = heroMembers(t, liveTeams, team);
     document.title = `${t.name} · ${s.name || "Tournament"} · Arena`;
     return `<h1 class="t-title tv-title" style="--c:${esc(t.color || "#888")}">${esc(t.name)}</h1>` +
-      `<p class="t-sub"><span>${esc(stage)}</span><span>${t.members && t.members.length ? esc(t.members.join(", ")) : "No one has joined yet"}</span></p>` +
+      `<p class="t-sub"><span>${esc(stage)}</span><span>${members.length ? esc(members.join(", ")) : "No one has joined yet"}</span></p>` +
       (links ? `<p class="tv-links">${links}</p>` : "");
   }
 
@@ -207,10 +216,11 @@
   let shown = "";
   async function refresh() {
     try {
-      const [data, prompts] = await Promise.all([getJson(`/api/tournaments/${enc(tournamentId)}`),
-        getJson(`/api/tournaments/${enc(tournamentId)}/prompts?team=${enc(team)}`)]);
+      const [data, prompts, live] = await Promise.all([getJson(`/api/tournaments/${enc(tournamentId)}`),
+        getJson(`/api/tournaments/${enc(tournamentId)}/prompts?team=${enc(team)}`),
+        getJson(`/api/tournaments/${enc(tournamentId)}/teams`).catch(() => null)]);  // live members, like the sidebar
       const s = data.summary || {};
-      el("tv-hero").innerHTML = hero(data);
+      el("tv-hero").innerHTML = hero(data, live && live.teams);
       fallbackBoard(data);
       const open = !!data.is_current && s.state !== "finished";
       if (open) status = await getJson(`/api/prompts?team=${enc(team)}`).catch(() => status);
@@ -225,5 +235,5 @@
     }
   }
 
-  refresh().then((state) => { if (state !== "finished") setInterval(refresh, 10000); });
+  refresh().then((state) => { if (state !== "finished") setInterval(refresh, state === "setup" ? 5000 : 10000); });
 })(typeof window !== "undefined" ? window : globalThis);
