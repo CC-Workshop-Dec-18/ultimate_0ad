@@ -70,9 +70,9 @@ PROMPT_FIELDS = ("team", "name", "prompt", "tournament")
 PUBLIC_SITE = "https://arena.gameplan-science.com"
 
 
-def same_name(a: Any, b: Any) -> bool:
+def same_name(first_name: Any, second_name: Any) -> bool:
     """Names match trimmed, spaces collapsed, case-insensitive ('  ana b. ' == 'Ana B.'). Pure."""
-    return " ".join(str(a or "").split()).casefold() == " ".join(str(b or "").split()).casefold()
+    return " ".join(str(first_name or "").split()).casefold() == " ".join(str(second_name or "").split()).casefold()
 
 
 def not_member_message(team: str, team_name: str, site: str = PUBLIC_SITE) -> str:
