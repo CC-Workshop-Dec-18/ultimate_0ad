@@ -150,3 +150,12 @@ def test_the_box_after_join_says_only_the_team_welcome_and_two_links():
     assert 'id="su-team-name"' in box and 'id="su-onteam-who"' in box and 'id="su-team-channel"' in box and 'id="su-team-linear"' in box
     assert "su-where" not in box and "su-room" not in box and "su-team-page" not in box and box.count("<li>") == 2
     assert "`Welcome, ${me.name}.`" in (WEB / "static" / "js" / "setup.js").read_text()
+
+
+def test_step_six_links_the_workshop_org_and_the_repo():
+    """Mason, Dec 18: the org and the repo page, not just github.com; the repo is public."""
+    repo = steps()[5]
+    assert repo.slug == "repo"
+    assert 'href="https://github.com/CC-Workshop-Dec-18"' in repo.body and 'href="https://github.com/CC-Workshop-Dec-18/ultimate_0ad"' in repo.body
+    assert "The repo is public: no invite needed. Sign in only if you want to open pull requests." in repo.body
+    assert "github.com/CC-Workshop-Dec-18/ultimate_0ad" in setup_markdown()
