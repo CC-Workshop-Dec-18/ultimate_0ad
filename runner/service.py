@@ -272,7 +272,7 @@ class Service:
         replay_root: Path,
         replay_index: Path,
         public_db: str | None,
-        snapshot_every: int = 5,
+        snapshot_every: int = 10,
         round_limit_min: float = DEFAULT_ROUND_LIMIT_MIN,
     ) -> None:
         self.base = replace(base, save_replay=True, snapshot_interval_steps=snapshot_every)
@@ -545,7 +545,8 @@ def build_parser() -> argparse.ArgumentParser:
         str(Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share"))) / "0ad" / "replays" / ENGINE_VERSION),
     ), help="where pyrogenesis writes replays (its XDG_DATA_HOME/0ad/replays/<version>)")
     parser.add_argument("--replay-index", default=os.environ.get("ARENA_REPLAY_INDEX", str(ROOT / "data" / "replays" / "index.json")))
-    parser.add_argument("--snapshot-every", type=int, default=5, help="engine steps between published snapshots")
+    parser.add_argument("--snapshot-every", type=int, default=int(os.environ.get("ARENA_SNAPSHOT_EVERY", "10")),
+                        help="engine steps between published snapshots (ARENA_SNAPSHOT_EVERY; 10 = every 2 game-seconds)")
     parser.add_argument("--autostart", action="store_true", help="start round 1 with starter bots at boot")
     parser.add_argument("--round-limit-min", "--match-min", type=float,
                         default=float(os.environ.get("ARENA_MATCH_MIN") or os.environ.get("ARENA_ROUND_LIMIT_MIN") or DEFAULT_ROUND_LIMIT_MIN),
