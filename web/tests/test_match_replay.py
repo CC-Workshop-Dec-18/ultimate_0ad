@@ -142,3 +142,9 @@ def test_the_feed_and_kills_follow_the_slider():
     assert run(f"rp.activeFights({json.dumps(fights)}, 60).length") == 0
     assert run("rp.teamState('rome', 50, {rome: 40}, null, 100)") == "defeated"
     assert run("rp.teamState('gaul', 100, {}, 'gaul', 100)") == "won"
+
+
+@needs_node
+def test_each_teams_counts_are_said_in_words_like_the_map_badges():
+    assert run("rp.countsText(5, 4, 0)") == "5 soldiers · 4 civilians · 0 kills"
+    assert run("rp.countsText(1, 1, 1)") == "1 soldier · 1 civilian · 1 kill"
