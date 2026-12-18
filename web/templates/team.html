@@ -6,7 +6,7 @@
   <title>Team · Arena</title>
   <link rel="icon" href="/favicon.ico" type="image/svg+xml">
   <link rel="stylesheet" href="/static/css/arena.css?v=au1">
-  <link rel="stylesheet" href="/static/css/upload.css?v=au1">
+  <link rel="stylesheet" href="/static/css/upload.css?v=a-upload2">
   <link rel="stylesheet" href="/static/css/teams.css?v=au1">
   <link rel="stylesheet" href="/static/css/rounds.css?v=au1">
   <link rel="stylesheet" href="/static/css/nav.css?v=au1">
@@ -49,17 +49,20 @@
           <a href="/bot/AGENTS.md" target="_blank" rel="noopener">What your engineer knows (the bot rules)</a>
           <a href="/bot/starter/general.py" target="_blank" rel="noopener">The starter bot it builds on</a>
         </p>
-        <p class="up-status"><span id="pr-round" class="tag"></span></p>
-        <div class="up-live" id="pr-current" aria-label="Your team's current prompt (read only)"></div>
+        <div id="pr-played"></div>
+        <div class="up-live prompt-now" id="pr-current" aria-label="Your team's current prompt"></div>
         <details id="pr-code-box" hidden><summary>The code your prompt became</summary><pre id="pr-code"></pre></details>
         <p class="k" id="pr-code-later" hidden></p>
-        <label class="k" for="pr-name">Your name</label>
-        <input id="pr-name" maxlength="40" autocomplete="name" placeholder="Your first name">
-        <label class="k" for="pr-text">New prompt (replaces the one above)</label>
-        <textarea id="pr-text" spellcheck="true" maxlength="8000" placeholder="Boom the economy for the first 8 minutes, then mass cavalry and raid their workers. Rebuild if we lose the army."></textarea>
-        <div class="btnrow">
-          <button type="button" class="acc" id="pr-send">Send prompt</button>
-          <button type="button" id="pr-reuse" hidden>Start from our current prompt</button>
+        <button type="button" id="pr-edit" class="pr-edit" hidden>Edit / replace our prompt</button>
+        <div id="pr-form">
+          <p class="up-status"><span id="pr-round" class="tag"></span></p>
+          <label class="k" for="pr-name">Your name</label>
+          <input id="pr-name" maxlength="40" autocomplete="name" placeholder="Your first name">
+          <label class="k" for="pr-text">Your team's strategy (replaces any earlier prompt for that round)</label>
+          <textarea id="pr-text" spellcheck="true" maxlength="8000" placeholder="For example: boom the economy for 8 minutes, then mass cavalry and raid their workers. Rebuild if we lose the army."></textarea>
+          <div class="btnrow">
+            <button type="button" class="acc" id="pr-send">Send prompt</button>
+          </div>
         </div>
         <div class="up-verdict" id="pr-verdict" aria-live="polite"></div>
         <ul class="up-hist" id="pr-hist" aria-label="Your team's prompts"></ul>
@@ -67,7 +70,7 @@
       <div class="card team-card" id="team-card">
         <h2>Your team <span class="nation" id="team-nation"></span></h2>
         <div id="team-who"><p class="k note">Loading…</p></div>
-        <table class="records" id="team-records" hidden></table>
+        <p class="team-record" id="team-records" hidden></p>
       </div>
       <div class="card tourney" id="tourney"></div>
       <div class="card" id="scrim-card" hidden>
@@ -118,12 +121,12 @@
   <script src="/static/js/teambrief.js?v=au1"></script>
   <script src="/static/js/stuck.js?v=f51"></script>
   <script src="/static/js/fullview.js?v=au1"></script>
-  <script src="/static/js/team.js?v=au1"></script>
-  <script src="/static/js/prompt.js?v=au1"></script>
+  <script src="/static/js/team.js?v=a-upload2"></script>
+  <script src="/static/js/prompt.js?v=a-upload2"></script>
   <script src="/static/js/upload.js?v=u4"></script>
-  <script src="/static/js/teamcard.js?v=au1"></script>
+  <script src="/static/js/teamcard.js?v=a-upload2"></script>
   <script src="/static/js/tourney.js?v=au1"></script>
-  <script src="/static/js/teamwait.js?v=au1"></script>
+  <script src="/static/js/teamwait.js?v=a-upload2"></script>
   <script src="/static/js/footer.js?v=f51"></script>
 </body>
 </html>

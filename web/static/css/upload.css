@@ -32,3 +32,13 @@
 .prompt-card input#pr-name { display: block; box-sizing: border-box; min-height: 40px; }
 .prompt-card .btnrow button { min-height: 40px; padding: 8px 14px; }
 .prompt-card .up-hist .missed { color: var(--dim); }
+.prompt-card .prompt-now { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: #19191c; }
+.prompt-card .prompt-now:has(> .k:only-child) { border: 0; padding: 0; background: none; }
+.prompt-card .eng { margin-top: 8px; font-size: 13px; color: var(--ink); }
+.prompt-card .eng.ok { color: var(--ok); }
+.prompt-card .eng.bad { color: var(--bad); }
+.prompt-card .pr-edit { margin: 10px 0 4px; min-height: 40px; padding: 8px 14px; }
+.prompt-card .played-now { margin: 0 0 8px; }
+.prompt-card #pr-played .up-verdict { margin: 0 0 10px; }
+.prompt-card .played-now, .prompt-card .dim-note { color: var(--dim); font-size: 13px; line-height: 1.45; }
+.team-card .team-record { margin: 8px 0 0; font-size: 14px; }

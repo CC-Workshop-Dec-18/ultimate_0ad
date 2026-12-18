@@ -7,10 +7,6 @@
   const el = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const when = (iso) => { const d = new Date(iso); return isNaN(d) ? esc(iso) : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); };
-  const STATUS = {
-    queued: "waiting for your engineer (it usually starts within a minute)", writing: "your engineer is writing the bot", checking: "checking the bot",
-    ready: "ready: this bot plays", failed: "failed: your last good bot plays",
-  };
   const text = el("pr-text"), send = el("pr-send"), verdict = el("pr-verdict");
   if (!text || !send) return;
   const parts = location.pathname.split("/").filter(Boolean);
@@ -33,15 +29,45 @@
     return { status: r.status, body: isText ? await r.text() : await r.json().catch(() => ({})) };
   }
 
-  function statusLine(generation, sentAt) {
-    const waitedMin = sentAt ? (Date.now() - new Date(sentAt).getTime()) / 60000 : 0;
-    if (!generation && waitedMin >= 3) {
-      return `<span class="tag">not picked up yet</span><div class="k">Sent ${Math.floor(waitedMin)} minutes ago and no engineer has started on it: ask the organiser. Your team's last bot (or the house bot) plays until then.</div>`;
+  const STEP = { queued: "queued", writing: "writing", checking: "testing", ready: "ready", failed: "failed" };
+
+  // Pure: the engineer's progress with times, e.g. "queued 3:16 PM → writing 3:17 PM → testing 3:18 PM → ready 3:19 PM".
+  function engineerLine(prompt) {
+    const steps = prompt.steps || [];
+    const waitedMin = (Date.now() - new Date(prompt.time).getTime()) / 60000;
+    if (!steps.length) {
+      return waitedMin >= 3
+        ? `<div class="eng bad">Engineer: not picked up after ${Math.floor(waitedMin)} minutes. Ask the organiser; your last bot (or the starter) plays until then.</div>`
+        : `<div class="eng">Engineer: waiting to start (usually within a minute)…</div>`;
     }
-    if (!generation) return `<span class="tag">${STATUS.queued}</span>`;
-    const extra = generation.status === "ready" && generation.sha ? ` · <code>${esc(generation.sha.slice(0, 8))}</code>` : "";
-    const reason = generation.status === "failed" && generation.reason ? `<div class="k">${esc(generation.reason)}</div>` : "";
-    return `<span class="tag ${generation.status === "ready" ? "ok" : generation.status === "failed" ? "bad" : ""}">${esc(STATUS[generation.status] || generation.status)}</span>${extra}${reason}`;
+    const last = steps[steps.length - 1].status;
+    const trail = steps.map((st) => `${esc(STEP[st.status] || st.status)} ${when(st.time)}`).join(" → ");
+    const going = last === "ready" || last === "failed" ? "" : "…";
+    const cls = last === "ready" ? "ok" : last === "failed" ? "bad" : "";
+    const reason = last === "failed" && (prompt.generation || {}).reason ? `<div class="k">${esc(prompt.generation.reason)} Your last good bot plays.</div>` : "";
+    const done = last === "ready" ? " (tested: this bot plays)" : "";
+    return `<div class="eng ${cls}">Engineer: ${trail}${going}${done}</div>${reason}`;
+  }
+
+  // Pure: a played bot in words, never a hash.
+  function playedWords(played) {
+    if (!played || played.kind === "none" || played.kind === "idle") return "no bot (it sat out)";
+    if (played.kind === "starter") return "the starter bot";
+    if (played.kind === "upload") return "an organiser upload";
+    return `our prompt from ${when(played.sent)}${played.by ? " by " + esc(played.by) : ""}` + (played.prompt_round ? ` (round ${esc(played.prompt_round)})` : "");
+  }
+
+  // Pure: the newest pinned round, and whether our prompt for that round is what played in it.
+  function roundNote(d) {
+    const latest = (d.played || [])[0];
+    if (!latest) return "";
+    const ours = (d.prompts || []).find((p) => Number(p.round) === Number(latest.round));
+    const live = d.stage === "match";
+    const line = `${live ? "This match" : "Last match"} (round ${esc(latest.round)}) ${live ? "plays" : "played"} ${playedWords(latest)}.`;
+    if (ours && !(latest.kind === "prompt" && latest.prompt_id === ours.id)) {
+      return `<div class="up-verdict warn">Your round ${esc(latest.round)} prompt wasn't built in time; round ${esc(latest.round)} ${live ? "plays" : "played"} ${playedWords(latest)}.</div>`;
+    }
+    return `<p class="played-now">${line}</p>`;
   }
 
   // One rule for everyone: a bot's code shows once the match it plays has ended (409 until then).
@@ -61,23 +87,36 @@
     shownCodeFor = prompt.id;
   }
 
+  let editing = false;
+  function showForm(open) {
+    editing = open;
+    el("pr-form").hidden = !open && !!current;
+    el("pr-edit").hidden = open || !current;
+  }
+
   async function refresh() {
     if (!team) return;
     const r = await api(`/api/prompts?team=${encodeURIComponent(team)}`);
     if (r.status !== 200) return;
     const d = r.body;
     current = d.current;
-    const body = (p) => { const t = textOf(p); return t != null ? `<pre class="prompt-text">${esc(t)}</pre>` : `<div class="k">${esc(p.hidden || "")}</div>`; };
+    const body = (p) => {
+      const t = textOf(p);
+      if (t != null) return `<pre class="prompt-text">${esc(t)}</pre>`;
+      return `<div class="dim-note">The text is hidden until match ${esc(p.round)} ends, from everyone (anyone can open this page). ${esc(p.name || "Whoever sent it")} can share it on your team's Slack.</div>`;
+    };
     el("pr-round").textContent = `a prompt sent now is for round ${d.next_prompt_round}`;
+    el("pr-played").innerHTML = roundNote(d);
+    window.arenaPlayedNow = (d.played || [])[0] && d.stage === "match" ? playedWords(d.played[0]) : "";
     el("pr-current").innerHTML = current
-      ? `<b>Your prompt for round ${esc(current.round)}</b> · ${esc(current.name || "someone")} at ${when(current.time)}${body(current)}${statusLine(current.generation, current.time)}`
+      ? `<b>Our prompt for round ${esc(current.round)}</b> · by ${esc(current.name || "someone")} · ${when(current.time)}${body(current)}${engineerLine(current)}`
       : `<span class="k">No prompt for round ${esc(d.upcoming_round)} yet: your team plays its last bot (or the starter).</span>`;
-    el("pr-reuse").hidden = !(current && textOf(current) != null);
+    if (!editing) showForm(false);
     el("pr-hist").innerHTML = (d.prompts || []).slice(0, 10).map((p) => {
-      const status = (p.generation || {}).status || "queued";
+      const status = (p.generation || {}).status || "";
       const missed = Number(p.round) < Number(d.upcoming_round) && status !== "ready" && status !== "failed";
-      const shown = missed ? `<span class="missed">not built before round ${esc(p.round)} started</span>` : esc(status);
-      return `<li>round ${esc(p.round)} · ${esc(p.name || "someone")} at ${when(p.time)} · ${shown} — ${esc((textOf(p) || "(text shown after the match)").slice(0, 90))}</li>`;
+      const shown = missed ? `<span class="missed">not built before round ${esc(p.round)} started</span>` : esc(STEP[status] || status || "waiting");
+      return `<li>round ${esc(p.round)} · ${esc(p.name || "someone")} · ${when(p.time)} · ${shown} — ${esc((textOf(p) || "(text shown after the match)").slice(0, 90))}</li>`;
     }).join("");
     const ready = (d.prompts || []).find((p) => p.generation && p.generation.status === "ready");
     await showCode(current && current.generation && current.generation.status === "ready" ? current : ready);
@@ -95,15 +134,22 @@
         ? `Sent by ${esc(r.body.name || "you")} at ${when(r.body.time)}, for round ${esc(r.body.round)}.` +
           `<div class="k">Your team's engineer writes the bot from your team's newest prompt for that round (about 2 to 2.5 minutes). Send another to replace it.</div>`
         : esc(errors.join("; ") || "HTTP " + r.status);
+      if (r.status !== 200) verdict.scrollIntoView({ block: "nearest", behavior: "smooth" });
       if (r.status === 200) {
         const mine = sentHere(); mine[r.body.id] = text.value;
         localStorage.setItem("arena_prompts_" + team, JSON.stringify(mine));
-        text.value = "";  // the sent prompt now shows read-only above; a new one starts empty
+        text.value = "";  // the sent prompt now shows as a card above; the form folds away
+        editing = false;
         await refresh();
+        verdict.scrollIntoView({ block: "nearest", behavior: "smooth" });
       }
     } finally { send.disabled = false; }
   });
-  el("pr-reuse").addEventListener("click", () => { if (current && textOf(current) != null) text.value = textOf(current); });
+  el("pr-edit").addEventListener("click", () => {
+    showForm(true);
+    if (!text.value && current && textOf(current) != null) text.value = textOf(current);
+    text.focus();
+  });
   refresh();
   setInterval(refresh, 5000);
 })();

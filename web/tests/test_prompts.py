@@ -152,3 +152,31 @@ def test_a_short_review_closes_prompts_early_enough_for_the_engineer_to_finish()
     assert effective_cutoff(100, 120) == 0
     assert prompt_round(False, 2, "review", 150, 180, 120) == 3  # 30 s into a 3-minute review: the match after
     assert prompt_round(False, 2, "review", 170, 180, 120) == 2
+
+
+def test_the_engineers_steps_and_what_each_round_played_are_in_words():
+    from web.prompt_store import Generation, Prompt
+    from web.routes_prompts import played_in_round, status_steps
+
+    rows = [Generation("p1", "rome", 2, "writing", "2026-12-18T15:17:00Z"), Generation("p1", "rome", 2, "writing", "2026-12-18T15:17:30Z"),
+            Generation("p1", "rome", 2, "checking", "2026-12-18T15:18:00Z"), Generation("p1", "rome", 2, "ready", "2026-12-18T15:19:00Z", upload_id="u1"),
+            Generation("p2", "rome", 3, "writing", "2026-12-18T15:30:00Z")]
+    assert [s["status"] for s in status_steps(rows, "p1")] == ["writing", "checking", "ready"]
+    assert status_steps(rows, "p1")[0]["time"] == "2026-12-18T15:17:00Z"
+    prompts = [Prompt(id="p1", team="rome", name="Ada", tournament_id="T1", round=2, time="2026-12-18T15:16:00Z", text="Rush.", sha="x")]
+    assert played_in_round(3, {"source": "bot", "upload_id": "u1"}, prompts, rows) == {
+        "round": 3, "kind": "prompt", "prompt_id": "p1", "prompt_round": 2, "by": "Ada", "sent": "2026-12-18T15:16:00Z"}
+    assert played_in_round(3, {"source": "bot", "upload_id": "organiser"}, prompts, rows)["kind"] == "upload"
+    assert played_in_round(3, {"source": "starter"}, prompts, rows)["kind"] == "starter"
+    assert played_in_round(3, None, prompts, rows)["kind"] == "none"
+
+
+def test_the_team_page_folds_the_form_and_follows_the_stage():
+    web_dir = Path(__file__).resolve().parents[1]
+    page = (web_dir / "templates" / "team.html").read_text()
+    assert 'id="pr-edit"' in page and 'id="pr-form"' in page and 'id="pr-played"' in page
+    prompt_js = (web_dir / "static" / "js" / "prompt.js").read_text()
+    assert "wasn't built in time" in prompt_js and "an organiser upload" in prompt_js and "the starter bot" in prompt_js
+    wait_js = (web_dir / "static" / "js" / "teamwait.js").read_text()
+    assert "liveStage" in wait_js and '"review " + clock(left)' in wait_js and "slice(0, 12)" not in wait_js
+    assert "Avg score" not in (web_dir / "static" / "js" / "teamcard.js").read_text()

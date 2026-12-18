@@ -6,14 +6,27 @@
   // The team is the slug in /team/<slug> (read here too, so an old cached common.js cannot leave "Loading…").
   const pathSlug = (location.pathname.match(/^\/team\/([a-z]+)/) || [])[1] || "";
   const key = () => g.ARENA_KEY || pathSlug;
-  const KIND = { live: "Main game", scrimmage: "Practice" };
   const fmtT = (s) => (s == null ? "—" : Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0"));
   if (!el("team-card")) return;
 
-  function recordsTable(records) {
-    if (!records.length) return "";
-    return "<tr><th></th><th>Games</th><th>W</th><th>L</th><th>Avg score</th></tr>" + records.map((r) =>
-      `<tr><td>${KIND[r.kind] || esc(r.kind)}</td><td>${r.games}</td><td>${r.wins}</td><td>${r.losses}</td><td>${Number(r.average_score).toFixed(2)}</td></tr>`).join("");
+  // Pure: this tournament's record for the team, per round, in words ("2 rounds played · 0 won · 9 pts · 4th of 8").
+  function recordLine(row, of) {
+    if (!row || !row.matches) return "";
+    const nth = (n) => n + (n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th");
+    return `${row.matches} ${row.matches === 1 ? "round" : "rounds"} played · ${row.wins} won · ${row.points} pts` + (row.rank ? ` · ${nth(row.rank)} of ${of}` : "");
+  }
+
+  async function refreshRecord() {
+    try {
+      const r = await fetch("/api/tournament/standings", { cache: "no-store" });
+      if (!r.ok) return;
+      const d = await r.json();
+      const rows = d.standings || [];
+      const line = recordLine(rows.find((row) => row.slot === key()), rows.length);
+      const box = el("team-records");
+      box.textContent = line ? "This tournament: " + line : "";
+      box.hidden = !line;
+    } catch (_) { /* next poll */ }
   }
 
   async function refreshTeam() {
@@ -30,9 +43,6 @@
       `<div class="members-line">${people.length ? people.map(esc).join(", ") : `nobody yet: <a href="/join">join ${esc(d.nation)}</a>`}</div>` +
       `<div class="k">Slack <a href="${esc(d.slack_url)}" target="_blank" rel="noopener">${esc(d.slack_channel)}</a>` +
       ` · Linear <a href="${esc(d.linear_url)}" target="_blank" rel="noopener">${esc(d.linear_project)}</a></div>`;
-    const table = el("team-records");
-    table.innerHTML = recordsTable(d.records || []);
-    table.hidden = !(d.records || []).length;
   }
 
   function gameItem(s) {
@@ -40,7 +50,7 @@
     const when = s.ended_at ? new Date(s.ended_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
     const problems = s.reject_count + s.error_count;
     const errors = (s.errors || []).map((e) => `<div class="err">${fmtT(e.t)} ${esc(e.text)}</div>`).join("");
-    return `<li><b>${result}</b> · score ${Number(s.score).toFixed(2)} · bot v${s.version_no || "starter"}${s.bot_hash ? ` <code>${esc(String(s.bot_hash).slice(0, 12))}</code>` : ""}` +
+    return `<li><b>${result}</b> · score ${Number(s.score).toFixed(2)} · bot v${s.version_no || "starter"}` +
       ` <span class="secondary">${esc(s.slot)} · ${when}${s.ended_by === "cap" ? " · time limit" : ""}</span>` +
       (problems ? `<details><summary>${s.reject_count} rejected orders, ${s.error_count} bot errors</summary>${errors}</details>` : "<div class='k'>no rejects</div>") +
       "</li>";
@@ -60,7 +70,9 @@
   }
 
   refreshTeam();
+  refreshRecord();
   refreshScrimmages();
+  setInterval(refreshRecord, 20000);
   setInterval(refreshTeam, 30000);
   setInterval(refreshScrimmages, 20000);
 })();

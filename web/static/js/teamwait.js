@@ -39,30 +39,58 @@
       if (!r.ok) return;
       status = (await r.json()).tournament || {};
       statusAt = Date.now();
+      followStage();
       paint();
     } catch (_) { /* next poll */ }
   }
 
+  // The bot that plays next, in words (never a hash): our prompt from <time> by <name>, an organiser upload, or the starter.
   async function refreshBot() {
     try {
-      const r = await fetch("/api/bot", { headers: { "X-Team-Key": key() }, cache: "no-store" });
-      if (!r.ok) return;
-      const d = await r.json();
-      const bot = d.current;
-      const next = d.queued_for_round ? `round ${d.queued_for_round}` : "the next match";
-      const made = bot ? ` (${esc(bot.uploaded_by || "your team")}, ${esc(new Date(bot.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))})` : "";
-      document.getElementById("waiting-bot").innerHTML = !bot
-        ? `No bot yet: the house starter bot plays ${esc(next)} for you until your team sends a prompt.`
-        : d.current_state === "played"
-          ? `Your bot from round ${esc(d.current_round)} plays ${esc(next)} again unless your team sends a new prompt: <code>${esc((bot.hash || "").slice(0, 12))}</code>${made}`
-          : `Your bot for ${esc(next)}: <code>${esc((bot.hash || "").slice(0, 12))}</code>${made}`;
+      const slug = key();
+      const [bot, prompts] = await Promise.all([
+        fetch("/api/bot?team=" + encodeURIComponent(slug), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+        fetch("/api/prompts?team=" + encodeURIComponent(slug), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+      ]);
+      if (!bot) return;
+      const current = bot.current;
+      const next = bot.queued_for_round ? `round ${bot.queued_for_round}` : "the next match";
+      const from = current && ((prompts || {}).prompts || []).find((p) => p.generation && p.generation.upload_id === current.id);
+      const at = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const last = ((prompts || {}).played || [])[0];
+      const houseBot = last && (last.kind === "starter" || last.kind === "idle") && bot.current_state !== "queued";
+      const what = !current || houseBot ? "the starter bot"
+        : from ? `our prompt from ${at(from.time)}${from.name ? " by " + from.name : ""}`
+        : "an organiser upload";
+      const again = current && !houseBot && bot.current_state === "played" ? ` (it played round ${bot.current_round}; send a new prompt to change it)` : "";
+      document.getElementById("waiting-bot").textContent = `${next[0].toUpperCase() + next.slice(1)} plays ${what}${again}.`;
     } catch (_) { /* next poll */ }
+  }
+
+  // The status badge next to the team pill follows the tournament stage like /live: Live, Review 2:49, Finished.
+  function reviewLeft() {
+    return status && status.review_left_s != null ? status.review_left_s - (Date.now() - statusAt) / 1000 : null;
+  }
+  function decorateBadge() {
+    const badge = document.getElementById("live");
+    if (!badge || !status) return;
+    const left = reviewLeft();
+    if (status.stage === "review" && left != null) badge.textContent = "review " + clock(left);
+  }
+  const baseSetLive = window.setLive;
+  if (typeof baseSetLive === "function") {
+    window.setLive = (connection) => { baseSetLive(connection); decorateBadge(); };
+  }
+  function followStage() {
+    if (!status) return;
+    window.liveStage = status.stage && status.stage !== "idle" ? status.stage : null;
+    if (window.setLive) window.setLive(window.lastLiveState || "");
   }
 
   refreshStatus();
   refreshBot();
   setInterval(refreshStatus, 5000);
   setInterval(refreshBot, 15000);
-  setInterval(paint, 1000);
+  setInterval(() => { paint(); decorateBadge(); }, 1000);
   document.addEventListener("arena:upload", refreshBot);
 })();
