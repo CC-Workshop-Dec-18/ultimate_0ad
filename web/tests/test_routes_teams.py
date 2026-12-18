@@ -298,10 +298,9 @@ def test_clear_people_empties_one_tournament(app_client, settings):
 
 
 def test_an_old_team_link_goes_to_the_team_view_of_the_current_tournament_once_that_page_exists(app_client, settings):
-    assert app_client.get("/team/rome", follow_redirects=False).status_code == 200  # no tournament view yet: the page stays
+    assert app_client.get("/team/rome", follow_redirects=False).status_code == 200  # no tournament yet: the page stays
     make_plan(settings, "T-new")
-    assert app_client.get("/team/rome", follow_redirects=False).status_code == 200
-    app_client.app.add_api_route("/tournaments/{tournament_id}/team/{slug}", lambda tournament_id, slug: {"ok": True})
+    # The tournament team view is served by an included router (FastAPI keeps it nested): the scan must find it.
     moved = app_client.get("/team/rome?x=1", follow_redirects=False)
     assert moved.status_code == 307 and moved.headers["location"] == "/tournaments/T-new/team/rome?x=1"
     assert app_client.post("/api/join", json={"name": "Ana", "team": "rome"}).json()["team_page"] == "/tournaments/T-new/team/rome"

@@ -30,8 +30,16 @@ def tournament_team_path(tournament_id: str, slug: str) -> str:
 
 
 def has_tournament_team_view(routes: Any) -> bool:
-    """Pure: does the app serve `/tournaments/<id>/team/<slug>` (the tournament lane's page)?"""
-    return any(getattr(route, "path", "").startswith("/tournaments/{") and "/team/{" in getattr(route, "path", "") for route in routes)
+    """Pure: does the app serve `/tournaments/<id>/team/<slug>` (the tournament lane's page)? Looks inside
+    included routers too: FastAPI 0.168 keeps each `include_router` as one `_IncludedRouter` entry."""
+    for route in routes:
+        path = getattr(route, "path", "") or ""
+        if path.startswith("/tournaments/{") and "/team/{" in path:
+            return True
+        inner = getattr(getattr(route, "original_router", None), "routes", None)
+        if inner and has_tournament_team_view(inner):
+            return True
+    return False
 
 
 def entry_redirect_path(key_record: KeyRecord) -> str:
