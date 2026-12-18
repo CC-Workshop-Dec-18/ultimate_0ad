@@ -6,7 +6,10 @@
  *                                             Pause / Resume, End review now, End tournament, the zip, Archive
  *   [data-admin-slot="person-actions"]        each sidebar member (li[data-person][data-team]): move / remove
  * The key: localStorage "arena_admin_key", written when the admin opens /admin/<key> (that page loads this script)
- * or any page with ?key=<admin key> (then stripped from the URL). It is checked once (GET /api/admin/whoami); a key
+ * or any page with ?key=<admin key> or #admin_key=<admin key> (then stripped from the URL). localStorage is per host
+ * and no cookie carries the key (a parent-domain cookie would reach every *.gameplan-science.com app): on an admin.*
+ * host the admin bar links to the same page on arena.* with #admin_key=<key>, a URL fragment no server ever sees.
+ * It is checked once (GET /api/admin/whoami); a key
  * the server refuses is forgotten. For everyone else nothing happens: the pages load this script only when a key
  * is in the browser. Every confirm is in the page (a <dialog>), never alert()/confirm().
  * window.ArenaAdmin = {isAdmin(), call(method, path, body)}. The pure parts are exported for node tests. */
@@ -33,6 +36,28 @@
     }
     const params = new URLSearchParams(search || "");
     return params.get("key") || "";
+  }
+
+  /** The key in a URL fragment (#admin_key=<key>), "" if none. Pure. */
+  function keyFromHash(hash) {
+    const params = new URLSearchParams(String(hash || "").replace(/^#/, ""));
+    return params.get("admin_key") || "";
+  }
+
+  /** The fragment without admin_key=… Pure. */
+  function hashWithoutKey(hash) {
+    const params = new URLSearchParams(String(hash || "").replace(/^#/, ""));
+    if (!params.has("admin_key")) return String(hash || "");
+    params.delete("admin_key");
+    const rest = params.toString();
+    return rest ? "#" + rest : "";
+  }
+
+  /** On admin.<domain>: the same page on arena.<domain>, the key in the fragment (never sent to a server); else "". Pure. */
+  function arenaHandOver(hostname, protocol, path, key) {
+    const host = String(hostname || "").toLowerCase();
+    if (!key || !host.startsWith("admin.") || host.split(".").length < 3) return "";
+    return `${protocol || "https:"}//arena.${host.slice("admin.".length)}${path || "/"}#admin_key=${encodeURIComponent(key)}`;
   }
 
   /** The search string without key=… (so the key never stays in the URL bar). Pure. */
@@ -130,7 +155,7 @@
     return warnings;
   }
 
-  const api = { keyFromUrl, searchWithoutKey, tournamentState, tournamentButtons, formBody, totalMinutes, botStatus, startWarnings, plural, nationName };
+  const api = { keyFromUrl, searchWithoutKey, keyFromHash, hashWithoutKey, arenaHandOver, tournamentState, tournamentButtons, formBody, totalMinutes, botStatus, startWarnings, plural, nationName };
   if (typeof module === "object" && module.exports) module.exports = api;
   if (typeof document === "undefined") return;
 
@@ -143,10 +168,13 @@
     set(value) { try { localStorage.setItem(STORE, value); } catch (_) { /* private mode */ } },
     forget() { try { localStorage.removeItem(STORE); } catch (_) { /* private mode */ } },
   };
-  const handed = keyFromUrl(location.pathname, location.search);
+  const handed = keyFromHash(location.hash) || keyFromUrl(location.pathname, location.search);
   if (handed) store.set(handed);
-  if (!location.pathname.startsWith("/admin/") && /[?&]key=/.test(location.search)) {
-    try { history.replaceState(history.state, "", location.pathname + searchWithoutKey(location.search) + location.hash); } catch (_) { /* old browser */ }
+  const inSearch = !location.pathname.startsWith("/admin/") && /[?&]key=/.test(location.search);
+  if (inSearch || keyFromHash(location.hash)) {
+    try {
+      history.replaceState(history.state, "", location.pathname + (inSearch ? searchWithoutKey(location.search) : location.search) + hashWithoutKey(location.hash));
+    } catch (_) { /* old browser */ }
   }
   let admin = false;
 
@@ -244,11 +272,12 @@
     event.preventDefault();
     if (!dialogSubmit) { dialog.close(); return; }
     const ok = $("ai-dialog-ok");
+    const submit = dialogSubmit;
     ok.disabled = true;
     try {
-      const error = await dialogSubmit();
+      const error = await submit();
       if (error) $("ai-dialog-error").textContent = error;
-      else dialog.close();
+      else if (dialogSubmit === submit) dialog.close();  // unless it opened the next dialog (Remove → the Create form)
     } finally { ok.disabled = false; }
   });
   dialog.addEventListener("input", () => paintTotal());
@@ -322,10 +351,21 @@
     }
     if (current === "setup") {
       const plan = maker.plan;
-      openDialog("Create a tournament", `<p><b>${esc(plan.name || plan.id)}</b> is waiting in Setup. One tournament runs at a time: start it, edit it, or archive it on its page first.</p>`,
-        "Open it", () => { location.href = `/tournaments/${encodeURIComponent(plan.id)}`; return ""; });
+      // One tournament at a time: replacing the one in Setup archives it (never deleted; a started one is never touched).
+      openDialog("Create a tournament", `<p>There's a tournament that hasn't started yet: <b>${esc(plan.name || plan.id)}</b>. Remove it and make a new one?</p>` +
+        `<p class="k">It leaves the list with its people and prompts; nothing is deleted.</p>`, "Remove and create new", async () => {
+        const d = await call("POST", `/api/admin/tournaments/${encodeURIComponent(plan.id)}/archive`);
+        if (!d.ok) return d.error || "Not removed.";
+        await refresh();
+        openCreateForm();
+        return "";
+      }, true);
       return;
     }
+    openCreateForm();
+  }
+
+  function openCreateForm() {
     openDialog("Create a tournament", formHtml(createDefaults(), false), "Create tournament", async () => {
       const parsed = formBody(formValues(false), maker.limits);
       if (parsed.error) return parsed.error;
@@ -456,9 +496,15 @@
 
   // ---- filling the slots ---------------------------------------------------------------------------
 
+  /** On the admin host: a quiet link to the same page on the arena host, the key in the fragment. */
+  function handOverHtml() {
+    const href = arenaHandOver(location.hostname, location.protocol, location.pathname + location.search, store.get());
+    return href ? `<a class="ai-handover" href="${esc(href)}" title="Opens this page on the public host with your admin controls">Open on ${esc(location.hostname.replace(/^admin\./, "arena."))}</a>` : "";
+  }
+
   function fillCreate(slot) {
     if (slot.querySelector(".ai-create")) return;
-    slot.innerHTML = `<button type="button" class="btn acc ai-create">Create tournament</button>`;
+    slot.innerHTML = `${handOverHtml()}<button type="button" class="btn acc ai-create">Create tournament</button>`;
   }
 
   function lobbyLine(plan) {
@@ -482,7 +528,7 @@
       `<button type="button" class="btn ${esc(b.tone)}" data-ai="${esc(b.action)}">${esc(b.label)}</button>`).join("");
     const label = { setup: "Admin · Setup", running: "Admin · Running", finished: "Admin · Finished", other: "Admin" }[state];
     const extra = state === "setup" ? lobbyLine(maker.plan) : state === "running" ? lobbyLine(maker.plan || { teams: [], empty_slots: "starter" }) : "";
-    const html = `<div class="ai-bar"><span class="ai-tag">${esc(label)}</span><div class="ai-buttons">${buttons}</div></div>${extra}`;
+    const html = `<div class="ai-bar"><span class="ai-tag">${esc(label)}</span><div class="ai-buttons">${buttons}</div>${handOverHtml()}</div>${extra}`;
     if (slot._aiHtml === html && slot.querySelector(".ai-bar")) return;
     const focused = slot.contains(document.activeElement) ? document.activeElement.dataset.ai : "";
     slot._aiHtml = html;

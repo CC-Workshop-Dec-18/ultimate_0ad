@@ -1,7 +1,7 @@
 /* The tournament layout and its shared left sidebar (web/static/js/tsidebar.js), used by the tournament
    page and the team page: <div class="t-layout"><aside class="t-side">…</aside><main>…</main></div>.
    Phones: the sidebar stacks above the main column; 900 px and up: a 300 px left column. */
-.t-wrap { max-width: 1500px; margin: 0 auto; padding: 12px max(14px, env(safe-area-inset-right)) 32px max(14px, env(safe-area-inset-left)); }
+.t-wrap { max-width: 1180px; margin: 0 auto; padding: 12px max(14px, env(safe-area-inset-right)) 32px max(14px, env(safe-area-inset-left)); }
 .t-wrap .t-main { max-width: none; margin: 0; padding: 0; }
 .t-head:empty { display: none; }
 .t-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
@@ -77,3 +77,4 @@
 .t-admin-slot:empty { display: none; }
 #t-admin { margin: 0 0 12px; }
 .t-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+@media (min-width: 1800px) { .t-wrap { max-width: 1500px; } }

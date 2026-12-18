@@ -46,3 +46,4 @@
 .ai-toast.show { opacity: 1; }
 .ai-toast.good { border-color: var(--ok, #3DDC84); }
 .ai-toast.bad { border-color: var(--bad, #E24B4B); }
+.ai-handover { font-size: 13px; color: var(--dim, #A1A1A8); margin-right: 8px; }
