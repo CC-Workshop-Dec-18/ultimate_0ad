@@ -307,6 +307,9 @@ class PlanStore:
         self.db_path = Path(db_path)
         self.lock = threading.Lock()
         self.is_migrated = False
+        # Counts writes that change what /tournaments lists (made, renamed, archived): the response cache keys on it,
+        # so an archive shows at once even while a finished tournament's list is cached.
+        self.revision = 0
 
     def connection(self) -> sqlite3.Connection:
         from arena.db import connect, migrate
@@ -333,6 +336,7 @@ class PlanStore:
                         "INSERT INTO tournaments (id, name, created_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name",
                         (plan.id, plan.name, plan.created_at))
                 connection.commit()
+                self.revision += 1
             finally:
                 connection.close()
         return plan
@@ -374,6 +378,7 @@ class PlanStore:
                     "INSERT INTO tournaments (id, name, created_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name",
                     (tournament_id, name, utc_now_iso()))
                 connection.commit()
+                self.revision += 1
                 return True
             finally:
                 connection.close()
@@ -394,6 +399,7 @@ class PlanStore:
                     "ON CONFLICT(id) DO UPDATE SET hidden_at = COALESCE(tournaments.hidden_at, excluded.hidden_at)",
                     (tournament_id, moment, moment))
                 connection.commit()
+                self.revision += 1
                 return True
             finally:
                 connection.close()
