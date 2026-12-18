@@ -104,6 +104,7 @@ def steps(invite_url: str = "", linear_invite: str = "") -> tuple[Step, ...]:
                          '<h3 class="su-onteam-title">You\'re on <span id="su-team-name"></span></h3>'
                          '<p class="su-onteam-who" id="su-onteam-who"></p>'
                          '<p class="su-where" id="su-where" hidden></p><div class="su-room" id="su-room" hidden></div>'
+                         '<p class="su-stay" id="su-stay" hidden>Stay where you are for now; carry on with the steps below.</p>'
                          '<ul class="su-links"><li><a id="su-team-page" href="/tournaments">Your team page</a></li>'
                          '<li>Slack: <a id="su-team-channel" href="#" target="_blank" rel="noopener"></a></li></ul></section>')),
         Step("slack", "Slack", slack_body(invite_url), check="✓ You can post in your team's channel."),
@@ -111,10 +112,6 @@ def steps(invite_url: str = "", linear_invite: str = "") -> tuple[Step, ...]:
              check="✓ Linear opens the workshop, and "
                    '<a class="su-linear-project" href="https://linear.app" target="_blank" rel="noopener">your team\'s project</a> '
                    "opens (it links straight to it once step 1 has put you on a team)."),
-        Step("github", "GitHub",
-             '<p>Sign in at <a href="https://github.com" target="_blank" rel="noopener">github.com</a>, or make a free account there. '
-             'Optional if you use the zip in step 7.</p>',
-             check="✓ github.com shows your account picture, top right."),
         Step("claude", "Claude Code",
              "<p>Install it in a terminal (Mac: Terminal; Windows: PowerShell; Linux: your terminal).</p>",
              (Command("curl -fsSL https://claude.ai/install.sh | bash", ("mac", "linux")),
@@ -128,11 +125,13 @@ def steps(invite_url: str = "", linear_invite: str = "") -> tuple[Step, ...]:
              '<p class="su-os-note" data-os="windows">herdr on Windows is newer. If it fails, skip it: you only need it for '
              'the multi-agent setups.</p>',
              check="✓ <code>herdr --version</code> prints a version."),
-        Step("repo", "The repo",
-             f'<p><b>No git?</b> Download <a href="{REPO}/archive/refs/heads/main.zip">the zip</a> and unzip it '
+        Step("repo", "GitHub and the repo",
+             '<p><b>1.</b> Sign in at <a href="https://github.com" target="_blank" rel="noopener">github.com</a>, or make a free '
+             'account there (optional if you use the zip).</p>'
+             f'<p><b>2.</b> Get the repo. <b>No git?</b> Download <a href="{REPO}/archive/refs/heads/main.zip">the zip</a> and unzip it '
              '(the folder is called <code>ultimate_0ad-main</code>). <b>With git:</b></p>',
              (Command(f"git clone {REPO}"),),
-             "<p>Go into that folder, run <code>herdr</code>, then <code>claude</code> in its pane.</p>",
+             "<p><b>3.</b> Go into that folder, run <code>herdr</code>, then <code>claude</code> in its pane.</p>",
              check="✓ Claude Code is open inside the repo folder (<code>ls</code> or <code>dir</code> lists <code>CLAUDE.md</code>)."),
         Step("hello", "Say hi in your team's Slack channel",
              "<p>Open your team's channel and post a first message, so your team knows you're here.</p>",

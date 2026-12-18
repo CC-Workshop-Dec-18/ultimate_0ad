@@ -616,7 +616,7 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "herdr, the repo, then your name (the site puts you on a team: `POST /api/tournaments/<id>/join` with "
         '`"team": "anywhere"`), a first message in your team\'s Slack channel, and the setup prompt to paste '
         "into Claude Code. Commands for Mac, Linux and Windows.",
-        {**_text("text/markdown", "setup.md", "# Arena setup: 8 steps\n..."), **error_responses(429)},
+        {**_text("text/markdown", "setup.md", "# Arena setup: 7 steps\n..."), **error_responses(429)},
     ),
     ("GET", "/api/room"): RouteDoc(
         PUBLIC, "Where each team sits in the room",
