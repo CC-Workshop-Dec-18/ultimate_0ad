@@ -6,7 +6,7 @@
 
 ## Do
 
-1. Read the Scout's and the Analyst's Linear issues for this round, and the war-room thread.
+1. Read the Scout's and the Analyst's Linear issues for this round, and the thread in your team's Slack channel.
 2. Get the team's call: what do we do this round? Ask until it's one plan, not three.
 3. Write the prompt as **orders in game terms**, not Python:
    - the economy (how many workers, what they gather, houses, when to grow);
@@ -25,7 +25,7 @@
 
 - Linear: `R<N> Writer: <the plan in one line>`, the full prompt, why the team chose it, and what
   the agent said it couldn't do.
-- Slack war room: "Sent for round N" and the Linear link.
+- Slack (#team-<nation>): "Sent for round N" and the Linear link.
 
 ## Don't
 

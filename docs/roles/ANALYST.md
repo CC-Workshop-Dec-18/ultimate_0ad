@@ -27,7 +27,7 @@
 ## Hand off
 
 - Linear: `R<N> Analyst: <the key finding>`, with each query and its result.
-- Slack war room: 3 lines and the chart, plus the Linear link.
+- Slack (#team-<nation>): 3 lines and the chart, plus the Linear link.
 
 ## Don't
 

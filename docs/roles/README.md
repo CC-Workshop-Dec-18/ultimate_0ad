@@ -7,8 +7,8 @@ Each person runs their own Claude Code. Give it the file for your role:
 
 | Role | Looks at | Produces | Hands off in |
 |---|---|---|---|
-| [Scout](SCOUT.md) | rivals: their prompts, code, replays | a short rivals report | Slack war room + Linear issue |
-| [Analyst](ANALYST.md) | the numbers: Parquet, SQL, stats | findings with the query behind each | Slack war room + Linear issue |
+| [Scout](SCOUT.md) | rivals: their prompts, code, replays | a short rivals report | your team's Slack channel + Linear issue |
+| [Analyst](ANALYST.md) | the numbers: Parquet, SQL, stats | findings with the query behind each | your team's Slack channel + Linear issue |
 | [Writer](WRITER.md) | the Scout's and Analyst's findings, the team's call | the round's prompt | the prompt box + Linear issue |
 
 ## Rules for every role's agent
@@ -26,7 +26,7 @@ Each person runs their own Claude Code. Give it the file for your role:
 5. **Log your work in Linear** on your team's project, one issue per role per round, titled
    `R<N> <Role>: <one-line finding>`. Body: what you looked at, what you found, what you'd suggest,
    the queries or links. The next round's person in that role (and their agent) starts from it.
-6. **Share in Slack** (your team's private war room): the finding in 3 lines plus the Linear link.
+6. **Share in Slack** (your team's #team-<nation> channel; everything is open, and reading other teams' channels is fine): the finding in 3 lines plus the Linear link.
    Short beats complete; your teammates' agents can open the issue for the rest.
 7. **Never write the bot.** Your team's agent turns the prompt into `strategy.py`. Don't send code,
    and don't ask the team's agent to go beyond the prompt (it follows

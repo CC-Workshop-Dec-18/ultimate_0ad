@@ -18,7 +18,7 @@
 ## Hand off
 
 - Linear: `R<N> Scout: <the biggest threat>`, the per-team lines, links to the rounds and replays.
-- Slack war room: the top threat and the top opportunity, plus the Linear link.
+- Slack (#team-<nation>): the top threat and the top opportunity, plus the Linear link.
 
 ## Don't
 
