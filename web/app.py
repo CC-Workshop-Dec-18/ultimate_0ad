@@ -43,6 +43,7 @@ from web.routes_bot import bot_router
 from web.routes_prompts import prompts_router
 from web.routes_tmaker import tmaker_router
 from web.routes_pages import pages_router
+from web.setup_page import setup_router
 from web.table_cards import table_cards_router
 from web.routes_report import report_retry_loop, report_router
 from web.routes_rounds import rounds_router
@@ -97,10 +98,11 @@ def wants_page(path: str, accept: str) -> bool:
 
 
 def short_team_link(path: str, slugs: tuple[str, ...] = TEAM_ORDER) -> str | None:
-    """Pure: a typed short link, /rome (any case, a trailing slash too), is that team's join link (the table cards
-    and laptops: Mason, Dec 18); None for anything else. Only paths no route answers get here, so it shadows nothing."""
+    """Pure: a typed short link, /rome (any case, a trailing slash too), opens /setup at its last step with that team
+    chosen, the earlier steps above it (the table cards and laptops: Mason, Dec 18); None for anything else. Only
+    paths no route answers get here, so it shadows nothing."""
     name = path.strip("/")
-    return f"/join?team={name.lower()}" if name and "/" not in name and name.lower() in slugs else None
+    return f"/setup?team={name.lower()}#step-join" if name and "/" not in name and name.lower() in slugs else None
 
 
 async def not_found(request: Request, exc: Exception) -> Response:
@@ -209,6 +211,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True, report_
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     app.include_router(table_cards_router(context))  # before pages_router: its /admin/{key} would take /admin/table-cards
     app.include_router(pages_router(context))
+    app.include_router(setup_router(context))
     app.include_router(team_router(context))
     app.include_router(teams_router(context))
     app.include_router(rounds_router(context))

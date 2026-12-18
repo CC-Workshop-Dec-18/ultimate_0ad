@@ -1,5 +1,5 @@
 /* One top bar on every page, /docs included (FLOW-2): "0 A.D. Arena" (to /tournaments) · Tournaments ·
-   Docs for agents · Report a bug. Nothing else: a tournament's teams, leaderboard and live map sit in its
+   Setup (Mason, Dec 18: /setup, the laptop checklist) · Docs for agents · Report a bug. Nothing else: a tournament's teams, leaderboard and live map sit in its
    sidebar (tsidebar.js), and team pages are reached from there. web/api_docs.py prints the same bar
    on /docs (keep the two in step). On an admin page (/admin/<key>/...) a second row links back to that
    key's pages. Load it in <head>: on admin pages it also stops polling once the server says the key is
@@ -8,6 +8,7 @@
   const BRAND = ["0 A.D. Arena", "/tournaments"];
   const MAIN = [
     ["tournaments", "Tournaments", "/tournaments"],
+    ["setup", "Setup", "/setup"],
     ["docs", "Docs for agents", "/docs"],
     ["report", "Report a bug", "/report"],
   ];
@@ -37,6 +38,7 @@
     const path = pathname.replace(/\/+$/, "") || "/";
     if (path === "/docs" || path === "/redoc") return "docs";
     if (path === "/report") return "report";
+    if (path === "/setup") return "setup";
     // Everything inside a tournament (its page, team pages, rounds, the live view) lights Tournaments.
     if (path === "/standings" || path === "/tournaments" || path.startsWith("/tournaments/")) return "tournaments";
     if (path === "/rounds" || path.startsWith("/rounds/") || path === "/live" || path === "/spectate") return "tournaments";

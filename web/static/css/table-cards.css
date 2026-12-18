@@ -28,6 +28,7 @@ main { padding: 18px; display: grid; gap: 18px; justify-content: center; }
 .tc-words { min-width: 0; }
 .tc-sit { margin: 0 0 0.08in; font-size: 0.19in; line-height: 1.25; }
 .tc-slack { margin: 0; font-size: 0.17in; font-weight: 700; }
+.tc-linear { margin: 0.04in 0 0; font-size: 0.11in; color: #555; overflow-wrap: anywhere; }
 .tc-qr-box { flex: none; display: grid; justify-items: center; font-size: 9px; color: #777; }
 .tc-qr { width: 1.05in; height: 1.05in; image-rendering: pixelated; }
 

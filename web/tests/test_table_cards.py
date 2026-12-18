@@ -108,15 +108,15 @@ def test_teams_by_table_tiles_count_live_members_and_mark_empty_tables():
     assert tiles[0]["color"] == "#f00" and tiles[1]["name"] == "Gaul"
 
 
-def test_typed_short_links_go_to_the_teams_join_link_in_any_case(app_client):
+def test_typed_short_links_open_setup_at_the_join_step_in_any_case(app_client):
     from web.app import short_team_link
 
-    assert short_team_link("/Rome") == short_team_link("/rome/") == "/join?team=rome"
+    assert short_team_link("/Rome") == short_team_link("/rome/") == "/setup?team=rome#step-join"
     assert short_team_link("/docs") is None and short_team_link("/team/rome") is None and short_team_link("/") is None
     for path in ("/rome", "/ROME", "/Athens/"):
         reply = app_client.get(path, follow_redirects=False, headers={"Accept": "text/html"})
-        assert reply.status_code == 307 and reply.headers["location"] == f"/join?team={path.strip('/').lower()}"
-    assert app_client.get("/rome", headers={"Accept": "text/html"}).status_code == 200  # lands on the join page
+        assert reply.status_code == 307 and reply.headers["location"] == f"/setup?team={path.strip('/').lower()}#step-join"
+    assert app_client.get("/rome", headers={"Accept": "text/html"}).status_code == 200  # lands on /setup
     assert app_client.get("/narnia", headers={"Accept": "text/html"}).status_code == 404
     assert app_client.get("/docs").status_code == 200  # real pages are untouched
 
@@ -135,6 +135,12 @@ def test_one_big_button_per_team_of_the_open_tournament():
     buttons = run_node(f"m.tableButtons({json.dumps(payload)})", js)
     assert [(b["name"], b["href"], b["isFull"]) for b in buttons] == [("Rome", "/join?team=rome", False), ("Gaul", "/join?team=gaul", True)]
     assert run_node("m.tableButtons({tournaments: [], teams: [{slug: 'rome'}]})", js) == []
+
+
+def test_the_cards_carry_the_linear_invite_in_small_print_when_set():
+    page = cards_page(TEAMS[:1], "https://arena.gameplan-science.com", linear_invite="https://linear.app/example/join/abc")
+    assert page.count('<p class="tc-linear">Linear invite: linear.app/example/join/abc</p>') == 2  # both faces
+    assert "tc-linear" not in cards_page(TEAMS[:1], "https://arena.gameplan-science.com")
 
 
 def test_light_team_colours_get_dark_text():
