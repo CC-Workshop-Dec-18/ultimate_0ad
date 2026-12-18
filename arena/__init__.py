@@ -14,7 +14,7 @@ from arena.validate import (
     validate_orders,
 )
 from arena.nodes import ResourceNode
-from arena.view import Entity, Me, View
+from arena.view import Entity, Me, PlayerInfo, View
 from arena import orders
 
 __version__ = "0.3.0"
@@ -25,6 +25,7 @@ __all__ = [
     "MAX_ORDERS_PER_TICK",
     "Me",
     "Order",
+    "PlayerInfo",
     "OrderLimits",
     "ResourceNode",
     "View",

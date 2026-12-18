@@ -149,6 +149,65 @@ class Me:
         )
 
 
+@dataclass(frozen=True)
+class PlayerInfo:
+    """Another player in the match: who they are and where you stand with each other.
+
+    Stances are one-way in 0 A.D.: ``stance`` is yours toward them (what ``arena.orders.diplomacy``
+    sets), ``toward_me`` is theirs toward you. An alliance only holds when both say ``"ally"``
+    (``mutual_ally``). ``state`` is ``"active"``, ``"defeated"`` or ``"won"``.
+    """
+
+    id: int
+    team: str
+    name: str
+    civ: str = ""
+    stance: str = "enemy"
+    toward_me: str = "enemy"
+    state: str = "active"
+
+    @property
+    def mutual_ally(self) -> bool:
+        return self.stance == "ally" and self.toward_me == "ally"
+
+    @property
+    def is_in(self) -> bool:
+        """Still playing (not defeated)."""
+        return self.state != "defeated"
+
+    def __getitem__(self, key: str) -> Any:
+        """``view.players[3]["team"]`` works as well as ``view.players[3].team``."""
+        return getattr(self, key)
+
+    @classmethod
+    def from_dict(cls, player_id: int, raw: dict[str, Any], my_stance: str | None = None) -> PlayerInfo:
+        return cls(
+            id=int(player_id),
+            team=str(raw.get("team") or player_id),
+            name=str(raw.get("name") or raw.get("team") or f"Player {player_id}"),
+            civ=str(raw.get("civ") or ""),
+            stance=str(raw.get("stance") or my_stance or "enemy"),
+            toward_me=str(raw.get("toward_me") or "enemy"),
+            state=str(raw.get("state") or "active"),
+        )
+
+
+def players_from_state(state: dict[str, Any]) -> tuple[PlayerInfo, ...]:
+    """The runner's ``players`` roster; without one (older runners), ids from ``diplomacy`` only."""
+    diplomacy = {str(k): str(v) for k, v in (state.get("diplomacy") or {}).items()}
+    raw = state.get("players")
+    found: list[PlayerInfo] = []
+    if isinstance(raw, dict):
+        for key, entry in raw.items():
+            if str(key).isdigit() and isinstance(entry, dict):
+                found.append(PlayerInfo.from_dict(int(key), entry, diplomacy.get(str(key))))
+    known = {player.id for player in found}
+    for key, stance in diplomacy.items():
+        if key.isdigit() and int(key) not in known:
+            found.append(PlayerInfo(id=int(key), team=key, name=f"Player {key}", stance=stance))
+    return tuple(sorted(found, key=lambda player: player.id))
+
+
 def game_seconds_of(state: dict[str, Any]) -> float:
     """Game time in seconds: ``t`` if present, else ``timeElapsed`` milliseconds."""
     seconds = state.get("t")
@@ -189,6 +248,7 @@ class View:
     _resources: tuple[Entity, ...] = ()
     _nodes: tuple[ResourceNode, ...] = ()
     _starts: tuple[tuple[int, float, float], ...] = ()
+    _players: tuple[PlayerInfo, ...] = ()
     _logs: list[str] = field(default_factory=list)
 
     @property
@@ -227,7 +287,40 @@ class View:
             ),
             _nodes=tuple(ResourceNode.from_dict(raw) for raw in state.get("nodes") or []),
             _starts=starts_from_state(state.get("starts")),
+            _players=players_from_state(state),
         )
+
+    # --- other players and diplomacy ---------------------------------------
+    @property
+    def players(self) -> dict[int, PlayerInfo]:
+        """Every other player by id: ``view.players[3].team == "rome"``, ``.name``, ``.civ``,
+        ``.stance`` (yours toward them), ``.toward_me`` (theirs toward you), ``.state``."""
+        return {player.id: player for player in self._players}
+
+    def player_id(self, name: str) -> int | None:
+        """The id of the player whose team slug or name is ``name`` (any case): ``view.player_id("persia")``."""
+        wanted = str(name).strip().lower()
+        for player in self._players:
+            if wanted in (player.team.lower(), player.name.lower()):
+                return player.id
+        return None
+
+    def stance_toward_me(self, player_id: int) -> str:
+        """How ``player_id`` stands toward you: ``"ally"``, ``"neutral"`` or ``"enemy"`` (one-way)."""
+        player = self.players.get(int(player_id))
+        return player.toward_me if player else "enemy"
+
+    def allies(self) -> list[int]:
+        """Players you have set to ``"ally"`` (they may not have answered: see ``mutual_allies``)."""
+        return [player for player, status in sorted(self.diplomacy.items()) if status == "ally"]
+
+    def mutual_allies(self) -> list[int]:
+        """Players allied both ways: their units and yours will not fight."""
+        return [player.id for player in self._players if player.mutual_ally and player.is_in]
+
+    def allies_mutual(self) -> list[int]:
+        """Alias of ``mutual_allies``."""
+        return self.mutual_allies()
 
     def units(self, cls: str | None = None) -> list[Entity]:
         """Your units, optionally only those matching ``Entity.has_class(cls)``."""
@@ -274,8 +367,13 @@ class View:
         return found
 
     def enemies(self, cls: str | None = None) -> list[Entity]:
-        """Enemy entities your team can see (or last saw, when ``fogged``)."""
-        return [enemy for enemy in self._enemies if cls is None or enemy.has_class(cls)]
+        """Other players' entities your team can see (or last saw, when ``fogged``), except those
+        of players you have set to ``"ally"``: they are not targets while you call them friends."""
+        friends = set(self.allies())
+        return [
+            enemy for enemy in self._enemies
+            if (cls is None or enemy.has_class(cls)) and enemy.owner not in friends
+        ]
 
     def resources_near(self, kind: str, point: Any, radius: float) -> list[Entity | ResourceNode]:
         """Resources of ``kind`` within ``radius`` of ``point``. Prefer ``in_radius``.

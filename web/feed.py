@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-RARE_KINDS = frozenset({"kill", "github", "victory", "reject"})
+RARE_KINDS = frozenset({"kill", "github", "victory", "reject", "diplomacy"})
 
 
 @dataclass(frozen=True)
@@ -94,7 +94,10 @@ def team_may_see_feed(
     if kind in ("kill", "killed") or raw.get("killer") or "killed" in text or text.endswith(" lost"):
         return _kill_mentions_team(raw, player, slug, name)
     if kind == "diplomacy":
+        # Stances are public in 0 A.D. (the diplomacy panel); a tribute shows only to its two players.
         data = raw.get("data") if isinstance(raw.get("data"), Mapping) else {}
+        if "tribute" not in (data or {}):
+            return True
         return own or str((data or {}).get("other") or "") == str(player)
     return own
 

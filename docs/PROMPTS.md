@@ -25,6 +25,17 @@ tests the bot in 1–2 minutes, and it plays the next match.
   villagers hide all match: the arrows killed 266 raiders, and we still lost, because nobody gathered food.
   Say who, how many, and for how long.
 
+## Allies and betrayal
+
+Your bot can ally with other teams, pay them tribute and turn on them. Stances are one-way: an alliance holds only
+while both teams say ally, and every team sees who allied with whom (the timeline says so). Nothing changes in the
+first two minutes (the ceasefire). **Allies never share a win:** with two allies left, the match goes on until one
+beats the other, or to the time cap. Say whom, until when, what you give and what ends it:
+
+> Ally with Persia until 15:00 and send them 100 food a minute while they're our ally. If they break the alliance,
+> stop paying and treat them as an enemy. At 15:00 declare war on Persia and attack their civic centre with
+> everything except 10 guards.
+
 ## What not to do
 
 - Don't write Python: describe the strategy.

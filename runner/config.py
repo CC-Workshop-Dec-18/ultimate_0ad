@@ -66,7 +66,11 @@ class MatchConfig:
     seed: int = 0
     speed: float = 1.0
     decision_interval_steps: int = 5
-    teams_locked: bool = True
+    # Teams are unlocked so bots can ally and break alliances (AGENTS.md: "Alliances OK; last standing team wins").
+    teams_locked: bool = False
+    # Last man standing: allied victory off, so allies never share a win (0 A.D. Setup.js:
+    # SetAlliedVictory(LockTeams || !LastManStanding)). A round ends when one player is left, or at the cap.
+    last_man_standing: bool = True
     victory: list[str] = field(default_factory=lambda: ["conquest"])
     starting_resources: str | int = "medium"
     ceasefire: int = 0
@@ -137,6 +141,7 @@ class MatchConfig:
             "Ceasefire": self.ceasefire,
             "StartingResources": self.starting_resources_value,
             "LockTeams": self.teams_locked,
+            "LastManStanding": self.last_man_standing,
             "VictoryConditions": list(self.victory),
             "TriggerScripts": scripts,
             "PlayerData": player_data,
@@ -213,7 +218,8 @@ def match_from_dict(data: dict[str, Any], source_path: Path | None = None) -> Ma
         seed=int(data.get("seed", 0)),
         speed=speed,
         decision_interval_steps=interval,
-        teams_locked=bool(data.get("teams_locked", data.get("teamsLocked", True))),
+        teams_locked=bool(data.get("teams_locked", data.get("teamsLocked", False))),
+        last_man_standing=bool(data.get("last_man_standing", data.get("lastManStanding", True))),
         victory=_as_str_list(data.get("victory") or ["conquest"]),
         starting_resources=_starting(data.get("starting_resources", "medium")),
         ceasefire=int(data.get("ceasefire", 0)),
