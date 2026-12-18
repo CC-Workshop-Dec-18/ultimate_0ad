@@ -54,7 +54,7 @@
 .rpl-side h3 #rpl-at { color: var(--ink); font-variant-numeric: tabular-nums; }
 .rpl-teams, .rpl-fights { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .rpl-teams li {
-  display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto auto; align-items: center; gap: 8px;
+  display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; column-gap: 8px; row-gap: 1px;
   padding: 6px 8px; border-radius: 8px; background: #101012; font-size: 13px; font-variant-numeric: tabular-nums;
 }
 .rpl-teams li > i { width: 12px; height: 12px; border-radius: 3px; }
@@ -62,11 +62,9 @@
 .rpl-teams li.out { color: var(--dim); }
 .rpl-teams li.out b { text-decoration: line-through; text-decoration-color: var(--bad); }
 .rpl-teams li.won { box-shadow: inset 0 0 0 1px var(--ok); }
-.rpl-teams small { grid-column: 2 / -1; font-size: 11px; font-weight: 700; color: var(--bad); margin-top: -2px; }
+.rpl-teams small { grid-column: 3; font-size: 11px; font-weight: 700; color: var(--bad); }
 .rpl-teams small.ok { color: var(--ok); }
-.rpl-n { display: inline-flex; align-items: center; gap: 4px; min-width: 2.6em; justify-content: flex-end; }
-.rpl-n.kills { color: var(--dim); min-width: 4.6em; }
-.rpl-n i.lg { width: 10px; height: 10px; }
+.rpl-counts { grid-column: 2 / -1; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rpl-fights button {
   display: flex; gap: 10px; align-items: flex-start; width: 100%; min-height: 44px; padding: 6px 8px; text-align: left;
   background: #101012; border: 1px solid transparent; border-radius: 8px; color: var(--ink); font-size: 13px;
