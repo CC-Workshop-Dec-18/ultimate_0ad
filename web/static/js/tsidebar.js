@@ -66,7 +66,7 @@
       const nextWords = next && total && next > total ? "The tournament ends after this review" : `Round ${next || status.round + 1} starts`;
       const isManual = (status.next_round_mode || sum.next_round_mode) === "manual";
       return { stage: "Review", line: `Round ${status.round}${of} played`,
-        countdown: status.is_paused ? "Review paused" : isManual ? (next && total && next > total ? "The tournament ends after this review" : `Round ${next || status.round + 1} starts when the organiser starts it`) : left == null ? "" : `${nextWords} in ${clock(left)}`, live: "review" };
+        countdown: status.is_paused ? "Review paused" : isManual ? (next && total && next > total ? "The tournament ends after this review" : `Waiting for the organiser to start round ${next || status.round + 1}`) : left == null ? "" : `${nextWords} in ${clock(left)}`, live: "review" };
     }
     return { stage: "Setup", line: total ? `${total} rounds planned` : "Not started", countdown: "Waiting for the organiser to start", live: "" };
   }
@@ -93,18 +93,24 @@
     } finally { clearTimeout(timer); }
   }
 
-  function teamRow(row, viewing) {
+  // One line per team on desktop (name, count, Join); its members open behind a button (always shown on phones).
+  function teamRow(row, viewing, open) {
     // ADMIN-INPLACE.md: one <li data-person data-team> per member, with an empty slot the admin's controls fill.
+    const listId = `sb-people-${esc(row.slug)}`;
+    const isOpen = open.has(row.slug);
     const people = row.persons.length
-      ? `<ul class="sb-people">${row.persons.map((person) => `<li class="sb-person" data-person="${esc(person.id)}" data-team="${esc(row.slug)}">` +
+      ? `<ul class="sb-people" id="${listId}"${isOpen ? "" : " hidden"}>${row.persons.map((person) => `<li class="sb-person" data-person="${esc(person.id)}" data-team="${esc(row.slug)}">` +
         `${esc(person.name)}<span data-admin-slot="person-actions"></span></li>`).join("")}</ul>`
-      : `<p class="sb-members k">nobody yet</p>`;
+      : `<p class="sb-members k" id="${listId}"${isOpen ? "" : " hidden"}>nobody yet</p>`;
     const room = row.sizeMax ? `${row.size}/${row.sizeMax}` : String(row.size);
     const action = row.action === "join" ? `<button type="button" class="btn sb-join" data-player-only data-team="${esc(row.slug)}">Join</button>`
       : row.action === "mine" ? `<span class="sb-you">You</span>`
-      : row.action === "full" ? `<span class="k">Full</span>` : "";
+      : row.action === "full" ? `<span class="k sb-full">Full</span>` : "";
+    const names = row.members.join(", ") || "nobody yet";
     return `<li class="sb-team${row.slug === viewing ? " here" : ""}" style="--c:${esc(row.color)}" data-team="${esc(row.slug)}">` +
-      `<div class="sb-top"><a class="sb-name" href="${esc(row.href)}">${esc(row.name)}</a><span class="k sb-room">${room}</span>${action}</div>` +
+      `<div class="sb-top" title="${esc(names)}"><button type="button" class="sb-expand" aria-expanded="${isOpen}" aria-controls="${listId}" ` +
+      `aria-label="${esc(row.name)}: ${isOpen ? "hide" : "show"} who is on it">${isOpen ? "▾" : "▸"}</button>` +
+      `<a class="sb-name" href="${esc(row.href)}">${esc(row.name)}</a><span class="k sb-room">${room}</span>${action}</div>` +
       people +
       `<form class="sb-ask" data-player-only hidden><label>Your name <input name="name" maxlength="40" autocomplete="nickname" required></label>` +
       `<button class="btn acc" type="submit">Join ${esc(row.name)}</button><p class="sb-err" role="alert"></p></form></li>`;
@@ -132,6 +138,7 @@
       `<section class="sb-sec"><h2>Leaderboard</h2><div class="sb-board"><p class="k">Loading…</p></div></section>`;
     const teamsBox = host.querySelector(".sb-teams"), boardBox = host.querySelector(".sb-board");
     let teamsSeen = "", boardSeen = "", isJoinable = false, state = "", sending = false;
+    const openTeams = new Set();  // teams whose members are shown: kept across repaints
 
     let status = null, statusAt = 0, summary = null;
     const stateBox = host.querySelector(".sb-state");
@@ -166,7 +173,7 @@
         const key = JSON.stringify([rows, isJoinable]);
         if (key === teamsSeen || isAsking()) return;  // never wipe a name being typed
         teamsSeen = key;
-        teamsBox.innerHTML = rows.map((row) => teamRow(row, viewing)).join("") || `<li class="k">No teams in this tournament yet.</li>`;
+        teamsBox.innerHTML = rows.map((row) => teamRow(row, viewing, openTeams)).join("") || `<li class="k">No teams in this tournament yet.</li>`;
         // ADMIN-INPLACE.md: the admin's move/remove controls fill each person's slot again after a repaint.
         document.dispatchEvent(new CustomEvent("arena:rendered", { detail: { page: "sidebar", tournamentId } }));
         host.querySelector(".sb-count").textContent = `· ${joinedCount(data.teams)} joined`;
@@ -249,6 +256,17 @@
     }
 
     teamsBox.addEventListener("click", (event) => {
+      const expand = event.target.closest(".sb-expand");
+      if (expand) {
+        const item = expand.closest(".sb-team"), list = document.getElementById(expand.getAttribute("aria-controls"));
+        const isOpen = expand.getAttribute("aria-expanded") !== "true";
+        expand.setAttribute("aria-expanded", String(isOpen));
+        expand.textContent = isOpen ? "▾" : "▸";
+        expand.setAttribute("aria-label", `${item.querySelector(".sb-name").textContent}: ${isOpen ? "hide" : "show"} who is on it`);
+        if (list) list.hidden = !isOpen;
+        if (isOpen) openTeams.add(item.dataset.team); else openTeams.delete(item.dataset.team);
+        return;
+      }
       const button = event.target.closest(".sb-join");
       if (!button) return;
       const item = button.closest(".sb-team");
