@@ -105,7 +105,7 @@ def tournaments_router(context: AppContext) -> APIRouter:
         state = tp.tournament_state(str(current_id or ""), status) if current_id else "finished"
         connection = rv.open_read_only(settings.history_db)
         try:
-            stamp = tp.data_stamp(connection) if connection is not None else (0, None)
+            stamp = tp.listing_stamp(connection) if connection is not None else (0, None)
             key = ("list", stamp, current_id, status.get("stage"), live_bucket(state == "finished"))
 
             def build() -> list[dict[str, Any]]:
@@ -113,7 +113,8 @@ def tournaments_router(context: AppContext) -> APIRouter:
                     facts, rows, teams = [], (), {}
                 else:
                     facts, rows, teams = tp.load_tournament_facts(connection), tr.load_result_rows(connection), tr.load_teams(connection)
-                if current_id and all(fact.id != current_id for fact in facts):
+                is_archived = connection is not None and str(current_id or "") in tp.hidden_tournament_ids(connection)
+                if current_id and not is_archived and all(fact.id != current_id for fact in facts):
                     facts.append(tp.TournamentFacts(str(current_id), "", None, None, None, int(status.get("rounds_total") or 0) or None, 0, None))
                 standings = {fact.id: standings_of(rows, teams, fact.id, fact.id == current_id) for fact in facts}
                 return [tp.summary_to_json(summary) for summary in tp.tournament_summaries(facts, standings, status)]
@@ -128,7 +129,7 @@ def tournaments_router(context: AppContext) -> APIRouter:
         if connection is None:
             return None
         try:
-            stamp = tp.data_stamp(connection)
+            stamp = tp.listing_stamp(connection)
             is_current = tournament_id == status.get("id")
             state = tp.tournament_state(tournament_id, status)
             key = (tournament_id, stamp, through if is_current else None, state, live_bucket(state == "finished"))

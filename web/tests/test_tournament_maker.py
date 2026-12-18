@@ -536,3 +536,29 @@ def test_the_create_form_starts_with_every_team_after_a_smaller_tournament(make_
         assert defaults["teams"] == list(NATIONS)
         assert defaults["name"] == "" and defaults["team_size"] == settings.team_size_max
         assert defaults["rounds"] == settings.tournament_rounds
+
+
+def test_an_archived_tournament_leaves_the_list_even_the_current_one_and_a_cached_list(make_client, settings):
+    """Before the workshop: 'Dress rehearsal' and the current finished 'Tournament' answered archived but stayed on
+    /tournaments. The finished list was cached until a match ended, and the current one was put back when hidden."""
+    client, _ = make_client(RecordingRunner())
+    head = admin(settings)
+
+    def play(name: str) -> str:
+        tournament_id = client.post("/api/admin/tournament/new", headers=head, json={**FORM, "name": name}).json()["plan"]["id"]
+        assert client.post("/api/admin/tournament/start", headers=head).json()["ok"]
+        assert client.post("/api/admin/tournament/end", headers=head).json()["ok"]
+        return tournament_id
+
+    def listed() -> list[str]:
+        return [t["id"] for t in client.get("/api/tournaments").json()["tournaments"]]
+
+    rehearsal = play("Dress rehearsal")
+    current = play("Tournament")
+    assert {rehearsal, current} <= set(listed())  # the list is now cached
+    assert client.post(f"/api/admin/tournaments/{rehearsal}/archive", headers=head).json()["ok"]
+    assert rehearsal not in listed() and current in listed()
+    assert client.post(f"/api/admin/tournaments/{current}/archive", headers=head).json()["ok"]
+    assert current not in listed() and rehearsal not in listed()
+    assert client.get("/api/tournaments").json()["current"] == current  # still the director's; just not listed
+    assert client.get(f"/api/tournaments/{current}").status_code == 200  # a direct link still opens
