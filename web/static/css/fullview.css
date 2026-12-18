@@ -80,3 +80,8 @@ body.fv-full .site-nav, body.fv-full .nav-bottom { visibility: hidden; }
   .fv-open { display: none; }            /* phones keep today's layout */
   .fv-card { width: min(260px, calc(100vw - 32px)); }
 }
+
+/* /live header: the finished stage hides the badge and, with no final time, the clock. */
+body.spectator header [hidden] { display: none !important; }
+.pill.finished { outline-color: var(--dim); }
+.empty-note { margin: 6px 0; }
