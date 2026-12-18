@@ -147,6 +147,16 @@ def generation_for_upload(rows: Iterable[Generation], upload_id: str | None, sha
     return None
 
 
+def bot_prompt_round(pin: Mapping[str, Any] | None, prompts: Iterable[Prompt], generations: Iterable[Generation]) -> int | None:
+    """The round whose prompt made a pinned bot ('your round 1 bot'), or None: no team bot (starter, sitting out)
+    or an organiser upload no prompt made. Pure."""
+    if not pin or pin.get("source") != "bot" or not pin.get("upload_id"):
+        return None
+    generation = generation_for_upload(generations, pin.get("upload_id"))
+    prompt = next((p for p in prompts if generation is not None and p.id == generation.prompt_id), None)
+    return int(prompt.round) if prompt is not None else None
+
+
 def total_usd(rows: Iterable[Generation]) -> float:
     """Spend so far: the newest cost of every prompt (a row carries the prompt's running total)."""
     return round(sum(row.usd or 0.0 for row in latest_generations(rows).values()), 4)

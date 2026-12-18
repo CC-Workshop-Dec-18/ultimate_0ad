@@ -23,7 +23,8 @@
     const rows = [];
     for (let n = 1; n <= last; n += 1) {
       const r = byRound.get(n) || {};
-      rows.push({ round: n, result: r.result || null, isRevealed: !!r.is_revealed, submissions: r.submissions || [] });
+      rows.push({ round: n, result: r.result || null, isRevealed: !!r.is_revealed, submissions: r.submissions || [],
+        playedSource: r.played_source || null, botRound: Number(r.played_bot_round) || 0 });
     }
     return rows;
   }
@@ -48,6 +49,71 @@
     return submission.played ? `${step} · this one played` : step;
   }
 
+  /** The bot the team plays without a new prompt: the one pinned in its newest round. {round: the round whose prompt
+      made it (0: unknown, e.g. an organiser upload), ownBot: false while only the starter has played}. Pure. */
+  function lastBot(teamRounds) {
+    const pinned = (teamRounds || []).filter((r) => r.played_source).sort((a, b) => b.round - a.round)[0];
+    if (!pinned || pinned.played_source !== "bot") {
+      const earlier = (teamRounds || []).filter((r) => r.played_source === "bot").sort((a, b) => b.round - a.round)[0];
+      return earlier ? { round: Number(earlier.played_bot_round) || 0, ownBot: true } : { round: 0, ownBot: false };
+    }
+    return { round: Number(pinned.played_bot_round) || 0, ownBot: true };
+  }
+
+  /** 'Your round 1 bot plays again', 'Your last bot plays again' or 'The starter bot plays'. Pure. */
+  function fallbackWords(bot) {
+    if (!bot || !bot.ownBot) return "The starter bot plays";
+    return bot.round ? `Your round ${bot.round} bot plays again` : "Your last bot plays again";
+  }
+
+  const SHORT = { queued: "queued", writing: "writing", checking: "testing", ready: "ready", failed: "failed" };
+
+  /** A sent prompt's way to a bot: ['writing', 'ready']; one word per step, in order, none repeated. Pure. */
+  function stepWords(prompt) {
+    const out = [];
+    for (const step of (prompt && prompt.steps) || []) {
+      const word = SHORT[step.status];
+      if (word && word !== "queued" && out[out.length - 1] !== word) out.push(word);
+    }
+    const now = prompt && prompt.generation && SHORT[prompt.generation.status];
+    if (now && now !== "queued" && out[out.length - 1] !== now) out.push(now);
+    return out.length ? out : ["waiting for the agent"];
+  }
+
+  /** What plays in the round the box is for, in one line for everyone on the team: {lead, steps, tone, note}.
+      `status`: GET /api/prompts?team=; `bot`: lastBot(). `timeText` formats an ISO time. Pure. */
+  function nextBotLine(status, bot, timeText) {
+    const d = status || {};
+    const next = Number(d.next_prompt_round) || 0;
+    if (!next || (d.rounds_total && next > Number(d.rounds_total))) return null;
+    const current = d.current;
+    const at = (iso) => (iso ? (timeText ? timeText(iso) : iso) : "");
+    if (current && Number(current.round) >= next) {
+      const steps = stepWords(current);
+      const failed = steps[steps.length - 1] === "failed";
+      return { lead: `Round ${current.round} strategy sent at ${at(current.time)}${current.name ? " by " + current.name : ""}`, steps,
+        tone: failed ? "bad" : steps[steps.length - 1] === "ready" ? "ok" : "",
+        note: failed ? `The agent could not build it. ${fallbackWords(bot)} unless you send a new one.` : "" };
+    }
+    // Sent before the cutoff for the match about to play: that bot plays this round and the next too, unless replaced.
+    const carried = current ? { round: Number(current.round), ownBot: true } : bot;
+    const plays = fallbackWords(carried);
+    const own = !!(carried && carried.ownBot);
+    return { lead: `Round ${next}: ${own ? "no new strategy yet" : "no strategy yet"}. ${plays} unless you send ${own ? "a new one" : "one"}.`,
+      steps: [], tone: "", note: "" };
+  }
+
+  /** The prompt 'Reuse round N prompt' fills the box with: the one behind the bot that plays next, if its text is
+      known here (public once its match ended, or sent from this browser). {round, text} or null. Pure. */
+  function reusablePrompt(teamRounds, bot, sentHere) {
+    if (!bot || !bot.round) return null;
+    const row = (teamRounds || []).find((r) => Number(r.round) === bot.round);
+    const subs = (row && row.submissions) || [];
+    const pick = subs.find((x) => x.played) || subs.find((x) => x.generation && x.generation.status === "ready") || null;
+    const text = pick ? (pick.text != null ? pick.text : (sentHere || {})[pick.id]) : null;
+    return text ? { round: bot.round, text: String(text) } : null;
+  }
+
   /** The team's members for the hero: the live join list (GET /api/tournaments/<id>/teams) when it answered,
       else the tournament summary's. Pure. */
   function heroMembers(summaryTeam, liveTeams, slug) {
@@ -56,7 +122,7 @@
     return (members || []).map((m) => (typeof m === "string" ? m : m && m.name)).filter(Boolean);
   }
 
-  const api = { heroMembers, pageOf, senderName, roundRows, strategyWords, statusWords };
+  const api = { heroMembers, pageOf, senderName, roundRows, strategyWords, statusWords, lastBot, fallbackWords, stepWords, nextBotLine, reusablePrompt };
   if (typeof module === "object" && module.exports) { module.exports = api; return; }
   if (typeof document === "undefined") return;
 
@@ -125,6 +191,27 @@
     }
   }
 
+  let shownNext = "", reuse = null;
+  function showNextBot(line, reusable) {
+    const html = !line ? "" : `${esc(line.lead)}` +
+      (line.steps.length ? ` <span class="tv-step">→ ${line.steps.map((w) => w === "ready" || w === "failed" ? `<b class="${w === "ready" ? "ok" : "bad"}">${esc(w)}</b>` : esc(w)).join(" → ")}</span>` : "") +
+      (line.note ? `<br><span class="tv-step">${esc(line.note)}</span>` : "");
+    if (html !== shownNext) { shownNext = html; el("strategy-next").innerHTML = html; }
+    reuse = reusable;
+    const button = el("strategy-reuse");
+    button.hidden = !reusable;
+    if (reusable) button.textContent = `Reuse round ${reusable.round} prompt`;
+  }
+  el("strategy-reuse").addEventListener("click", () => {
+    if (!reuse) return;
+    const box = el("strategy-text");
+    box.value = reuse.text;
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+    el("strategy-verdict").className = "up-verdict";
+    el("strategy-verdict").textContent = `Round ${reuse.round}'s prompt is in the box: edit it, then Send.`;
+  });
+
   async function send() {
     const text = el("strategy-text").value;
     const verdict = el("strategy-verdict");
@@ -160,8 +247,9 @@
   const tabOf = new Map();  // round -> "prompt" | "stats"
   const statsCache = new Map();
 
+  let nextRound = 0, bot = { round: 0, ownBot: false };
   function promptTab(row) {
-    if (!row.submissions.length) return `<p class="k">${row.result ? "No strategy for this round: the team's last bot played." : "Nothing sent for this round yet."}</p>`;
+    if (!row.submissions.length) return `<p class="k">${esc(noPromptWords(row))}</p>`;
     const mine = stored(sentKey, {});
     return `<ul class="tv-subs">` + row.submissions.map((s) => {
       const text = s.text != null ? s.text : mine[s.id];
@@ -169,6 +257,27 @@
       const reason = s.generation && s.generation.status === "failed" && s.generation.reason ? `<p class="k bad-note">${esc(s.generation.reason)} The last good bot plays.</p>` : "";
       return `<li><p class="tv-sub-head"><b>${esc(s.name || "Your team")}</b> · ${esc(when(s.sent))} · <span class="tag">${esc(statusWords(s))}</span></p>${body}${reason}</li>`;
     }).join("") + "</ul>";
+  }
+
+  /** A round with nothing sent, in words: which bot played, or plays. */
+  function noPromptWords(row) {
+    if (row.result || row.playedSource) {
+      const verb = row.result ? "played" : "plays";
+      if (row.botRound && row.botRound !== row.round) return `No new strategy: the round ${row.botRound} bot ${verb} again.`;
+      if (row.playedSource === "starter") return `No strategy: the starter bot ${verb}.`;
+      return `No new strategy: the team's last bot ${verb}.`;
+    }
+    if (row.round === nextRound) return `Nothing sent yet. ${fallbackWords(bot)} unless you send ${bot.ownBot ? "a new one" : "one"} above.`;
+    return "Nothing sent for this round yet.";
+  }
+
+  function tagline(row) {
+    const r = row.result;
+    if (r) return `${ordinal(r.placement)} · ${r.points} pts`;
+    if (row.submissions.length) return `strategy sent · ${statusWords(row.submissions[0]).replace(" · this one played", "")}`;
+    if (row.playedSource) return row.botRound && row.botRound !== row.round ? `round ${row.botRound} bot playing` : "playing";
+    if (row.round === nextRound && bot.ownBot) return bot.round ? `round ${bot.round} bot plays again` : "last bot plays again";
+    return "not played yet";
   }
 
   function statsTab(row) {
@@ -196,10 +305,8 @@
     if (!rows.length) { box.innerHTML = `<p class="k">No rounds planned yet.</p>`; return; }
     box.innerHTML = rows.map((row) => {
       const tab = tabOf.get(row.round) || "prompt";
-      const r = row.result;
-      const tagline = r ? `${ordinal(r.placement)} · ${r.points} pts` : row.submissions.length ? "strategy sent" : "not played yet";
       return `<details class="tv-round" data-round="${row.round}"${openRounds.has(row.round) ? " open" : ""}>` +
-        `<summary><span>Round ${row.round}</span><span class="k">${esc(tagline)}</span></summary>` +
+        `<summary><span>Round ${row.round}</span><span class="k">${esc(tagline(row))}</span></summary>` +
         `<div class="tv-tabs" role="tablist"><button type="button" role="tab" data-tab="prompt" aria-selected="${tab === "prompt"}">Prompt</button>` +
         `<button type="button" role="tab" data-tab="stats" aria-selected="${tab === "stats"}">Round stats</button></div>` +
         `<div class="tv-panel" role="tabpanel">${tab === "prompt" ? promptTab(row) : statsTab(row)}</div></details>`;
@@ -228,8 +335,11 @@
       const open = !!data.is_current && s.state !== "finished";
       if (open) status = await getJson(`/api/prompts?team=${enc(team)}`).catch(() => status);
       showStrategy(open, strategyWords(status));
+      bot = lastBot(prompts.rounds);
+      nextRound = open && status ? Number(status.next_prompt_round) || 0 : 0;
+      if (open) showNextBot(nextBotLine(status, bot, when), reusablePrompt(prompts.rounds, bot, stored(sentKey, {})));
       rows = roundRows(s.rounds_planned, prompts.rounds);
-      const key = JSON.stringify(rows);
+      const key = JSON.stringify([rows, nextRound, bot]);
       if (key !== shown) { shown = key; paintRounds(); }
       return s.state;
     } catch (error) {

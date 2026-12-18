@@ -446,6 +446,15 @@
       `<span class="k">${esc(when(sub.sent))}</span>${sub.played ? `<span class="tv-played">played</span>` : ""}${built}</div>${body}${why}${code}</li>`;
   }
 
+  /** A round the team sent nothing for: which bot played (or plays). Never 'starter' once the team has its own bot. */
+  function noPromptWords(r) {
+    const verb = r.result ? "played" : "plays";
+    if (Number(r.played_bot_round) && Number(r.played_bot_round) !== Number(r.round)) return `No new prompt: the round ${r.played_bot_round} bot ${verb} again.`;
+    if (r.played_source === "starter") return `No prompt: the starter bot ${verb}.`;
+    if (r.played_source === "bot") return `No new prompt: the team's last bot ${verb}.`;
+    return "No prompt for this round yet.";
+  }
+
   function teamRounds(data, team) {
     const mine = sentHere(team);
     if (!(data.rounds || []).length) return `<p class="k">No prompt yet. Send one above: it plays in the next round.</p>`;
@@ -454,7 +463,7 @@
       const how = res ? `${ordinal(res.placement)} of ${res.teams} · ${num(res.points)} pts · infantry ${num(res.infantry_killed)} · civilians ${num(res.civilians_killed)} · civic centres ${num(res.civic_centres_destroyed)}` : "Not played yet";
       const link = res && res.round_page ? ` <a href="${esc(res.round_page)}">Round page →</a>` : "";
       const subs = r.submissions.length ? `<ol class="tv-subs">${r.submissions.map((sub) => submissionItem(sub, mine)).join("")}</ol>`
-        : `<p class="k">No prompt for this round${r.played_source === "starter" ? ": the starter bot played" : ": the team's last bot played"}.</p>`;
+        : `<p class="k">${esc(noPromptWords(r))}</p>`;
       return `<div class="tv-round${res && res.result === "win" ? " won" : ""}"><h3>Round ${r.round} <span class="k">${esc(how)}</span>${link}</h3>${subs}</div>`;
     }).join("");
   }
@@ -549,7 +558,7 @@
     css.rel = "stylesheet"; css.href = "/static/css/admininplace.css?v=rd1";
     document.head.appendChild(css);
     const script = document.createElement("script");
-    script.src = "/static/js/admininplace.js?v=kb1";
+    script.src = "/static/js/admininplace.js?v=nb2";
     document.body.appendChild(script);
   }
 

@@ -71,12 +71,12 @@ def test_the_lobby_cells_and_start_warnings():
     assert run_node("[m.botCell({status: 'ready', round: 2}).label, m.botCell({status: 'failed', reason: 'timeout', kept_round: 1}).label, "
                     "m.botCell({status: 'writing'}).label, m.botCell(null).label, m.botCell({status: 'waiting', kept_round: 1}).label, "
                     "m.botCell({status: 'waiting', round: 3, kept_round: 2}).label]") == \
-        ["Round 2 bot ready", "Failed: timeout · Round 1 bot (kept) plays", "Writing… · Starter bot until it is ready", "Starter bot",
-         "Round 1 bot (kept)", "Round 2 bot (kept)"]
+        ["New prompt: ready", "New prompt failed: timeout · Round 1 bot plays again", "New prompt: writing… · if not ready in time: Starter bot plays",
+         "Starter bot plays", "Round 1 bot plays again", "Round 2 bot plays again"]
     assert run_node("m.fallbackNote([{status: 'ready'}, {status: 'waiting', kept_round: 1}, {status: 'writing', kept_round: 1}, {status: 'waiting'}])") == \
-        "2 teams keep their earlier bot, 1 team will play the starter bot"
+        "2 teams will play their earlier bot again, 1 team will play the starter bot"
     assert run_node("m.startWarnings(['rome'], {rome: [{}]}, [{team: 'rome', status: 'waiting', kept_round: 1}], [], 2)") == \
-        ["Rome: no prompt yet; the round 1 bot (kept) plays."]
+        ["Rome: no prompt yet; its round 1 bot plays again."]
     warnings = run_node("m.startWarnings(['rome', 'gaul', 'sparta'], {rome: [{}], gaul: [{}]}, "
                         "[{team: 'rome', status: 'ready'}, {team: 'gaul', status: 'writing'}], [], 1)")
     assert warnings == ["Gaul: its bot is still being written; the starter bot plays if it is not ready in time.", "Sparta: nobody joined, the starter bot plays."]
