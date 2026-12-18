@@ -50,7 +50,9 @@
     const top = niceTicks(Math.max(0, ...values));
     const max = top[top.length - 1];
     const { x, y } = scales(rounds, max, BOX);
-    const step = metric === "rounds_won";
+    // Totals change only when a round ends: flat between rounds, a vertical step at each (step-after).
+    // Only data that is truly continuous may pass { step: false } for a sloped line.
+    const step = opts.step !== false;
     const grid = top.map((v) => `<g class="tc-grid"><line x1="${BOX.left}" x2="${BOX.left + BOX.width}" y1="${y(v)}" y2="${y(v)}"/>` +
       `<text x="${BOX.left - 8}" y="${y(v) + 4}" text-anchor="end">${v.toLocaleString()}</text></g>`).join("");
     const every = rounds.length > 12 ? Math.ceil(rounds.length / 10) : 1;
