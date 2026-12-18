@@ -66,7 +66,7 @@
       const nextWords = next && total && next > total ? "The tournament ends after this review" : `Round ${next || status.round + 1} starts`;
       const isManual = (status.next_round_mode || sum.next_round_mode) === "manual";
       return { stage: "Review", line: `Round ${status.round}${of} played`,
-        countdown: status.is_paused ? "Review paused" : isManual ? "Review: waiting for the admin" : left == null ? "" : `${nextWords} in ${clock(left)}`, live: "review" };
+        countdown: status.is_paused ? "Review paused" : isManual ? (next && total && next > total ? "The tournament ends after this review" : `Round ${next || status.round + 1} starts when the organiser starts it`) : left == null ? "" : `${nextWords} in ${clock(left)}`, live: "review" };
     }
     return { stage: "Setup", line: total ? `${total} rounds planned` : "Not started", countdown: "Waiting for the organiser to start", live: "" };
   }

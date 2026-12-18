@@ -40,9 +40,13 @@
     const of = tournament.rounds_total ? ` of ${tournament.rounds_total}` : "";
     const here = Number(tournament.round) === roundNo;
     $("rp-stage").style.display = "none";
+    const next = tournament.next_match_round || Number(tournament.round) + 1;
+    const isManual = tournament.next_round_mode === "manual";  // the organiser starts each round by hand
     $("rp-count").textContent = tournament.is_paused ? "Paused"
       : tournament.stage === "match" ? (here ? `Playing now${of ? " · " + tournament.round + of : ""}` : `Round ${tournament.round}${of} playing now`)
-      : tournament.stage === "review" && left != null ? `Round ${tournament.next_match_round || Number(tournament.round) + 1}${of} starts in ${clock(left)}`
+      : tournament.stage === "review" && tournament.rounds_total && next > tournament.rounds_total ? "The tournament ends after this review"
+      : tournament.stage === "review" && isManual ? `Round ${next} starts when the organiser starts it`
+      : tournament.stage === "review" && left != null ? `Round ${next}${of} starts in ${clock(left)}`
       : tournament.stage === "finished" ? "Tournament finished" : "";
   }
 
@@ -196,7 +200,7 @@
       if (done) { roundNo = done; history.replaceState(null, "", base + done + location.search); }
       else { $("rp-body").innerHTML = `<div class="card round-hidden"><h2>No round has finished yet</h2><p class="k">Everything about a match opens here when it ends.</p></div>`; return; }
     }
-    $("rp-title").textContent = "Round " + roundNo;
+    if ($("rp-title")) $("rp-title").textContent = "Round " + roundNo;
     const through = (tournament && tournament.revealed_through) || 0;
     if (tournament && roundNo > through && !isOtherTournament()) {
       // Not revealed yet: say so plainly, without asking for what the server will refuse (no console errors).
