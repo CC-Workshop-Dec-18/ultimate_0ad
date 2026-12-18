@@ -20,7 +20,8 @@ from fastapi.responses import HTMLResponse, PlainTextResponse
 
 from web.app_context import TEMPLATES, AppContext
 
-REPO = "https://github.com/CC-Workshop-Dec-18/ultimate_0ad"
+GITHUB_ORG = "https://github.com/CC-Workshop-Dec-18"
+REPO = f"{GITHUB_ORG}/ultimate_0ad"
 SITE = "https://arena.gameplan-science.com"
 SLACK_HOME = "https://ccworkshopdec18.slack.com"
 INTRO = ("Today you'll play 0 A.D., a real-time strategy game, as a team. Your team writes the plan; your team's Claude "
@@ -132,6 +133,9 @@ def steps(invite_url: str = "", linear_invite: str = "") -> tuple[Step, ...]:
              'the multi-agent setups.</p>',
              check="✓ <code>herdr --version</code> prints a version."),
         Step("repo", "GitHub and the repo",
+             f'<p>The workshop on GitHub: <a href="{GITHUB_ORG}" target="_blank" rel="noopener">{GITHUB_ORG}</a>; the repo: '
+             f'<a href="{REPO}" target="_blank" rel="noopener">{REPO}</a>.</p>'
+             '<p>The repo is public: no invite needed. Sign in only if you want to open pull requests.</p>'
              '<p><b>1.</b> Sign in at <a href="https://github.com" target="_blank" rel="noopener">github.com</a>, or make a free '
              'account there (optional if you use the zip).</p>'
              f'<p><b>2.</b> Get the repo. <b>No git?</b> Download <a href="{REPO}/archive/refs/heads/main.zip">the zip</a> and unzip it '
