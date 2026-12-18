@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Join · Arena</title>
   <link rel="icon" href="/favicon.ico" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/css/arena.css?v=au1">
-  <link rel="stylesheet" href="/static/css/teams.css?v=au1">
-  <link rel="stylesheet" href="/static/css/nav.css?v=au1">
-  <script src="/static/js/nav.js?v=au1"></script>
+  <link rel="stylesheet" href="/static/css/arena.css?v=au2">
+  <link rel="stylesheet" href="/static/css/teams.css?v=au2">
+  <link rel="stylesheet" href="/static/css/nav.css?v=au2">
+  <script src="/static/js/nav.js?v=au2"></script>
 </head>
 <body>
   <main class="join">
@@ -28,15 +28,16 @@
 
     <section class="card reveal" id="reveal" hidden>
       <p class="reveal-kicker">Welcome to your team</p>
-      <h1 class="reveal-nation" id="reveal-nation">You are …</h1>
+      <h1 class="reveal-nation"><span class="reveal-chip" aria-hidden="true"></span><span id="reveal-nation">You are …</span></h1>
       <p class="reveal-team" id="reveal-team"></p>
+      <a class="btn acc big-button reveal-go" id="reveal-page" href="#">Go to your team page → write your strategy</a>
       <ul class="reveal-links">
-        <li><a id="reveal-page" href="#">Your team page →</a></li>
         <li>Slack channel <a id="reveal-slack" href="#" target="_blank" rel="noopener"></a></li>
         <li>Linear project <a id="reveal-linear" href="#" target="_blank" rel="noopener"></a></li>
       </ul>
       <details class="reveal-prompt">
-        <summary>Prompt for Claude Code (writes and uploads your bot)</summary>
+        <summary>Advanced: use your own Claude Code</summary>
+        <p class="k">Most people just write their strategy in the prompt box on the team page. If you would rather drive your own Claude Code session, paste this into it.</p>
         <pre class="prompt" id="reveal-prompt"></pre>
         <div class="btnrow"><button type="button" data-copy="reveal-prompt" data-label="Copy prompt">Copy prompt</button></div>
       </details>
@@ -47,7 +48,7 @@
       <p>Ask the organiser: they can make room or move someone.</p>
     </section>
   </main>
-  <script src="/static/js/join.js?v=f51"></script>
+  <script src="/static/js/join.js?v=au2"></script>
   <script src="/static/js/footer.js?v=f51"></script>
 </body>
 </html>

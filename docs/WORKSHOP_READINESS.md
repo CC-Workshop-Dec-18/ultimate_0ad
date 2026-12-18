@@ -205,7 +205,7 @@ All on the web app, authenticated by a valid key. **Ended-match** data is visibl
 | `WS /ws?key=` | same | Push stream of the same fogged view |
 | `GET /api/health` | none | Match id, status, sim time, map. **Public; it leaks only match status.** |
 | `GET /api/whoami?key=` | any | role, slug |
-| `GET /api/history/season` · `/matches` · `/match/{id}` · `/team/{slug}` | any | Ended matches, per-team results (`arena.db`) |
+| `GET /api/history/tournament` · `/matches` · `/match/{id}` · `/team/{slug}` | any | Ended matches, per-team results (`arena.db`) |
 | `GET /api/history/briefing?key=&round=` | team (own) | Round briefing JSON for your agent |
 | `GET /api/tournament?key=` (or Bearer) | any | Leaderboard, head-to-head, versions, rounds |
 | `POST /api/data/sql` `{"sql": "...", "format": "json"\|"csv"}` · `GET /api/data/query?q=` | key or `Authorization: Bearer` | **Read-only SQLite SQL** over `data/arena_public.db`. SELECT only, no ATTACH/PRAGMA, 3 s timeout, 50k rows, 30 queries/min/key, one at a time |

@@ -352,10 +352,10 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "How a team (`slug`, e.g. `gaul`) did in each match and round.",
         documented(models.TeamHistoryResponse, "The team's history.", 404, 429),
     ),
-    ("GET", "/api/history/season"): RouteDoc(
-        HISTORY, "All ended matches, totalled per team",
-        "Tournament totals for every team, side by side (the `season` field; the path keeps its old name).",
-        documented(models.SeasonResponse, "Tournament totals.", 429),
+    ("GET", "/api/history/tournament"): RouteDoc(
+        HISTORY, "Tournament totals per team",
+        "Every ended match of the tournament, totalled per team, side by side (the `tournament` field).",
+        documented(models.TournamentTotalsResponse, "Tournament totals.", 429),
     ),
     ("GET", "/api/history/briefing"): RouteDoc(
         HISTORY, "Your round briefing (for your agent)",
@@ -500,7 +500,7 @@ def documented_models() -> tuple[type[BaseModel], ...]:
         models.RejectsResponse, models.LogsResponse, models.WhoAmI, models.UploadResult, models.SubmissionsResponse,
         models.BotResponse, models.OrdersRequest, models.OrdersAccepted, models.OrdersRejected, models.SqlResult,
         models.SchemaResponse, models.RevisionResponse, models.MatchesResponse, models.MatchResponse,
-        models.TeamHistoryResponse, models.SeasonResponse, models.BriefingResponse, models.TournamentResponse,
+        models.TeamHistoryResponse, models.TournamentTotalsResponse, models.BriefingResponse, models.TournamentResponse,
         models.ReplaysResponse, models.HealthResponse,
     )
 
@@ -618,17 +618,23 @@ def openapi_builder(app: FastAPI, data_docs: Callable[[], DataDocs] = generated_
 # A plain top bar on the Swagger and ReDoc pages: back to the site, 44 px tap targets, and a phone-width
 # viewport. DOCS_PHONE_CSS stacks Swagger's section headers on a phone (the title, a 180 px column of
 # description and the chevron sat side by side) and keeps the page from scrolling sideways.
-DOCS_LINK_STYLE = "color:#ccc;display:inline-flex;align-items:center;min-height:44px;padding:0 6px"
+DOCS_LINK_STYLE = ("color:#A1A1A8;display:inline-flex;align-items:center;min-height:44px;padding:0 8px;"
+                   "border-radius:8px;text-decoration:none")
+DOCS_BAR_LINKS = (("/", "Home"), ("/join", "Join"), ("/live", "Live"), ("/standings", "Standings"), ("/rounds", "Rounds"),
+                  ("/report?from=%2Fdocs", "Report a bug"))
 DOCS_TOP_BAR = (
-    '<nav class="docs-bar" style="display:flex;flex-wrap:wrap;gap:0 10px;align-items:center;padding:0 12px;background:#141416;'
-    'font:15px system-ui,sans-serif">'
-    f'<a href="/" style="{DOCS_LINK_STYLE};color:#F5F5F5;font-weight:600;text-decoration:none">← Arena</a>'
-    f'<a href="/live" style="{DOCS_LINK_STYLE}">Live</a><a href="/standings" style="{DOCS_LINK_STYLE}">Standings</a>'
-    f'<a href="/rounds" style="{DOCS_LINK_STYLE}">Rounds</a><a href="/join" style="{DOCS_LINK_STYLE}">Join</a>'
-    f'<a href="/report?from=%2Fdocs" style="{DOCS_LINK_STYLE}">Report a bug</a></nav>'
+    '<nav class="docs-bar" aria-label="Site" style="position:sticky;top:0;z-index:30;display:flex;flex-wrap:wrap;gap:0 4px;'
+    'align-items:center;padding:4px 8px;background:#121214;border-bottom:1px solid #2E2E34;'
+    'font:600 15px/1.2 Inter,ui-sans-serif,system-ui,sans-serif">'
+    '<a href="/" style="color:#F4F4F5;font-weight:800;font-size:17px;display:inline-flex;align-items:center;min-height:44px;'
+    'padding:0 6px;text-decoration:none">Arena</a>'
+    + "".join(f'<a href="{href}" style="{DOCS_LINK_STYLE}">{label}</a>' for href, label in DOCS_BAR_LINKS)
+    + f'<a href="/docs" aria-current="page" style="{DOCS_LINK_STYLE};color:#F4F4F5;background:#1E1E22;'
+    'box-shadow:inset 0 -2px 0 #D9561F">API docs</a></nav>'
 )
 DOCS_PHONE_CSS = """<style>
 html, body { overflow-x: hidden; }
+body { margin: 0; }
 .swagger-ui .wrapper { padding: 0 12px; box-sizing: border-box; }
 .swagger-ui .info { margin: 24px 0; }
 .swagger-ui .markdown code, .swagger-ui .renderedMarkdown code { word-break: break-word; }

@@ -23,6 +23,7 @@
     "kills, civilian kills, civic centres destroyed. A kill counts whoever made it, units, towers or a civic centre's arrows.";
   const STAGE = { idle: "Not started", match: "Match", review: "Review", finished: "Finished" };
   let status = null, statusAt = 0, mySlot = "";
+  const NEWEST_REVEALED = 3;
 
   box.innerHTML = `
     <h2>Tournament <span class="secondary" id="tn-round"></span></h2>
@@ -75,7 +76,10 @@
     const base = isAdmin ? "/admin/" + key() + "/rounds/" : "/rounds/";  // round pages are public; /team/<slug>/rounds does not exist
     const links = rows.filter((r) => r.is_revealed).map((r) =>
       `<a href="${base}${r.round}">Round ${r.round}${r.winner ? " · " + esc(String(r.winner).charAt(0).toUpperCase() + String(r.winner).slice(1)) + " won" : ""}${r.ended_by === "cap" ? " (time cap)" : ""}</a>`);
-    document.getElementById("tn-links").innerHTML = links.length ? "Revealed: " + links.reverse().join(" ") : "";
+    // The newest three, then one link to every round: 20 rounds as rows pushed the controls ~1000 px down.
+    const newest = links.reverse().slice(0, NEWEST_REVEALED);
+    const all = links.length > NEWEST_REVEALED ? ` <a href="${isAdmin ? "/admin/" + key() + "/rounds" : "/rounds"}">All ${links.length} rounds →</a>` : "";
+    document.getElementById("tn-links").innerHTML = links.length ? "Revealed: " + newest.join(" ") + all : "";
     const lane = (status && status.practice_lane) || {};
     const scrimCard = document.getElementById("scrim-card");
     if (scrimCard) scrimCard.hidden = lane.enabled !== true;

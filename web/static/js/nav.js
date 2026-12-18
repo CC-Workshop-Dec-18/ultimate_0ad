@@ -1,4 +1,4 @@
-/* One nav bar on every page: Home · Join · Live · Standings · Rounds · Teams · API docs.
+/* One nav bar on every page: Home · Join · Live · Standings · Rounds · Teams · API (for agents).
    On an admin page (/admin/<key>/...) a second row links back to that key's pages. Load it in
    <head>: on admin pages it also stops polling once the server says the key is unknown (a stale
    link after a restart would otherwise retry until the IP is locked out). */
@@ -10,7 +10,7 @@
     ["standings", "Standings", "/standings"],
     ["rounds", "Rounds", "/rounds"],
     ["teams", "Teams", "/team/"],
-    ["docs", "API docs", "/docs"],
+    ["docs", "API (for agents)", "/docs"],
     ["report", "Report a bug", "/report"],
   ];
   const TEAMS = [
@@ -44,12 +44,12 @@
     return sub === "rounds" || sub === "tournament" ? sub : "page";
   }
 
-  /** The whole bar for a path: pure, so it is tested without a browser. */
-  function navModel(pathname) {
-    const mainOn = mainActive(pathname);
+  /** The whole bar for a path: pure, so it is tested without a browser. A not-found page lights no item. */
+  function navModel(pathname, notFound = false) {
+    const mainOn = notFound ? "" : mainActive(pathname);
     const main = MAIN.map(([id, label, href]) => ({ id, label, href, on: id === mainOn }));
     const path = pathname.replace(/\/+$/, "");
-    const teams = TEAMS.map(([slug, name]) => ({ slug, name, href: "/team/" + slug, on: path === "/team/" + slug }));
+    const teams = TEAMS.map(([slug, name]) => ({ slug, name, href: "/team/" + slug, on: !notFound && path === "/team/" + slug }));
     const key = adminKey(pathname);
     const bottom = BOTTOM.map((id) => main.find((item) => item.id === id));
     if (!key) return { main, teams, bottom, tabs: [] };
@@ -77,7 +77,7 @@
     const teamsMenu = (item, cls) => `<details class="nav-teams${item.on ? " on" : ""}"><summary class="${cls}${item.on ? " on" : ""}">${item.label}</summary>`
       + `<div class="nav-teamlist">${model.teams.map((team) => `<a class="nav-team${team.on ? " on" : ""}" href="${team.href}"${current(team.on)}>${team.name}</a>`).join("")}</div></details>`;
     const item = (entry, cls) => (entry.id === "teams" ? teamsMenu(entry, cls) : link(entry, cls));
-    const navClass = (entry) => "nav-item" + (BOTTOM.includes(entry.id) ? " in-bottom" : "") + (entry.id === "report" ? " nav-report" : "");
+    const navClass = (entry) => "nav-item" + (BOTTOM.includes(entry.id) ? " in-bottom" : "") + (entry.id === "report" || entry.id === "docs" ? " nav-desktop" : "");
     const items = model.main.map((entry) => item(entry, navClass(entry))).join("");
     const main = `<a class="nav-brand" href="/">Arena</a><div class="nav-main">${items}</div>`;
     const tabs = model.tabs.length ? `<div class="nav-tabs" aria-label="Admin pages">${model.tabs.map((item) => link(item, "nav-tab")).join("")}</div>` : "";
@@ -162,7 +162,7 @@
     nav.id = "site-nav";
     nav.className = "site-nav";
     nav.setAttribute("aria-label", "Site");
-    nav.innerHTML = renderNav(navModel(location.pathname));
+    nav.innerHTML = renderNav(navModel(location.pathname, document.body.dataset.page === "notfound"));
     if (!old) document.body.prepend(nav);
     document.body.classList.add("hasnav");
     const measure = () => document.body.style.setProperty("--tabh", nav.offsetHeight + "px");
@@ -170,6 +170,22 @@
     if (root.ResizeObserver) new ResizeObserver(measure).observe(nav);
   }
 
-  function start() { mount(); }
+  // The Teams menu is a <details>: close it on Escape (focus back on its summary) and on a click outside it.
+  function closeMenus(except) {
+    document.querySelectorAll("details.nav-teams[open]").forEach((menu) => { if (menu !== except) menu.open = false; });
+  }
+
+  function watchMenus() {
+    document.addEventListener("click", (event) => closeMenus(event.target.closest && event.target.closest("details.nav-teams")));
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      const open = document.querySelector("details.nav-teams[open]");
+      if (!open) return;
+      closeMenus(null);
+      open.querySelector("summary").focus();
+    });
+  }
+
+  function start() { mount(); watchMenus(); }
   if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
 })(typeof window !== "undefined" ? window : globalThis);

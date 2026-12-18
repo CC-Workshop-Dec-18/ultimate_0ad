@@ -446,14 +446,25 @@ def history_router(settings: Settings, cache: HistoryCache | None = None) -> API
         key_record = viewer_of(settings, key)
         return {"role": key_record.role, "slug": key_record.slug if key_record.role == "team" else "", "name": key_record.name}
 
-    @router.get("/api/history/season")
-    async def api_season(key: str = Depends(request_key)):
-        """All ended matches, aggregated. Team keys see every team's stats (comparison view)."""
+    async def tournament_totals(key: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        """(envelope, totals): every ended match the viewer may see, totalled per team."""
         key_record = viewer_of(settings, key)
         viewer = viewer_for(key_record)
         ended = await cache.ended_records()
         records = tuple(r for r in ended.records if can_see_match(viewer, r.status))
-        return hdb.to_json({"revealed": ended.is_revealed, "me": viewer.slug, "viewer": key_record.role, "season": build_season(records)})
+        return {"revealed": ended.is_revealed, "me": viewer.slug, "viewer": key_record.role}, build_season(records)
+
+    @router.get("/api/history/tournament")
+    async def api_tournament_totals(key: str = Depends(request_key)):
+        """All ended matches, totalled per team. Team keys see every team's stats (comparison view)."""
+        envelope, totals = await tournament_totals(key)
+        return hdb.to_json({**envelope, "tournament": totals})
+
+    @router.get("/api/history/season", include_in_schema=False)
+    async def api_season(key: str = Depends(request_key)):
+        """Old name (before 'season' became 'tournament'): the same totals under `season`, for old scripts."""
+        envelope, totals = await tournament_totals(key)
+        return hdb.to_json({**envelope, "season": totals})
 
     @router.get("/api/history/matches")
     async def api_matches(key: str = Depends(request_key)):

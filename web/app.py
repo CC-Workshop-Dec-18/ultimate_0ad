@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from web.api_docs import install_api_docs
 from web.bug_reports import ReportSender, ReportStore, linear_config_from_env
 from web.live_series import live_series_router
-from web.app_context import STATIC, AppContext, page
+from web.app_context import STATIC, AppContext, not_found_page
 from web.config import TEAM_DEFS, Settings
 from web.data import data_router
 from web.fake import FakePublisher, port_open
@@ -80,7 +80,7 @@ def wants_page(path: str, accept: str) -> bool:
 
 async def not_found(request: Request, exc: Exception) -> Response:
     if wants_page(request.url.path, request.headers.get("accept", "")):
-        return page("notfound.html", 404)
+        return not_found_page()
     detail = getattr(exc, "detail", None) or "Not Found"
     return JSONResponse({"detail": detail}, status_code=404)
 

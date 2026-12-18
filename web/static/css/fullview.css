@@ -49,7 +49,7 @@ body.fv-full .site-nav, body.fv-full .nav-bottom { visibility: hidden; }
   background: transparent; border: 0; color: var(--ink); text-align: left; font-size: 13px; border-radius: 6px;
 }
 .fv-teams button:hover:not(:disabled) { background: #26262b; }
-.fv-teams button:disabled { opacity: .55; cursor: default; }
+.fv-teams button:disabled { color: var(--dim); cursor: default; }  /* dim text, not opacity: stays readable (AA) */
 .fv-teams i { width: 12px; height: 12px; border-radius: 3px; flex: none; }
 .fv-teams span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fv-teams small, .fv-state { font-size: 11px; font-weight: 700; }
@@ -83,7 +83,8 @@ body.fv-full .site-nav, body.fv-full .nav-bottom { visibility: hidden; }
 
 /* /live header: the finished stage hides the badge and, with no final time, the clock. */
 body.spectator header [hidden] { display: none !important; }
-.pill.finished { outline-color: var(--dim); }
+.pill.tone-finished { outline-color: var(--dim); }
+.pill.tone-review { outline-color: var(--warn, #E0B040); }
 .empty-note { margin: 6px 0; }
 
 /* Phones: the map box is no taller than the framed mainland needs (the diamond is twice as wide as tall),
@@ -97,4 +98,18 @@ body.spectator header [hidden] { display: none !important; }
 @media (min-width: 901px) {
   .mapwrap.admin-map:not(.fv-on) { flex: none; height: max(260px, 38vh); }
   .mapwrap.admin-map:not(.fv-on) canvas.map { height: 100%; min-height: 0; }
+}
+
+/* Tap targets: the map's +, − and fit are 40px squares. */
+.map-tools button { width: 40px; height: 40px; }
+
+/* Phones and tablets: the chip legend ("● infantry ● civilians") sits under the map with the map legend,
+   not on top of the map. */
+@media (max-width: 900px) {
+  .mapwrap:not(.fv-on) .fv-chips {
+    position: static; order: 5; flex: none;
+    border-radius: 0 0 12px 12px; box-shadow: none;
+    padding: 4px 10px 8px; background: var(--panel, #161618);
+  }
+  .mapwrap:not(.fv-on) .legend { border-radius: 0; }
 }

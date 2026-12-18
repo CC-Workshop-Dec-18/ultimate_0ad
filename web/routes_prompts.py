@@ -18,6 +18,8 @@ import json
 import os
 import time
 from datetime import datetime
+from collections.abc import Iterable, Mapping
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -148,17 +150,22 @@ def prompts_router(context: AppContext) -> APIRouter:
         """A team's prompts, newest first, and what became of each. Texts open with their round."""
         if team not in team_slugs():
             return error_json("unknown team", 404)
-        prompts = [p for p in store.prompts() if p.team == team][::-1][:limit]
-        generations = latest_generations(store.generations())
-        _, _, round_no, _, _ = tournament_now()
-        mine = newest_by_team(store.prompts(), upcoming_round(), tournament_now()[0]).get(team)
-        rows = []
-        for prompt in prompts:
-            generation = generations.get(prompt.id)
-            rows.append({**shown(prompt, key), "generation": generation_json(generation)})
-        return {"team": team, "next_prompt_round": round_no, "upcoming_round": upcoming_round(),
-                "current": {**shown(mine, key), "generation": generation_json(generations.get(mine.id))} if mine else None,
-                "prompts": rows}
+        all_prompts, all_generations = store.prompts(), store.generations()
+        prompts = [p for p in all_prompts if p.team == team][::-1][:limit]
+        generations = latest_generations(all_generations)
+        tournament_id, stage, round_no, _, _ = tournament_now()
+        # Ours: the newest prompt for a round not yet played (the next match, or the one after once the cutoff passed).
+        pending = [p for p in all_prompts if p.team == team and p.round >= upcoming_round() and (tournament_id is None or p.tournament_id == tournament_id)]
+        mine = max(pending, key=lambda p: p.time) if pending else None
+
+        def row(prompt: Prompt) -> dict[str, Any]:
+            return {**shown(prompt, key), "generation": generation_json(generations.get(prompt.id)), "steps": status_steps(all_generations, prompt.id)}
+
+        team_prompts = [p for p in all_prompts if p.team == team]
+        pins = team_pins(vault.dirs.root, tournament_id, team) if tournament_id else {}
+        played = [played_in_round(n, pins[n], team_prompts, all_generations) for n in sorted(pins, reverse=True)[:20]]
+        return {"team": team, "stage": stage, "next_prompt_round": round_no, "upcoming_round": upcoming_round(),
+                "current": row(mine) if mine else None, "prompts": [row(p) for p in prompts], "played": played}
 
     @router.get("/api/prompts/code")
     async def api_prompt_code(prompt_id: str = Query(...), team: str = Query(...), key: str = Depends(request_key)):
@@ -246,6 +253,49 @@ def round_prompt_rows(round_no: int, pins: list[dict[str, Any]], prompts: list[P
             "code": f"/rounds/{round_no}#bot-{team}", "code_api": f"/api/rounds/{round_no}/bots",
         })
     return rows
+
+
+def status_steps(rows: Iterable[Generation], prompt_id: str) -> list[dict[str, str]]:
+    """When the engineer reached each status for one prompt (first time each), oldest first. Pure."""
+    steps: list[dict[str, str]] = []
+    for row in rows:
+        if row.prompt_id == prompt_id and (not steps or steps[-1]["status"] != row.status):
+            steps.append({"status": row.status, "time": row.time})
+    return steps
+
+
+def played_in_round(round_no: int, pin: Mapping[str, Any] | None, prompts: Iterable[Prompt], generations: Iterable[Generation]) -> dict[str, Any]:
+    """What a team's pinned bot for a round was, in words the page can use: one of our prompts (which, when,
+    by whom), an organiser upload, the starter bot, or nothing. Pure."""
+    if not pin:
+        return {"round": round_no, "kind": "none"}
+    source = str(pin.get("source") or "")
+    if source != "bot":
+        return {"round": round_no, "kind": "starter" if source == "starter" else "idle"}
+    generation = generation_for_upload(list(generations), pin.get("upload_id"), None) if pin.get("upload_id") else None
+    prompt = next((p for p in prompts if generation and p.id == generation.prompt_id), None)
+    if prompt is None:
+        return {"round": round_no, "kind": "upload"}
+    return {"round": round_no, "kind": "prompt", "prompt_id": prompt.id, "prompt_round": prompt.round, "by": prompt.name, "sent": prompt.time}
+
+
+def team_pins(league_root: Path, tournament_id: str | None, team: str) -> dict[int, dict[str, Any]]:
+    """I/O: this team's pin in each round of this tournament (`<vault>/rounds/<n>/pins.json`)."""
+    rounds_dir = league_root / "rounds"
+    found: dict[int, dict[str, Any]] = {}
+    for path in rounds_dir.iterdir() if rounds_dir.is_dir() else ():
+        if not path.name.isdigit():
+            continue
+        try:
+            data = json.loads((path / "pins.json").read_text("utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict) or (tournament_id and data.get("tournament_id") != tournament_id):
+            continue
+        pin = next((row for row in data.get("pins") or [] if isinstance(row, dict) and row.get("team") == team), None)
+        if pin:
+            found[int(path.name)] = pin
+    return found
 
 
 def generation_json(generation: Generation | None) -> dict[str, Any] | None:

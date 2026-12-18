@@ -482,8 +482,8 @@ class TeamHistoryResponse(HistoryEnvelope):
     team: dict[str, Any] = Field(description="One team across every ended match and round.")
 
 
-class SeasonResponse(HistoryEnvelope):
-    season: dict[str, Any] = Field(description="All ended matches aggregated per team.")
+class TournamentTotalsResponse(HistoryEnvelope):
+    tournament: dict[str, Any] = Field(description="Every ended match of the tournament, totalled per team.")
 
 
 class BriefingResponse(BaseModel):
