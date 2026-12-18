@@ -189,10 +189,10 @@ def round_message(prompt: Mapping[str, Any], revealed_round: int, facts: Sequenc
 def fix_message(errors: Iterable[str], summary: str = "", prompt: Mapping[str, Any] | None = None) -> str:
     """The fix attempt. A fresh SDK run gets the team's prompt again and what the first attempt said."""
     listed = "\n".join(f"- {e}" for e in list(errors)[:MAX_ERRORS_SENT])
-    again = (f"Round {prompt['round']}: your team's prompt is in prompt.md (the first attempt's strategy.py is still there).\n"
+    retry_intro = (f"Round {prompt['round']}: your team's prompt is in prompt.md (the first attempt's strategy.py is still there).\n"
              if prompt else "")
-    said = f"The first attempt ended with:\n---\n{summary.strip()[-1200:]}\n---\n" if summary.strip() else ""
-    return (f"{again}{said}The organiser's check of strategy.py failed (the same upload check and tester, run in a sandbox):\n"
+    first_attempt_words = f"The first attempt ended with:\n---\n{summary.strip()[-1200:]}\n---\n" if summary.strip() else ""
+    return (f"{retry_intro}{first_attempt_words}The organiser's check of strategy.py failed (the same upload check and tester, run in a sandbox):\n"
             f"{listed}\nUse the arena-bot-writer skill: fix strategy.py, run python3 tester.py until PASS, then reply DONE <sha8> or FAILED <reason>.")
 
 
@@ -636,16 +636,16 @@ RUNNER = (os.environ.get("ARENA_AGENT_RUNNER") or "sdk").strip().lower()
 MAX_PASS_S = float(os.environ.get("ARENA_WATCHER_MAX_PASS_S") or 540)  # under the 10 min of the timer / timeout 600
 HEALTH_EVERY_S = 300.0
 PARALLEL_BUILDS = 8
-BUSY = ("writing", "checking")
+BUSY_STATUSES = ("writing", "checking")
 
 
-def sdk_plan(team_state: Mapping[str, Any], newest: Mapping[str, Any] | None, running: bool) -> str:
+def sdk_plan(team_state: Mapping[str, Any], newest: Mapping[str, Any] | None, is_running: bool) -> str:
     """"start" a prompt this watcher has not built (a running build of an older one is cancelled: newest
     wins), "resume" a build an earlier pass left unfinished (it stopped or died), or "none". Pure."""
     known = {team_state.get("prompt_id"), team_state.get("done_prompt_id"), *team_state.get("built", [])}
     if newest and newest.get("id") not in known:
         return "start"
-    if not running and team_state.get("status") in BUSY and (team_state.get("prompt") or newest):
+    if not is_running and team_state.get("status") in BUSY_STATUSES and (team_state.get("prompt") or newest):
         return "resume"
     return "none"
 
@@ -657,10 +657,10 @@ def resume_prompt(team_state: Mapping[str, Any], newest: Mapping[str, Any] | Non
     return dict(team_state["prompt"]) if team_state.get("prompt") else None
 
 
-def sdk_agent(health: Mapping[str, Any] | None, running: bool) -> str:
+def sdk_agent_status(health: Mapping[str, Any] | None, is_running: bool) -> str:
     """The heartbeat's agent status: working (a build runs), idle (claude answered the last health
     check) or missing (no token, no SDK, or the check failed). Pure."""
-    if running:
+    if is_running:
         return "working"
     return "idle" if (health or {}).get("ok") else "missing"
 
@@ -668,7 +668,7 @@ def sdk_agent(health: Mapping[str, Any] | None, running: bool) -> str:
 HEALTH_RETRY_S = 60.0  # a failed check is tried again sooner
 
 
-def health_due(health: Mapping[str, Any] | None, now: float, every_s: float = HEALTH_EVERY_S) -> bool:
+def is_health_due(health: Mapping[str, Any] | None, now: float, every_s: float = HEALTH_EVERY_S) -> bool:
     if not health:
         return True
     return now - float(health.get("time") or 0) >= (every_s if health.get("ok") else HEALTH_RETRY_S)
@@ -712,7 +712,7 @@ class SdkWatcher:
     def save(self) -> None:
         save_state(self.state)
 
-    def running(self, team: str | None = None) -> bool:
+    def is_running(self, team: str | None = None) -> bool:
         if team is not None:
             return team in self.tasks and not self.tasks[team].done()
         return any(not task.done() for task in self.tasks.values())
@@ -726,7 +726,7 @@ class SdkWatcher:
             log_line(note(team, row_state.get("round"), f"could not report {status} to the site: {exc}"))
 
     async def health(self) -> None:
-        if not health_due(self.state.get("health"), time.time()):
+        if not is_health_due(self.state.get("health"), time.time()):
             return
         ok, detail = await team_build.health(self.token, self.root / ".home" / "_health")
         changed = bool((self.state.get("health") or {}).get("ok")) != ok
@@ -747,7 +747,7 @@ class SdkWatcher:
         for team in info.get("teams") or []:
             team_state = self.state["teams"].setdefault(team, {})
             newest = prompts.get(team)
-            plan = sdk_plan(team_state, newest, self.running(team))
+            plan = sdk_plan(team_state, newest, self.is_running(team))
             if plan == "start":
                 await self.launch(team, dict(newest), why="a newer prompt")
             elif plan == "resume" and (prompt := resume_prompt(team_state, newest)):
@@ -759,7 +759,7 @@ class SdkWatcher:
     async def beat(self, info: Mapping[str, Any]) -> None:
         """The heartbeat, and the admin's 'Resend to agent': the team's newest prompt is built again from the start."""
         teams = list(info.get("teams") or [])
-        rows = {team: heartbeat_row(self.state["teams"].get(team, {}), sdk_agent(self.state.get("health"), self.running(team))) for team in teams}
+        rows = {team: heartbeat_row(self.state["teams"].get(team, {}), sdk_agent_status(self.state.get("health"), self.is_running(team))) for team in teams}
         status, answer = await asyncio.to_thread(self.site.json, "POST", "/api/admin/watcher", body={"teams": rows})
         if status != 200 or not isinstance(answer, dict):
             return
@@ -775,14 +775,14 @@ class SdkWatcher:
 
     async def launch(self, team: str, prompt: dict[str, Any], *, why: str) -> None:
         """Start a build for this prompt; a build already running for the team is cancelled first."""
-        old = self.tasks.get(team)
+        previous_task = self.tasks.get(team)
         team_state = self.state["teams"].setdefault(team, {})
-        if old and not old.done():
+        if previous_task and not previous_task.done():
             replaced = {"prompt_id": team_state.get("prompt_id"), "round": team_state.get("round"), "attempt": team_state.get("attempt"),
                         "delivered_iso": team_state.get("delivered_iso"), "picked_iso": team_state.get("picked_iso"), "finished_iso": iso_now()}
-            old.cancel()
+            previous_task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
-                await old
+                await previous_task
             if replaced["prompt_id"] and replaced["prompt_id"] != prompt.get("id"):
                 team_state["built"] = [*team_state.get("built", []), replaced["prompt_id"]][-MAX_BUILT:]
                 await self.report(team, replaced, "failed", reason=f"replaced by {why} before it finished")
@@ -835,14 +835,14 @@ class SdkWatcher:
             cost, tokens, problems = 0.0, {}, []
             result: team_build.BuildResult | None = None
 
-            def picked() -> None:
+            def mark_picked_up() -> None:
                 if not team_state.get("picked_iso"):
                     team_state["picked_iso"] = iso_now()
                     self.save()
 
             for attempt in (1, 2):
                 team_state.update(attempt=attempt, status="writing")
-                result = await team_build.build(team, message, folder, token=self.token, log_path=log_path, on_start=picked, attempt=attempt)
+                result = await team_build.build(team, message, folder, token=self.token, log_path=log_path, on_start=mark_picked_up, attempt=attempt)
                 if result.status != "failed" or result.turns:  # claude answered: the agent is reachable
                     self.state["health"] = {"ok": True, "time": time.time(), "detail": f"{team}'s build answered"}
                 cost, tokens = round(cost + result.cost_usd, 4), add_tokens(tokens, result.tokens)
@@ -889,11 +889,11 @@ async def sdk_pass(site: Site, state: dict[str, Any], root: Path, pass_s: float,
         await watcher.look()
         elapsed = time.monotonic() - began
         if elapsed >= max_pass_s:
-            if watcher.running():
+            if watcher.is_running():
                 log_line("pass out of time: stopping the running builds (the next pass builds them again)")
             await watcher.stop_all()
             break
-        if elapsed + CHECK_EVERY_S > pass_s and not watcher.running():
+        if elapsed + CHECK_EVERY_S > pass_s and not watcher.is_running():
             break
         await asyncio.sleep(CHECK_EVERY_S)
     save_state(state)

@@ -75,12 +75,12 @@ for round N: turn it into `strategy.py` faithfully, test it with the tester, the
   and `arena.soldier_kind(civ)` (also `arena.WORKER_KIND`, `arena.UNIT_WORDS`); never redeclare costs or kinds:
 
   ```python
-  cc = view.capital()
+  capital = view.capital()
   if arena.can_afford(view, "barracks"):
-      orders.append(arena.orders.build(builder_ids, "barracks", cc.x + 30, cc.z))
-  soldier = arena.soldier_kind(view.me.civ)
-  if arena.can_afford(view, soldier, 5):
-      orders.append(arena.orders.train(cc.id, soldier, 5))
+      orders.append(arena.orders.build(builder_ids, "barracks", capital.x + 30, capital.z))
+  soldier_kind = arena.soldier_kind(view.me.civ)
+  if arena.can_afford(view, soldier_kind, 5):
+      orders.append(arena.orders.train(capital.id, soldier_kind, 5))
   ```
 - The previous round's bot is `previous_strategy.py`; last round's public reveal is in `round/`; the map facts (every start) and last round's stuck warnings are in `map_facts.txt`.
 """

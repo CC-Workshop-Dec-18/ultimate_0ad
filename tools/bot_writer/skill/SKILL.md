@@ -75,12 +75,12 @@ The folder's `arena/` has the game's numbers, generated from the 0.28.0 template
 `arena.house_room(civ)`, `arena.building_costs(civ)`, `arena.WORKER_KIND`, `arena.UNIT_WORDS`.
 
 ```python
-cc = view.capital()
+capital = view.capital()
 if arena.can_afford(view, "barracks"):
-    orders.append(arena.orders.build(builder_ids, "barracks", cc.x + 30, cc.z))
-soldier = arena.soldier_kind(view.me.civ)  # "javelineer" for rome and iber, else "spearman"
-if arena.can_afford(view, soldier, 5):
-    orders.append(arena.orders.train(cc.id, soldier, 5))
+    orders.append(arena.orders.build(builder_ids, "barracks", capital.x + 30, capital.z))
+soldier_kind = arena.soldier_kind(view.me.civ)  # "javelineer" for rome and iber, else "spearman"
+if arena.can_afford(view, soldier_kind, 5):
+    orders.append(arena.orders.train(capital.id, soldier_kind, 5))
 ```
 
 ## Gotchas (each one has lost a match)

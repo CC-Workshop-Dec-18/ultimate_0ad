@@ -243,16 +243,16 @@ def building_orders(
     game_s = view.t
     orders: list[Order] = []
     builder_ids: set[int] = set()
-    wanted: list[str] = []
+    wanted_buildings: list[str] = []
     if needs_house(view.me.pop, view.me.pop_limit, state.last_house_game_s, game_s, policy):
-        wanted.append("house")
+        wanted_buildings.append("house")
     if needs_barracks(len(view.buildings("barracks")), state.last_barracks_game_s, game_s, policy):
-        wanted.append("barracks")
+        wanted_buildings.append("barracks")
     has_berries = bool(view.resources_near("berry", capital, policy.berry_radius_m))
     wanted_fields = fields_wanted(len(workers), has_berries, policy)
     if needs_field(len(view.buildings("field")), wanted_fields, state.last_field_game_s, game_s, policy):
-        wanted.append("field")
-    for structure_kind in wanted:
+        wanted_buildings.append("field")
+    for structure_kind in wanted_buildings:
         if not arena.can_afford(view, structure_kind, budget=budget):
             continue
         if structure_kind == "field":
@@ -346,11 +346,11 @@ def train_orders(
     if len(view.units("worker")) < policy.worker_target and arena.can_afford(view, arena.WORKER_KIND, budget=budget):
         orders.append(arena.orders.train(capital.id, arena.WORKER_KIND, 1))
         budget = spend(budget, arena.cost(arena.WORKER_KIND, civ))
-    soldier = arena.soldier_kind(civ)
+    soldier_kind = arena.soldier_kind(civ)
     for building in [capital] + ready_barracks(view):
-        if arena.can_afford(view, soldier, policy.train_batch, budget=budget):
-            orders.append(arena.orders.train(building.id, soldier, policy.train_batch))
-            budget = spend(budget, arena.cost(soldier, civ), policy.train_batch)
+        if arena.can_afford(view, soldier_kind, policy.train_batch, budget=budget):
+            orders.append(arena.orders.train(building.id, soldier_kind, policy.train_batch))
+            budget = spend(budget, arena.cost(soldier_kind, civ), policy.train_batch)
     if not orders:
         return state, []
     return replace(state, last_train_game_s=game_s), orders

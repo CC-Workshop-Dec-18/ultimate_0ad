@@ -44,7 +44,7 @@ def test_an_undelivered_prompt_is_stuck_after_three_minutes_and_a_dead_watcher_k
     assert not by["gaul"]["stuck"] and by["gaul"]["delivered_at"] is None  # the watcher's times are for another prompt
     dead = rr.readiness(rows, {"time": NOW - 120, "teams": beat["teams"]}, {}, NOW)
     assert dead["summary"]["agents_online"] == 0 and not dead["summary"]["watcher_online"] and not any(r["stuck"] for r in dead["teams"])
-    assert rr.acked_resends({"rome": "2026-12-18T20:00", "gaul": "2026-12-18T20:05"}, {"rome": {"resend_seen": "2026-12-18T20:00"}}) == {"gaul": "2026-12-18T20:05"}
+    assert rr.pending_resends({"rome": "2026-12-18T20:00", "gaul": "2026-12-18T20:05"}, {"rome": {"resend_seen": "2026-12-18T20:00"}}) == {"gaul": "2026-12-18T20:05"}
 
 
 def test_the_watcher_reports_and_resends_only_new_requests():

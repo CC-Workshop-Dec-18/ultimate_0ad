@@ -47,7 +47,7 @@ def _catalog() -> dict[str, Any]:
     return json.loads((_HERE / "catalog.json").read_text(encoding="utf-8"))
 
 
-def _rows(kind: str) -> Mapping[str, Mapping[str, Any]]:
+def _stats_by_civ(kind: str) -> Mapping[str, Mapping[str, Any]]:
     """{civ: stats} for a unit or structure kind; ValueError naming the known kinds."""
     stats = _game_stats()
     for section in ("units", "structures"):
@@ -58,7 +58,7 @@ def _rows(kind: str) -> Mapping[str, Mapping[str, Any]]:
     raise ValueError(f"unknown kind {kind!r}; known kinds: {', '.join(known)}")
 
 
-def _usual(values: list[Any]) -> Any:
+def _most_common_value(values: list[Any]) -> Any:
     """The value most civs share (ties: the first in civ order)."""
     counts = Counter(json.dumps(value, sort_keys=True) for value in values)
     return json.loads(counts.most_common(1)[0][0])
@@ -67,24 +67,24 @@ def _usual(values: list[Any]) -> Any:
 def cost(kind: str, civ: str | None = None) -> dict[str, int]:
     """What one `kind` (a unit or building kind from the catalog) costs for `civ`, e.g. {"wood": 150}.
     No civ, or a civ that has no such kind: the cost most civs pay. A new dict each call."""
-    rows = _rows(kind)
+    rows = _stats_by_civ(kind)
     if civ and civ in rows:
         return dict(rows[civ].get("cost") or {})
-    return dict(_usual([row.get("cost") or {} for row in rows.values()]))
+    return dict(_most_common_value([row.get("cost") or {} for row in rows.values()]))
 
 
 def can_afford(view: Any, kind: str, count: int = 1, budget: Mapping[str, float] | None = None) -> bool:
     """True if `count` of `kind` fit in `budget` (default: `view.me.resources`), at `view.me.civ`'s prices."""
-    held = view.me.resources if budget is None else budget
-    return all(held.get(resource, 0) >= amount * count for resource, amount in cost(kind, view.me.civ).items())
+    resources = view.me.resources if budget is None else budget
+    return all(resources.get(resource, 0) >= amount * count for resource, amount in cost(kind, view.me.civ).items())
 
 
 def house_room(civ: str | None = None) -> int:
     """Population one house adds: 10, or 5 for the civs whose houses cost 75 wood (brit, gaul, iber, maur, ptol)."""
-    rows = _rows("house")
+    rows = _stats_by_civ("house")
     if civ and civ in rows:
         return int(rows[civ].get("population_bonus") or 0)
-    return int(_usual([row.get("population_bonus") or 0 for row in rows.values()]))
+    return int(_most_common_value([row.get("population_bonus") or 0 for row in rows.values()]))
 
 
 def building_costs(civ: str | None = None) -> dict[str, dict[str, int]]:
@@ -98,12 +98,12 @@ def soldier_kind(civ: str) -> str:
     or "javelineer" for rome and iber (their spearman needs town phase). Unknown civ: "spearman"."""
     catalog = _catalog()
     trainers = catalog.get("trainers") or {}
-    village: set[str] = set()
+    village_templates: set[str] = set()
     for building in _SOLDIER_TRAINERS:
         trains = (trainers.get(f"structures/{civ}/{building}") or {}).get("trains") or {}
-        village |= {template for template, phase in trains.items() if phase == "village"}
+        village_templates |= {template for template, phase in trains.items() if phase == "village"}
     for kind in _SOLDIER_PREFERENCE:
         template = ((catalog.get("units") or {}).get(kind) or {}).get(civ)
-        if template in village:
+        if template in village_templates:
             return kind
     return "spearman"
