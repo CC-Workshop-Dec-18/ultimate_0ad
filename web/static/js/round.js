@@ -172,7 +172,7 @@
       return `<details open><summary><b>${name}</b><span class="secondary">${sent}</span></summary><div class="prompt-text">${esc(p.prompt)}</div>
         <p class="k prompt-bot">${bot}</p></details>`;
     }).join("");
-    return `<div class="card prompts"><h2>Prompts</h2><p class="k">What each team asked its engineer to build this round.</p>${rows}</div>`;
+    return `<div class="card prompts"><h2>Round ${roundNo}: the prompts</h2><p class="k">What each team asked its engineer to build this round, and the bot it became.</p>${rows}</div>`;
   }
 
   async function getPrompts(n) {
@@ -231,13 +231,14 @@
     const colors = colorOf(v.teams || []);
     const match = v.match || {};
     lastMapNote = mapNote(match);
+    // FLOW-2 polish: prompts first (what each team asked for), then how the round went, the replay, the code.
     $("rp-body").innerHTML = `
+      ${promptsHtml}
       <div class="card"><h2>Round ${roundNo} <span class="secondary">${match.duration_s ? clock(match.duration_s) + " game time · " : ""}${match.ended_by === "cap" ? "time cap: decided by the score tiebreak" : "won by conquest"}</span></h2>
         ${match.map ? `<p class="k map-note">${mapNote(match)}</p>` : ""}
         ${teamCards(v.teams || [], colors)}
         <details class="all-stats"><summary>All stats</summary>${resultsTable(v.teams || [], colors)}</details>
         <p class="tourney-links"><a href="${esc(v.replay || "#")}" id="rp-replay" download>Download the replay (.zip)</a> <span class="k">open it in 0 A.D. 0.28.0</span></p></div>
-      ${promptsHtml}
       <div id="rp-replay-mount"></div>
       ${timeline(v)}
       ${botsBlock(bots.status === 200 ? bots.body : null)}

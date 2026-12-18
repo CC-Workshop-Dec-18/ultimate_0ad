@@ -30,35 +30,56 @@ def test_the_key_comes_from_the_admin_link_or_key_param_and_leaves_the_url():
 @needs_node
 def test_each_tournament_state_shows_only_its_buttons():
     plan = {"id": "T1", "teams": ["rome", "gaul"], "started_at": None, "finished_at": None, "hidden_at": None}
+    groups = "((b) => [b.primary && b.primary.action, b.quiet.map((q) => q.action), b.danger && b.danger.action])"
     cases = {
-        "setup": ({"tournament": {"id": "T1", "stage": "idle"}, "plan": plan}, ["start", "edit", "qr", "archive"]),
-        "match": ({"tournament": {"id": "T1", "stage": "match"}, "plan": plan}, ["pause", "edit", "end"]),
-        "review": ({"tournament": {"id": "T1", "stage": "review", "is_paused": True}, "plan": plan}, ["resume", "next", "edit", "end"]),
-        "finished": ({"tournament": {"id": "T1", "stage": "finished"}, "plan": plan}, ["zip", "edit", "archive"]),
+        "setup": ({"tournament": {"id": "T1", "stage": "idle"}, "plan": plan}, ["start", ["edit", "qr"], "archive"]),
+        "match": ({"tournament": {"id": "T1", "stage": "match"}, "plan": plan}, [None, ["pause", "edit", "qr"], "end"]),
+        "paused review": ({"tournament": {"id": "T1", "stage": "review", "is_paused": True}, "plan": plan}, ["resume", ["next", "edit", "qr"], "end"]),
+        "auto review": ({"tournament": {"id": "T1", "stage": "review", "round": 1}, "plan": plan}, [None, ["pause", "next", "edit", "qr"], "end"]),
+        "manual review": ({"tournament": {"id": "T1", "stage": "review", "round": 1, "next_round_mode": "manual"}, "plan": plan}, ["next", ["pause", "edit", "qr"], "end"]),
+        "finished": ({"tournament": {"id": "T1", "stage": "finished"}, "plan": plan}, ["zip", ["edit", "qr"], "archive"]),
     }
-    for name, (maker, actions) in cases.items():
-        assert run_node(f"m.tournamentButtons({json.dumps(maker)}, 'T1').map((b) => b.action)") == actions, name
+    for name, (maker, expected) in cases.items():
+        assert run_node(f"{groups}(m.tournamentButtons({json.dumps(maker)}, 'T1'))") == expected, name
+    manual = cases["manual review"][0]
+    assert run_node(f"m.tournamentButtons({json.dumps(manual)}, 'T1').primary.label") == "Start round 2"
+    assert run_node(f"m.barText({json.dumps(manual)}, 'T1').detail") == "Review: waiting for the admin"
+    auto = cases["auto review"][0]
+    assert run_node(f"m.tournamentButtons({json.dumps(auto)}, 'T1').quiet[1].label") == "End review now"
     other = {"tournament": {"id": "T2", "stage": "idle"}, "plan": None}
-    assert run_node(f"m.tournamentButtons({json.dumps(other)}, 'T1').map((b) => b.label)") == ["Rename", "Archive"]
+    assert run_node(f"m.tournamentButtons({json.dumps(other)}, 'T1').quiet[0].label") == "Rename"
 
 
 @needs_node
 def test_the_form_needs_a_name_and_checks_its_values():
     limits = tp.DEFAULT_LIMITS.__dict__
     good = {"name": " Our  First Tournament ", "teams": ["rome", "gaul"], "rounds": "5", "match_min": "5", "review_min": "5",
-            "team_size": "5", "empty_slots": "starter"}
+            "team_size": "5", "next_round": "manual"}
     assert run_node(f"m.formBody({json.dumps(good)}, {json.dumps(limits)})") == {"body": {
-        "name": "Our First Tournament", "teams": ["rome", "gaul"], "empty_slots": "starter", "rounds": 5, "match_min": 5, "review_min": 5, "team_size": 5}}
-    assert run_node(f"m.formBody({json.dumps({**good, 'nameOnly': True})}, {json.dumps(limits)})") == {"body": {"name": "Our First Tournament"}}
+        "name": "Our First Tournament", "teams": ["rome", "gaul"], "next_round": "manual", "rounds": 5, "match_min": 5, "review_min": 5, "team_size": 5}}
+    assert run_node(f"m.formBody({json.dumps({**good, 'mode': 'name'})}, {json.dumps(limits)})") == {"body": {"name": "Our First Tournament"}}
+    assert run_node(f"m.formBody({json.dumps({**good, 'mode': 'running'})}, {json.dumps(limits)})") == {"body": {"name": "Our First Tournament", "next_round": "manual"}}
     assert "name" in run_node(f"m.formBody({json.dumps({**good, 'name': ''})}, {json.dumps(limits)}).error")
     assert "Pick 2" in run_node(f"m.formBody({json.dumps({**good, 'teams': ['rome']})}, {json.dumps(limits)}).error")
 
 
 @needs_node
-def test_start_warns_about_teams_without_a_ready_bot():
+def test_the_lobby_cells_and_start_warnings():
+    assert run_node("m.promptCell({prompt_id: 'p', by: 'Ana', sent: 'x'}, () => '7:30 PM').label") == "✓ sent by Ana at 7:30 PM"
+    assert run_node("m.promptCell(null).label") == "— not yet"
+    assert run_node("[m.botCell({status: 'ready'}, 1, 1).label, m.botCell({status: 'failed', reason: 'timeout'}, 1, 1).label, "
+                    "m.botCell({status: 'writing'}, 1, 1).label, m.botCell(null, 0, 3).label, m.botCell(null, 2, 1).label, m.botCell(null, 2, 2).label]") == \
+        ["Ready", "Failed: timeout", "Writing…", "Starter bot", "Starter bot", "Last round's bot"]
     warnings = run_node("m.startWarnings(['rome', 'gaul', 'sparta'], {rome: [{}], gaul: [{}]}, "
-                        "[{team: 'rome', status: 'ready'}, {team: 'gaul', status: 'writing'}], 'sit_out', [])")
-    assert warnings == ["Gaul: its bot is still being written; the starter bot plays if it is not ready in time.", "Sparta: nobody joined, it sits out."]
+                        "[{team: 'rome', status: 'ready'}, {team: 'gaul', status: 'writing'}], [], 1)")
+    assert warnings == ["Gaul: its bot is still being written; the starter bot plays if it is not ready in time.", "Sparta: nobody joined, the starter bot plays."]
+
+
+@needs_node
+def test_the_qr_maker_presets():
+    presets = run_node("m.qrPresets('https://arena.example', 'T1', 'https://slack.example/i')")
+    assert [p["id"] for p in presets] == ["tournament", "join", "slack", "landing"] and presets[0]["url"] == "https://arena.example/tournaments/T1"
+    assert [p["id"] for p in run_node("m.qrPresets('https://a', '', '')")] == ["join", "landing"]
 
 
 @needs_node

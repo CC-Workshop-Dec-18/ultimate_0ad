@@ -67,9 +67,9 @@ def review_left(tournament: Tournament, now: float) -> float | None:
     return max(0.0, tournament.review_deadline - now)
 
 
-def next_step(tournament: Tournament, now: float) -> Step:
-    """What the director must do now."""
-    if tournament.stage == "review" and not tournament.is_paused:
+def next_step(tournament: Tournament, now: float, is_manual: bool = False) -> Step:
+    """What the director must do now. In manual mode a review never ends by itself: the admin starts the next match."""
+    if tournament.stage == "review" and not tournament.is_paused and not is_manual:
         left = review_left(tournament, now)
         if left is not None and left <= 0:
             return "start_match"

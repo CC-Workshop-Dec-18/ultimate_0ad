@@ -42,7 +42,7 @@
 .tv-board a { color: var(--ink); text-decoration: none; }
 /* FLOW-2: on a phone the team strategy box is the first thing; the sidebar (teams, leaderboard) follows the page. */
 @media (max-width: 899px) {
-  .team-view .t-layout { display: flex; flex-direction: column; }
+  .team-view .t-layout { display: flex; flex-direction: column; align-items: stretch; }  /* full width (the grid's align-items: start shrank the sidebar) */
   .team-view .t-layout > .t-main { order: 1; }
-  .team-view .t-layout > .t-side { order: 2; }
+  .team-view .t-layout > .t-side { order: 2; padding: 0 max(14px, env(safe-area-inset-right)) 24px max(14px, env(safe-area-inset-left)); }
 }
