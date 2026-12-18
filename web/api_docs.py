@@ -615,7 +615,7 @@ def openapi_builder(app: FastAPI, data_docs: Callable[[], DataDocs] = generated_
 
 # A plain top bar on the Swagger and ReDoc pages: back to the site, and a phone-width viewport.
 DOCS_TOP_BAR = (
-    '<nav style="display:flex;gap:16px;align-items:center;padding:10px 16px;background:#141416;'
+    '<nav style="display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;padding:10px 16px;background:#141416;'
     'font:14px system-ui,sans-serif"><a href="/" style="color:#F5F5F5;font-weight:600;text-decoration:none">← Arena</a>'
     '<a href="/live" style="color:#ccc">Live</a><a href="/standings" style="color:#ccc">Standings</a>'
     '<a href="/rounds" style="color:#ccc">Rounds</a><a href="/join" style="color:#ccc">Join</a></nav>'

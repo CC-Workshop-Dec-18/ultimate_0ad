@@ -24,7 +24,7 @@ def text(path: Path) -> str:
 def test_standings_and_spectate_are_public_and_linked_from_home(client):
     assert 'id="tourney"' in client.get("/standings").text
     projector = client.get("/spectate")
-    assert projector.status_code == 200 and "<title>Arena: live</title>" in projector.text and "spectate.js" in projector.text
+    assert projector.status_code == 200 and "<title>Projector · Arena</title>" in projector.text and "spectate.js" in projector.text
     home = client.get("/").text
     assert 'href="/standings"' in home and 'href="/spectate"' in home
     assert "own secret" not in home and "open to everyone" in home  # one story: these pages are open
@@ -154,3 +154,21 @@ def test_the_team_card_reads_the_slug_from_the_path_even_with_an_old_common_js()
     """1v1 log: 'Your team: Loading…' never finished (a cached common.js that predates /team/<slug>)."""
     assert "pathSlug" in text(STATIC / "teamcard.js")
     assert "common.js?v=ui39" not in text(TEMPLATES / "team.html")
+
+
+def test_an_unknown_page_is_an_html_not_found_page_for_browsers_and_json_for_the_api(client):
+    """Audit: /no/such/page answered bare JSON (no title, nav or favicon); real 404s said 'No access'."""
+    html = {"Accept": "text/html,application/xhtml+xml"}
+    for path in ("/no/such/page", "/team/atlantis", "/rounds/99"):
+        page = client.get(path, headers=html)
+        assert page.status_code == 404 and "<title>Page not found · Arena</title>" in page.text and "nav.js" in page.text, path
+    assert client.get("/api/no/such", headers=html).json() == {"detail": "Not Found"}
+    assert client.get("/no/such/page").json() == {"detail": "Not Found"}  # curl gets JSON
+
+
+def test_every_page_title_names_the_page_first():
+    import re
+
+    for template in TEMPLATES.glob("*.html"):
+        title = re.search(r"<title>([^<]*)</title>", template.read_text()).group(1)
+        assert title.endswith(" · Arena") or template.name == "home.html", (template.name, title)

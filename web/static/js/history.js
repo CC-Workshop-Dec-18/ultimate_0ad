@@ -20,7 +20,8 @@
   const teamLink = (slug, name, color) => link("/team/" + encodeURIComponent(slug), `${sw(color)}${e(name)}`);
 
   function nav(role, me) {
-    document.getElementById("who").textContent = role === "team" ? me : role;
+    const name = window.ArenaNav ? window.ArenaNav.nationName(me) : me;
+    document.getElementById("who").textContent = role === "team" && me ? name + " · history" : "History";
   }
   function revealBadge(revealed) {
     const r = document.getElementById("reveal");

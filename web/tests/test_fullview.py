@@ -244,7 +244,7 @@ def test_the_three_map_pages_load_the_full_view(template):
 
 def test_live_is_called_live():
     page = (WEB / "templates" / "spectator.html").read_text()
-    assert "<title>Arena — live</title>" in page and ">Spectator<" not in page
+    assert "<title>Live · Arena</title>" in page and ">Spectator<" not in page
 
 
 def test_never_the_browsers_fullscreen_by_itself():
