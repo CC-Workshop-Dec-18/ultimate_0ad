@@ -501,12 +501,13 @@
   function loadAdminControls() {
     let hasKey = false;
     try { hasKey = !!localStorage.getItem("arena_admin_key"); } catch (_) { /* private mode */ }
+    hasKey = hasKey || /[#&]admin_key=/.test(location.hash);  // handed over from the admin host (admininplace.js)
     if (!hasKey && !/[?&]key=/.test(location.search)) return;
     const css = document.createElement("link");
-    css.rel = "stylesheet"; css.href = "/static/css/admininplace.css?v=ai1";
+    css.rel = "stylesheet"; css.href = "/static/css/admininplace.css?v=ai3";
     document.head.appendChild(css);
     const script = document.createElement("script");
-    script.src = "/static/js/admininplace.js?v=ai1";
+    script.src = "/static/js/admininplace.js?v=ai3";
     document.body.appendChild(script);
   }
 
