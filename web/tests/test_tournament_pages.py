@@ -14,7 +14,7 @@ from arena import team_records as tr
 from arena.db import connect
 from web import tournament_pages as tp
 from web.prompt_store import Generation, Prompt
-from web.tests.test_round_reveal import GENERAL_PY, StandInTournament, seed_round, tournament_app  # noqa: F401 (fixture)
+from web.tests.test_round_reveal import STRATEGY_PY, StandInTournament, seed_round, tournament_app  # noqa: F401 (fixture)
 
 JS = Path(__file__).resolve().parents[1] / "static" / "js"
 NODE = shutil.which("node")
@@ -151,7 +151,7 @@ def test_a_revealed_round_has_stats_prompts_and_bots_and_is_cached_for_good(tour
     assert body["match"]["winner"] == "rome" and body["match"]["how"] == "Time cap: score tiebreak"
     assert body["links"]["page"] == "/rounds/1?tournament=T1#replay" and body["links"]["replay"] == "/api/replays/R1-M1.zip"
     rome = next(team for team in body["teams"] if team["slot"] == "rome")
-    assert rome["placement"] == 1 and rome["points"] == 2 and rome["bot"]["files"][0]["text"] == GENERAL_PY
+    assert rome["placement"] == 1 and rome["points"] == 2 and rome["bot"]["files"][0]["text"] == STRATEGY_PY
     assert [group["title"] for group in rome["groups"]] == ["Kills", "Losses", "Army and town", "Gathered", "Spent"]
     gaul = next(team for team in body["teams"] if team["slot"] == "gaul")
     assert gaul["rejects"] == 1
