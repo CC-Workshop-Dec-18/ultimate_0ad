@@ -173,6 +173,36 @@ def diplomacy_for(observer: int, players: Mapping[int, Mapping[str, Any]]) -> di
     return out
 
 
+def _stance(row: Mapping[str, Any], other: int) -> str:
+    def flag(key: str) -> bool:
+        values = row.get(key) or []
+        return 0 <= other < len(values) and bool(values[other])
+
+    return "enemy" if flag("isEnemy") else "ally" if flag("isAlly") else "neutral"
+
+
+def players_for(observer: int, players: Mapping[int, Mapping[str, Any]], roster: Mapping[int, TeamMeta]) -> dict[str, dict[str, Any]]:
+    """Every other player by id: who they are, my stance toward them, theirs toward me (stances are one-way),
+    and whether they are still in. All of it is public in 0 A.D. (the diplomacy panel), so no fog applies."""
+    me = players.get(int(observer), {})
+    out: dict[str, dict[str, Any]] = {}
+    for player_id in sorted(set(players) | set(roster)):
+        if player_id in (0, int(observer)):
+            continue
+        row = players.get(player_id, {})
+        meta = roster.get(player_id)
+        civ = (meta.civ if meta else "") or str(row.get("civ") or "")
+        out[str(player_id)] = {
+            "team": meta.slug if meta else str(player_id),
+            "name": (meta.name or meta.slug.title()) if meta else str(row.get("name") or f"Player {player_id}"),
+            "civ": civ,
+            "stance": _stance(me, player_id),
+            "toward_me": _stance(row, int(observer)),
+            "state": str(row.get("state") or "active"),
+        }
+    return out
+
+
 def _me(observer: int, players: Mapping[int, Mapping[str, Any]], meta: TeamMeta | None) -> dict[str, Any]:
     player_row = players.get(int(observer), {})
     res_raw = player_row.get("resourceCounts") or player_row.get("res") or {}
@@ -378,6 +408,7 @@ def build_team_state(
     stats: Mapping[str, Any] | None = None,
     feed: Sequence[Mapping[str, Any]] | None = None,
     enforce_leaks: bool = True,
+    roster: Mapping[int, TeamMeta] | None = None,
 ) -> FoggedTeamView:
     """Next team JSON and fog state. Fog applied before any I/O."""
     observer = int(observer)
@@ -420,6 +451,7 @@ def build_team_state(
         "step": int(step),
         "me": _me(observer, plist, meta),
         "diplomacy": diplomacy_for(observer, plist),
+        "players": players_for(observer, plist, roster or {}),
         "units": units,
         "buildings": buildings,
         "visible_enemies": visible_enemies,

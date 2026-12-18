@@ -6,7 +6,7 @@ Each team's bot is **`general.py`**, built from the team's prompt (sent on the t
 
 ## Objective
 
-**`conquest_units`:** win when every enemy has **no military units** and **no civic centres**. Wipe their army, then break their capitals. Alliances OK; last standing team wins.
+**`conquest_units`:** win when every enemy has **no military units** and **no civic centres**. Wipe their army, then break their capitals. Alliances OK; last standing team wins: allies **never share a win**, so a match with two allies left goes on until one beats the other, or to the cap and its tiebreak.
 
 ---
 
@@ -48,6 +48,38 @@ arena.orders.tribute(other_player_id, {"food": 100})
 ```
 
 ≤ **50** orders/tick, ≤ **200** entity ids/order — **own units only**.
+
+---
+
+## Diplomacy: allies, tribute and betrayal
+
+Every player starts as everyone's enemy. Stances are **one-way**: `diplomacy(persia, "ally")` sets *your* stance toward Persia; Persia's toward you is its own choice. Units of two players fight unless **both** say ally. Diplomacy is public in-game, so every team sees who allied with whom (and the timeline and feed say it: *Rome allied with Persia*, *Rome broke its alliance with Persia*, *Persia sent Rome 100 food*).
+
+- `view.players` — every other player by id: `.team` (slug), `.name`, `.civ`, `.stance` (yours toward them), `.toward_me` (theirs toward you), `.state` (`active` / `defeated`).
+- `view.player_id("persia")` → its id (slug or name, any case); `view.stance_toward_me(id)`; `view.allies()` (whom you set to ally); `view.mutual_allies()` (allied both ways).
+- `view.enemies()` leaves out units of players you set to ally; `view.enemy_starts()` lists only players you are at war with.
+- **No changes during the ceasefire** (the first 2:00 of a match): a `diplomacy` order then is rejected with the reason. Tribute works any time, in whole numbers, up to what you hold.
+- Rejected with a reason on your rejects feed, never silently: an id not in the match, yourself, a defeated player, a tribute you can't pay.
+
+```python
+import arena
+
+def act(view: arena.View) -> list[arena.Order]:
+    persia = view.player_id("persia")
+    if persia is None or not view.players[persia].is_in:
+        return []
+    orders = []
+    if view.t < 15 * 60:  # ally until 15:00, then turn on them
+        if view.diplomacy.get(persia) != "ally":
+            orders.append(arena.orders.diplomacy(persia, "ally"))
+        minute = int(view.t // 60)
+        if view.stance_toward_me(persia) == "ally" and view.memory.get("paid") != minute and view.me.resources.get("food", 0) >= 100:
+            view.memory["paid"] = minute  # 100 food a minute while they stay our ally
+            orders.append(arena.orders.tribute(persia, {"food": 100}))
+    elif view.diplomacy.get(persia) != "enemy":
+        orders.append(arena.orders.diplomacy(persia, "enemy"))
+    return orders
+```
 
 ---
 
@@ -117,11 +149,11 @@ Rejections: **`GET /api/errors?team=<slug>`** or `state.errors` — don’t gues
 ## Gotchas
 
 1. **Unit kinds, not paths** — `train(cc, "worker" | "spearman" | "cavalry" …)`; the SDK resolves them through **`arena/catalog.json`**, generated from the real 0.28.0 templates. Not every civ has every kind, and a building trains only some units, some only from town phase (Rome and Iberia have no phase-1 spearman; train javelineers or swordsmen). A train order the building can't do now is **rejected with the reason** on your rejects feed, e.g. `train spearman: barracks makes infantry_spearman_b only after town phase (you are in village); it trains now: javelineer, swordsman`. Don’t hard-code template paths.
-2. **Player ids** — only ids present in the match / `view.diplomacy` (no phantom player 4 in a 2p duel).
+2. **Player ids** — only ids present in the match: `view.players` / `view.player_id("rome")` (no phantom player 4 in a 2p duel). Don't hard-code ids: the slot order changes.
 3. **Fog** — you never see the other team’s full positions; plan from `view.enemies()` / `visible_enemies`. Resource nodes are fogged too: only explored ones are listed, with last-seen amounts. **Start positions are public:** `view.enemy_starts()` lists every enemy's start `(x, z)` (their first civic centre), nearest first, from tick 1; march there when you see nobody, and never cap a scouting radius (starts are ~700 m+ apart).
 4. **`attack-walk`** for advancing armies; blind `attack` on hidden targets is a no-op.
 5. **Workers can't hunt.** `"food"` includes `game` (animals); civilians/women sent to hunt do nothing, silently. Send workers to `berry` (or fields) and hunt with cavalry.
-6. **`diplomacy` / `tribute`** work; the target must be another player in this match (`view.diplomacy` keys). A bad order is rejected **alone** (see `/api/errors?team=<slug>`); the rest of your orders that tick still run.
+6. **`diplomacy` / `tribute`** work (see *Diplomacy* above): stances are one-way, nothing changes during the ceasefire, allies never share a win. A bad order is rejected **alone** with its reason (see `/api/errors?team=<slug>`); the rest of your orders that tick still run.
 7. **Builds the engine can't place.** The runner checks every `build` first: a spot blocked by a building, tree or rock moves to the nearest valid spot within 40 m (a note on your feed); with no valid spot, not enough resources, the building limit reached or a phase missing, the order is **rejected with the reason**. Don't pull builders off a foundation the next tick: an unfinished house is still a foundation, adds no population room, and `is_complete` stays `False`.
 
 ---

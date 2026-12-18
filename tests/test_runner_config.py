@@ -13,12 +13,14 @@ class MatchConfigTests(unittest.TestCase):
         self.assertEqual(cfg.id, "two")
         self.assertEqual(len(cfg.teams), 2)
         self.assertEqual(cfg.decision_interval_steps, 5)
-        self.assertTrue(cfg.teams_locked)
+        self.assertFalse(cfg.teams_locked)  # bots may ally and break alliances
+        self.assertTrue(cfg.last_man_standing)  # but allies never share a win
         self.assertEqual(cfg.starting_resources_value, 300)
         scenario = json.loads(cfg.to_scenario_json())
         self.assertEqual(scenario["map"], "maps/scenarios/arcadia")
         self.assertEqual(len(scenario["settings"]["PlayerData"]), 2)
-        self.assertTrue(scenario["settings"]["LockTeams"])
+        self.assertFalse(scenario["settings"]["LockTeams"])
+        self.assertTrue(scenario["settings"]["LastManStanding"])
         self.assertEqual(scenario["settings"]["Ceasefire"], 0)
         self.assertEqual(scenario["gameSpeed"], 1)
 

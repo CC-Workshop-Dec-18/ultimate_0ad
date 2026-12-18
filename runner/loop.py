@@ -18,6 +18,7 @@ from runner.bench import (
     health_after_reset,
     health_after_success,
 )
+from runner.diplomacy import GameRules, check_commands, player_rows, stance_changes, stance_matrix, tribute_text
 from runner.orders import MAX_ORDERS_PER_TICK, validate_orders
 from runner.pacing import Clock, Pacer
 from runner.placement import check_constructs
@@ -93,6 +94,7 @@ class MatchRunner:
         self._node_spectator: dict[int, NodeSeen] = {}
         self._node_published: dict[int | None, dict[int, NodeSeen]] = {}
         self._rejects: dict[str, list[dict[str, Any]]] = {}
+        self._stances: dict[tuple[int, int], str] = {}  # (a, b) -> a's stance toward b, last tick
         self._publication: tuple[dict[str, Any], dict[int | None, dict[int, NodeSeen]]] | None = None
         # Orders from HTTP sidecars (web POST /api/orders -> runner admin /orders), per team slug.
         self._external: dict[str, list[Any]] = {}
@@ -212,6 +214,7 @@ class MatchRunner:
                 self.last_raw = raw
                 self.step += 1
                 t_game = float(raw.get("timeElapsed") or 0) / 1000.0
+                self._note_stances(raw, t_game)
                 self._maybe_record(raw, t_game)
                 if self._check_victory(raw, t_game):
                     break
@@ -266,6 +269,7 @@ class MatchRunner:
         self._node_spectator = {}
         self._node_published = {}
         self._rejects = {}
+        self._stances = {}
         self._publication = None
         fetch = getattr(self.game, "resource_nodes", None)
         if fetch is None:
@@ -312,6 +316,22 @@ class MatchRunner:
             if player in teams:
                 self.store.write_event(self.config.id, self._t(), "runner", note, team=teams[player].slug)
         return list(outcome.commands)
+
+    def _player_names(self) -> dict[int, str]:
+        return {t.player_id: t.name for t in self.config.teams}
+
+    def _note_stances(self, raw: dict[str, Any], t_game: float) -> None:
+        """Log every alliance made or broken (stances are one-way) on the timeline and the feed."""
+        ids = [t.player_id for t in self.config.teams]
+        now = stance_matrix(player_rows(raw), ids)
+        if self._stances:
+            slugs = {t.player_id: t.slug for t in self.config.teams}
+            for change in stance_changes(self._stances, now, self._player_names()):
+                self.store.write_event(
+                    self.config.id, t_game, "diplomacy", change.text, team=slugs.get(change.actor),
+                    data={"other": change.other, "stance": change.after, "was": change.before},
+                )
+        self._stances = now
 
     def _note_reject(self, team: TeamConfig, reason: str, game_s: float) -> None:
         rows = self._rejects.setdefault(team.slug, [])
@@ -512,6 +532,21 @@ class MatchRunner:
         )
         for drop in drops:
             self._note_reject(team, drop.reason, self._t())
+        accepted, refused = check_commands(
+            accepted, player_id=team.player_id, rows=player_rows(raw), t_game=self._t(),
+            rules=GameRules(ceasefire_s=60.0 * float(self.config.ceasefire), teams_locked=self.config.teams_locked),
+            names=self._player_names(),
+        )
+        for refusal in refused:
+            self._note_reject(team, refusal.reason, self._t())
+        for command in accepted:
+            if command.get("type") == "tribute":
+                other = int(command["player"])
+                self.store.write_event(
+                    self.config.id, self._t(), "diplomacy",
+                    tribute_text(team.name, self._player_names().get(other, f"player {other}"), command.get("amounts") or {}),
+                    team=team.slug, data={"other": other, "tribute": dict(command.get("amounts") or {})},
+                )
         if accepted:
             self.store.write_orders(self.config.id, self.step, team.slug, accepted)
         return [(team.player_id, command) for command in accepted]
@@ -572,7 +607,8 @@ class MatchRunner:
         events = [e for e in getattr(self.store, "events", []) if e.get("match") == self.config.id][-60:]
         rows = [
             {"t": round(float(e.get("t_game") or 0), 1), "kind": e.get("kind"), "text": e.get("text"),
-             "team": e.get("team"), "player": players.get(e.get("team") or "", 0)}
+             "team": e.get("team"), "player": players.get(e.get("team") or "", 0),
+             **({"data": e["data_json"]} if e.get("kind") == "diplomacy" and e.get("data_json") else {})}
             for e in reversed(events)
         ]
         # Raw events (incl. view.log lines) for /api/logs; mapped rare kinds for the feed.
@@ -667,6 +703,8 @@ def feed_row(row: dict[str, Any]) -> dict[str, Any] | None:
     kind = str(row.get("kind") or "")
     if kind == "game" and (" won" in text or "standing" in text):
         return {**row, "kind": "victory"}
+    if kind == "diplomacy":
+        return {**row, "kind": "diplomacy"}  # alliances made or broken, tribute sent
     if kind == "bot" and text.startswith("order rejected"):
         return None  # already on the rejects feed
     if (kind == "bot" and (" crash" in text or " timeout" in text)) or (kind == "runner" and " benched " in text):

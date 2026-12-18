@@ -188,3 +188,33 @@ def test_a_finished_tournament_has_no_next_round_lines_and_no_prompt_form():
     assert 'd.stage === "finished"' in prompt_js and 'jump.hidden = over' in prompt_js and 'el("upload").hidden = over' in prompt_js
     wait_js = (web_dir / "static" / "js" / "teamwait.js").read_text()
     assert 'status.stage === "finished"' in wait_js and 'href="/standings"' in wait_js
+
+
+def test_a_setup_prompt_belongs_to_the_next_tournament_only_and_is_never_built_again():
+    """Live, Dec 18 01:39Z: in Setup the server offered Athens' round-1 prompt from the Dec 17 Setup (no tournament
+    id, round 1), so the watcher built a stale prompt, then the real one: two 'athens R1' bots."""
+    import sys
+
+    from web.prompt_store import Prompt, belongs_to, newest_by_team, tournament_start
+
+    def prompt(stamp, tournament_id, round_no):
+        return Prompt(id=f"{stamp}-athens", team="athens", name="x", tournament_id=tournament_id, round=round_no, time=stamp, text="t", sha="s")
+
+    old_setup = prompt("2026-12-17T22:28:50.904+00:00", None, 1)  # Setup before the Dec 17 1v1
+    one_v_one = [prompt(f"2026-12-17T22:{m}:00.000+00:00", "T20261217-223219", r) for m, r in (("36", 2), ("46", 3), ("56", 4))]
+    new_setup = prompt("2026-12-18T01:39:20.740+00:00", None, 1)  # Setup before today's tournament
+    assert tournament_start("T20261218-014111") == "2026-12-18T01:41:11" and tournament_start("nope") is None
+
+    before = [old_setup, *one_v_one]
+    assert newest_by_team(before, 1, None) == {}  # 01:39:07, today's Setup: the old prompt is not ours any more
+    everything = [*before, new_setup]
+    assert newest_by_team(everything, 1, None) == {"athens": new_setup}
+    assert newest_by_team(everything, 1, "T20261218-014111") == {"athens": new_setup}  # Setup → Start: the same prompt
+    assert belongs_to(old_setup, "T20261217-223219", everything) and not belongs_to(old_setup, "T20261218-014111", everything)
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+    import team_watcher as tw
+
+    done = {"status": "ready", "prompt_id": "b", "done_prompt_id": "b", "built": ["a", "b"]}
+    assert tw.next_step(done, {"id": "a", "round": 1}).action == "none"  # built before: never again
+    assert tw.next_step(done, {"id": "c", "round": 1}).action == "start"

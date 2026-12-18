@@ -108,7 +108,7 @@ class FakeGame:
                     "isEnemy": is_enemy,
                     "isNeutral": [False] * (1 + len(others)),
                     "isMutualAlly": list(is_ally),
-                    "teamsLocked": bool(config.teams_locked) if config else True,
+                    "teamsLocked": bool(config.teams_locked) if config else False,
                     "sharedLos": False,
                     "typeCountsByClass": {"Infantry": 4, "Structure": 1},
                     "barterPrices": {},

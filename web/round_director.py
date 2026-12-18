@@ -20,6 +20,7 @@ from typing import Any, Callable
 from web import round_publish
 from web import rounds as rd
 from web import tournament_flow as tf
+from web import tournament_plan as tp
 from web.config import TEAM_DEFS, Settings
 from web.store import Store
 from web.submit_store import SubmitVault
@@ -168,7 +169,10 @@ class RoundDirector:
                 reply = Reply(False, 409, {}, f"round {self.state.round_no} is already {self.state.phase}")
                 self.log_action("start", False, self.failure_text("start", reply))
                 return reply
-            rows = self.vault.rows()
+            plan = self.current_plan() if source == "tournament" else None
+            # The tournament maker: the last group's bots never play for the next group (a team with no
+            # upload since 'New tournament' gets the house bot, or sits out).
+            rows = [r for r in self.vault.rows() if tp.is_upload_for_plan(r.time, plan)]
             slugs = [s for s, _ in self.teams()]
             paths = {r.id: str(self.vault.dirs.team_dir(r.team) / r.id / "bot") for r in rows if r.status == "accepted"}
             pins = rd.pins_for(rows, slugs, paths, **self.slot_rules())
@@ -298,17 +302,91 @@ class RoundDirector:
             log.warning("could not save tournament state: %s", exc)
 
     def set_tournament(self, tournament: tf.Tournament) -> None:
+        was_finished = self.tournament.stage == "finished" if hasattr(self, "tournament") else True
         self.tournament = tournament
         self.save_tournament()
+        if tournament.stage == "finished" and not was_finished:
+            self.mark_plan("finished_at")
+
+    # --- the tournament maker (web.tournament_plan, docs/TOURNAMENT.md) ------------------------
+
+    def current_plan(self) -> tp.TournamentPlan | None:
+        """The plan of the current (or last) tournament, None for one started from the env alone."""
+        plans = getattr(self, "plans", None)
+        if plans is None or not getattr(self, "tournament", None) or not self.tournament.id:
+            return None
+        try:
+            return plans.get(self.tournament.id)
+        except Exception as exc:  # noqa: BLE001 — a broken plan store must not stop a round
+            log.warning("tournament plans unavailable: %s", exc)
+            return None
+
+    def mark_plan(self, milestone: str) -> None:
+        plans = getattr(self, "plans", None)
+        if plans is None or not self.tournament.id:
+            return
+        try:
+            plans.mark(self.tournament.id, milestone)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("could not mark tournament %s %s: %s", self.tournament.id, milestone, exc)
+
+    def match_limit_min(self) -> float:
+        plan = self.current_plan()
+        return float(plan.match_min) if plan is not None else float(getattr(self.settings, "match_min", 5.0))
+
+    def new_tournament(self, raw: dict[str, Any]) -> Reply:
+        """Set up the next tournament from the form: only in Setup or Finished. Teams, team size and empty
+        slots apply now (so /join shows them); rounds and the match and review minutes apply at Start."""
+        plans = getattr(self, "plans", None)
+        registry = getattr(self, "registry", None)
+        if plans is None or registry is None:
+            return Reply(False, 503, {}, "the tournament maker needs the team registry and the plan store")
+        with self._lock:
+            if tf.is_running(self.tournament):
+                reply = Reply(False, 409, {}, f"a tournament is running (round {self.tournament.round}, {self.tournament.stage}); end it first")
+                self.log_action("tournament-new", False, reply.error or "")
+                return reply
+            moment = datetime.now(timezone.utc)
+            plan = tp.parse_plan(raw, registry.slot_order, tp.unique_tournament_id(tp.new_tournament_id(moment), plans.get),
+                                 moment.strftime("%Y-%m-%dT%H:%M:%SZ"))
+            if isinstance(plan, tp.PlanRefusal):
+                return Reply(False, plan.http_status, {}, plan.error)
+            largest = max(registry.sizes().values(), default=0)
+            if largest > plan.team_size:
+                return Reply(False, 409, {}, f"a team already has {largest} people: pick a team size of at least {largest}, or clear the teams")
+            try:
+                registry.set_playing_teams(plan.teams)
+                registry.set_team_size_max(plan.team_size)
+                registry.set_empty_slot_mode(plan.empty_slots)
+            except Exception as exc:  # RegistryError carries the reason
+                return Reply(False, int(getattr(exc, "http_status", 409)), {}, str(exc))
+            plans.save(plan)
+            self.state = replace(self.state, phase="open", round_no=1, countdown_deadline=None)
+            self.set_tournament(tf.Tournament(id=plan.id, stage="idle", rounds_total=plan.rounds, review_s=plan.review_s))
+        self.log_action("tournament-new", True, f"tournament {plan.id} set up: {', '.join(plan.teams)}; {plan.rounds} rounds of "
+                        f"{plan.match_min:g} + {plan.review_min:g} min; empty slots {plan.empty_slots}; up to {plan.team_size} per team")
+        return Reply(True, 200, {"plan": plan.to_json()})
+
+    def send_tournament_to_runner(self, tournament_id: str) -> Reply:
+        """Every match: the tournament id and its match time cap. An older runner ignores the cap: say so."""
+        limit = self.match_limit_min()
+        reply = self.client.call("POST", "/tournament", {"id": tournament_id, "match_limit_min": limit})
+        if reply.ok and not reply.stub and reply.payload.get("match_limit_min") != limit:
+            self.log_action("tournament-cap", False, f"the runner did not take the {limit:g}-min match cap (it keeps "
+                            f"{self._last_runner_status.get('match_limit_min', '?')} min): restart the runner with this version")
+        return reply
 
     def tournament_json(self) -> dict[str, Any]:
         with self._lock:
             out = tf.to_json(self.tournament, self.clock())
         status = self._last_runner_status
+        plan = self.current_plan()
         out["match_id"] = status.get("match_id") or status.get("match")
-        out["match_min"] = float(getattr(self.settings, "match_min", 5.0))
+        out["match_min"] = plan.match_min if plan is not None else float(getattr(self.settings, "match_min", 5.0))
         out["match_speed"] = float(getattr(self.settings, "match_speed", 16.0))
-        out["rounds_planned"] = int(getattr(self.settings, "tournament_rounds", 0) or 0)
+        out["rounds_planned"] = plan.rounds if plan is not None else int(getattr(self.settings, "tournament_rounds", 0) or 0)
+        out["runner_match_limit_min"] = status.get("match_limit_min")
+        out["plan"] = plan.to_json() if plan is not None else None
         return out
 
     def revealed_through(self) -> int:
@@ -321,17 +399,28 @@ class RoundDirector:
                 reply = Reply(False, 409, {}, f"a tournament is already running (round {self.tournament.round}, {self.tournament.stage})")
                 self.log_action("tournament-start", False, reply.error or "")
                 return reply
-            tournament_id = "T" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-            rounds_total = int(self.settings.tournament_rounds)
+            # The plan made with 'New tournament' (if any) gives the id, rounds and times; else the env.
+            plan = self.current_plan() if self.tournament.stage == "idle" else None
+            plan = plan if plan is not None and not plan.started_at else None
+            tournament_id = plan.id if plan is not None else "T" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+            rounds_total = plan.rounds if plan is not None else int(self.settings.tournament_rounds)
+            review_s = plan.review_s if plan is not None else float(self.settings.review_s)
             self.state = replace(self.state, phase="open", round_no=1, countdown_deadline=None)
-        for path, body in (("/tournament", {"id": tournament_id}), ("/config", {"auto_next_s": 0}), ("/speed", {"speed": float(self.settings.match_speed)})):
-            reply = self.client.call("POST", path, body)
+        limit = plan.match_min if plan is not None else float(getattr(self.settings, "match_min", 5.0))  # env-only start: the env's cap
+        reply = self.client.call("POST", "/tournament", {"id": tournament_id, "match_limit_min": limit})
+        for path, body in (("/config", {"auto_next_s": 0}), ("/speed", {"speed": float(self.settings.match_speed)})):
             if not reply.ok:
-                self.log_action("tournament-start", False, self.failure_text("start", reply))
-                return reply
+                break
+            reply = self.client.call("POST", path, body)
+        if not reply.ok:
+            self.log_action("tournament-start", False, self.failure_text("start", reply))
+            return reply
         with self._lock:
-            self.set_tournament(tf.started(tournament_id, rounds_total, float(self.settings.review_s)))
-        self.log_action("tournament-start", True, f"tournament {tournament_id}: {rounds_total} rounds, review {self.settings.review_s / 60:g} min")
+            self.set_tournament(tf.started(tournament_id, rounds_total, review_s))
+        if plan is not None:
+            self.mark_plan("started_at")
+        self.log_action("tournament-start", True, f"tournament {tournament_id}: {rounds_total} rounds, match cap "
+                        f"{self.match_limit_min():g} min, review {review_s / 60:g} min")
         return self.start_tournament_match(1)
 
     def start_tournament_match(self, round_no: int) -> Reply:
@@ -340,7 +429,7 @@ class RoundDirector:
                 self.state = replace(self.state, phase="open")
             self.state = replace(self.state, round_no=round_no, auto_next_s=0.0)
             self.set_tournament(tf.match_began(self.tournament, round_no, self.clock()))
-        self.client.call("POST", "/tournament", {"id": self.tournament.id})  # the runner may have restarted
+        self.send_tournament_to_runner(self.tournament.id)  # every match: the runner may have restarted; carries the time cap
         reply = self.start_round("tournament")
         if not reply.ok:
             with self._lock:  # back to review with no time left: the next tick retries

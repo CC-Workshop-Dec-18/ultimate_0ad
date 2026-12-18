@@ -1,0 +1,312 @@
+"""The tournament maker (docs/TOURNAMENT.md): the organiser's plan for a tournament and the workflow steps.
+
+Set up → Open doors → Join → Prompts → Start → Rounds → Finished → Archive → Clear, then Set up again
+for the next group. The organiser makes a plan on the Tournament tab ('New tournament'): which nations
+play (2–8), rounds, match and review minutes, empty slots (house bot or sit out) and team size. The plan
+is saved in SQLite (`tournament_plans`, migration 010) when it is made, so it survives a restart; the
+teams, team size and empty-slot rule apply at once (so /join shows the right teams), the rounds and the
+match and review minutes at Start. The env file (ARENA_ROUNDS, ARENA_MATCH_MIN, ...) only gives the
+form's defaults.
+
+Pure parts: `PlanLimits`, `parse_plan`, `default_plan_fields`, `WorkflowFacts`, `current_step`,
+`allowed_actions`, `workflow_json`. Edge: `PlanStore`.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Literal
+
+EmptySlots = Literal["starter", "sit_out"]
+EMPTY_SLOT_CHOICES: tuple[str, ...] = ("starter", "sit_out")
+
+STEPS: tuple[tuple[str, str, str], ...] = (
+    ("setup", "Set up", "New tournament: teams, rounds, match and review minutes"),
+    ("doors", "Open doors", "Show the Join QR code"),
+    ("join", "Join", "People join a team on /join"),
+    ("prompts", "Prompts", "Teams send round 1 prompts; engineers build the bots"),
+    ("start", "Start", "Every team is ready (or time is up): Start"),
+    ("rounds", "Rounds", "Match, then review, round after round"),
+    ("finished", "Finished", "Final standings"),
+    ("archive", "Archive", "Download the tournament zip"),
+    ("clear", "Clear", "Empty the teams for the next group"),
+)
+STEP_IDS = tuple(step_id for step_id, _, _ in STEPS)
+
+
+@dataclass(frozen=True)
+class PlanLimits:
+    min_teams: int = 2
+    max_teams: int = 8
+    max_rounds: int = 30
+    min_match_min: float = 1.0
+    max_match_min: float = 60.0
+    min_review_min: float = 0.5
+    max_review_min: float = 60.0
+    max_team_size: int = 20
+
+
+DEFAULT_LIMITS = PlanLimits()
+
+
+@dataclass(frozen=True)
+class TournamentPlan:
+    id: str
+    created_at: str
+    teams: tuple[str, ...]
+    rounds: int
+    match_min: float
+    review_min: float
+    empty_slots: EmptySlots
+    team_size: int
+    started_at: str | None = None
+    finished_at: str | None = None
+    archived_at: str | None = None
+    cleared_at: str | None = None
+
+    @property
+    def review_s(self) -> float:
+        return self.review_min * 60.0
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "id": self.id, "created_at": self.created_at, "teams": list(self.teams), "rounds": self.rounds,
+            "match_min": self.match_min, "review_min": self.review_min, "empty_slots": self.empty_slots,
+            "team_size": self.team_size, "started_at": self.started_at, "finished_at": self.finished_at,
+            "archived_at": self.archived_at, "cleared_at": self.cleared_at,
+        }
+
+
+@dataclass(frozen=True)
+class PlanRefusal:
+    error: str
+    http_status: int = 400
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def new_tournament_id(moment: datetime) -> str:
+    return "T" + moment.astimezone(timezone.utc).strftime("%Y%m%d-%H%M%S")
+
+
+def unique_tournament_id(candidate: str, existing: Callable[[str], Any]) -> str:
+    """`candidate`, or `candidate-2`, `-3`, ... when a plan already has it (two set-ups in one second)."""
+    tournament_id, suffix = candidate, 1
+    while existing(tournament_id) is not None:
+        suffix += 1
+        tournament_id = f"{candidate}-{suffix}"
+    return tournament_id
+
+
+def number_in(raw: Any, name: str, low: float, high: float, *, whole: bool = False) -> float | PlanRefusal:
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return PlanRefusal(f"{name} must be a number")
+    if value != value or not low <= value <= high:  # NaN or out of range
+        return PlanRefusal(f"{name} must be {low:g} to {high:g}")
+    if whole and value != int(value):
+        return PlanRefusal(f"{name} must be a whole number")
+    return value
+
+
+def parse_plan(raw: Mapping[str, Any], nation_order: Sequence[str], tournament_id: str, created_at: str,
+               limits: PlanLimits = DEFAULT_LIMITS) -> TournamentPlan | PlanRefusal:
+    """The New tournament form → a plan, or why it is refused. Teams keep the fixed nation order. Pure."""
+    chosen = raw.get("teams")
+    if not isinstance(chosen, (list, tuple)) or not all(isinstance(slug, str) for slug in chosen):
+        return PlanRefusal("teams must be a list of nations, e.g. [\"rome\", \"athens\"]")
+    wanted = {slug.strip().lower() for slug in chosen}
+    unknown = sorted(wanted - set(nation_order))
+    if unknown:
+        return PlanRefusal(f"unknown nation: {', '.join(unknown)}")
+    teams = tuple(slug for slug in nation_order if slug in wanted)
+    if not limits.min_teams <= len(teams) <= min(limits.max_teams, len(nation_order)):
+        return PlanRefusal(f"pick {limits.min_teams} to {min(limits.max_teams, len(nation_order))} teams")
+    values: dict[str, float] = {}
+    for name, label, low, high, whole in (
+        ("rounds", "rounds", 1, limits.max_rounds, True),
+        ("match_min", "match minutes", limits.min_match_min, limits.max_match_min, False),
+        ("review_min", "review minutes", limits.min_review_min, limits.max_review_min, False),
+        ("team_size", "team size", 1, limits.max_team_size, True),
+    ):
+        value = number_in(raw.get(name), label, low, high, whole=whole)
+        if isinstance(value, PlanRefusal):
+            return value
+        values[name] = value
+    empty_slots = str(raw.get("empty_slots") or "starter").strip().lower()
+    if empty_slots not in EMPTY_SLOT_CHOICES:
+        return PlanRefusal("empty slots must be 'starter' (a house bot plays) or 'sit_out'")
+    return TournamentPlan(
+        id=tournament_id, created_at=created_at, teams=teams, rounds=int(values["rounds"]),
+        match_min=values["match_min"], review_min=values["review_min"], empty_slots=empty_slots,  # type: ignore[arg-type]
+        team_size=int(values["team_size"]),
+    )
+
+
+def default_plan_fields(nation_order: Sequence[str], team_count: int, rounds: int, match_min: float, review_s: float,
+                        empty_slots: str, team_size: int) -> dict[str, Any]:
+    """The form's starting values: the last plan's if there is one, else these (from the env). Pure."""
+    return {
+        "teams": list(nation_order[: max(2, min(len(nation_order), team_count))]),
+        "rounds": rounds, "match_min": match_min, "review_min": round(review_s / 60.0, 2),
+        "empty_slots": empty_slots if empty_slots in EMPTY_SLOT_CHOICES else "starter", "team_size": team_size,
+    }
+
+
+# ---- the workflow (pure) ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class WorkflowFacts:
+    """What the step bar needs to know. `plan` is the current tournament's plan (None before any)."""
+
+    stage: str
+    plan: TournamentPlan | None
+    people: int = 0
+    teams_with_people: int = 0
+    teams_prompted: int = 0
+    teams_ready: int = 0
+
+
+def current_step(facts: WorkflowFacts) -> str:
+    """The step the organiser is on now (docs/TOURNAMENT.md, section 1)."""
+    if facts.stage in ("match", "review"):
+        return "rounds"
+    plan = facts.plan
+    if facts.stage == "finished":
+        if plan is not None and plan.cleared_at:
+            return "setup"
+        if plan is not None and plan.archived_at:
+            return "clear"
+        return "finished"
+    if plan is None or plan.started_at:
+        return "setup"  # idle and nothing made yet (or an old plan already played)
+    if facts.people == 0:
+        return "doors"
+    if facts.teams_prompted == 0:
+        return "join"
+    if facts.teams_ready < facts.teams_with_people:
+        return "prompts"
+    return "start"
+
+
+def allowed_actions(facts: WorkflowFacts) -> tuple[str, ...]:
+    """The tournament-maker buttons the stage allows (the round buttons are on the tournament card)."""
+    if facts.stage in ("match", "review"):
+        return ("archive",) if facts.plan is not None else ()
+    has_fresh_plan = facts.plan is not None and not facts.plan.started_at and facts.stage != "finished"
+    actions = ["new", "clear"]
+    if has_fresh_plan:
+        actions.append("start")
+    if facts.stage == "finished":
+        actions.append("archive")
+    return tuple(actions)
+
+
+def workflow_json(facts: WorkflowFacts) -> dict[str, Any]:
+    current = current_step(facts)
+    index = STEP_IDS.index(current)
+    return {
+        "current": current,
+        "steps": [{"id": step_id, "label": label, "hint": hint, "state": "done" if i < index else "current" if i == index else "todo"}
+                  for i, (step_id, label, hint) in enumerate(STEPS)],
+        "actions": list(allowed_actions(facts)),
+    }
+
+
+def is_upload_for_plan(upload_time_iso: str, plan: TournamentPlan | None) -> bool:
+    """Only uploads made after the tournament was set up play in it (not the last group's bots). Pure."""
+    if plan is None:
+        return True
+    try:
+        upload = datetime.fromisoformat(upload_time_iso.replace("Z", "+00:00"))
+        made = datetime.fromisoformat(plan.created_at.replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    return upload >= made
+
+
+# ---- SQLite edge --------------------------------------------------------------------------------
+
+
+PLAN_COLUMNS = ("id, created_at, teams_json, rounds, match_min, review_min, empty_slots, team_size, "
+                "started_at, finished_at, archived_at, cleared_at")
+MILESTONES = ("started_at", "finished_at", "archived_at", "cleared_at")
+
+
+def plan_from_row(row: sqlite3.Row) -> TournamentPlan:
+    return TournamentPlan(
+        id=row["id"], created_at=row["created_at"], teams=tuple(json.loads(row["teams_json"] or "[]")), rounds=int(row["rounds"]),
+        match_min=float(row["match_min"]), review_min=float(row["review_min"]), empty_slots=row["empty_slots"],
+        team_size=int(row["team_size"]), started_at=row["started_at"], finished_at=row["finished_at"],
+        archived_at=row["archived_at"], cleared_at=row["cleared_at"],
+    )
+
+
+class PlanStore:
+    """`tournament_plans` in the full database. Short connections, one writer lock."""
+
+    def __init__(self, db_path: str | Path) -> None:
+        self.db_path = Path(db_path)
+        self.lock = threading.Lock()
+        self.is_migrated = False
+
+    def connection(self) -> sqlite3.Connection:
+        from arena.db import connect, migrate
+
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        connection = connect(self.db_path)
+        if not self.is_migrated:
+            migrate(connection)
+            self.is_migrated = True
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def save(self, plan: TournamentPlan) -> TournamentPlan:
+        with self.lock:
+            connection = self.connection()
+            try:
+                connection.execute(
+                    f"INSERT OR REPLACE INTO tournament_plans ({PLAN_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (plan.id, plan.created_at, json.dumps(list(plan.teams)), plan.rounds, plan.match_min, plan.review_min,
+                     plan.empty_slots, plan.team_size, plan.started_at, plan.finished_at, plan.archived_at, plan.cleared_at))
+                connection.commit()
+            finally:
+                connection.close()
+        return plan
+
+    def get(self, plan_id: str | None) -> TournamentPlan | None:
+        if not plan_id:
+            return None
+        connection = self.connection()
+        try:
+            row = connection.execute(f"SELECT {PLAN_COLUMNS} FROM tournament_plans WHERE id = ?", (plan_id,)).fetchone()
+        finally:
+            connection.close()
+        return plan_from_row(row) if row else None
+
+    def latest(self) -> TournamentPlan | None:
+        connection = self.connection()
+        try:
+            row = connection.execute(f"SELECT {PLAN_COLUMNS} FROM tournament_plans ORDER BY created_at DESC, id DESC LIMIT 1").fetchone()
+        finally:
+            connection.close()
+        return plan_from_row(row) if row else None
+
+    def mark(self, plan_id: str | None, milestone: str, when: str | None = None) -> TournamentPlan | None:
+        """Set one milestone (started_at, finished_at, archived_at, cleared_at) once; later calls keep the first time."""
+        if milestone not in MILESTONES:
+            raise ValueError(milestone)
+        plan = self.get(plan_id)
+        if plan is None or getattr(plan, milestone):
+            return plan
+        return self.save(replace(plan, **{milestone: when or utc_now_iso()}))

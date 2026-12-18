@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from web.deaths import drop_superseded_losses, fix_soldier_plural, is_kill_credit_line, near_kill_row, project_kill_ledger, recase_team_names, sim_t, soldiers_phrase
+from arena.stances import stance_text
 from web.feed import team_may_see_feed
 from web.labels import labeled_role
 from web.rejects import collected_rejects, feed_item_for_reject
@@ -371,7 +372,7 @@ def with_snapshot(
                     book,
                     match,
                     kind="diplomacy",
-                    text=f"{_name(team) if team else 'Team'} set {other_n} to {st} (was {prev})",
+                    text=stance_text(_name(team) if team else "Team", other_n, prev, st),
                     t=t,
                     team=_slug(team) if team else None,
                     player=pid,

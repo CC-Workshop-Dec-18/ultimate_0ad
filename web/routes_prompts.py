@@ -37,6 +37,7 @@ from web.prompt_store import (
     generation_for_upload,
     generation_from_json,
     latest_generations,
+    belongs_to,
     newest_by_team,
     prompt_problem,
     prompt_round,
@@ -91,7 +92,10 @@ def prompts_router(context: AppContext) -> APIRouter:
         left = tf.review_left(tournament, clock()) if tournament is not None else None
         review_s = float(getattr(tournament, "review_s", 0.0) or 0.0)
         round_no = prompt_round(bool(director.locked), int(director.state.round_no), stage, left, review_s, PROMPT_CUTOFF_S)
-        tournament_id = getattr(tournament, "id", None) if tournament is not None and tf.is_running(tournament) else None
+        # Running, or set up with the tournament maker (idle with its id): round 1 prompts sent during
+        # Setup belong to that tournament, never to the last group's.
+        is_set_up = tournament is not None and getattr(tournament, "stage", None) == "idle" and getattr(tournament, "id", None)
+        tournament_id = getattr(tournament, "id", None) if tournament is not None and (tf.is_running(tournament) or is_set_up) else None
         return tournament_id, stage, round_no, left, review_s
 
     def upcoming_round() -> int:
@@ -155,7 +159,7 @@ def prompts_router(context: AppContext) -> APIRouter:
         generations = latest_generations(all_generations)
         tournament_id, stage, round_no, _, _ = tournament_now()
         # Ours: the newest prompt for a round not yet played (the next match, or the one after once the cutoff passed).
-        pending = [p for p in all_prompts if p.team == team and p.round >= upcoming_round() and (tournament_id is None or p.tournament_id == tournament_id)]
+        pending = [p for p in all_prompts if p.team == team and p.round >= upcoming_round() and belongs_to(p, tournament_id, all_prompts)]
         mine = max(pending, key=lambda p: p.time) if pending else None
 
         def row(prompt: Prompt) -> dict[str, Any]:

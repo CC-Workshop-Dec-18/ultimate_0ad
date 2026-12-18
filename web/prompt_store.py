@@ -19,7 +19,7 @@ import threading
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Literal, Mapping
+from typing import Any, Iterable, Literal, Mapping, Sequence
 
 MAX_PROMPT_CHARS = 8000
 GENERATION_STATUSES = ("waiting", "queued", "writing", "checking", "ready", "failed")
@@ -92,11 +92,40 @@ def prompt_id(stamp: str, team: str, sha: str) -> str:
     return f"{stamp}-{team}-{sha[:12]}"
 
 
+def tournament_start(tournament_id: str | None) -> str | None:
+    """`T20261218-014111` → `2026-12-18T01:41:11` (UTC, the id is the start time); None if it isn't one. Pure."""
+    text = str(tournament_id or "")
+    if len(text) != 16 or not text.startswith("T") or text[9] != "-" or not (text[1:9] + text[10:]).isdigit():
+        return None
+    return f"{text[1:5]}-{text[5:7]}-{text[7:9]}T{text[10:12]}:{text[12:14]}:{text[14:16]}"
+
+
+def belongs_to(prompt: Prompt, tournament_id: str | None, prompts: Sequence[Prompt]) -> bool:
+    """Is `prompt` one of this tournament's (or, with None, of the Setup before the next one)? Pure.
+
+    A prompt sent in Setup has no tournament id: it belongs to the tournament that starts next, so it counts
+    for tournament T only if it was sent after the tournament before T started and before T started, and in
+    Setup only if it was sent after the last tournament started. An older Setup's prompt never comes back.
+    """
+    if prompt.tournament_id is not None:
+        return prompt.tournament_id == tournament_id
+    starts = sorted({start for start in (tournament_start(p.tournament_id) for p in prompts) if start} | ({tournament_start(tournament_id)} - {None}))
+    sent = prompt.time[:19]
+    if tournament_id is None:
+        return not starts or sent >= starts[-1]
+    start = tournament_start(tournament_id)
+    if start is None:
+        return False
+    earlier = [s for s in starts if s < start]
+    return sent < start and (not earlier or sent >= earlier[-1])
+
+
 def newest_by_team(prompts: Iterable[Prompt], round_no: int, tournament_id: str | None) -> dict[str, Prompt]:
-    """Each team's last prompt for this round of this tournament: the last submission wins."""
+    """Each team's last prompt for this round of this tournament (Setup prompts count for the next): the last submission wins."""
+    prompts = list(prompts)
     newest: dict[str, Prompt] = {}
     for prompt in prompts:
-        if prompt.round == round_no and prompt.tournament_id == tournament_id:
+        if prompt.round == round_no and belongs_to(prompt, tournament_id, prompts):
             if prompt.team not in newest or prompt.time >= newest[prompt.team].time:
                 newest[prompt.team] = prompt
     return newest

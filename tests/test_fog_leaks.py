@@ -322,7 +322,7 @@ class TestTeamStateShape(unittest.TestCase):
         view = team_view(snapshot_two_players(vis={1: {200: VISIBLE}}), 1)
         self.assertEqual(
             set(view),
-            {"match", "t", "step", "me", "diplomacy", "units", "buildings", "visible_enemies", "stats", "feed"},
+            {"match", "t", "step", "me", "diplomacy", "players", "units", "buildings", "visible_enemies", "stats", "feed"},
         )
         self.assertEqual(
             set(view["me"]),
@@ -397,3 +397,23 @@ class TestWs2Hooks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPlayersRoster(unittest.TestCase):
+    """`players` names every other player and both one-way stances: public facts only, no positions."""
+
+    def test_roster_is_public_facts_only(self) -> None:
+        from runner.teamstate import TeamMeta, build_team_state
+        from runner.fog import FogState
+
+        players = [
+            {},
+            {"isAlly": [0, 1, 1], "isEnemy": [0, 0, 0], "resourceCounts": {"food": 500}},  # 1 allies 2
+            {"isAlly": [0, 0, 1], "isEnemy": [0, 1, 0], "resourceCounts": {"food": 999}, "state": "active"},  # 2 still at war with 1
+        ]
+        roster = {1: TeamMeta(1, "rome", "rome", "Rome"), 2: TeamMeta(2, "persia", "pers", "Persia")}
+        view = build_team_state(match="m", t=1.0, step=1, observer=1, entities={}, players=players,
+                                vis={1: {}}, fog=FogState(), roster=roster).payload
+        self.assertEqual(view["players"], {"2": {"team": "persia", "name": "Persia", "civ": "pers",
+                                                 "stance": "ally", "toward_me": "enemy", "state": "active"}})
+        self.assertNotIn("999", str(view["players"]))  # no one else's stock

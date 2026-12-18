@@ -37,6 +37,7 @@ from web.round_director import RoundDirector, RunnerClient
 from web.routes_admin import admin_router
 from web.routes_bot import bot_router
 from web.routes_prompts import prompts_router
+from web.routes_tmaker import tmaker_router
 from web.routes_pages import pages_router
 from web.routes_report import report_retry_loop, report_router
 from web.routes_rounds import rounds_router
@@ -46,6 +47,7 @@ from web.security import EdgeGuard, RateLimiter
 from web.store import Store
 from web.submit_store import SubmitVault
 from web.team_registry import TEAM_ORDER, Nation, TeamRegistry
+from web.tournament_plan import PlanStore
 from web.tournament import tournament_router
 
 log = logging.getLogger("arena.web")
@@ -92,6 +94,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True, report_
     director = RoundDirector(settings, vault, store, RunnerClient(settings.runner_admin))
     registry = TeamRegistry(Path(settings.history_db), roster_nations(), default_team_count=settings.team_count, team_size_max=settings.team_size_max)
     director.registry = registry  # round_director pins joined teams and reads the empty-slot setting
+    director.plans = PlanStore(settings.history_db)  # the tournament maker's plans (web/tournament_plan.py)
     context = AppContext(settings=settings, store=store, director=director, vault=vault, registry=registry)
     # Bug reports (/report) -> SQLite first, then the 'CC Workshop Dec 18' Linear workspace (web/bug_reports.py).
     report_sender = report_sender or ReportSender(ReportStore(settings.history_db), linear_config_from_env(os.environ),
@@ -174,6 +177,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True, report_
     app.include_router(teams_router(context))
     app.include_router(rounds_router(context))
     app.include_router(live_series_router(settings))
+    app.include_router(tmaker_router(context))  # before admin_router: its /api/admin/tournament/{action} would take /new
     app.include_router(admin_router(context))
     app.include_router(prompts_router(context))
     app.include_router(bot_router(context))

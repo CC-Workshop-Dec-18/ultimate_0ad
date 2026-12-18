@@ -575,6 +575,7 @@ def team_state(
         meta=_meta_for(config, int(player_id)),
         stats=None,
         feed=None,
+        roster={int(p): _meta_for(config, int(p)) for p in player_ids},
     )
     _set_hook(with_last_vis(tick.fog, vis_map))
     starts = remembered_starts(str(getattr(config, "id", "A")), raw.get("entities") or {}, [int(p) for p in player_ids])
