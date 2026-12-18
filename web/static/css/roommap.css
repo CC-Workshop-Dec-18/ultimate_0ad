@@ -1,0 +1,45 @@
+/* The room map (roommap.js): big on the projector page /admin/roster, small in "You're on Persia" boxes. */
+.rm-map { display: grid; gap: 8px; }
+.rm-screen { text-align: center; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: #1c1c1e;
+  background: #e8e8ec; border-radius: 6px; padding: 4px 8px; font-size: 11px; }
+.rm-grid { display: grid; gap: 6px; grid-template-columns: repeat(var(--columns, 4), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows, 2), minmax(0, 1fr)); }
+.rm-zone { position: relative; min-width: 0; min-height: 0; overflow: hidden; border-radius: 8px; padding: 18px 8px 8px;
+  background: var(--team, transparent); color: var(--ink, #fff); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.rm-zone.is-empty { background: transparent; color: #8a8a92; border: 2px dashed #55555c; }
+.rm-corner { position: absolute; top: 4px; left: 6px; font-size: 10px; font-weight: 700; opacity: .8; white-space: nowrap; text-transform: uppercase; letter-spacing: .04em; }
+.rm-name { font-weight: 900; line-height: 1.05; overflow-wrap: anywhere; }
+
+/* Small: your table stands out, the others step back. */
+.rm-map.is-small { max-width: 420px; }
+.rm-map.is-small .rm-zone { min-height: 52px; }
+.rm-map.is-small .rm-name { font-size: 13px; }
+.rm-map.is-small .rm-corner { font-size: 8px; }
+.rm-zone.is-other { opacity: .38; }
+.rm-zone.is-mine { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--team, #888); z-index: 1; }
+.rm-you { margin-top: 2px; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .1em; }
+
+/* Big: the projector page, read from the back of the room. */
+html:has(body.rm-roster) { height: 100%; }
+body.rm-roster { margin: 0; height: 100%; display: flex; flex-direction: column; background: #111; color: #f5f5f5;
+  font: 16px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; box-sizing: border-box; padding: 1.4vh 1.4vw; gap: 1vh; }
+.rm-room { flex: 1; min-height: 0; display: flex; }
+.rm-map.is-big { flex: 1; min-height: 0; grid-template-rows: auto minmax(0, 1fr); gap: 1.4vh; }
+.rm-map.is-big .rm-screen { font-size: clamp(14px, 2.6vh, 34px); padding: .8vh 1vw; border-radius: 1vh; }
+.rm-map.is-big .rm-grid { gap: 1.2vh 1vw; min-height: 0; }
+/* Each zone sizes its own text (container units), so the grid never grows and a long name never breaks a word. */
+.rm-map.is-big .rm-zone { container-type: size; padding: 0; border-radius: 1.4vh; justify-content: flex-start; }
+.rm-map.is-big .rm-corner { top: 3cqh; left: 3cqw; font-size: clamp(10px, min(7cqh, 6cqw), 28px); }
+.rm-map.is-big .rm-name { margin-top: 12cqh; font-size: min(21cqh, 17cqw); white-space: nowrap; overflow-wrap: normal; }
+.rm-members { list-style: none; margin: 2cqh 4cqw 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 5cqw;
+  font-size: min(10cqh, 9.5cqw); font-weight: 700; line-height: 1.15; }
+.rm-members li { white-space: nowrap; }
+.rm-nobody { opacity: .7; font-style: italic; font-weight: 500; }
+.rm-zone[draggable="true"] { cursor: grab; }
+.rm-zone.is-dragging { opacity: .45; }
+.rm-zone.is-target { outline: 4px solid #fff; outline-offset: -4px; }
+.rm-tools { order: 2; display: flex; gap: 14px; align-items: center; font-size: 13px; color: #9a9aa2; opacity: .55; transition: opacity .2s; }
+.rm-tools:hover, .rm-tools:focus-within { opacity: 1; }
+.rm-tools select { font: inherit; background: #222; color: #eee; border: 1px solid #444; border-radius: 6px; padding: 3px 6px; }
+.rm-status { margin-left: auto; color: #6fd38f; }
+.rm-empty { margin: auto; font-size: 4vh; }

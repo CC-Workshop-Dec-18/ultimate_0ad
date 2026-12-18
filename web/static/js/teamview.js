@@ -160,6 +160,9 @@
   }
 
   el("tv-back").href = `/tournaments/${enc(tournamentId)}`;
+  if (root.ArenaRoom && el("tv-room")) {  // where this team sits in the room (web/room_map.py), the team marked
+    root.ArenaRoom.showSmall(el("tv-room-map"), el("tv-where"), team, tournamentId).then((isShown) => { el("tv-room").hidden = !isShown; });
+  }
 
   let sidebar = null;
   if (root.ArenaSidebar && typeof root.ArenaSidebar.mount === "function") {

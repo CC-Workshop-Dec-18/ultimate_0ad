@@ -68,11 +68,13 @@ def test_table_cards_are_for_the_admin_only(app_client, settings):
     assert picture.status_code == 200 and picture.headers["content-type"] == "image/png"
 
 
-def test_the_join_page_has_the_name_only_step_and_the_admin_links_the_cards():
+def test_the_join_page_puts_you_on_a_team_first_and_the_admin_links_the_room_map():
     page = (WEB / "templates" / "join.html").read_text()
-    assert 'id="seat-step"' in page and 'id="seat-name"' in page and 'id="seat-nearest"' in page and "join.js?v=join7" in page
+    assert 'id="seat-step"' in page and 'id="seat-name"' in page and 'id="seat-nearest"' in page and "join.js?v=join8" in page
+    assert page.index("Put me on a team") < page.index("Or pick a team yourself")
     inplace = (WEB / "static" / "js" / "admininplace.js").read_text()
-    assert "/admin/table-cards" in inplace and "Teams by table" in inplace and "Table cards" in inplace
+    assert "/admin/roster" in inplace and "Teams by table" in inplace and "Room map" in inplace
+    assert "/admin/table-cards" not in inplace  # the cards stay, unlinked
 
 
 def test_a_seat_link_joins_the_current_tournament_and_lands_on_the_team_page(app_client):
@@ -121,10 +123,11 @@ def test_typed_short_links_open_setup_at_the_join_step_in_any_case(app_client):
     assert app_client.get("/docs").status_code == 200  # real pages are untouched
 
 
-def test_the_home_page_asks_which_table_you_are_at(app_client):
+def test_the_home_page_sends_newcomers_to_setup_and_keeps_a_small_team_picker(app_client):
     page = app_client.get("/").text
-    assert "What's your number from the count-off?" in page and 'id="land-table-row"' in page and "landing.js?v=land3" in page
-    assert page.index("What's your number from the count-off?") < page.index('id="land-title"')  # at the top
+    assert 'href="/setup"' in page and "step 7 puts you on a team" in page and "landing.js?v=land4" in page
+    assert page.index("New here? Get your laptop ready") < page.index("Or pick a team yourself") < page.index('id="land-table-row"')
+    assert page.index("New here? Get your laptop ready") < page.index('id="land-title"')  # at the top
 
 
 @pytest.mark.skipif(NODE is None, reason="node not installed")

@@ -7,6 +7,7 @@ main.join .lede { color: var(--dim); }
 textarea { background: #101012; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; }
 .big-button { min-height: 48px; font-size: 17px; flex: 1; margin-top: 14px; }
 .join-label { margin: 16px 0 6px; font-weight: 600; }
+.join-label-small { margin-top: 22px; font-size: .9rem; font-weight: 500; color: var(--dim, #A1A1A8); }
 .team-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
 .team-choice { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 10px; min-height: 72px;
   border: 1px solid var(--line); border-left: 6px solid var(--nation, #888); border-radius: 8px; background: #101012; color: var(--ink); cursor: pointer; font: inherit; }

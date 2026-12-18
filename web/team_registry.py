@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import re
 import sqlite3
 import threading
@@ -29,7 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
-from web.config import LINEAR_PROJECTS_HOME, linear_project_urls
+from web.config import LINEAR_PROJECTS_HOME, linear_project_urls, slack_channel_ids
 
 EmptySlotMode = Literal["starter", "sit_out"]
 EMPTY_SLOT_MODES: tuple[str, ...] = ("starter", "sit_out")
@@ -251,10 +252,16 @@ def team_sizes(people: Iterable[Person], teams: Sequence[str]) -> dict[str, int]
     return sizes
 
 
-def team_with_room(sizes: Mapping[str, int], size_max: int) -> str | None:
-    """'Put me anywhere': the team with the fewest people (first in order on a tie), if any has room."""
+def team_with_room(sizes: Mapping[str, int], size_max: int,
+                   pick: Callable[[Sequence[str]], str] = random.choice) -> str | None:
+    """'Put me anywhere' (how /setup places everyone, Mason, Dec 18): one of the teams with the fewest people,
+    picked at random so the teams stay balanced and nobody can steer who lands where; None when every team is
+    full. Pure given `pick` (tests pass `min` for the first in order)."""
     open_teams = [team for team, size in sizes.items() if size < size_max]
-    return min(open_teams, key=lambda team: sizes[team]) if open_teams else None
+    if not open_teams:
+        return None
+    fewest = min(sizes[team] for team in open_teams)
+    return pick([team for team in open_teams if sizes[team] == fewest])
 
 
 def parse_person_name(raw: Any, policy: TeamPolicy = DEFAULT_TEAM_POLICY) -> tuple[str, tuple[str, ...]]:
@@ -347,13 +354,18 @@ def decide_person_join(
 
 SLACK_WORKSPACE_URL = os.environ.get("ARENA_SLACK_URL", "https://ccworkshopdec18.slack.com").rstrip("/")
 LINEAR_PROJECT_URLS = linear_project_urls()
+SLACK_CHANNEL_IDS = slack_channel_ids()
 
 
 def team_links(slug: str, nation_name: str, linear_format: str,
-               slack_url: str = SLACK_WORKSPACE_URL, linear_urls: Mapping[str, str] = LINEAR_PROJECT_URLS) -> dict[str, str]:
+               slack_url: str = SLACK_WORKSPACE_URL, linear_urls: Mapping[str, str] = LINEAR_PROJECT_URLS,
+               channel_ids: Mapping[str, str] = SLACK_CHANNEL_IDS) -> dict[str, str]:
     """Where a team works together: Slack channel `#team-<slug>` and Linear project `<Nation>`, with links.
-    Slack's app_redirect opens a channel by name, so no channel ids are needed."""
+    Slack's app_redirect opens a channel by name; `slack_channel_url`, <workspace>/archives/<channel id>, opens it
+    straight away, in the app or on the web (no workspace id needed). Pure."""
+    channel_id = channel_ids.get(slug, "")
     return {"slack_channel": f"#team-{slug}", "slack_url": f"{slack_url}/app_redirect?channel=team-{slug}",
+            "slack_channel_url": f"{slack_url}/archives/{channel_id}" if channel_id else f"{slack_url}/app_redirect?channel=team-{slug}",
             "linear_project": linear_format.format(name=nation_name, slug=slug), "linear_url": linear_urls.get(slug, LINEAR_PROJECTS_HOME)}
 
 

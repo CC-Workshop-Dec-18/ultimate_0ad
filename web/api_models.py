@@ -264,7 +264,40 @@ class JoinTeam(BaseModel):
     slack_channel: str = Field(description="The team's Slack channel (`#team-carthage`).")
     linear_project: str = Field(description="The team's Linear project name (`Carthage`).")
     slack_url: str = Field(description="Opens the Slack channel.")
+    slack_channel_url: str = Field("", description="Opens the Slack channel by its id, in the app or on the web (`…/archives/<id>`); falls back to `slack_url`.")
     linear_url: str = Field(description="Opens the team's own Linear project.")
+
+
+class RoomZone(BaseModel):
+    """One table zone on the room map."""
+
+    index: int = Field(description="The zone's place in `zones` (0 = front left in every grid but the U).")
+    label: str = Field(description="Where it is, as the organiser says it (`back left`).")
+    row: int = Field(description="Grid row, 1 = the front (nearest the screen).")
+    column: int = Field(description="Grid column, 1 = the left as the audience sees it.")
+    row_span: int = Field(description="Rows it covers.")
+    column_span: int = Field(description="Columns it covers.")
+    team: str = Field(description="Slug of the team sitting there; empty for an empty table.")
+    name: str = Field(description="The team's display name.")
+    color: str = Field(description="The team's colour.")
+    members: list[str] = Field(description="Names of the people on that team.")
+
+
+class RoomLayoutChoice(BaseModel):
+    key: str = Field(description="Grid key: `2x4`, `4x2`, `3-3-2` or `u`.")
+    title: str = Field(description="How the admin page names it.")
+
+
+class RoomResponse(BaseModel):
+    """Where each team sits in the room, as people facing the screen see it."""
+
+    tournament_id: str | None = Field(description="The tournament this map is for.")
+    layout: str = Field(description="The grid in use (default `2x4`: front row and back row of 4).")
+    layout_title: str = Field(description="The grid's name.")
+    rows: int = Field(description="Grid rows.")
+    columns: int = Field(description="Grid columns.")
+    zones: list[RoomZone] = Field(description="Every table zone with its team.")
+    layouts: list[RoomLayoutChoice] = Field(description="Every grid the organiser can pick.")
 
 
 class JoinPerson(BaseModel):

@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="/static/css/teamview.css?v=pm1">
   <link rel="stylesheet" href="/static/css/nav.css?v=fl4">
   <link rel="stylesheet" href="/static/css/slack-invite.css?v=si2">
+  <link rel="stylesheet" href="/static/css/roommap.css?v=rm3">
   <script src="/static/js/nav.js?v=fl4"></script>
 </head>
 <body class="tournaments-page team-view">
@@ -20,6 +21,8 @@
       <p class="tv-back"><a id="tv-back" href="/tournaments">← Tournament</a></p>
       <section class="t-hero" id="tv-hero"><p class="k">Loading your team…</p></section>
       <!--slack-invite-->
+      <section class="t-sec card tv-room" id="tv-room" aria-labelledby="tv-where" hidden>
+        <h2 id="tv-where">Your table</h2><div id="tv-room-map"></div></section>
 
       <section class="t-sec card tv-strategy" id="strategy" aria-labelledby="strategy-title" hidden>
         <h2 id="strategy-title">Team strategy — <span id="strategy-round">next round</span></h2>
@@ -47,7 +50,8 @@
   <script src="/static/js/livepoll.js?v=lp1"></script>
   <script src="/static/js/tsidebar.js?v=sb7"></script>
   <script src="/static/js/promptwords.js?v=pw1"></script>
-  <script src="/static/js/teamview.js?v=pm1"></script>
+  <script src="/static/js/roommap.js?v=rm2"></script>
+  <script src="/static/js/teamview.js?v=rm1"></script>
   <script src="/static/js/footer.js?v=f52"></script>
 </body>
 </html>

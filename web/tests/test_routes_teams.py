@@ -70,9 +70,11 @@ def test_join_refusals_carry_a_code(app_client):
     assert app_client.post("/api/join", content=b"nope").status_code == 400
 
 
-def test_anywhere_fills_the_emptiest_team(app_client):
+def test_anywhere_fills_the_emptiest_teams_at_random(app_client):
     join(app_client)
-    assert join(app_client, name="Bo", team="anywhere").json()["team_page"] == "/team/athens"
+    placed = [join(app_client, name=name, team="anywhere").json()["team"]["slug"] for name in ("Bo", "Cy", "Di", "Ed", "Fy", "Gu", "Hal")]
+    assert sorted(placed) == sorted(["athens", "sparta", "gaul", "carthage", "persia", "maurya", "britain"])  # one each: balanced
+    assert join(app_client, name="Ivo", team="anywhere").json()["team"]["slug"] in {"athens", "sparta", "gaul", "carthage", "persia", "maurya", "britain"}
 
 
 def test_everyone_on_a_team_reads_the_same_team(app_client):

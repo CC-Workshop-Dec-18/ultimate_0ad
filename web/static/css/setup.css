@@ -40,15 +40,27 @@
 .su-join label { display: block; font-weight: 700; margin: 8px 0 4px; }
 .su-join input { width: min(100%, 360px); font: inherit; font-size: 18px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line, #2E2E34);
   background: #101012; color: inherit; }
-.su-teams { display: grid; gap: 10px; margin: 12px 0; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
-.su-team { min-height: 60px; border: 3px solid transparent; border-radius: 10px; background: var(--c, #888); color: var(--ink, #fff); font: inherit;
-  font-weight: 900; font-size: 20px; cursor: pointer; }
-.su-team[aria-pressed="true"] { border-color: #fff; outline: 3px solid var(--c, #888); outline-offset: 2px; }
-.su-team:disabled { opacity: .5; cursor: not-allowed; }
 .su-error { color: #ff8b8e; font-weight: 600; }
 #su-go { min-height: 52px; min-width: 200px; font-size: 19px; font-weight: 800; }
-.su-ready { margin-top: 10px; padding: 14px 16px; border-radius: 10px; border: 2px solid var(--c, #2f9e5b); background: #121a14; }
-.su-ready h3 { margin: 0 0 6px; font-size: 24px; text-transform: none; letter-spacing: 0; }
+.su-join-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: stretch; }
+.su-join-row input { flex: 1 1 200px; }
+.su-closed { margin: 8px 0; padding: 10px 12px; border-radius: 8px; border: 1px solid #e6b325; background: #2a2410; color: #f3d67a; font-weight: 600; }
+/* "You're on Persia": big, in the team colour. */
+.su-onteam { margin-top: 10px; padding: 16px 18px; border-radius: 12px; background: var(--c, #2f9e5b); color: var(--ink, #fff); }
+.su-onteam-title { margin: 0; font-size: clamp(30px, 7vw, 52px); line-height: 1.05; font-weight: 900; text-transform: none; letter-spacing: -0.01em; }
+.su-onteam-who { margin: 4px 0 10px; font-size: 18px; font-weight: 600; }
+.su-onteam a { color: inherit; font-weight: 700; }
+.su-where { margin: 8px 0 6px; font-size: 20px; font-weight: 800; }
+.su-room { margin: 0 0 8px; padding: 8px; border-radius: 10px; background: #1c1c1e; }
+/* Step 8: the Slack button. */
+.su-slack-button { display: inline-block; text-decoration: none; padding: 14px 22px; border-radius: 10px; font-size: 19px; font-weight: 800; background: var(--c, #4A154B); color: var(--ink, #fff); }
+.su-with-qr { display: flex; gap: 16px; align-items: flex-start; }
+.su-with-qr > p { flex: 1; min-width: 0; margin-top: 0; }
+.su-qr { flex: none; margin: 0; width: 120px; text-align: center; font-size: 12px; color: var(--dim, #A1A1A8); }
+.su-qr img { display: block; width: 112px; height: 112px; margin: 0 auto 4px; border-radius: 6px; background: #fff; padding: 4px; image-rendering: pixelated; }
+.su-hello-wait { color: var(--dim, #A1A1A8); font-style: italic; }
+.su-ready { margin-top: 16px; padding: 16px 18px; border-radius: 12px; border: 2px solid var(--c, #2f9e5b); background: #121a14; }
+.su-ready h2 { margin: 0 0 6px; font-size: 26px; }
 .su-links { margin: 10px 0; padding-left: 20px; }
 .su-links li { margin: 4px 0; }
 
