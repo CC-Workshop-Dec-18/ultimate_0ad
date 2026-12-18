@@ -13,7 +13,7 @@ main.hist { max-width: 1280px; margin: 0 auto; padding: 14px; padding-bottom: ca
 .teamhead { border-left: 4px solid var(--c, var(--acc)); padding-left: 12px; }
 .chiprow { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .chip { border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
-.chip.on { background: var(--acc); border-color: var(--acc); color: #fff; }
+.chip.on { background: var(--acc-fill, #C24A15); border-color: var(--acc-fill, #C24A15); color: #fff; }
 
 .mlist { display: flex; flex-direction: column; gap: 10px; }
 .mcard { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); color: var(--ink); text-decoration: none; }
@@ -137,7 +137,7 @@ body.team aside .briefing .bm { display: none; }
 /* Past matches | Tournament tabs (links styled as chips) */
 .htabs { margin: 0 0 6px; }
 .htabs a.chip { text-decoration: none; min-height: 40px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); text-transform: none; }
-.htabs a.chip.on { background: var(--acc); border-color: var(--acc); color: #fff; }
+.htabs a.chip.on { background: var(--acc-fill, #C24A15); border-color: var(--acc-fill, #C24A15); color: #fff; }
 @media (max-width: 720px) { .season a.cell { padding: 11px 4px; white-space: nowrap; } }
 .legend a.lg, a.lg { min-height: 40px; display: inline-flex; align-items: center; }
 .season td .sw, .card h2 .sw { margin-right: 6px; }
