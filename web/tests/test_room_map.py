@@ -146,3 +146,11 @@ def test_the_map_draws_the_screen_the_zones_and_marks_your_team():
     assert '<b class="rm-name">Rome</b>' in big and "front left" in big
     assert run_node(f"m.zoneOf({json.dumps(room)}, 'athens')", js) == "back right"
     assert run_node("m.swapSeats(['rome', 'athens', ''], 0, 2)", js) == ["", "athens", "rome"]
+
+
+def test_the_small_map_fits_a_phone():
+    """Mason, Dec 18 (iPhone): no corner labels in the small map, each team name on one line, sized to its zone."""
+    css = (Path(__file__).resolve().parents[1] / "static" / "css" / "roommap.css").read_text()
+    small = css[css.index("/* Small:"):css.index("/* Big:")]
+    assert ".rm-map.is-small .rm-corner { display: none; }" in small
+    assert "container-type: inline-size" in small and "white-space: nowrap" in small and "cqw" in small

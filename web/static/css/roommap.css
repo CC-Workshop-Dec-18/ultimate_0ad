@@ -12,9 +12,12 @@
 
 /* Small: your table stands out, the others step back. */
 .rm-map.is-small { max-width: 420px; }
-.rm-map.is-small .rm-zone { min-height: 52px; }
-.rm-map.is-small .rm-name { font-size: 13px; }
-.rm-map.is-small .rm-corner { font-size: 8px; }
+/* Mason, Dec 18 (phone): no corner labels ("Your table: back left" says it), and each name on one line, sized to its
+   zone's width (container units; "Carthage" is the widest), never broken mid-word. */
+.rm-map.is-small .rm-zone { min-height: 48px; padding: 6px 3px; container-type: inline-size; }
+.rm-map.is-small .rm-corner { display: none; }
+.rm-map.is-small .rm-name { font-size: min(15px, 17cqw); white-space: nowrap; overflow-wrap: normal; }
+.rm-map.is-small .rm-you { font-size: min(10px, 12cqw); }
 .rm-zone.is-other { opacity: .38; }
 .rm-zone.is-mine { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--team, #888); z-index: 1; }
 .rm-you { margin-top: 2px; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .1em; }
