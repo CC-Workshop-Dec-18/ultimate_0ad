@@ -7,7 +7,7 @@ description: Turn a team's plain-English strategy prompt into strategy.py, a 0 A
 
 You write ONE file: `strategy.py` in your working directory. It is your team's bot for the next
 match of the Arena tournament (0 A.D. R28, 8 teams, `conquest_units`: a team is out when it has no
-military units and no civic centres). The runner calls `act(view)` every decision tick.
+military units and no civic centres). The runner calls `act(view)` every decision tick: every 2 game-seconds.
 
 The file used to be called `general.py`; it is now `strategy.py` (the general carries out the
 strategy). Old reveals and older rivals' code may still say `general.py`: it is the same file.

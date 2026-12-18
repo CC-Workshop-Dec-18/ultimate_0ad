@@ -12,7 +12,7 @@ Full document is the workshop source of truth. This file carries **contracts (§
 
 - Path: `factions/<slug>/strategy.py` (+ helpers **inside that folder only**).
 - Entry: `def act(view: arena.View) -> list[arena.Order]`.
-- Called every `decision_interval_steps` (default **5** engine steps ≈ 1 s game time).
+- Called every `decision_interval_steps` engine steps: **10** in the workshop's `match/eight.json` (every 2 game-seconds); 5 when a match file leaves it out.
 - **150 ms** wall clock per call; over budget or crash → that tick is dropped; 3 in a row → benched 30 s. Invalid orders are rejected one by one (not the tick).
 - Imports: stdlib, `arena`, `numpy`. No network, no FS outside folder, no subprocess.
 - `view.memory`: persistent dict between calls; cleared on reload.
