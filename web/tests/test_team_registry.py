@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -27,8 +28,13 @@ def test_the_first_n_teams_play_in_masons_order():
     assert reg.playing_teams(99) == SLOTS and reg.playing_teams(0) == ("rome",)
 
 
-def test_anywhere_picks_the_team_with_the_fewest_people_first_in_order_on_a_tie():
-    assert reg.team_with_room({"rome": 2, "athens": 1, "sparta": 1}, 5) == "athens"
+def test_anywhere_picks_at_random_among_the_teams_with_the_fewest_people():
+    sizes = {"rome": 2, "athens": 1, "sparta": 1, "gaul": 3}
+    offered = []
+    assert reg.team_with_room(sizes, 5, pick=lambda teams: offered.append(list(teams)) or teams[-1]) == "sparta"
+    assert offered == [["athens", "sparta"]]  # only the emptiest, in team order
+    assert {reg.team_with_room(sizes, 5) for _ in range(200)} == {"athens", "sparta"}  # random: both come up
+    assert reg.team_with_room({"rome": 0, "athens": 5}, 5) == "rome"
     assert reg.team_with_room({"rome": 5, "athens": 5}, 5) is None
 
 
@@ -73,9 +79,23 @@ def test_person_names_refuse_emails_markup_and_long_text():
 
 
 def test_team_links_name_the_slack_channel_and_linear_project():
-    assert reg.team_links("rome", "Rome", "{name}", "https://ws.slack.com", {"rome": "https://linear.app/x/project/rome-1"}) == {
+    assert reg.team_links("rome", "Rome", "{name}", "https://ws.slack.com", {"rome": "https://linear.app/x/project/rome-1"}, {}) == {
         "slack_channel": "#team-rome", "slack_url": "https://ws.slack.com/app_redirect?channel=team-rome",
+        "slack_channel_url": "https://ws.slack.com/app_redirect?channel=team-rome",
         "linear_project": "Rome", "linear_url": "https://linear.app/x/project/rome-1"}
+
+
+def test_a_known_channel_id_opens_the_channel_directly():
+    by_id = reg.team_links("persia", "Persia", "{name}", "https://ws.slack.com", {}, {"persia": "C0P"})
+    assert by_id["slack_channel_url"] == "https://ws.slack.com/archives/C0P" and "slack_app_url" not in by_id
+    from web.config import DEFAULT_SLACK_CHANNEL_IDS, slack_channel_ids
+    assert DEFAULT_SLACK_CHANNEL_IDS == {
+        "gaul": "C0CTG7A5S67", "rome": "C0CUGQUCDEU", "carthage": "C0CTG7A7KMZ", "persia": "C0CTG7AB67M",
+        "athens": "C0CTS521GN8", "maurya": "C0CTG7AEPU3", "britain": "C0CT72LT823", "sparta": "C0CT72LBHEK"}
+    persia = reg.team_links("persia", "Persia", "{name}")
+    assert persia["slack_channel_url"] == "https://ccworkshopdec18.slack.com/archives/C0CTG7AB67M"
+    assert "C0C" not in (Path(__file__).resolve().parents[1] / "static" / "js" / "setup.js").read_text()  # config, not JS
+    assert slack_channel_ids({"ARENA_SLACK_CHANNEL_IDS": '{"rome": "C9"}'})["rome"] == "C9"
 
 
 def test_every_team_links_straight_to_its_own_linear_project_and_env_can_override_one():

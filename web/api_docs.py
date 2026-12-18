@@ -613,9 +613,21 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
     ("GET", "/api/setup.md"): RouteDoc(
         PUBLIC, "Get a laptop ready: the /setup steps as Markdown",
         "No key needed. The same steps as the page `/setup`, in slide 1's order: Slack, Linear, GitHub, Claude Code, "
-        "herdr, the repo, then your name and the team for your count-off number (`/join?team=<slug>`), and the setup prompt to paste "
+        "herdr, the repo, then your name (the site puts you on a team: `POST /api/tournaments/<id>/join` with "
+        '`"team": "anywhere"`), a first message in your team\'s Slack channel, and the setup prompt to paste '
         "into Claude Code. Commands for Mac, Linux and Windows.",
-        {**_text("text/markdown", "setup.md", "# Arena setup: 7 steps\n..."), **error_responses(429)},
+        {**_text("text/markdown", "setup.md", "# Arena setup: 8 steps\n..."), **error_responses(429)},
+    ),
+    ("GET", "/api/room"): RouteDoc(
+        PUBLIC, "Where each team sits in the room",
+        "No key needed. The room map of the current tournament (or `?tournament=<id>`): table zones on a grid seen "
+        "from the audience, row 1 at the front by the screen, each with its team and members. Your team's table: the "
+        "zone whose `team` is your slug (`label` says it: `back left`).",
+        models.documented(models.RoomResponse, "The room map.", 404, 429, example={
+            "tournament_id": "T20261218-0900", "layout": "2x4", "layout_title": "2 rows of 4", "rows": 2, "columns": 4,
+            "zones": [{"index": 0, "label": "front left", "row": 1, "column": 1, "row_span": 1, "column_span": 1,
+                       "team": "rome", "name": "Rome", "color": "#8B1A1A", "members": ["Ana", "Bo"]}],
+            "layouts": [{"key": "2x4", "title": "2 rows of 4"}]}),
     ),
     ("GET", "/bot/starter/strategy.py"): RouteDoc(
         PUBLIC, "A starter bot that works",

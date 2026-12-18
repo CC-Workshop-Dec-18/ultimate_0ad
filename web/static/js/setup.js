@@ -1,7 +1,8 @@
 /* /setup (web/setup_page.py): the Mac / Windows / Linux tabs (picked from the browser), Copy buttons, the "Done"
-   ticks (kept in this browser) and the last step: your name and your table's team (?team=rome, or the short link
-   /rome, preselects it), joined in the current tournament (POST /api/tournaments/<id>/join), then the "You're ready"
-   box with the setup prompt, its team filled in. Remembers you like /join does (localStorage arena_me). */
+   ticks (kept in this browser), step 7: your name, and the site puts you on a team (POST /api/tournaments/<id>/join
+   with team "anywhere": one of the emptiest, at random), shown big with where it sits in the room (roommap.js);
+   step 8: say hi in the team's Slack channel; then the "You're ready" box with the setup prompt, its team filled in.
+   Remembers you like /join does (localStorage arena_me). */
 const ArenaSetup = {
   /** "mac" | "windows" | "linux": the userAgent string first (Mac / Windows / Linux, CrOS → Linux), then
       navigator.userAgentData.platform ("macOS", "Windows", "Linux", "Chrome OS"), else Mac. The string goes first
@@ -24,10 +25,6 @@ const ArenaSetup = {
     return String(template || "").split("<your team>").join(teamName || "<your team>");
   },
   /** The team ?team=<slug> names, if it is one of `slugs`; "" otherwise. Pure. */
-  teamFromSearch(search, slugs) {
-    const value = String(new URLSearchParams(search || "").get("team") || "").trim().toLowerCase();
-    return (slugs || []).includes(value) ? value : "";
-  },
   /** Dark text on a light team colour, white on a dark one (as on the home page and the table cards). Pure. */
   inkOn(color) {
     let raw = String(color || "").replace("#", "");
@@ -40,12 +37,14 @@ const ArenaSetup = {
   progressText(done, total) {
     return `${done} of ${total} done`;
   },
-  /** A team button: "1 · Rome" (people count off 1 to 8; number N sits at table N). The number from the server,
-      else the button's place in the count-off order. Pure. */
-  teamLabel(team, slugs) {
-    const name = (team && (team.name || team.nation)) || "";
-    const number = (team && team.number) || (slugs || []).indexOf(team && team.slug) + 1;
-    return number > 0 ? `${number} · ${name}` : name;
+  /** The first message for the team's Slack channel. Pure. */
+  helloText(teamName, name) {
+    return `Hi ${teamName}! I'm ${name}, ready to play.`;
+  },
+  /** Can this browser join now? The newest open tournament's id, or "" (the organiser hasn't opened one). Pure. */
+  openTournament(payload) {
+    const open = (payload && payload.tournaments) || [];
+    return open.length ? String(open[0].id || "") : "";
   },
 };
 if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup;
@@ -96,30 +95,17 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup
   });
   paintProgress();
 
-  // ---- The last step: your name and your table's team -------------------------------------------
-  const slugs = [...document.querySelectorAll(".su-team")].map((b) => b.dataset.team);
-  let chosen = ArenaSetup.teamFromSearch(location.search, slugs);
+  // ---- Step 7: your name; the site puts you on a team ----------------------------------------------
   let tournamentId = "";
-  let teams = [];
   let isSending = false;
   const promptTemplate = el("su-prompt") ? el("su-prompt").textContent : "";
 
-  function teamOf(slug) { return teams.find((t) => t.slug === slug) || { slug, name: slug.charAt(0).toUpperCase() + slug.slice(1) }; }
-
-  function paintTeams() {
-    document.querySelectorAll(".su-team").forEach((button) => {
-      const team = teamOf(button.dataset.team);
-      const isPlaying = !teams.length || teams.some((t) => t.slug === button.dataset.team);
-      button.hidden = !isPlaying;
-      button.style.setProperty("--c", team.color || "#888");
-      button.style.setProperty("--ink", ArenaSetup.inkOn(team.color || "#888"));
-      button.setAttribute("aria-pressed", String(button.dataset.team === chosen));
-      button.disabled = !!team.is_full && button.dataset.team !== chosen;
-      button.textContent = ArenaSetup.teamLabel(team, slugs) + (team.is_full ? " (full)" : "");
-    });
-  }
-
   function showError(text) { el("su-error").hidden = !text; el("su-error").textContent = text || ""; }
+
+  function setClosed(isClosed) {  // no open tournament: say so, keep the form locked until one opens
+    el("su-closed").hidden = !isClosed;
+    el("su-go").disabled = isClosed || isSending;
+  }
 
   function showTeamWords(team) {  // the Slack channel name and the Linear project, once we know the team
     document.querySelectorAll(".su-team-slug").forEach((node) => { node.textContent = team.slug; });
@@ -127,16 +113,42 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup
     if (linear && team.linear_url) { linear.href = team.linear_url; linear.textContent = `your team's project, ${team.linear_project || team.name}`; }
   }
 
-  function ready(me, team) {
+  function teamPage(me, team) {
+    return me.tournament_id ? `/tournaments/${encodeURIComponent(me.tournament_id)}/team/${team.slug}#name=${encodeURIComponent(me.name)}` : `/team/${team.slug}`;
+  }
+
+  function onTeam(me, team) {
+    const color = team.color || "#D9561F";
     el("su-join").hidden = true;
+    el("su-closed").hidden = true;
+    const box = el("su-onteam");
+    box.hidden = false;
+    box.style.setProperty("--c", color);
+    box.style.setProperty("--ink", ArenaSetup.inkOn(color));
+    el("su-team-name").textContent = team.name;
+    el("su-onteam-who").textContent = `${me.name}, welcome to ${team.name}.`;
+    el("su-team-page").href = teamPage(me, team);
+    const channel = team.slack_channel || `#team-${team.slug}`;
+    el("su-team-channel").textContent = channel;
+    el("su-team-channel").href = team.slack_channel_url || team.slack_url || "#";
+    ArenaRoom.showSmall(el("su-room"), el("su-where"), team.slug, me.tournament_id);
+    // Step 8: say hi.
+    el("su-hello-wait").hidden = true;
+    el("su-hello").hidden = false;
+    el("su-slack-open").textContent = `Open ${channel}`;
+    el("su-slack-open").href = team.slack_channel_url || team.slack_url || "#";
+    el("su-slack-open").style.setProperty("--c", color);
+    el("su-slack-open").style.setProperty("--ink", ArenaSetup.inkOn(color));
+    el("su-hello-text").textContent = ArenaSetup.helloText(team.name, me.name);
+    // Then: you're ready.
     el("su-ready").hidden = false;
-    el("su-ready").style.setProperty("--c", team.color || "#D9561F");
-    el("su-ready-team").textContent = `· ${me.name}, you're on ${team.name} ✓`;
+    el("su-ready").style.setProperty("--c", color);
+    el("su-ready-team").textContent = `· ${me.name}, ${team.name} ✓`;
     el("su-prompt").textContent = ArenaSetup.promptFor(promptTemplate, team.name);
-    el("su-team-page").href = me.tournament_id ? `/tournaments/${encodeURIComponent(me.tournament_id)}/team/${team.slug}#name=${encodeURIComponent(me.name)}` : `/team/${team.slug}`;
+    el("su-ready-team-page").href = teamPage(me, team);
     showTeamWords(team);
-    const box = document.querySelector('[data-done="join"]');
-    if (box && !box.checked) { box.checked = true; box.dispatchEvent(new Event("change")); }
+    const tick = document.querySelector('[data-done="join"]');
+    if (tick && !tick.checked) { tick.checked = true; tick.dispatchEvent(new Event("change")); }
   }
 
   async function postJoin(url, payload) {  // like /join: on a 429 wait retry_after (1-30 s) and try once more
@@ -154,64 +166,54 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup
     if (isSending) return;
     const name = el("su-name").value.trim().replace(/\s+/g, " ");
     if (!name) { showError("Type your name first."); el("su-name").focus(); return; }
-    if (!chosen) { showError("Click your number from the count-off."); return; }
-    if (!tournamentId) { showError("No tournament is open to join yet. The organiser opens one soon: the other steps don't need it."); return; }
+    if (!tournamentId) { setClosed(true); return; }
     isSending = true; el("su-go").disabled = true; showError("");
     try {
-      const response = await postJoin(`/api/tournaments/${encodeURIComponent(tournamentId)}/join`, { name, team: chosen });
+      const response = await postJoin(`/api/tournaments/${encodeURIComponent(tournamentId)}/join`, { name, team: "anywhere" });
       const reply = await response.json().catch(() => ({}));
       if (response.ok && reply.ok) {
         const me = { name: reply.person.name, tournament_id: reply.tournament_id || "", team: reply.team.slug };
         write("arena_me", me);
         try { localStorage.setItem("arena_name", me.name); localStorage.setItem("arena_team", me.team); } catch (_) { /* private mode */ }
-        ready(me, reply.team);
+        onTeam(me, reply.team);
       } else {
-        if (reply.teams) { teams = reply.teams; paintTeams(); }
-        showError(reply.code === "team_full" ? `${teamOf(chosen).name} is full. Ask the organiser which team to join instead.`
+        showError(reply.code === "all_full" ? "Every team is full. Ask the organiser: they can make room."
           : reply.error || "Could not join. Try again.");
+        el("su-name").focus();
       }
     } catch (_) {
       showError("Could not reach the server. Try again.");
     }
-    isSending = false; el("su-go").disabled = false;
+    isSending = false; el("su-go").disabled = !tournamentId;
   }
 
-  document.querySelectorAll(".su-team").forEach((button) => button.addEventListener("click", () => {
-    chosen = button.dataset.team; showError(""); paintTeams(); el("su-name").focus();
-  }));
   el("su-join").addEventListener("submit", (event) => { event.preventDefault(); join(); });
 
+  async function teamsOf(id) {
+    const response = await fetch("/api/join?tournament=" + encodeURIComponent(id), { cache: "no-store" });
+    return response.ok ? ((await response.json()).teams || []) : [];
+  }
+
+  let waiting = null;
   async function load() {
     try {
       const response = await fetch("/api/join", { cache: "no-store" });
-      const body = await response.json();
-      const open = body.tournaments || [];
-      tournamentId = open.length ? open[0].id : "";
-      teams = tournamentId === body.tournament_id ? (body.teams || []) : [];
-      if (tournamentId && !teams.length) teams = ((await (await fetch("/api/join?tournament=" + encodeURIComponent(tournamentId), { cache: "no-store" })).json()).teams) || [];
-    } catch (_) { /* fail soft: the steps still read fine */ }
-    paintTeams();
+      tournamentId = ArenaSetup.openTournament(await response.json());
+    } catch (_) { return; /* fail soft: the steps still read fine */ }
     const me = read("arena_me", null);
-    if (me && me.name && me.team && (!me.tournament_id || me.tournament_id === tournamentId) && (!chosen || chosen === me.team)) {
-      ready(me, teamOf(me.team));
-    } else if (!tournamentId) {
-      showError("No tournament is open to join yet. Do steps 1 to 6 now; come back to this one when the organiser opens it.");
+    if (me && me.name && me.team && tournamentId && me.tournament_id === tournamentId) {
+      const team = (await teamsOf(tournamentId).catch(() => [])).find((t) => t.slug === me.team);
+      if (team) { onTeam(me, team); return; }
     }
-    if (chosen && el("su-ready").hidden) focusName();
-  }
-
-  function focusName() {  // a table link: the cursor in the name box, so typing and Enter is all it takes
-    const input = el("su-name");
-    if (input && !input.hidden) input.focus({ preventScroll: true });
+    setClosed(!tournamentId);
+    if (!tournamentId && !waiting) waiting = setInterval(async () => { await load(); if (tournamentId) { clearInterval(waiting); waiting = null; } }, 20000);
   }
 
   try { const me = read("arena_me", null); if (me && me.name) el("su-name").value = me.name; } catch (_) { /* none */ }
-  paintTeams();
   load();
-  if (chosen) {  // a table link (/rome or /setup?team=rome): straight to the join step, the earlier steps above it
+  if (location.hash === "#step-join") {  // a short link (/rome): straight to this step, the cursor in the name box
     const step = el("step-join");
     if (step) step.scrollIntoView({ block: "start" });
-    focusName();
-    window.addEventListener("load", () => { if (el("su-ready").hidden && document.activeElement === document.body) focusName(); });
+    window.addEventListener("load", () => { if (el("su-join").hidden === false) el("su-name").focus({ preventScroll: true }); });
   }
 })();

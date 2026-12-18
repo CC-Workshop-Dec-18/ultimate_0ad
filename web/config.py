@@ -134,6 +134,24 @@ def linear_project_urls(environ: Mapping[str, str] = os.environ) -> dict[str, st
     return {**DEFAULT_LINEAR_PROJECT_URLS, **overrides}
 
 
+# The teams' Slack channels (#team-<slug>) by id, for /setup's "Say hi in your team's channel" button:
+# https://<workspace>.slack.com/archives/<id> opens the channel in the app or on the web. Not secret;
+# ARENA_SLACK_CHANNEL_IDS (a JSON object of slug -> id) on top.
+DEFAULT_SLACK_CHANNEL_IDS: Mapping[str, str] = {
+    "rome": "C0CUGQUCDEU", "athens": "C0CTS521GN8", "sparta": "C0CT72LBHEK", "gaul": "C0CTG7A5S67",
+    "carthage": "C0CTG7A7KMZ", "persia": "C0CTG7AB67M", "maurya": "C0CTG7AEPU3", "britain": "C0CT72LT823",
+}
+
+
+def slack_channel_ids(environ: Mapping[str, str] = os.environ) -> dict[str, str]:
+    """The table above, with ARENA_SLACK_CHANNEL_IDS on top."""
+    raw = environ.get("ARENA_SLACK_CHANNEL_IDS", "").strip()
+    overrides = json.loads(raw) if raw else {}
+    if not isinstance(overrides, dict) or not all(isinstance(value, str) for value in overrides.values()):
+        raise ValueError("ARENA_SLACK_CHANNEL_IDS must be a JSON object of team slug -> channel id")
+    return {**DEFAULT_SLACK_CHANNEL_IDS, **overrides}
+
+
 PIN_DIGITS = 4
 
 

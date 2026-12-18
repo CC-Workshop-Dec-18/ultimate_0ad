@@ -46,7 +46,7 @@
       each to /join?team=<slug>; [] when none is open. Pure. */
   function tableButtons(payload) {
     if (!payload || !(payload.tournaments || []).length) return [];
-    return (payload.teams || []).map((team) => ({ slug: team.slug, number: Number(team.number) || 0, name: team.name || team.nation || team.slug, color: team.color || "#888",
+    return (payload.teams || []).map((team) => ({ slug: team.slug, name: team.name || team.nation || team.slug, color: team.color || "#888",
       href: "/join?team=" + encodeURIComponent(team.slug), isFull: !!team.is_full }));
   }
 
@@ -69,7 +69,7 @@
       if (!buttons.length) return;
       document.getElementById("land-table-row").innerHTML = buttons.map((b) =>
         `<a class="land-table${b.isFull ? " is-full" : ""}" href="${escapeHtml(b.href)}" style="--c:${escapeHtml(b.color)};--ink:${inkOn(b.color)}">` +
-        `<span class="land-table-name">${b.number ? `${b.number} · ` : ""}${escapeHtml(b.name)}</span>${b.isFull ? '<span class="land-table-full">full</span>' : ""}</a>`).join("");
+        `<span class="land-table-name">${escapeHtml(b.name)}</span>${b.isFull ? '<span class="land-table-full">full</span>' : ""}</a>`).join("");
       document.getElementById("land-tables").hidden = false;
     } catch (_) { /* fail soft: the rest of the page still works */ }
   }

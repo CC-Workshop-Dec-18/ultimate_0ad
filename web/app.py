@@ -43,6 +43,7 @@ from web.routes_bot import bot_router
 from web.routes_prompts import prompts_router
 from web.routes_tmaker import tmaker_router
 from web.routes_pages import pages_router
+from web.routes_room import room_router
 from web.setup_page import setup_router
 from web.table_cards import table_cards_router
 from web.routes_report import report_retry_loop, report_router
@@ -209,6 +210,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True, report_
     app.include_router(tournament_router(settings))
     app.include_router(replays_router(settings))
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    app.include_router(room_router(context))  # before pages_router: its /admin/{key} would take /admin/roster
     app.include_router(table_cards_router(context))  # before pages_router: its /admin/{key} would take /admin/table-cards
     app.include_router(pages_router(context))
     app.include_router(setup_router(context))

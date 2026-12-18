@@ -70,9 +70,21 @@ def test_join_refusals_carry_a_code(app_client):
     assert app_client.post("/api/join", content=b"nope").status_code == 400
 
 
-def test_anywhere_fills_the_emptiest_team(app_client):
-    join(app_client)
-    assert join(app_client, name="Bo", team="anywhere").json()["team_page"] == "/team/athens"
+def test_anywhere_fills_the_emptiest_teams_at_random(app_client, monkeypatch):
+    """Random among the emptiest: whatever it picks, the teams stay even. The tie-break is pinned (last in team
+    order) so this can't flake; test_team_registry checks that it really is random."""
+    import web.team_registry as registry_module
+
+    offered = []
+    monkeypatch.setattr(registry_module.random, "choice", lambda teams: offered.append(list(teams)) or teams[-1])
+    join(app_client)  # Ana picks Rome
+    placed = [join(app_client, name=name, team="anywhere").json()["team"]["slug"] for name in ("Bo", "Cy", "Di", "Ed", "Fy", "Gu", "Hal")]
+    assert placed == ["britain", "maurya", "persia", "carthage", "gaul", "sparta", "athens"]  # one each, never Rome
+    assert offered[0] == ["athens", "sparta", "gaul", "carthage", "persia", "maurya", "britain"]  # only the emptiest
+    ninth = join(app_client, name="Ivo", team="anywhere").json()["team"]["slug"]
+    assert ninth == "britain" and offered[-1] == ["rome", "athens", "sparta", "gaul", "carthage", "persia", "maurya", "britain"]
+    sizes = sorted(team["size"] for team in app_client.get("/api/join").json()["teams"])
+    assert sizes == [1, 1, 1, 1, 1, 1, 1, 2]  # all 8 tied, so any of them was fair
 
 
 def test_everyone_on_a_team_reads_the_same_team(app_client):
