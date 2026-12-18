@@ -9,10 +9,35 @@
   ];
   const MAX_SCREENSHOT = 3 * 1024 * 1024;
 
-  function deviceKind(ua) {
-    if (/iPhone|iPod|Android.+Mobile|Windows Phone|Mobile Safari|Mobi\b/i.test(ua)) return "phone";
-    if (/iPad|Android(?!.*Mobile)|Tablet/i.test(ua)) return "tablet";
+  /** Pure: phone, tablet or desktop from the user agent plus what the browser says about its screen.
+      hints = { mobile: navigator.userAgentData.mobile, coarse: a touch-first pointer, width: screen width, touch: maxTouchPoints }. */
+  function deviceKind(ua, hints = {}) {
+    if (hints.mobile === true || /iPhone|iPod|Android.+Mobile|Windows Phone|Mobi\b/i.test(ua)) return "phone";
+    if (/iPad|Android|Tablet/i.test(ua) || (/Macintosh/.test(ua) && hints.touch > 1)) return "tablet";
+    if (hints.coarse && hints.width) return hints.width < 600 ? "phone" : hints.width <= 1366 ? "tablet" : "desktop";
     return "desktop";
+  }
+
+  function deviceHints() {
+    const data = navigator.userAgentData;
+    return {
+      mobile: data ? data.mobile : undefined,
+      coarse: !!(window.matchMedia && matchMedia("(pointer: coarse)").matches),
+      width: Math.min(screen.width || 0, screen.height || screen.width || 0) || window.innerWidth,
+      touch: navigator.maxTouchPoints || 0,
+    };
+  }
+
+  /** Name and team this browser joined with (join.js keeps them), to prefill an empty form. */
+  function joinedAs() {
+    try { return { name: localStorage.getItem("arena_name") || "", team: localStorage.getItem("arena_team") || "" }; }
+    catch (_) { return { name: "", team: "" }; }
+  }
+
+  function prefillWho() {
+    const who = joinedAs();
+    if (who.name && !el("name").value) el("name").value = who.name.slice(0, 64);
+    if (who.team && TEAMS.some(([slug]) => slug === who.team) && !el("team").value) el("team").value = who.team;
   }
 
   function fromPage() {
@@ -62,7 +87,8 @@
       select.appendChild(option);
     });
     el("page").value = fromPage();
-    el("device").textContent = deviceKind(navigator.userAgent);
+    prefillWho();
+    el("device").textContent = deviceKind(navigator.userAgent, deviceHints());
     const what = el("what");
     const count = () => { el("what-count").textContent = `${what.value.length} / 4000`; };
     what.addEventListener("input", count);
@@ -71,6 +97,7 @@
     el("again").addEventListener("click", () => {
       el("report-form").reset();
       el("page").value = fromPage();
+      prefillWho();
       count();
       el("thanks").hidden = true;
       el("report-step").hidden = false;

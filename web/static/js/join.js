@@ -83,7 +83,10 @@
     el("reveal").style.setProperty("--nation", (reply.team && reply.team.color) || "#D9561F");
     el("reveal-nation").textContent = `${reply.person.name}, you are ${reply.nation}`;
     el("reveal-team").innerHTML = teamLine(reply.team);
-    try { localStorage.setItem("arena_name", reply.person.name); } catch (_) { /* private mode */ }
+    try {
+      localStorage.setItem("arena_name", reply.person.name);
+      localStorage.setItem("arena_team", (reply.team && reply.team.slug) || "");  // /report prefills name and team
+    } catch (_) { /* private mode */ }
     // Each link on its own: one missing element (an old cached page) must not leave the rest blank.
     const link = (id, text, href) => { const a = el(id); if (a) { a.textContent = text || ""; if (href) a.href = href; } };
     if (el("reveal-page")) el("reveal-page").href = reply.team_page + "#name=" + encodeURIComponent(reply.person.name);  // the team page prefills it

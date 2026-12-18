@@ -28,7 +28,7 @@
     const people = d.people || [];
     el("team-who").innerHTML =
       `<div class="members-line">${people.length ? people.map(esc).join(", ") : `nobody yet: <a href="/join">join ${esc(d.nation)}</a>`}</div>` +
-      `<div class="k">Slack <a href="${esc(d.slack_url)}" target="_blank" rel="noopener">${esc(d.slack_channel)}</a>` +
+      `<div class="k team-links">Slack <a href="${esc(d.slack_url)}" target="_blank" rel="noopener">${esc(d.slack_channel)}</a>` +
       ` · Linear <a href="${esc(d.linear_url)}" target="_blank" rel="noopener">${esc(d.linear_project)}</a></div>`;
     const table = el("team-records");
     table.innerHTML = recordsTable(d.records || []);

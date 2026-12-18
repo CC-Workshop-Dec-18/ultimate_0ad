@@ -157,13 +157,52 @@ def test_the_team_card_reads_the_slug_from_the_path_even_with_an_old_common_js()
 
 
 def test_an_unknown_page_is_an_html_not_found_page_for_browsers_and_json_for_the_api(client):
-    """Audit: /no/such/page answered bare JSON (no title, nav or favicon); real 404s said 'No access'."""
+    """Audit: /no/such/page answered bare JSON; /team/nowhere and /rounds/99 said 'No access … the key in it is wrong'."""
     html = {"Accept": "text/html,application/xhtml+xml"}
-    for path in ("/no/such/page", "/team/atlantis", "/rounds/99"):
-        page = client.get(path, headers=html)
-        assert page.status_code == 404 and "<title>Page not found · Arena</title>" in page.text and "nav.js" in page.text, path
+    page = client.get("/no/such/page", headers=html)
+    assert page.status_code == 404 and "<title>Page not found · Arena</title>" in page.text and 'data-page="notfound"' in page.text
+    team = client.get("/team/nowhere", headers=html)
+    assert team.status_code == 404 and "No team called \u2018nowhere\u2019" in team.text and 'href="/team/rome">Rome</a>' in team.text
+    assert "key" not in team.text.split("<body", 1)[1].lower()
+    rounds = client.get("/rounds/99", headers=html)
+    assert rounds.status_code == 404 and "Round 99 doesn\u2019t exist" in rounds.text
     assert client.get("/api/no/such", headers=html).json() == {"detail": "Not Found"}
     assert client.get("/no/such/page").json() == {"detail": "Not Found"}  # curl gets JSON
+
+
+def test_a_not_found_heading_is_escaped():
+    from web.app_context import fill_not_found, no_such_team_detail
+
+    template = (TEMPLATES / "notfound.html").read_text()
+    filled = fill_not_found(template, *no_such_team_detail("<script>x</script>", [("rome", "Rome")]))
+    assert "<script>x</script>" not in filled and "&lt;script&gt;" in filled
+
+
+def test_the_join_success_card_has_one_big_button_and_folds_the_claude_code_block():
+    join = (TEMPLATES / "join.html").read_text()
+    assert 'class="btn acc big-button reveal-go" id="reveal-page"' in join and "Go to your team page" in join
+    assert "<summary>Advanced: use your own Claude Code</summary>" in join and "<details open" not in join
+
+
+def test_report_detects_phones_and_prefills_from_the_join():
+    import subprocess
+
+    from web.app_context import STATIC
+
+    source = (STATIC / "js" / "report.js").read_text()
+    assert 'localStorage.getItem("arena_team")' in source and "prefillWho();" in source
+    assert 'localStorage.setItem("arena_team"' in (STATIC / "js" / "join.js").read_text()
+    body = source.split("function deviceKind", 1)[1].split("\n  }\n", 1)[0]
+    script = "function deviceKind" + body + "\n  }\n" + """
+console.log(JSON.stringify([
+  deviceKind("Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari"),
+  deviceKind("Mozilla/5.0 (X11; Linux x86_64) Chrome/131", {mobile: true}),
+  deviceKind("Mozilla/5.0 (Macintosh; Intel Mac OS X) Safari", {touch: 5}),
+  deviceKind("Mozilla/5.0 (X11; Linux x86_64) Chrome/131", {coarse: true, width: 390}),
+  deviceKind("Mozilla/5.0 (X11; Linux x86_64) Chrome/131", {coarse: false, width: 1440}),
+]));"""
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True, timeout=30).stdout
+    assert out.strip() == '["phone","phone","tablet","phone","desktop"]'
 
 
 def test_every_page_title_names_the_page_first():
