@@ -37,10 +37,18 @@ class TeamPromptsResponse(BaseModel):
     prompts: list[dict[str, Any]]
 
 
+class UnplayedPromptBot(BaseModel):
+    status: str
+    ready_at: str | None = None
+    reason: str | None = None
+
+
 class RoundPromptRow(BaseModel):
     team: str
     played: str
     sha: str | None = None
+    bot_round: int | None = None
+    prompt_bot: UnplayedPromptBot | None = None
     prompt: str | None = None
     by: str | None = None
     sent: str | None = None
@@ -92,11 +100,14 @@ def prompt_route_docs(route_doc: Any, json_body: Any, text: Any, not_revealed: A
         ),
         ("GET", "/api/rounds/{round_no}/prompts"): route_doc(
             TOURNAMENT, "Every team's prompt for a finished round",
-            "No key needed. For each team: the prompt behind the bot it played (else its newest prompt for that round), who sent "
-            "it and when, how the bot was made (`prompt`, `organiser upload`, `starter`, `idle`) and a link to the code. "
+            "No key needed. For each team: its prompt for that round (the one behind the bot it played, else its newest), who sent "
+            "it and when, how the bot was made (`prompt`, `earlier prompt`, `organiser upload`, `starter`, `idle`) and a link to the code. "
+            "`bot_round`: the round whose prompt made the bot that played (`earlier prompt` with `prompt` null: nothing new was sent, "
+            "the round 1 bot played again). `prompt_bot`, when that round's prompt did not play: its bot's `status` and `ready_at` "
+            "(ready only after the match started, so the previous bot played) or the failure `reason`. "
             "**409** until that round's match has ended: until then each team sees only its own prompts.",
             models.ok(RoundPromptsResponse, "The prompts.", {"round": 2, "teams": [{
-                "team": "rome", "played": "prompt", "sha": "3f2a…", "prompt": PROMPT_EXAMPLE, "by": "Ada", "sent": "2026-12-18T15:02:01.123+00:00",
+                "team": "rome", "played": "prompt", "sha": "3f2a…", "bot_round": 2, "prompt_bot": None, "prompt": PROMPT_EXAMPLE, "by": "Ada", "sent": "2026-12-18T15:02:01.123+00:00",
                 "prompt_id": "20261218T150201123456Z-rome-3f2a9c1b0d4e", "code": "/rounds/2#bot-rome", "code_api": "/api/rounds/2/bots"}]})
             | not_revealed | error_responses(404, 429),
         ),

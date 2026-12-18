@@ -162,19 +162,30 @@
 
   // What actually played for a team, under its prompt (the server's "played": prompt | organiser upload | starter | idle | no bot).
   function playedAs(played) {
-    return { prompt: "from this prompt", "organiser upload": "an organiser upload", bot: "an organiser upload",
+    return { prompt: "from this prompt", "earlier prompt": "an earlier round's prompt", "organiser upload": "an organiser upload", bot: "an organiser upload",
       starter: "the starter bot", idle: "none (sat out)", "no bot": "none" }[played] || esc(played || "unknown");
   }
   // Every team's prompt for the round (public once the match ends; GET /api/rounds/<n>/prompts).
   function promptsBlock(prompts) {
     if (!prompts || !(prompts.teams || []).length) return "";
+    const words = window.ArenaPromptWords;
     const rows = prompts.teams.map((p) => {
       const sent = p.sent ? ` · ${esc(p.by || "someone")} · ${esc(localTime(p.sent))}` : "";
       const name = esc(p.team.charAt(0).toUpperCase() + p.team.slice(1));
-      const bot = `Bot: ${playedAs(p.played)} · <a href="#bot-${esc(p.team)}" data-bot="${esc(p.team)}">see the code</a>`;
-      if (!p.prompt) return `<div class="prompt-none"><b>${name}</b> <span class="k">No prompt for this round. ${bot}</span></div>`;
-      return `<details open><summary><b>${name}</b><span class="secondary">${sent}</span></summary><div class="prompt-text">${esc(p.prompt)}</div>
-        <p class="k prompt-bot">${bot}</p></details>`;
+      const codeLink = `<a href="#bot-${esc(p.team)}" data-bot="${esc(p.team)}">see the code</a>`;
+      const bot = `Bot: ${playedAs(p.played)} · ${codeLink}`;
+      const id = `prompt-${esc(p.team)}`;
+      if (!p.prompt && p.played === "earlier prompt" && p.bot_round && words) {
+        // Nothing new sent: its earlier bot played again; link to the prompt that made it.
+        const earlier = `<a href="${base}${p.bot_round}${esc(location.search)}#prompt-${esc(p.team)}">its round ${esc(p.bot_round)} prompt</a>`;
+        return `<div class="prompt-none" id="${id}"><b>${name}</b> <span class="k">${esc(words.noNewPromptWords(p.bot_round))} Read ${earlier} · ${codeLink}</span></div>`;
+      }
+      if (!p.prompt) return `<div class="prompt-none" id="${id}"><b>${name}</b> <span class="k">No prompt for this round. ${bot}</span></div>`;
+      const late = p.prompt_bot && words
+        ? `<p class="k prompt-bot">${esc(words.notPlayedWords(p.prompt_bot, words.previousBot(p.played, p.bot_round), localTime))} · ${codeLink}</p>`
+        : `<p class="k prompt-bot">${bot}</p>`;
+      return `<details open id="${id}"><summary><b>${name}</b><span class="secondary">${sent}</span></summary><div class="prompt-text">${esc(p.prompt)}</div>
+        ${late}</details>`;
     }).join("");
     return `<div class="card prompts"><h2>Round ${roundNo}: the prompts</h2><p class="k">What each team asked its agent to build this round, and the bot it became.</p>${rows}</div>`;
   }
