@@ -19,12 +19,17 @@
 
   async function refresh() {
     try {
-      const response = await fetch("/api/public/tournament", { cache: "no-store" });
-      if (response.ok) { status = (await response.json()).tournament || null; statusAt = Date.now(); }
+      if (window.ArenaLive) {
+        const { data, changed } = await window.ArenaLive.getJson("/api/public/tournament");
+        if (changed || !status) { status = data.tournament || null; statusAt = Date.now(); }
+      } else {
+        const response = await fetch("/api/public/tournament", { cache: "no-store" });
+        if (response.ok) { status = (await response.json()).tournament || null; statusAt = Date.now(); }
+      }
     } catch (_) { /* keep the last words */ }
     paint();
   }
   refresh();
-  setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+  if (window.ArenaLive) window.ArenaLive.every(5000, refresh); else setInterval(() => { if (!document.hidden) refresh(); }, 5000);
   setInterval(paint, 1000);
 })();

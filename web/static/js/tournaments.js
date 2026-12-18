@@ -115,16 +115,36 @@
     try { document.dispatchEvent(new CustomEvent("arena:rendered", { detail })); } catch (_) { /* old browser */ }
   }
 
+  /** {data, changed}: livepoll.js (ETag, 304 when unchanged) when loaded, else a plain fetch. */
+  async function liveJson(url) {
+    if (root.ArenaLive) return root.ArenaLive.getJson(url);
+    return { data: await getJson(url), changed: true };
+  }
+
+  /** Every 5 s while the tab is visible (and at once when it comes back); a plain interval without livepoll.js. */
+  function poll(task, ms = 5000) {
+    if (root.ArenaLive) return root.ArenaLive.every(ms, task);
+    const timer = setInterval(() => { if (!document.hidden) task(); }, ms);
+    return { run: task, stop() { clearInterval(timer); }, setEvery() {} };
+  }
+
   async function listPage(box) {
-    try {
-      const data = await getJson("/api/tournaments");
-      const list = data.tournaments || [];
-      box.innerHTML = list.length ? `<div class="t-cards">${list.map(tournamentCard).join("")}</div>`
-        : `<p class="k">No tournament yet. The organiser starts one; it shows here as soon as it does.</p>`;
-      announce({ page: "tournaments", tournaments: list, current: data.current });
-    } catch (error) {
-      box.innerHTML = `<p class="bad-note">Could not load the tournaments: ${esc(error.message)}. <a href="">Try again</a>.</p>`;
-    }
+    let shown = false;
+    const refresh = async () => {
+      try {
+        const { data, changed } = await liveJson("/api/tournaments");
+        if (shown && !changed) return;
+        shown = true;
+        const list = data.tournaments || [];
+        box.innerHTML = list.length ? `<div class="t-cards">${list.map(tournamentCard).join("")}</div>`
+          : `<p class="k">No tournament yet. The organiser starts one; it shows here as soon as it does.</p>`;
+        announce({ page: "tournaments", tournaments: list, current: data.current });
+      } catch (error) {
+        if (!shown) box.innerHTML = `<p class="bad-note">Could not load the tournaments: ${esc(error.message)}. <a href="">Try again</a>.</p>`;
+      }
+    };
+    await refresh();
+    poll(refresh);  // state badges, new tournaments and renames show without a reload
   }
 
   // ---- /tournaments/<id> ------------------------------------------------------------------------
@@ -361,31 +381,52 @@
     } });
   }
 
+  /** What a full repaint would lose: the open rounds (and the loaded ones) and the scroll position. */
+  function keepView(main) {
+    return { open: [...main.querySelectorAll("details.rd[open]")].map((d) => d.dataset.round), y: root.scrollY };
+  }
+
+  function restoreView(main, kept) {
+    kept.open.forEach((round) => { const d = main.querySelector(`details.rd[data-round="${CSS.escape(round)}"]`); if (d) d.open = true; });
+    root.scrollTo(0, kept.y);
+  }
+
   async function tournamentPage(main, id, isFront) {
     const adminSlot = document.getElementById("t-admin");
     if (adminSlot) adminSlot.dataset.tournament = id;
     mountSidebar(id);
-    let shownRounds = -1, shownState = "";
+    let shownBody = "", shownHead = "", loaded = false;
     const refresh = async () => {
       try {
-        const data = await getJson(`/api/tournaments/${encodeURIComponent(id)}`);
+        const { data } = await liveJson(`/api/tournaments/${encodeURIComponent(id)}`);
         const state = (data.summary && data.summary.state) || "";
-        // Repaint only when a round lands or the state changes: an open round stays open.
-        if ((data.rounds || []).length !== shownRounds || state !== shownState) {
-          shownRounds = (data.rounds || []).length; shownState = state;
+        // A round landing (revealed_through moved), the state or the leaderboard changing repaints the body,
+        // keeping open rounds and the scroll; a summary-only change (name, leader) repaints only the header.
+        const bodyKey = JSON.stringify([state, data.rounds, data.leaderboard, data.charts && data.charts.rounds]);
+        const headKey = JSON.stringify(data.summary);
+        if (bodyKey !== shownBody) {
+          const kept = loaded ? keepView(main) : null;
+          shownBody = bodyKey; shownHead = headKey;
           render(main, data, isFront);
+          if (kept) restoreView(main, kept);
+        } else if (headKey !== shownHead) {
+          shownHead = headKey;
+          const head = document.getElementById("t-head");
+          if (head) head.innerHTML = `<section class="t-hero">${hero(data, isFront)}</section>`;
+          document.title = isFront ? "Leaderboard · Arena" : `${(data.summary && data.summary.name) || "Tournament"} · Arena`;
         }
+        loaded = true;
         return state;
       } catch (error) {
         const side = document.getElementById("t-side");
-        if (shownRounds < 0 && side) side.hidden = true;  // nothing to list for a tournament that does not load
-        if (shownRounds < 0) main.innerHTML = isFront ? frontEmpty(`The leaderboard could not load (${esc(error.message)}).`)
+        if (!loaded && side) side.hidden = true;  // nothing to list for a tournament that does not load
+        if (!loaded) main.innerHTML = isFront ? frontEmpty(`The leaderboard could not load (${esc(error.message)}).`)
           : `<p class="crumb"><a href="/tournaments">Tournaments</a> ›</p><p class="bad-note">Could not load this tournament: ${esc(error.message)}. <a href="">Try again</a>.</p>`;
         return "";
       }
     };
     const state = await refresh();
-    if (state !== "finished") setInterval(refresh, 15000);
+    const live = poll(async () => { live.setEvery((await refresh()) === "finished" ? 30000 : 5000); }, state === "finished" ? 30000 : 5000);
   }
 
   // ---- /tournaments/<id>/team/<slug>: the participant's page --------------------------------------
