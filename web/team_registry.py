@@ -201,6 +201,49 @@ def is_person_name_taken(name: str, people: Iterable[Person], except_person_id: 
     return any(fold_team_name(p.name) == folded and p.removed_at is None and p.id != except_person_id for p in people)
 
 
+NameCheckOutcome = Literal["ok", "invalid", "name_taken"]
+INITIAL_LETTERS = "ABCDEFGHJKLMNPRSTW"
+
+
+@dataclass(frozen=True)
+class NameCheck:
+    """Step 1 of /join: is this name usable before the person picks a team?"""
+
+    outcome: NameCheckOutcome
+    name: str = ""
+    team: str | None = None
+    problems: tuple[str, ...] = ()
+    suggestion: str = ""
+
+    @property
+    def is_ok(self) -> bool:
+        return self.outcome == "ok"
+
+
+def initial_suggestion(name: str, people: Iterable[Person], policy: TeamPolicy = DEFAULT_TEAM_POLICY) -> str:
+    """Pure: an example of the name with a last initial added ('Ana B.') that nobody has taken and that fits."""
+    people = tuple(people)
+    for letter in INITIAL_LETTERS:
+        candidate = f"{name} {letter}."
+        if len(candidate) <= policy.max_member_chars and not is_person_name_taken(candidate, people):
+            return candidate
+    return ""
+
+
+def check_person_name(raw_name: Any, people: Sequence[Person], policy: TeamPolicy = DEFAULT_TEAM_POLICY) -> NameCheck:
+    """Pure: the same name rules as joining (format, then not already on a team), without choosing a team."""
+    name, problems = parse_person_name(raw_name, policy)
+    if problems:
+        return NameCheck("invalid", name, problems=problems)
+    holder = next((p for p in people if p.removed_at is None and fold_team_name(p.name) == fold_team_name(name)), None)
+    if holder is not None:
+        suggestion = initial_suggestion(name, people, policy)
+        hint = f"Add your last initial, like {suggestion}" if suggestion else "Add your last initial"
+        return NameCheck("name_taken", name, team=holder.team, suggestion=suggestion,
+                         problems=(f"Someone called {holder.name} is already on {holder.team.title()}. {hint}",))
+    return NameCheck("ok", name)
+
+
 def decide_person_join(
     raw_name: Any, raw_team: Any, people: Sequence[Person], teams: Sequence[str], size_max: int,
     policy: TeamPolicy = DEFAULT_TEAM_POLICY,
@@ -214,9 +257,8 @@ def decide_person_join(
     if choice != ANYWHERE and choice not in teams:
         return PersonJoinDecision("unknown_team", name, problems=(f"pick one of: {', '.join(teams)}, or anywhere",))
     if is_person_name_taken(name, people):
-        holder = next(p for p in people if p.removed_at is None and fold_team_name(p.name) == fold_team_name(name))
-        return PersonJoinDecision("name_taken", name, team=holder.team,
-                                  problems=(f"{name!r} has already joined {holder.team}; add an initial if you are someone else",))
+        checked = check_person_name(name, people, policy)
+        return PersonJoinDecision("name_taken", name, team=checked.team, problems=checked.problems)
     sizes = team_sizes(people, teams)
     if choice == ANYWHERE:
         team = team_with_room(sizes, size_max)

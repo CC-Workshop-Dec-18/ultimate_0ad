@@ -72,3 +72,15 @@ body.waiting main.team aside { overflow: visible; }
 .team-links a { display: inline-block; min-height: 40px; line-height: 40px; padding: 0 4px; }
 .reveal-prompt summary::before { content: "\25B8"; margin-right: 6px; }
 .reveal-prompt[open] summary::before { content: "\25BE"; }
+/* /join in two steps: the step marker, the name hint, "joining as … change name". */
+.join-steps { display: flex; gap: 6px; margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--dim); }
+.join-steps span { flex: 1; padding: 6px 8px; border-radius: 6px; border-bottom: 3px solid var(--line); }
+.join-steps .is-on { color: var(--ink); border-bottom-color: var(--acc); }
+.join-hint { margin: 6px 0 0; font-size: 14px; }
+.join-form input#join-name { min-height: 48px; font-size: 18px; }
+.join-who { margin: 4px 0 0; font-size: 17px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.linkish { background: none; border: 0; padding: 0 4px; min-height: 44px; color: var(--dim); text-decoration: underline; font: inherit; font-size: 15px; cursor: pointer; }
+.join-back { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.join-back a { display: inline-block; min-height: 32px; line-height: 32px; }
+#join-anywhere .k { font-weight: 400; font-size: 14px; color: inherit; opacity: .9; }
+.join-form .big-button { width: 100%; flex: none; }

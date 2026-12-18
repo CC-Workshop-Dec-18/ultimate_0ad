@@ -195,6 +195,15 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "full teams grey out live.",
         models.ok(models.JoinStatus, "The teams.", {"team_count": 8, "size_max": 5, "is_all_full": False, "teams": [JOIN_TEAM_EXAMPLE]}),
     ),
+    ("GET", "/api/join/name"): RouteDoc(
+        TEAMS, "Check a name before picking a team",
+        "Step 1 of `/join`: send `?name=` and learn whether it can join, with the same rules as `POST /api/join` "
+        "(at most 24 characters, no email, letters, digits, spaces and . ' - ( ); not already on a team). "
+        "Nothing is saved. A taken name comes back with a free example that adds a last initial.",
+        models.ok(models.NameCheckReply, "Whether the name can join.",
+                  {"ok": False, "code": "name_taken", "name": "Ana", "error": "Someone called Ana is already on Carthage. Add your last initial, like Ana B.",
+                   "problems": ["Someone called Ana is already on Carthage. Add your last initial, like Ana B."], "team": "carthage", "suggestion": "Ana B."}),
+    ),
     ("POST", "/api/join"): RouteDoc(
         TEAMS, "Join a team",
         "Send your name and a team slug that still has room, or `anywhere` for the team with the fewest people. "

@@ -27,10 +27,12 @@ from web.scrimmage_feed import DEFAULT_GAMES_SHOWN, MAX_GAMES_SHOWN, game_to_jso
 from web.security import Bucket, BucketLimit, client_ip, next_bucket, request_key, request_viewer, retry_after_header_s
 from web.team_registry import (
     EMPTY_SLOT_MODES,
+    NameCheck,
     PersonJoinDecision,
     RegistryError,
     TeamRegistry,
     WorkshopTeam,
+    check_person_name,
     join_prompt,
     person_to_json,
     team_links,
@@ -42,6 +44,10 @@ log = logging.getLogger("arena.web")
 # /join is keyless, so it has its own per-IP budget. A whole room can share one IP: the burst
 # covers every group joining at once plus typos.
 JOIN_LIMIT = BucketLimit(tokens_per_s=0.2, burst_tokens=30.0)
+# Step 1's name check saves nothing and is cheap: a looser budget of its own, so a room behind one IP that checks
+# names never uses up the join budget it needs a moment later.
+NAME_CHECK_LIMIT = BucketLimit(tokens_per_s=2.0, burst_tokens=80.0)
+NO_STORE = {"Cache-Control": "private, no-store"}
 ADMIN_PERSON_ACTIONS = ("move", "remove")
 JOIN_STATUS_HTTP = {"invalid": 400, "unknown_team": 400, "name_taken": 409, "team_full": 409, "all_full": 409}
 
@@ -86,6 +92,15 @@ def join_refusal_json(decision: PersonJoinDecision, registry: TeamRegistry, line
     return out
 
 
+def name_check_json(checked: NameCheck) -> dict[str, Any]:
+    """Step 1 of /join, as JSON: whether the name can join, why not, and a free example with a last initial."""
+    return {
+        "ok": checked.is_ok, "code": checked.outcome, "name": checked.name,
+        "error": checked.problems[0] if checked.problems else None, "problems": list(checked.problems),
+        "team": checked.team, "suggestion": checked.suggestion or None,
+    }
+
+
 def admin_team_json(team: WorkshopTeam, registry: TeamRegistry) -> dict[str, Any]:
     """Public fields plus what the admin needs to manage the team. Still no key."""
     return {**team_to_public_json(team, registry.nations_by_slug), "key_slug": team.key_slug, "holds_key": team.holds_key, "removed_at": team.removed_at}
@@ -118,15 +133,20 @@ def teams_router(context: AppContext) -> APIRouter:
         key_record = lookup(settings, key)
         return key_record is not None and key_record.role == "admin"
 
-    def spend_join_token(request: Request) -> float:
+    name_check_buckets: dict[str, Bucket] = {}
+
+    def spend_token(request: Request, buckets: dict[str, Bucket], limit: BucketLimit) -> float:
         """0 when allowed, else seconds to wait."""
         address = client_ip(request.scope)
         with join_buckets_lock:
-            if len(join_buckets) > 10_000:
-                join_buckets.clear()
-            decision = next_bucket(join_buckets.get(address), time.monotonic(), JOIN_LIMIT)
-            join_buckets[address] = decision.bucket
+            if len(buckets) > 10_000:
+                buckets.clear()
+            decision = next_bucket(buckets.get(address), time.monotonic(), limit)
+            buckets[address] = decision.bucket
         return 0.0 if decision.is_allowed else decision.retry_after_s
+
+    def spend_join_token(request: Request) -> float:
+        return spend_token(request, join_buckets, JOIN_LIMIT)
 
     # ---- public join ----------------------------------------------------------------
 
@@ -138,6 +158,22 @@ def teams_router(context: AppContext) -> APIRouter:
     @router.get("/api/join")
     async def api_join_status():
         return await asyncio.to_thread(join_status_json, registry, settings.linear_project_format)
+
+    @router.get("/api/join/name")
+    async def api_join_name(request: Request, name: str = Query("", max_length=200)):
+        """Step 1 of /join: the name rules and the duplicate check, before any team is picked. Saves nothing."""
+        retry_after_s = spend_token(request, name_check_buckets, NAME_CHECK_LIMIT)
+        if retry_after_s:
+            seconds = retry_after_header_s(retry_after_s)
+            return JSONResponse({"ok": False, "code": "rate_limited", "error": f"too many tries; wait {seconds}s", "retry_after": seconds},
+                                status_code=429, headers={"Retry-After": str(seconds), **NO_STORE})
+        try:
+            checked = await asyncio.to_thread(lambda: check_person_name(name, registry.people(), registry.policy))
+        except sqlite3.Error:
+            log.exception("name check failed")
+            return JSONResponse({"ok": False, "code": "unavailable", "error": "could not check names just now; try again"},
+                                status_code=503, headers=NO_STORE)
+        return JSONResponse(name_check_json(checked), headers=NO_STORE)
 
     @router.post("/api/join")
     async def api_join(request: Request):

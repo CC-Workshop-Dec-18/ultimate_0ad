@@ -6,24 +6,35 @@
   <title>Join · Arena</title>
   <link rel="icon" href="/favicon.ico" type="image/svg+xml">
   <link rel="stylesheet" href="/static/css/arena.css?v=au3">
-  <link rel="stylesheet" href="/static/css/teams.css?v=au2">
+  <link rel="stylesheet" href="/static/css/teams.css?v=join1">
   <link rel="stylesheet" href="/static/css/nav.css?v=au2">
   <script src="/static/js/nav.js?v=au2"></script>
 </head>
 <body>
   <main class="join">
-    <section class="card join-form" id="join-step">
-      <h1>Join the Arena</h1>
-      <p class="lede">Enter your name, then pick a nation that still has room, or let us put you on the smallest team. Everyone on a team builds one bot together. No keys or PINs.</p>
-      <form id="join-form" autocomplete="off">
-        <label for="join-name">Your name <span class="k">(first name or handle; no email)</span></label>
-        <input id="join-name" name="name" maxlength="24" required placeholder="e.g. Ana" spellcheck="false">
+    <section class="card join-form" id="name-step" aria-labelledby="name-title">
+      <p class="join-steps" aria-hidden="true"><span class="is-on">1 · Your name</span><span>2 · Your team</span></p>
+      <h1 id="name-title">Join the Arena</h1>
+      <p class="lede">First your name, then your team. Everyone on a team builds one bot together. No keys or PINs.</p>
+      <p class="join-back" id="join-again" hidden></p>
+      <form id="name-form" autocomplete="off" novalidate>
+        <label for="join-name">Your name</label>
+        <input id="join-name" name="name" maxlength="24" required placeholder="e.g. Ana" spellcheck="false"
+          autocapitalize="words" enterkeyhint="next" aria-describedby="name-hint name-error">
+        <p class="k join-hint" id="name-hint">First name or handle, up to 24 characters, no email. Two people called Ana? Add a last initial: <b>Ana B.</b></p>
         <div class="join-error" id="name-error" role="alert" aria-live="polite" hidden></div>
-        <div class="join-label">Pick your team <span class="k" id="join-room"></span></div>
-        <div class="team-picker" id="team-picker" role="group" aria-label="Teams"><p class="k">Loading teams…</p></div>
-        <div class="btnrow"><button type="button" class="acc big-button" id="join-anywhere">Put me anywhere</button></div>
-        <div class="join-error" id="join-error" role="alert" hidden></div>
+        <button type="submit" class="acc big-button" id="name-next">Next: pick your team →</button>
       </form>
+    </section>
+
+    <section class="card join-form" id="team-step" aria-labelledby="team-title" hidden>
+      <p class="join-steps" aria-hidden="true"><span>1 · Your name</span><span class="is-on">2 · Your team</span></p>
+      <h1 id="team-title">Pick your team</h1>
+      <p class="join-who">Joining as <b id="join-as"></b> <button type="button" class="linkish" id="change-name">Change name</button></p>
+      <button type="button" class="acc big-button" id="join-anywhere">Put me anywhere <span class="k">(the smallest team)</span></button>
+      <div class="join-label">Or choose one <span class="k" id="join-room"></span></div>
+      <div class="team-picker" id="team-picker" role="group" aria-label="Teams"><p class="k">Loading teams…</p></div>
+      <div class="join-error" id="join-error" role="alert" hidden></div>
     </section>
 
     <section class="card reveal" id="reveal" hidden>
@@ -48,7 +59,7 @@
       <p>Ask the organiser: they can make room or move someone.</p>
     </section>
   </main>
-  <script src="/static/js/join.js?v=au2"></script>
+  <script src="/static/js/join.js?v=join1"></script>
   <script src="/static/js/footer.js?v=f51"></script>
 </body>
 </html>

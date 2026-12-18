@@ -217,3 +217,22 @@ def test_admin_team_size_route_raises_the_cap_on_join(app_client, settings):
     assert app_client.get("/api/join").json()["size_max"] == 3
     assert join(app_client, name="Cy").json()["ok"]
     assert app_client.post("/api/admin/team-size", json={"size": 1}, headers=admin_headers(settings)).status_code == 409
+
+
+def test_join_step_one_checks_the_name_without_saving_anyone(app_client):
+    join(app_client, name="Ana")
+    ok = app_client.get("/api/join/name", params={"name": " Cy  Lee "})
+    assert ok.status_code == 200 and ok.json() == {"ok": True, "code": "ok", "name": "Cy Lee", "error": None, "problems": [],
+                                                    "team": None, "suggestion": None}
+    assert ok.headers["cache-control"] == "private, no-store"
+    taken = app_client.get("/api/join/name", params={"name": "ana"}).json()
+    assert taken["code"] == "name_taken" and taken["team"] == "rome" and taken["suggestion"] == "ana A."
+    assert app_client.get("/api/join/name", params={"name": "a@b.co"}).json()["code"] == "invalid"
+    assert app_client.get("/api/join/name").json()["code"] == "invalid"
+    assert app_client.get("/api/join").json()["teams"][0]["people"] == ["Ana"]  # nothing saved by the checks
+
+
+def test_join_page_asks_the_name_first_and_shows_teams_only_in_step_two(app_client):
+    page = app_client.get("/join").text
+    assert page.index('id="name-step"') < page.index('id="join-name"') < page.index('id="team-step"') < page.index('id="team-picker"')
+    assert '<section class="card join-form" id="team-step" aria-labelledby="team-title" hidden>' in page

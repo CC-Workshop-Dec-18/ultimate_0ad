@@ -264,6 +264,16 @@ class JoinRefusal(BaseModel):
     teams: list[JoinTeam] | None = Field(None, description="On `team_full`, `all_full` and `unknown_team`: the teams now, so you can pick again.")
 
 
+class NameCheckReply(BaseModel):
+    ok: bool = Field(description="True when this name can join (step 2: pick a team).")
+    code: Literal["ok", "invalid", "name_taken", "rate_limited", "unavailable"] = Field(description="`ok`, a name the rules refuse (`invalid`), one already on a team (`name_taken`), too many checks (`rate_limited`, 429) or the list of people unreadable just now (`unavailable`, 503).")
+    name: str = Field("", description="The name as it will be saved (spaces tidied).")
+    error: str | None = Field(None, description="The first problem, in plain words (null when ok).")
+    problems: list[str] = Field(default_factory=list, description="Every problem.")
+    team: str | None = Field(None, description="On `name_taken`: the team that name is already on.")
+    suggestion: str | None = Field(None, description="On `name_taken`: a free example with a last initial, e.g. `Ana B.`.")
+
+
 class JoinStatus(BaseModel):
     team_count: int = Field(description="How many teams play (`ARENA_TEAM_COUNT`, default 8: the first N of rome athens sparta gaul carthage persia maurya britain).")
     size_max: int = Field(description="Most people per team.")
