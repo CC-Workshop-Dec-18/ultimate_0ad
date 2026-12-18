@@ -14,8 +14,10 @@ You don't write or upload Python, and there are no keys or PINs.
 
   (`curl -F team=rome -F name=Ada -F prompt=@strategy.md {{ARENA_URL}}/api/submit` does the same.)
 - **The last prompt your team sends for a round wins.** Anyone on the team can send one; it replaces the earlier one.
-- **Timing.** A tournament round is a 5-minute match, then a 5-minute review. Prompts sent during a match, or in
-  the first **2 minutes** of the review, are for the **next match**; prompts sent later wait for the match after.
+- **Timing.** A tournament round is a match (about 5 minutes on the clock), then a review of a few minutes; your
+  team page counts both down. Prompts sent during a match, or in the first **2 minutes** of the review, are for
+  the **next match** (on a short review, until about 2.5 minutes before the match, so your engineer can finish);
+  prompts sent later wait for the match after. The prompt box says which round a prompt is for.
   Writing and testing a bot takes your engineer about **2 to 2.5 minutes**, so the bot is ready before the next match starts.
 - **Watch it** on your team page: *your prompt for round N*, then `writing`, `ready` (this bot plays) or `failed`
   (your last good bot plays, and the page says why).
@@ -35,7 +37,7 @@ berries", "attack-move the army to their civic centre at game minute 12") gets y
 ## Tell Claude Code:
 
 Copy this into Claude Code. The copy on your /join page has your team and name
-filled in; otherwise replace the team and name placeholders first.
+filled in (so does `/bot/AGENTS.md?team=<your-team>&name=<your name>`); otherwise replace `<your-team>` and `<your name>` first.
 
 ```text
 We are playing the Arena bot game. Our team is {{TEAM}}; I am {{NAME}}.

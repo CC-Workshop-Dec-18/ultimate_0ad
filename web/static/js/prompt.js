@@ -8,7 +8,7 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const when = (iso) => { const d = new Date(iso); return isNaN(d) ? esc(iso) : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); };
   const STATUS = {
-    queued: "waiting for your engineer", writing: "your engineer is writing the bot", checking: "checking the bot",
+    queued: "waiting for your engineer (it usually starts within a minute)", writing: "your engineer is writing the bot", checking: "checking the bot",
     ready: "ready: this bot plays", failed: "failed: your last good bot plays",
   };
   const text = el("pr-text"), send = el("pr-send"), verdict = el("pr-verdict");
@@ -33,7 +33,11 @@
     return { status: r.status, body: isText ? await r.text() : await r.json().catch(() => ({})) };
   }
 
-  function statusLine(generation) {
+  function statusLine(generation, sentAt) {
+    const waitedMin = sentAt ? (Date.now() - new Date(sentAt).getTime()) / 60000 : 0;
+    if (!generation && waitedMin >= 3) {
+      return `<span class="tag">not picked up yet</span><div class="k">Sent ${Math.floor(waitedMin)} minutes ago and no engineer has started on it: ask the organiser. Your team's last bot (or the house bot) plays until then.</div>`;
+    }
     if (!generation) return `<span class="tag">${STATUS.queued}</span>`;
     const extra = generation.status === "ready" && generation.sha ? ` · <code>${esc(generation.sha.slice(0, 8))}</code>` : "";
     const reason = generation.status === "failed" && generation.reason ? `<div class="k">${esc(generation.reason)}</div>` : "";
@@ -66,11 +70,15 @@
     const body = (p) => { const t = textOf(p); return t != null ? `<pre class="prompt-text">${esc(t)}</pre>` : `<div class="k">${esc(p.hidden || "")}</div>`; };
     el("pr-round").textContent = `a prompt sent now is for round ${d.next_prompt_round}`;
     el("pr-current").innerHTML = current
-      ? `<b>Your prompt for round ${esc(current.round)}</b> · ${esc(current.name || "someone")} at ${when(current.time)}${body(current)}${statusLine(current.generation)}`
+      ? `<b>Your prompt for round ${esc(current.round)}</b> · ${esc(current.name || "someone")} at ${when(current.time)}${body(current)}${statusLine(current.generation, current.time)}`
       : `<span class="k">No prompt for round ${esc(d.upcoming_round)} yet: your team plays its last bot (or the starter).</span>`;
     el("pr-reuse").hidden = !(current && textOf(current) != null);
-    el("pr-hist").innerHTML = (d.prompts || []).slice(0, 10).map((p) =>
-      `<li>round ${esc(p.round)} · ${esc(p.name || "someone")} at ${when(p.time)} · ${esc((p.generation || {}).status || "queued")} — ${esc((textOf(p) || "(text shown after the match)").slice(0, 90))}</li>`).join("");
+    el("pr-hist").innerHTML = (d.prompts || []).slice(0, 10).map((p) => {
+      const status = (p.generation || {}).status || "queued";
+      const missed = Number(p.round) < Number(d.upcoming_round) && status !== "ready" && status !== "failed";
+      const shown = missed ? `<span class="missed">not built before round ${esc(p.round)} started</span>` : esc(status);
+      return `<li>round ${esc(p.round)} · ${esc(p.name || "someone")} at ${when(p.time)} · ${shown} — ${esc((textOf(p) || "(text shown after the match)").slice(0, 90))}</li>`;
+    }).join("");
     const ready = (d.prompts || []).find((p) => p.generation && p.generation.status === "ready");
     await showCode(current && current.generation && current.generation.status === "ready" ? current : ready);
   }

@@ -56,7 +56,7 @@
     } catch (_) { return; }
     const rec = d.record;
     el("scrim-summary").textContent = rec ? `${rec.games} games · ${rec.wins} wins · avg score ${Number(rec.average_score).toFixed(2)}` : "";
-    el("scrim-list").innerHTML = (d.scrimmages || []).map(gameItem).join("") || "<li class='k'>no practice games yet: upload a bot and they start within minutes</li>";
+    el("scrim-list").innerHTML = (d.scrimmages || []).map(gameItem).join("") || "<li class='k'>no practice games yet: they start within minutes of your team's first bot</li>";
   }
 
   refreshTeam();
