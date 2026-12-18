@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from web.submissions import DEFAULT_POLICY, SubmitPolicy
+from web.slack_invite import slack_invite_url
 
 
 WEB_HOST = os.environ.get("ARENA_WEB_HOST", "127.0.0.1")
@@ -369,6 +370,8 @@ class Settings:
     # maurya britain play; people join one by one, at most ARENA_TEAM_SIZE_MAX per team.
     team_count: int = field(default_factory=lambda: int(os.environ.get("ARENA_TEAM_COUNT", "8")))
     team_size_max: int = field(default_factory=lambda: int(os.environ.get("ARENA_TEAM_SIZE_MAX", "5")))
+    # A Slack invite link (Mason, Dec 17): a "Join our Slack" button on /join and each team view; empty = none.
+    slack_invite_url: str = field(default_factory=lambda: slack_invite_url(os.environ))
     linear_project_format: str = field(default_factory=lambda: os.environ.get("ARENA_LINEAR_PROJECT", "{name}"))
     tournament_rounds: int = field(default_factory=lambda: int(os.environ.get("ARENA_ROUNDS", "6")))
     review_s: float = field(default_factory=lambda: 60.0 * float(os.environ.get("ARENA_REVIEW_MIN", "5")))

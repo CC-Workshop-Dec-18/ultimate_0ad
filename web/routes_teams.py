@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 
 from arena import team_records as tr
-from web.app_context import AppContext, error_json, page
+from web.app_context import AppContext, error_json, invite_page, page
 from web.config import KeyRecord
 from web.keys import lookup
 from web.routes_bot import PARTICIPANT_RULES, public_origin
@@ -146,6 +146,7 @@ def teams_router(context: AppContext) -> APIRouter:
     registry: TeamRegistry = context.registry  # type: ignore[assignment]
     join_buckets: dict[str, Bucket] = {}
     join_buckets_lock = threading.Lock()
+    join_page_response = invite_page("join.html", settings.slack_invite_url)
 
     def team_required() -> JSONResponse:
         return error_json("which team? add ?team=<slug>, e.g. ?team=rome", 400)
@@ -174,7 +175,7 @@ def teams_router(context: AppContext) -> APIRouter:
     @router.get("/join")
     @router.get("/join/")
     async def join_page():
-        return page("join.html")
+        return join_page_response()
 
     @router.get("/api/join")
     async def api_join_status(tournament: str | None = Query(None, max_length=80)):
