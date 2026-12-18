@@ -46,7 +46,7 @@ from web.prompt_store import (
     team_panel,
     total_usd,
 )
-from web.round_reveal import is_round_revealed, reveal_refusal
+from web.round_reveal import is_round_revealed, pins_data, reveal_refusal, tournament_pin_rounds
 from web.security import request_key
 from web.submissions import rate_decision, visible_submissions
 
@@ -205,14 +205,23 @@ def prompts_router(context: AppContext) -> APIRouter:
         return PlainTextResponse(path.read_text("utf-8", errors="replace"), media_type="text/x-python; charset=utf-8")
 
     @router.get("/api/rounds/{round_no}/prompts")
-    async def api_round_prompts(round_no: int):
-        """Public once round n's match ended (409 before, like the bots): each team's prompt and the bot it became."""
-        refused = reveal_refusal(round_no, int(director.revealed_through()), None)
-        if refused is not None:
-            return error_json(refused[1].replace("bots, rejects", "prompts, bots, rejects"), refused[0], round=round_no)
-        pins_path = vault.dirs.root / "rounds" / str(round_no) / "pins.json"
-        pins = (json.loads(pins_path.read_text()).get("pins") or []) if pins_path.exists() else []
-        return {"round": round_no, "teams": round_prompt_rows(round_no, pins, store.prompts(), store.generations(), team_slugs())}
+    async def api_round_prompts(round_no: int, tournament: str = Query("", max_length=80)):
+        """Public once round n's match ended (409 before, like the bots): each team's prompt and the bot it became.
+        `?tournament=<id>` (default: the current one) shows that tournament's round n only."""
+        from web.routes_rounds import tournament_status  # here: routes_rounds imports routes_bot, which imports this module
+
+        current = tournament_status(director).get("id") or None  # the same 'current' as /api/rounds/<n>/bots
+        tournament_id = tournament.strip() or current
+        if tournament_id == current:  # an earlier tournament's rounds have all ended
+            refused = reveal_refusal(round_no, int(director.revealed_through()), None)
+            if refused is not None:
+                return error_json(refused[1].replace("bots, rejects", "prompts, bots, rejects"), refused[0], round=round_no)
+
+        def build() -> list[dict[str, Any]]:
+            data = pins_data(vault.dirs.root, round_no, tournament_id) or {}
+            return round_prompt_rows(round_no, data.get("pins") or [], store.prompts(), store.generations(), team_slugs(), tournament_id)
+
+        return {"round": round_no, "tournament_id": tournament_id, "teams": await asyncio.to_thread(build)}
 
     @router.get("/api/admin/prompts")
     async def admin_prompts(key: str = Depends(request_key)):
@@ -264,8 +273,11 @@ def is_past_last_round(stage: str | None, round_no: int, rounds_total: int) -> b
     return stage == "finished" or (rounds_total > 0 and round_no > rounds_total)
 
 
-def round_prompt_rows(round_no: int, pins: list[dict[str, Any]], prompts: list[Prompt], generations: list[Generation], teams: list[str]) -> list[dict[str, Any]]:
-    """Each team's prompt for a round: the one behind its pinned bot, else its newest prompt for that round. Pure."""
+def round_prompt_rows(round_no: int, pins: list[dict[str, Any]], prompts: list[Prompt], generations: list[Generation], teams: list[str],
+                      tournament_id: str | None = None) -> list[dict[str, Any]]:
+    """Each team's prompt for round n of this tournament: the one behind its pinned bot, else its newest prompt for
+    that round. Only this tournament's prompts (B6: round 1 of a new tournament showed the last one's). Pure."""
+    prompts = [prompt for prompt in prompts if belongs_to(prompt, tournament_id, prompts)]
     by_id = {prompt.id: prompt for prompt in prompts}
     newest = {prompt.team: prompt for prompt in sorted(prompts, key=lambda p: p.time) if prompt.round == round_no}  # the last one sent wins
     pinned = {str(pin.get("team")): pin for pin in pins}
@@ -309,21 +321,12 @@ def played_in_round(round_no: int, pin: Mapping[str, Any] | None, prompts: Itera
 
 
 def team_pins(league_root: Path, tournament_id: str | None, team: str) -> dict[int, dict[str, Any]]:
-    """I/O: this team's pin in each round of this tournament (`<vault>/rounds/<n>/pins.json`)."""
-    rounds_dir = league_root / "rounds"
+    """I/O: this team's pin in each round of this tournament (`<vault>/rounds/<id>/<n>/pins.json`, else the shared one)."""
     found: dict[int, dict[str, Any]] = {}
-    for path in rounds_dir.iterdir() if rounds_dir.is_dir() else ():
-        if not path.name.isdigit():
-            continue
-        try:
-            data = json.loads((path / "pins.json").read_text("utf-8"))
-        except (OSError, ValueError):
-            continue
-        if not isinstance(data, dict) or (tournament_id and data.get("tournament_id") != tournament_id):
-            continue
+    for round_no, data in tournament_pin_rounds(league_root, tournament_id).items():
         pin = next((row for row in data.get("pins") or [] if isinstance(row, dict) and row.get("team") == team), None)
         if pin:
-            found[int(path.name)] = pin
+            found[round_no] = pin
     return found
 
 

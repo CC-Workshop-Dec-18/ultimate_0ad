@@ -163,8 +163,8 @@ def tournaments_router(context: AppContext) -> APIRouter:
         match = next((match for match in tp.load_round_matches(connection, tournament_id) if match.round == round_no), None)
         if match is None:
             return 404, {"error": f"tournament {tournament_id} has no finished round {round_no}", "round": round_no}
-        pins = rv.read_pins(league_root, round_no)
-        pins_file = league_root / "rounds" / str(round_no) / "pins.json"
+        pins = rv.read_pins(league_root, round_no, tournament_id)
+        pins_file = rv.pins_file(league_root, round_no, tournament_id)
         pins_tournament = read_pins_tournament(pins_file)
         is_pins_ours = bool(pins) and (pins_tournament == tournament_id or (pins_tournament is None and is_current))
         return None, (match, pins if is_pins_ours else (), file_stamp(pins_file) if is_pins_ours else None)
