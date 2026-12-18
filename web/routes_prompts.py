@@ -92,7 +92,10 @@ def prompts_router(context: AppContext) -> APIRouter:
         left = tf.review_left(tournament, clock()) if tournament is not None else None
         review_s = float(getattr(tournament, "review_s", 0.0) or 0.0)
         round_no = prompt_round(bool(director.locked), int(director.state.round_no), stage, left, review_s, PROMPT_CUTOFF_S)
-        tournament_id = getattr(tournament, "id", None) if tournament is not None and tf.is_running(tournament) else None
+        # Running, or set up with the tournament maker (idle with its id): round 1 prompts sent during
+        # Setup belong to that tournament, never to the last group's.
+        is_set_up = tournament is not None and getattr(tournament, "stage", None) == "idle" and getattr(tournament, "id", None)
+        tournament_id = getattr(tournament, "id", None) if tournament is not None and (tf.is_running(tournament) or is_set_up) else None
         return tournament_id, stage, round_no, left, review_s
 
     def upcoming_round() -> int:

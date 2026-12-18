@@ -293,8 +293,15 @@ class Service:
         if parts == ["replays"] and method == "GET":
             return 200, {"replays": self.read_index()}
         if parts == ["tournament"] and method == "POST":
+            # The web sends this before every tournament match: the id, and the tournament's own match time
+            # cap (the tournament maker's match minutes; ARENA_MATCH_MIN is only the default).
             self.tournament_id = str(body.get("id") or "") or None
-            return 200, {"ok": True, "tournament": self.tournament_id}
+            if body.get("match_limit_min") is not None:
+                try:
+                    self.round_limit_s = max(0.0, float(body["match_limit_min"])) * 60.0
+                except (TypeError, ValueError):
+                    return 400, {"ok": False, "error": "match_limit_min must be a number of minutes"}
+            return 200, {"ok": True, "tournament": self.tournament_id, "match_limit_min": self.round_limit_s / 60.0}
         if parts and parts[0] == "scrimmage":
             if self.scrimmage is None:
                 return 409, {"ok": False, "error": "scrimmage lane is off (ARENA_SCRIMMAGE=0 or no --scrimmage-port)"}
