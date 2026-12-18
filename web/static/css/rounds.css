@@ -71,3 +71,11 @@ main.round { max-width: 1280px; margin: 0 auto; padding: 14px; display: flex; fl
   .standings-table th, .standings-table td { padding: 3px 3px; }
   .standings-table th:nth-child(2), .standings-table td:nth-child(2) { min-width: 6.5em; }
 }
+
+/* Tap targets (audit): every link chip, fold and button on the results pages is at least 40px tall. */
+.round-nav a { min-height: 40px; display: inline-flex; align-items: center; box-sizing: border-box; }
+.prompts summary, .bots summary, .rejects summary, .all-stats summary, .timeline-fold summary { min-height: 40px; display: list-item; padding: 9px 0; box-sizing: border-box; }
+.tourney-links a { display: inline-flex; align-items: center; min-height: 40px; }
+.tourney-links { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; }
+.cols-bar { align-items: center; }
+.cols-bar button { min-height: 40px; padding: 0 14px; font-size: 13px; }

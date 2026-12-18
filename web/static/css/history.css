@@ -138,3 +138,6 @@ body.team aside .briefing .bm { display: none; }
 .htabs { margin: 0 0 6px; }
 .htabs a.chip { text-decoration: none; min-height: 40px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); text-transform: none; }
 .htabs a.chip.on { background: var(--acc); border-color: var(--acc); color: #fff; }
+@media (max-width: 720px) { .season a.cell { padding: 11px 4px; white-space: nowrap; } }
+.legend a.lg, a.lg { min-height: 40px; display: inline-flex; align-items: center; }
+.season td .sw, .card h2 .sw { margin-right: 6px; }

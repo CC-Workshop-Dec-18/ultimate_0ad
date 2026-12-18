@@ -16,3 +16,4 @@
 .data .cols { color: #9aa6b8; font-size: 0.85rem; overflow-wrap: anywhere; }
 .data .exports { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.85rem; }
 .data .exports a { overflow-wrap: anywhere; }
+.data .row a, .data .exports a { display: inline-flex; align-items: center; min-height: 40px; }

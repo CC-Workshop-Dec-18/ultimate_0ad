@@ -32,6 +32,7 @@
   const VIEW_LABEL = { list: "Past matches", tournament: "Tournament", season: "Tournament", match: "Match", team: "Team" };
   function nav() {
     document.getElementById("who").textContent = VIEW_LABEL[route] || "Past matches";
+    document.title = "Arena — " + (VIEW_LABEL[route] || "Past matches");
   }
   function revealBadge(revealed) {
     const r = document.getElementById("reveal");
@@ -135,12 +136,12 @@
     const cols = [
       ["wins", "Wins", (t) => listLink("team=" + t.slug + "&won=1", `<b>${t.wins}</b>/${t.matches}`)],
       ["kd", "K/D", (t) => listLink("team=" + t.slug, `<b>${t.kd.toFixed(2)}</b> <small>${t.kills}/${t.losses}</small>`)],
-      ["food", "Food", (t) => listLink("team=" + t.slug, t.avg_food, "food")],
-      ["wood", "Wood", (t) => listLink("team=" + t.slug, t.avg_wood, "wood")],
-      ["stone", "Stone", (t) => listLink("team=" + t.slug, t.avg_stone, "stone")],
-      ["metal", "Metal", (t) => listLink("team=" + t.slug, t.avg_metal, "metal")],
-      ["army", "Army", (t) => listLink("team=" + t.slug, t.avg_army)],
-      ["pop", "Pop", (t) => listLink("team=" + t.slug, t.avg_pop)],
+      ["food", "Food", (t) => listLink("team=" + t.slug, Math.round(t.avg_food), "food")],
+      ["wood", "Wood", (t) => listLink("team=" + t.slug, Math.round(t.avg_wood), "wood")],
+      ["stone", "Stone", (t) => listLink("team=" + t.slug, Math.round(t.avg_stone), "stone")],
+      ["metal", "Metal", (t) => listLink("team=" + t.slug, Math.round(t.avg_metal), "metal")],
+      ["army", "Army", (t) => listLink("team=" + t.slug, Math.round(t.avg_army))],
+      ["pop", "Pop", (t) => listLink("team=" + t.slug, Math.round(t.avg_pop))],
       ["ccd", "CC taken", (t) => listLink("team=" + t.slug, t.cc_destroyed)],
       ["ccl", "CC lost", (t) => listLink("team=" + t.slug, t.cc_lost)],
     ];
