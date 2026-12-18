@@ -54,7 +54,7 @@ def dump_dom(url: str, profile) -> str:
 def test_the_rounds_tab_never_asks_for_a_key(live_server, settings, tmp_path):
     key = by_slug(settings, "rome").key
     dom = dump_dom(f"{live_server}/t/{key}/rounds", tmp_path / "chrome")
-    assert "rp-keyform" not in dom and "team key" not in dom.lower()  # rounds are public: no key box at all
+    assert "rp-keyform" not in dom and "team key" not in dom.lower() and "ccworkshop_" not in dom  # rounds are public: no key box
     assert "No round has finished yet" in dom
 
 

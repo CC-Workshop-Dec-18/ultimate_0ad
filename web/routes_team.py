@@ -21,6 +21,7 @@ from web.keys import key_from, viewer_of
 from web.maps import map_name_of
 from web.rejects import all_rejects, team_rejects, team_rejects_to_json
 from web.security import request_viewer
+from web.store import seat_of
 
 log = logging.getLogger("arena.web")
 ORDERS_OFF_MESSAGE = "live orders are off: bots play only by upload (POST /api/submit); the newest accepted upload plays the next match"
@@ -61,8 +62,11 @@ def logs_payload(view: Mapping[str, Any]) -> dict[str, Any]:
 
 def rejects_payload(key_record: KeyRecord, snapshot: dict[str, Any]) -> dict[str, Any] | None:
     """A team sees its own rejects; spectator and admin see everyone's."""
-    if key_record.role == "team" and key_record.player is not None:
-        return team_rejects_to_json(team_rejects(snapshot, key_record.player, key_record.slug))
+    if key_record.role == "team":
+        player = seat_of(snapshot, key_record.slug, key_record.player)
+        if player is None:  # not playing in this match: nothing of its own to show
+            return {"match": snapshot.get("match"), "team": key_record.slug, "player": None, "rejects": [], "errors": []}
+        return team_rejects_to_json(team_rejects(snapshot, player, key_record.slug))
     if key_record.role in ("spectator", "admin"):
         return team_rejects_to_json(all_rejects(snapshot))
     return None
@@ -75,11 +79,16 @@ def team_router(context: AppContext) -> APIRouter:
     def no_snapshot() -> JSONResponse:
         return error_json("no snapshot yet", 503, match=None)
 
+    def not_playing(key_record: KeyRecord) -> JSONResponse:
+        full = store.full or {}
+        return error_json(f"{key_record.slug} is not playing in the current match ({len(full.get('teams') or [])} teams)",
+                          503, match=full.get("match"), team=key_record.slug)
+
     @router.get("/api/state")
     async def api_state(key_record: KeyRecord = Depends(request_viewer)):
         view = store.view_for(key_record)
         if view is None:
-            return no_snapshot()
+            return not_playing(key_record) if store.full and key_record.role == "team" else no_snapshot()
         return view
 
     def errors_response(key_record: KeyRecord):
