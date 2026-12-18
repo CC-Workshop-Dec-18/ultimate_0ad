@@ -220,6 +220,7 @@
     $m("mk-qr").hidden = !["doors", "join", "prompts", "start"].includes(current);
     $m("mk-qr").classList.toggle("acc", current === "doors");
     $m("mk-new").classList.toggle("acc", current === "setup" || current === "clear");
+    $m("mk-archive").classList.toggle("acc", current === "finished");  // the one thing to do next
     $m("mk-clear").textContent = maker.people ? `Clear teams (${plural(maker.people, "person")})` : "Clear teams";
   }
 
@@ -237,6 +238,7 @@
     $m("mk-new").setAttribute("aria-expanded", String(open));
     $m("mk-fields").disabled = !buttons.new.enabled;
     $m("mk-locked").hidden = buttons.new.enabled;
+    $m("mk-cancel").hidden = current === "setup";  // on Set up the form is the task itself
     const fresh = maker.plan && !maker.plan.started_at && current !== "setup";
     $m("mk-submit").textContent = fresh ? "Replace the plan" : "Set up tournament";
     // Fill the form from the defaults (the last plan, else the env) once per plan, not on every poll.
