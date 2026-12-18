@@ -352,8 +352,8 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
     ),
     ("GET", "/api/history/season"): RouteDoc(
         HISTORY, "All ended matches, totalled per team",
-        "Season totals for every team, for side-by-side comparison.",
-        documented(models.SeasonResponse, "Season totals.", 429),
+        "Tournament totals for every team, side by side (the `season` field; the path keeps its old name).",
+        documented(models.SeasonResponse, "Tournament totals.", 429),
     ),
     ("GET", "/api/history/briefing"): RouteDoc(
         HISTORY, "Your round briefing (for your agent)",

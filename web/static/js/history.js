@@ -17,10 +17,21 @@
   const ord = (n) => n + (["th", "st", "nd", "rd"][(n % 100 - 20) % 10] || ["th", "st", "nd", "rd"][n % 100] || "th");
   const sw = (c) => `<span class="sw" style="background:${e(c)}"></span>`;
   const link = (path, text) => `<a href="${base}${path}">${text}</a>`;
+  // `maps/random/mainland` -> `Mainland`
+  const mapName = (path) => { const leaf = String(path || "").split("/").pop().replace(/_/g, " "); return leaf ? leaf[0].toUpperCase() + leaf.slice(1) : ""; };
+  // Past matches | Tournament: the two history views, one tap apart.
+  const viewTabs = (on) => `<nav class="chiprow htabs" aria-label="History views">
+    <a class="chip ${on === "list" ? "on" : ""}" href="${base}" ${on === "list" ? 'aria-current="page"' : ""}>Past matches</a>
+    <a class="chip ${on === "tournament" ? "on" : ""}" href="${base}/tournament" ${on === "tournament" ? 'aria-current="page"' : ""}>Tournament</a></nav>`;
+  const CIV_NAMES = { athen: "Athenians", brit: "Britons", cart: "Carthaginians", gaul: "Gauls", germ: "Germans", han: "Han Chinese",
+    iber: "Iberians", kush: "Kushites", mace: "Macedonians", maur: "Mauryas", pers: "Persians", ptol: "Ptolemies", rome: "Romans",
+    sele: "Seleucids", spart: "Spartans" };
   const teamLink = (slug, name, color) => link("/team/" + encodeURIComponent(slug), `${sw(color)}${e(name)}`);
 
-  function nav(role, me) {
-    document.getElementById("who").textContent = role === "team" ? me : role;
+  // The header pill names the view (not the viewer's role).
+  const VIEW_LABEL = { list: "Past matches", tournament: "Tournament", season: "Tournament", match: "Match", team: "Team" };
+  function nav() {
+    document.getElementById("who").textContent = VIEW_LABEL[route] || "Past matches";
   }
   function revealBadge(revealed) {
     const r = document.getElementById("reveal");
@@ -73,8 +84,9 @@
       const rows = d.matches.filter(pass);
       app.innerHTML = `
         <section class="hhead">
+          ${viewTabs("list")}
           <h2>Past matches</h2>
-          <p class="k note">Every ended match with all teams' results and stats. Everything is revealed after each match: open its round for every team's bot code.</p>
+          <p class="k note">Every ended match with all teams' results and stats. Everything is revealed after each match: open its <a href="/rounds">round</a> for every team's bot code.</p>
           <div class="filters">
             <div class="chiprow" role="group" aria-label="Round">
               <button type="button" class="chip ${f.round === "all" ? "on" : ""}" data-r="all">All rounds</button>
@@ -97,11 +109,11 @@
     function card(m) {
       const live = m.status !== "ended";
       const win = m.standings.find((s) => s.placement === 1);
-      return `<a class="mcard ${live ? "live" : ""}" href="${base}/match/${encodeURIComponent(m.id)}">
+      return `<a class="mcard ${live ? "live" : ""}" href="${live ? "/live" : base + "/match/" + encodeURIComponent(m.id)}"${live ? ' title="Playing now: watch it live"' : ""}>
         <div class="mc-top"><span class="rnd">Round ${m.round == null ? "–" : m.round}</span><b>${e(m.id)}</b>
-          <span class="k">${e(m.map || "")}</span>
+          <span class="k">${e(mapName(m.map))}</span>
           ${win ? `<span class="mc-win">${sw(win.color)}<b>${e(win.name)}</b> <span class="k">won</span></span>` : ""}
-          <span class="mc-dur">${live ? '<span class="tag live">LIVE</span>' : dur(m.duration_s)}</span></div>
+          <span class="mc-dur">${live ? '<span class="tag live">Playing · watch live</span>' : dur(m.duration_s)}</span></div>
         <div class="mc-grid">${m.standings.map((s) => `
           <div class="mc-team ${s.slug === d.me ? "me" : ""} ${s.slug === f.team ? "pick" : ""}" style="--c:${e(s.color)}">
             <span class="pl">${s.placement}</span><span class="nm">${e(personName(m.people, s))}${nationTag(m.people, s)}</span>
@@ -138,22 +150,23 @@
     let metric = "gathered";
     app.innerHTML = `
       <section class="hhead">
+        ${viewTabs("tournament")}
         <h2>Tournament</h2>
-        <p class="k note">${S.matches} ended match${S.matches === 1 ? "" : "es"} across ${S.rounds.length} round${S.rounds.length === 1 ? "" : "s"}. Averages are per match; tap any number to see the matches behind it. Points and ranks: <a href="/standings">Standings</a>.</p>
+        <p class="k note">${S.matches} ended match${S.matches === 1 ? "" : "es"} across ${S.rounds.length} round${S.rounds.length === 1 ? "" : "s"}. Averages are per match; tap any number to see the matches behind it. The ranking is on <a href="/standings">Standings</a>.</p>
       </section>
       ${S.teams.length ? `
-      <div class="card"><h2>Leaderboard <span class="k">by wins, then K/D</span></h2>
+      <div class="card"><h2>Team stats <span class="k">per match, A to Z (the ranking is on Standings)</span></h2>
         <div class="tablewrap"><table class="htable season">
-          <thead><tr><th class="stick">#&nbsp;Team</th>${cols.map(([k, l]) => `<th class="${k}">${l}</th>`).join("")}</tr></thead>
-          <tbody>${S.teams.map((t, i) => `<tr class="${t.slug === d.me ? "me" : ""}">
-            <td class="stick"><span class="rank">${i + 1}</span> <a href="${base}/team/${encodeURIComponent(t.slug)}">${sw(t.color)}${e(t.name)}</a></td>
+          <thead><tr><th class="stick">Team</th>${cols.map(([k, l]) => `<th class="${k}">${l}</th>`).join("")}</tr></thead>
+          <tbody>${[...S.teams].sort((a, b) => a.name.localeCompare(b.name)).map((t) => `<tr class="${t.slug === d.me ? "me" : ""}">
+            <td class="stick"><a href="${base}/team/${encodeURIComponent(t.slug)}">${sw(t.color)}${e(t.name)}</a></td>
             ${cols.map(([, , fn]) => `<td>${fn(t)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
       </div>
       <div class="card chartcard2"><h2>Per-round trend</h2>
         <div class="chiprow" id="mtabs">${metrics.map(([k, l]) => `<button type="button" class="chip ${metric === k ? "on" : ""}" data-m="${k}">${l}</button>`).join("")}</div>
         <div id="trend"></div><div id="tleg" class="legend-h"></div>
         <p class="k note">Click a team in the legend to open its rounds.</p>
-      </div>` : '<div class="card"><p class="k">No ended matches yet. Stats appear after the first match.</p></div>'}`;
+      </div>` : '<div class="card"><p class="k">No match has ended yet. Stats appear here after the first one.</p></div>'}`;
     if (!S.teams.length) return;
     const val = { mean_placement: (r) => r.mean_placement, wins: (r) => r.wins, kd: (r) => r.kd, kills: (r) => r.kills, gathered: (r) => r.gathered, army: (r) => r.army, pop: (r) => r.pop };
     function draw() {
@@ -178,7 +191,12 @@
     revealBadge(d.revealed);
     const m = d.match;
     const H = d.highlights || {};
-    const teams = m.results;
+    const teams = m.results || [];
+    if (!teams.length) {
+      app.innerHTML = `<section class="hhead"><a class="back" href="${base}">‹ Past matches</a><h2>Round ${m.round == null ? "–" : m.round} · match ${e(m.id)}</h2></section>
+        <div class="card"><h2>Still playing</h2><p>This match is on now. Its results, charts and key moments open here when it ends.</p><p><a href="/live">Watch it live</a></p></div>`;
+      return;
+    }
     const hl = (label, who, suffix) => `<div class="hlbox"><span class="k">${label}</span>${who ? `<b>${sw(who.color)}${e(who.name)}</b>${label === "Winner" ? "" : `<small>${who.value}${suffix}</small>`}` : `<b>${suffix}</b>`}</div>`;
     const color = Object.fromEntries(teams.map((t) => [t.slug, t.color]));
     const name = Object.fromEntries(teams.map((t) => [t.slug, t.name]));
@@ -193,7 +211,7 @@
       <section class="hhead">
         <a class="back" href="${base}">‹ Past matches</a>
         <h2>Round ${m.round == null ? "–" : m.round} · match ${e(m.id)}</h2>
-        <p class="k note">${e(m.map || "")} · ${teams.length} teams</p>
+        <p class="k note">${e(mapName(m.map))} · ${teams.length} teams</p>
         <div class="hl" aria-label="Match summary">
           ${hl("Winner", H.winner, "")}
           ${hl("Duration", null, dur(m.duration_s))}
@@ -240,7 +258,7 @@
     document.getElementById("stand").innerHTML = teams.map((t) => `
       <div class="st ${t.slug === d.me ? "me" : ""}">
         <div class="st-top"><span class="rank">${t.placement}</span>${sw(t.color)}<b>${link("/team/" + encodeURIComponent(t.slug), e(personName(d.people, t)))}</b>
-          <small>${e(t.slug)} · ${e(t.civ)}</small><span class="res-tag ${e(t.result)}">${e(t.result)}</span></div>
+          <small>${e(CIV_NAMES[t.civ] || t.civ || "")}</small><span class="res-tag ${e(t.result)}">${e(t.result)}</span></div>
         ${(d.people || {})[t.slug] ? `<div class="k">${e(((d.people || {})[t.slug].members || []).join(", "))}</div>` : ""}
         ${chips(t)}
         <div class="st-force">
@@ -266,7 +284,16 @@
 
   /* ---------- team across rounds ---------- */
   async function teamView() {
-    const d = await api("team/" + encodeURIComponent(arg));
+    let d;
+    try {
+      d = await api("team/" + encodeURIComponent(arg));
+    } catch (err) {
+      const nation = arg ? arg[0].toUpperCase() + arg.slice(1) : "This team";
+      app.innerHTML = `<section class="hhead"><a class="back" href="${base}">‹ Past matches</a><h2>${e(nation)}</h2></section>
+        <div class="card"><p>${e(nation)} has no ended match yet. Its rounds, kills and resources appear here after its first match.</p>
+        <p><a href="/team/${encodeURIComponent(arg)}">Team page</a> · <a href="/live">Watch the match live</a></p></div>`;
+      return;
+    }
     nav(d.viewer, d.me);
     revealBadge(d.revealed);
     const t = d.team;
@@ -281,8 +308,8 @@
     app.innerHTML = `
       <section class="hhead teamhead" style="--c:${e(t.color)}">
         <a class="back" href="${base}">‹ Past matches</a>
-        <h2>${sw(t.color)}${e(t.name)} <small class="k">${e(t.civ)}${own ? " · your team" : ""}</small></h2>
-        <p class="k note">${t.rounds.length} round(s) · ${t.matches.length} match(es).</p>
+        <h2>${sw(t.color)}${e(t.name)} <small class="k">${e(CIV_NAMES[t.civ] || t.civ || "")}${own ? " · your team" : ""}</small></h2>
+        <p class="k note">${t.rounds.length} round${t.rounds.length === 1 ? "" : "s"} · ${t.matches.length} match${t.matches.length === 1 ? "" : "es"}.</p>
       </section>
       ${own ? '<section class="card briefing" id="brief"><h2>Round briefing</h2><p class="k">Loading…</p></section>' : ""}
       <div class="trend">
@@ -313,8 +340,8 @@
       host.innerHTML = '<h2>Round briefing</h2><p class="k">Available after the first round ends.</p>';
     }
   }
-  const views = { list: listView, season: seasonView, match: matchView, team: teamView };
+  const views = { list: listView, tournament: seasonView, season: seasonView, match: matchView, team: teamView };
   (views[route] || listView)().catch((err) => {
-    app.innerHTML = `<div class="card"><h2>Not available</h2><p class="k">${e(err.message)}. Live matches are hidden until they end.</p><p>${link("", "Back to all games")}</p></div>`;
+    app.innerHTML = `<div class="card"><h2>Not available</h2><p>${e(err.message)}.</p><p>${link("", "Back to past matches")}</p></div>`;
   });
 })();

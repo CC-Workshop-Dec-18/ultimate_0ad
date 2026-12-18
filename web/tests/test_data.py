@@ -123,3 +123,14 @@ def test_data_guards_are_pure() -> None:
     assert parse_export_name("leaderboard.csv", is_public) == ExportRequest("leaderboard", "csv")
     assert parse_export_name("secrets.csv", is_public) is None
     assert parse_export_name("team_series.json", is_public) is None
+
+
+def test_default_query_runs(dc) -> None:
+    """The query the /data page opens with is the one ranking table (tournament standings), and it runs."""
+    import html
+    import re
+
+    page = dc.get("/data/rome").text
+    sql = html.unescape(re.search(r'<textarea id="sql"[^>]*>(.*?)</textarea>', page, re.S).group(1))
+    assert "FROM tournament_standings" in sql and "leaderboard" not in sql
+    assert dc.post("/api/data/sql", json={"sql": sql}).status_code == 200
