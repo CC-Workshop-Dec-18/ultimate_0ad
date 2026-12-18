@@ -767,7 +767,7 @@ def openapi_builder(app: FastAPI, data_docs: Callable[[], DataDocs] = generated_
 # description and the chevron sat side by side) and keeps the page from scrolling sideways.
 # FLOW-2: the site's one top bar (web/static/js/nav.js renders the same markup on every other page; keep the
 # two in step), styled by the same nav.css. "Docs for agents" is marked as the page you are on.
-NAV_CSS = '<link rel="stylesheet" href="/static/css/nav.css?v=fl2">'
+NAV_CSS = '<link rel="stylesheet" href="/static/css/nav.css?v=fl3">'
 DOCS_BAR_LINKS = (("/tournaments", "Tournaments", False), ("/docs", "Docs for agents", True), ("/report?from=%2Fdocs", "Report a bug", False))
 DOCS_TOP_BAR = (
     '<nav id="site-nav" class="site-nav docs-bar" aria-label="Site"><div class="nav-row">'

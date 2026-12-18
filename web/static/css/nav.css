@@ -95,3 +95,13 @@ body.hasnav main.spectator { height: calc(100dvh - 64px - var(--tabh)); }
   .nav-main { justify-content: flex-start; flex: 1 1 100%; gap: 2px; }
   .nav-main .nav-item { padding: 6px 8px; font-size: 14px; min-height: 44px; }
 }
+
+/* FLOW-2 polish: one centred container on every reading page, the same as /tournaments (tournaments.css .t-main,
+   tsidebar.css .t-wrap): 1180 px, 1500 px on a projector, the same side padding. Full-window apps (the live map,
+   the projector, admin) keep their own layout. */
+main.round, main.hist, main.standings-main, main.data-main, main.report, main.join, main.land {
+  box-sizing: border-box; margin-left: auto !important; margin-right: auto !important;
+  padding-left: max(14px, env(safe-area-inset-left)) !important; padding-right: max(14px, env(safe-area-inset-right)) !important;
+}
+main.round, main.hist, main.standings-main, main.data-main { max-width: 1180px !important; width: 100%; padding-top: 16px !important; }
+@media (min-width: 1800px) { main.round, main.hist, main.standings-main, main.data-main { max-width: 1500px !important; } }

@@ -78,3 +78,8 @@
 #t-admin { margin: 0 0 12px; }
 .t-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 @media (min-width: 1800px) { .t-wrap { max-width: 1500px; } }
+
+/* /live's header line: stage, round N of M, countdown (livestate.js) */
+.live-state { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; }
+.live-state a { color: var(--ink, #F4F4F5); }
+.live-count { font-variant-numeric: tabular-nums; }
