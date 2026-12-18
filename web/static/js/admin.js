@@ -85,10 +85,24 @@
     if (el._html !== html) { el._html = html; el.innerHTML = html; }
   }
 
+  const nationName = (slug) => String(slug || "").replace(/^./, (c) => c.toUpperCase());
+
+  /** Pinned bots as people read them: "Rome 1bf129f9 · Maurya house bot". Pure. */
+  function pinsText(pins) {
+    return (pins || []).map((p) => nationName(p.team) + " " + (p.source === "starter" ? "house bot" : (p.sha || "").slice(0, 8))).join(" · ");
+  }
+
   function paintRound() {
     if (!round) return;
-    $("rd-no").textContent = round.round;
-    $("rd-phase").textContent = round.phase + (round.locked ? " (uploads locked)" : "");
+    // In a tournament the tournament card drives the rounds: this card only shows each team's bot, and
+    // its old start / countdown controls (which would fight the tournament) are hidden.
+    const stage = (round.tournament || {}).stage || "idle";
+    const inTournament = stage === "match" || stage === "review";
+    $("round-card").classList.toggle("in-tournament", inTournament);
+    $("rd-title").textContent = inTournament ? "Bots" : "Round";
+    $("rd-no").textContent = inTournament ? "round " + ((round.tournament || {}).round || round.round) : round.round;
+    $("rd-phase").textContent = inTournament ? (stage === "match" ? "playing now" : "review: uploads go in the next match")
+      : round.phase + (round.locked ? " (uploads locked)" : "");
     setHtml($("rd-teams"), round.teams.map((t) => {
       const err = t.errors && t.errors.length ? esc(t.errors[0]) : "";
       const ext = t.external ? " · " + esc(t.external) : "";
@@ -97,10 +111,15 @@
     }).join(""));
     const left = round.countdown_left == null ? null : Math.max(0, round.countdown_left - (Date.now() - roundAt) / 1000);
     const b = $("rd-banner");
-    if (left != null) { b.className = "rd-banner go"; b.textContent = "Starting in " + Math.ceil(left) + "s"; }
+    if (inTournament) {
+      const next = ((round.tournament || {}).next_match_round) || ((round.tournament || {}).round || 0) + 1;
+      b.className = "rd-banner";
+      b.textContent = stage === "match" ? "Playing this match: " + pinsText(round.pins)
+        : `Uploads now go in match ${next}: each team's newest accepted upload plays it (no upload: the house bot).`;
+    } else if (left != null) { b.className = "rd-banner go"; b.textContent = "Starting in " + Math.ceil(left) + "s"; }
     else {
       b.className = "rd-banner";
-      b.textContent = round.phase === "live" ? "Round live. Pinned: " + round.pins.map((p) => p.team + "=" + (p.source === "starter" ? "starter" : (p.sha || "").slice(0, 8))).join(", ")
+      b.textContent = round.phase === "live" ? "Playing this match: " + pinsText(round.pins)
         : round.all_passing ? (round.auto_start ? "All bots pass. Countdown held." : "All bots pass. Auto-start is off.") : "Waiting for every team to pass.";
     }
     $("rd-cancel").disabled = left == null;
@@ -155,14 +174,18 @@
   setInterval(paintRound, 500);
   refreshRound();
 
+  // 0 A.D. civ codes as people say them (the lobby table showed "spart", "athen").
+  const CIV_NAMES = { rome: "Romans", athen: "Athenians", spart: "Spartans", gaul: "Gauls", cart: "Carthaginians",
+    pers: "Persians", maur: "Mauryas", brit: "Britons", iber: "Iberians", mace: "Macedonians", ptol: "Ptolemies", sele: "Seleucids", kush: "Kushites", han: "Han" };
+
   function table(s) {
     const teams = s.teams || [];
     table._teams = teams;  // the click handlers read the latest teams
     const html = teams.map((t) => {
-      const bot = t.bot ? esc(`${t.bot.status} ${t.bot.sha || ""}`) : "—";
+      const bot = t.bot ? esc(`${t.bot.status}${t.bot.sha ? " · " + t.bot.sha.slice(0, 8) : ""}`) : "—";
       return `<tr>
         <td><span class="sw" style="background:${esc(t.color)}"></span> ${esc(t.name)}</td>
-        <td>${esc(t.civ)}</td>
+        <td>${esc(CIV_NAMES[t.civ] || t.civ)}</td>
         <td>${esc(t.player)}</td>
         <td>${bot}${t.benched ? " · benched" : ""}</td>
         <td><a href="/team/${esc(t.team)}" target="_blank" rel="noopener">/team/${esc(t.team)}</a></td>

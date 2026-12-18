@@ -2,6 +2,13 @@
  * the next match, a link to the revealed round, the standings table, and (admin) the controls.
  * Reads GET /api/rounds and GET /api/tournament/standings with the page's key. */
 (function () {
+  /** The admin buttons a stage allows (round_director refuses the rest): pure, tested with node. */
+  function tournamentButtons(stage, isPaused) {
+    if (stage === "match") return isPaused ? ["resume", "end"] : ["pause", "end"];
+    if (stage === "review") return [isPaused ? "resume" : "pause", "extend", "next", "end"];
+    return ["start"];
+  }
+  if (typeof module === "object" && module.exports) { module.exports = { tournamentButtons }; return; }
   const box = document.getElementById("tourney");
   if (!box) return;
   const key = () => window.ARENA_KEY || "";
@@ -56,9 +63,10 @@
     } else if (stage === "match") { count.textContent = ""; note.textContent = "fog on. Everything is revealed when it ends."; }
     else { count.textContent = ""; note.textContent = stage === "finished" ? "final standings of the last tournament below; the next one starts when the organiser starts it" : ""; }
     if (document.body.classList.contains("spectator")) document.body.classList.toggle("in-review", stage === "review");
-    // One tournament at a time: no Start button (a mis-tap on a phone) while one runs.
-    const start = box.querySelector('[data-tn="start"]');
-    if (start) start.hidden = stage === "match" || stage === "review";
+    // Only the buttons this stage allows: no Start while one runs (a mis-tap on a phone), no Resume while
+    // running, no Extend or Next during a match.
+    const allowed = tournamentButtons(stage, !!t.is_paused);
+    box.querySelectorAll("[data-tn]").forEach((button) => { button.hidden = !allowed.includes(button.getAttribute("data-tn")); });
   }
 
   function paintLinks() {

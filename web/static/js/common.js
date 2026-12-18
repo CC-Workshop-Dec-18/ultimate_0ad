@@ -42,7 +42,7 @@
     el.textContent = state === "live" ? "live"
       : state === "ended" ? "ended"
       : state === "reconnecting" ? "reconnecting"
-      : state === "stale" ? "stale"
+      : state === "stale" ? g.staleText(performance.now() - lastSnapAt)
       : state === "offline" ? "offline"
       : state === "review" ? "review"
       : state === "finished" ? "finished"
@@ -296,17 +296,15 @@
   let staleTimer = 0;
   let lastSnap = null;
   let lastSnapAt = 0;
-  let snapGaps = [];
-  const STALE_FLOOR_MS = 2500;
+  // 'Stale' only when the snapshot really is old. At 16x snapshots come in bursts with pauses of
+  // several seconds, so a guess from the usual gap flagged running matches; a fixed 20 s does not.
+  const STALE_AFTER_MS = 20000;
+  const STALE_CHECK_MS = 5000;
+
+  /** The header tag after this long without a snapshot: "" while fresh, else "no update for 25 s". */
+  g.staleText = (msSinceSnap) => (msSinceSnap < STALE_AFTER_MS ? "" : `no update for ${Math.round(msSinceSnap / 1000)} s`);
 
   g.onArenaSnap = (fn) => { onSnap = fn; };
-
-  function staleWait() {
-    if (snapGaps.length < 2) return Math.max(STALE_FLOOR_MS, 4000);
-    const sorted = snapGaps.slice().sort((a, b) => a - b);
-    const median = sorted[Math.floor(sorted.length / 2)] || STALE_FLOOR_MS;
-    return Math.max(STALE_FLOOR_MS, median * 3);
-  }
 
   function wsIsOpen() {
     return !!(ws && ws.readyState === 1);
@@ -321,17 +319,13 @@
         setLive("reconnecting");
         return;
       }
-      setLive("stale");
-    }, staleWait());
+      if (g.staleText(performance.now() - lastSnapAt)) setLive("stale");
+      armStaleTimer();  // keep counting the seconds until a snapshot comes
+    }, STALE_CHECK_MS);
   }
 
   function armStale() {
-    const now = performance.now();
-    if (lastSnapAt > 0) {
-      snapGaps.push(now - lastSnapAt);
-      if (snapGaps.length > 16) snapGaps.shift();
-    }
-    lastSnapAt = now;
+    lastSnapAt = performance.now();
     armStaleTimer();
   }
 

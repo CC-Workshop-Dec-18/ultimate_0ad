@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="/static/css/nav.css?v=n2">
   <script src="/static/js/nav.js?v=f51"></script>
   <link rel="stylesheet" href="/static/css/fullview.css?v=f51">
+  <link rel="stylesheet" href="/static/css/admin.css?v=a-ops2">
 </head>
 <body>
   <header>
@@ -32,15 +33,15 @@
       <div id="errbar" class="errbar" role="alert" hidden></div>
       <div class="card tourney" id="tourney"></div>
       <div class="card" id="round-card">
-        <h2>Round <span id="rd-no">—</span> · <span id="rd-phase">—</span></h2>
+        <h2><span id="rd-title">Round</span> <span id="rd-no">—</span> · <span id="rd-phase">—</span></h2>
         <div id="rd-banner" class="rd-banner"></div>
         <div id="rd-teams" class="rd-teams"></div>
-        <div class="btnrow big">
+        <div class="btnrow big rd-controls">
           <button id="rd-start" class="acc" data-round="start">Start now</button>
           <button id="rd-cancel" data-round="cancel">Cancel countdown</button>
           <button id="rd-open" data-round="open">Open next round</button>
         </div>
-        <form id="rd-config" class="btnrow cfg">
+        <form id="rd-config" class="btnrow cfg rd-controls">
           <label><input type="checkbox" id="cfg-auto" checked> auto-start</label>
           <label>countdown s <input id="cfg-count" type="number" min="1" max="600" step="1"></label>
           <label>auto-next s <input id="cfg-next" type="number" min="0" max="600" step="1"></label>
@@ -50,6 +51,7 @@
       <div class="card">
         <h2>Match controls</h2>
         <div id="rn-status" class="rn-status">runner: …</div>
+        <p class="hint">The tournament card starts, pauses and ends rounds. These act on the engine directly: use them only if a match is stuck.</p>
         <div class="btnrow big">
           <button data-act="pause">Pause</button>
           <button data-act="resume">Resume</button>
@@ -62,8 +64,8 @@
         </div>
         <div class="btnrow big" style="margin-top:8px">
           <button data-act="restart" data-confirm="Reset the game now?">New match (reset now)</button>
-          <button data-act="next">Next match</button>
-          <button data-act="end" class="acc" data-confirm="End the running match?">End match</button>
+          <button data-act="next" data-confirm="Skip to the next match on the engine?">Next match</button>
+          <button data-act="end" class="danger" data-confirm="End the running match now? Its result counts as it stands.">End match</button>
         </div>
       </div>
       <div class="card" id="sc-card" hidden>
@@ -145,15 +147,15 @@
     </aside>
   </main>
   <div class="toast" id="toast"></div>
-  <script src="/static/js/common.js?v=f51"></script>
+  <script src="/static/js/common.js?v=a-ops1"></script>
   <script src="/static/js/iso.js?v=ui37"></script>
   <script src="/static/js/sprites.js?v=ui37"></script>
   <script src="/static/js/minimap.js?v=f51"></script>
   <script src="/static/js/fullview.js?v=f51"></script>
-  <script src="/static/js/admin.js?v=f51"></script>
-  <script src="/static/js/tourney.js?v=f51"></script>
-  <script src="/static/js/adminteams.js?v=t3"></script>
-  <script src="/static/js/adminengineers.js?v=e1"></script>
+  <script src="/static/js/admin.js?v=a-ops2"></script>
+  <script src="/static/js/tourney.js?v=a-ops1"></script>
+  <script src="/static/js/adminteams.js?v=a-ops1"></script>
+  <script src="/static/js/adminengineers.js?v=a-ops1"></script>
   <script src="/static/js/adminreports.js?v=f51"></script>
   <script src="/static/js/footer.js?v=f51"></script>
 </body>
