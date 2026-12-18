@@ -427,7 +427,18 @@ class TeamRegistry:
 
     # -- people and teams
 
+    def chosen_teams(self) -> tuple[str, ...] | None:
+        """The nations the tournament maker picked (any 2..8, in slot order), or None: the first N play."""
+        stored = self.read_settings().get("teams")
+        if not isinstance(stored, list):
+            return None
+        chosen = tuple(slug for slug in self.slot_order if slug in set(stored))
+        return chosen or None
+
     def team_count(self) -> int:
+        chosen = self.chosen_teams()
+        if chosen is not None:
+            return len(chosen)
         stored = self.read_settings().get("team_count")
         try:
             return max(1, min(len(self.nations), int(stored if stored is not None else self.default_team_count)))
@@ -435,7 +446,34 @@ class TeamRegistry:
             return self.default_team_count
 
     def playing_teams(self) -> tuple[str, ...]:
-        return playing_teams(self.team_count(), self.slot_order)
+        return self.chosen_teams() or playing_teams(self.team_count(), self.slot_order)
+
+    def set_playing_teams(self, slugs: Any) -> tuple[str, ...]:
+        """The tournament maker: exactly these nations play. Refused (409) while people are on a team left out."""
+        wanted = {str(slug).strip().lower() for slug in (slugs or ())}
+        chosen = tuple(slug for slug in self.slot_order if slug in wanted)
+        if len(chosen) != len(wanted) or not chosen:
+            raise RegistryError("teams must be nations of this arena")
+        stranded = [p for p in self.people() if p.team not in chosen]
+        if stranded:
+            teams = ", ".join(sorted({p.team for p in stranded}))
+            raise RegistryError(f"{len(stranded)} people are on {teams}, which would not play; clear the teams or move them first", 409)
+        with self._lock:
+            stored = {**self.read_settings(), "teams": list(chosen), "team_count": len(chosen)}
+            self._write_settings(stored)
+        return chosen
+
+    def clear_people(self) -> int:
+        """Clear teams for the next group: every person leaves, and each nation's team row is retired, so
+        the next people on Rome make a new team (their stats never mix with this group's). Rows stay."""
+        now = utc_now_iso()
+
+        def change(connection: sqlite3.Connection, people: tuple[Person, ...]) -> int:
+            connection.execute("UPDATE workshop_people SET removed_at = ? WHERE removed_at IS NULL", (now,))
+            connection.execute("UPDATE workshop_teams SET slot = NULL, removed_at = ? WHERE removed_at IS NULL", (now,))
+            return len(people)
+
+        return self._write_people(change)
 
     def size_max(self) -> int:
         """People per team: the admin's setting if made, else ARENA_TEAM_SIZE_MAX (``team_size_max``)."""
@@ -471,7 +509,10 @@ class TeamRegistry:
 
     def write_setting(self, name: str, value: Any) -> None:
         with self._lock:
-            stored = {**self.read_settings(), name: value}
+            self._write_settings({**self.read_settings(), name: value})
+
+    def _write_settings(self, stored: Mapping[str, Any]) -> None:
+        with self._lock:
             path = Path(self.settings_path)
             path.parent.mkdir(parents=True, exist_ok=True)
             temporary_path = path.with_name(path.name + ".tmp")
@@ -488,14 +529,16 @@ class TeamRegistry:
         on_dropped = [p for p in self.people() if p.team not in playing_teams(count, self.slot_order)]
         if on_dropped:
             raise RegistryError(f"{len(on_dropped)} people are on teams beyond the first {count}; move or remove them first", 409)
-        self.write_setting("team_count", count)
+        self._write_settings({**self.read_settings(), "team_count": count, "teams": None})  # the first N again
         return count
 
     def sync_team(self, connection: sqlite3.Connection, slug: str) -> None:
         """Mirror the people on `slug` into its workshop_teams row (created at the first person)."""
         names = [row[0] for row in connection.execute(
             "SELECT name FROM workshop_people WHERE team_slug = ? AND removed_at IS NULL ORDER BY id", (slug,))]
-        row = connection.execute("SELECT id FROM workshop_teams WHERE key_slug = ? AND name_folded = ? ORDER BY id DESC LIMIT 1",
+        # Not a retired row: after 'Clear teams' the next group's Rome is a new team with its own stats.
+        row = connection.execute("SELECT id FROM workshop_teams WHERE key_slug = ? AND name_folded = ? AND removed_at IS NULL "
+                                 "ORDER BY id DESC LIMIT 1",
                                  (slug, fold_team_name(self.nations_by_slug[slug].name))).fetchone()
         if row is None:
             if not names:
