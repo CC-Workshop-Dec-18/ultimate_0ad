@@ -3,7 +3,21 @@
     python tools/team_watcher.py --once        # one pass (cron / systemd timer, every minute)
     python tools/team_watcher.py --status      # print the state file
 
-A pass takes a lock (a second pass exits at once), then for up to --pass-s (50 s) checks the site
+Two runners (ARENA_AGENT_RUNNER): **sdk** (the default) builds each prompt with one fresh, headless
+Claude Agent SDK run in the team's folder (tools/team_build.py: a hard 150 s timeout, a turn cap,
+cost and tokens from the SDK's result, one JSONL log per team and round under
+~/.local/share/arena/builds/<tournament>/<round>/). All teams build at once (up to 8); a newer
+prompt for a team cancels that team's running build (newest wins); the admin's 'Resend to agent'
+starts a fresh build of the team's newest prompt. Each round starts from the team's live bot. The
+watcher then runs its own check (below), uploads on PASS, gives a failure one fix attempt (a second
+fresh run with the errors and what the first attempt said) and otherwise keeps the last good bot.
+In sdk mode a pass keeps looking while builds run (a newer prompt can still cancel one), up to
+ARENA_WATCHER_MAX_PASS_S (540 s); a build still running then is stopped and built again by the next
+pass. "Agent online" in sdk mode = a token and a 1-turn health check of `claude` (every 5 min).
+Needs `pip install -e '.[agents]'` (claude-agent-sdk, pinned) and the token (tools/team_agents.py).
+**herdr** is the older runner, described below: one long Claude Code session per team in herdr.
+
+herdr runner: a pass takes a lock (a second pass exits at once), then for up to --pass-s (50 s) checks the site
 every 10 s: GET /api/admin/prompts gives each team's newest prompt for the upcoming round. A new
 one goes to that team's Claude Code session (tools/team_agents.py) with `herdr agent prompt`,
 together with the team's current bot and last round's reveal, copied into its folder. When the
@@ -34,6 +48,8 @@ Cron: * * * * * cd <repo> && python tools/team_watcher.py --once
 from __future__ import annotations
 
 import argparse
+import asyncio
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -55,6 +71,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
 import team_agents  # noqa: E402
+import team_build  # noqa: E402  (the SDK itself is imported only when a build runs)
+from team_build import reply_of  # noqa: E402,F401  (one parser for both runners)
 from web.submissions import validate_bot_py  # noqa: E402
 
 DATA_DIR = Path.home() / ".local" / "share" / "arena"
@@ -168,20 +186,14 @@ def round_message(prompt: Mapping[str, Any], revealed_round: int, facts: Sequenc
     )
 
 
-def fix_message(errors: Iterable[str]) -> str:
+def fix_message(errors: Iterable[str], summary: str = "", prompt: Mapping[str, Any] | None = None) -> str:
+    """The fix attempt. A fresh SDK run gets the team's prompt again and what the first attempt said."""
     listed = "\n".join(f"- {e}" for e in list(errors)[:MAX_ERRORS_SENT])
-    return ("The organiser's check of strategy.py failed (the same upload check and tester, run in a sandbox):\n"
-            f"{listed}\nFix strategy.py, run python3 tester.py until PASS, then reply DONE <sha8> or FAILED <reason>.")
-
-
-def reply_of(texts: Iterable[str]) -> tuple[str, str] | None:
-    """("DONE", sha8) or ("FAILED", reason) from the session's replies, newest first."""
-    for text in texts:
-        for line in reversed([line.strip(" *`") for line in text.splitlines() if line.strip()]):
-            word, _, rest = line.partition(" ")
-            if word in ("DONE", "FAILED"):
-                return word, rest.strip()
-    return None
+    again = (f"Round {prompt['round']}: your team's prompt is in prompt.md (the first attempt's strategy.py is still there).\n"
+             if prompt else "")
+    said = f"The first attempt ended with:\n---\n{summary.strip()[-1200:]}\n---\n" if summary.strip() else ""
+    return (f"{again}{said}The organiser's check of strategy.py failed (the same upload check and tester, run in a sandbox):\n"
+            f"{listed}\nUse the arena-bot-writer skill: fix strategy.py, run python3 tester.py until PASS, then reply DONE <sha8> or FAILED <reason>.")
 
 
 def usage_since(transcript_rows: Iterable[Mapping[str, Any]], since_iso: str) -> dict[str, int]:
@@ -445,11 +457,8 @@ def check_bot(folder: team_agents.TeamFolder, source: bytes) -> list[str]:
 # ---- one team -------------------------------------------------------------------------------------
 
 
-def start(site: Site, team: str, team_state: dict[str, Any], prompt: Mapping[str, Any], revealed: int, root: Path) -> None:
-    folder = team_agents.team_folder(team, root)
-    if not folder.path.exists():
-        team_state.update(status="failed", reason="no team folder: run tools/team_agents.py up")
-        return
+def round_inputs(site: Site, team: str, folder: team_agents.TeamFolder, prompt: Mapping[str, Any], revealed: int) -> tuple[list[str], list[str]]:
+    """Put the round's inputs in the team's folder: its live bot, the prompt, last round's reveal and map facts."""
     status, source = site.call("GET", f"/api/admin/bot/source?team={urllib.parse.quote(team)}")
     if status == 200:
         write_file(folder.path / "previous_strategy.py", source)
@@ -457,6 +466,15 @@ def start(site: Site, team: str, team_state: dict[str, Any], prompt: Mapping[str
     round_view = copy_reveal(site, folder.path, revealed)
     facts, warnings = map_facts(round_view, team), stuck_warnings(round_view, team)
     write_file(folder.path / "map_facts.txt", "\n".join([MAP_FACTS, *facts, *(f"stuck last round: {w}" for w in warnings)]) + "\n")
+    return facts, warnings
+
+
+def start(site: Site, team: str, team_state: dict[str, Any], prompt: Mapping[str, Any], revealed: int, root: Path) -> None:
+    folder = team_agents.team_folder(team, root)
+    if not folder.path.exists():
+        team_state.update(status="failed", reason="no team folder: run tools/team_agents.py up")
+        return
+    facts, warnings = round_inputs(site, team, folder, prompt, revealed)
     team_state.pop("first_iso", None)  # an older watcher's cost start (it was never reset: costs added up)
     team_state.update(status="writing", prompt_id=prompt["id"], round=prompt["round"], by=prompt.get("name"), attempt=1,
                       started=time.time(), sent=time.time(), sent_iso=iso_now(), pending=None, reason=None,
@@ -612,6 +630,268 @@ def beat(site: Site, state: dict[str, Any], info: Mapping[str, Any], revealed: i
         save_state(state)
 
 
+# ---- the SDK runner: one headless Agent SDK run per prompt (ARENA_AGENT_RUNNER=sdk, the default) ----
+
+RUNNER = (os.environ.get("ARENA_AGENT_RUNNER") or "sdk").strip().lower()
+MAX_PASS_S = float(os.environ.get("ARENA_WATCHER_MAX_PASS_S") or 540)  # under the 10 min of the timer / timeout 600
+HEALTH_EVERY_S = 300.0
+PARALLEL_BUILDS = 8
+BUSY = ("writing", "checking")
+
+
+def sdk_plan(team_state: Mapping[str, Any], newest: Mapping[str, Any] | None, running: bool) -> str:
+    """"start" a prompt this watcher has not built (a running build of an older one is cancelled: newest
+    wins), "resume" a build an earlier pass left unfinished (it stopped or died), or "none". Pure."""
+    known = {team_state.get("prompt_id"), team_state.get("done_prompt_id"), *team_state.get("built", [])}
+    if newest and newest.get("id") not in known:
+        return "start"
+    if not running and team_state.get("status") in BUSY and (team_state.get("prompt") or newest):
+        return "resume"
+    return "none"
+
+
+def resume_prompt(team_state: Mapping[str, Any], newest: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The prompt to build again after a stopped pass: the one it was on. Pure."""
+    if newest and newest.get("id") == team_state.get("prompt_id"):
+        return dict(newest)
+    return dict(team_state["prompt"]) if team_state.get("prompt") else None
+
+
+def sdk_agent(health: Mapping[str, Any] | None, running: bool) -> str:
+    """The heartbeat's agent status: working (a build runs), idle (claude answered the last health
+    check) or missing (no token, no SDK, or the check failed). Pure."""
+    if running:
+        return "working"
+    return "idle" if (health or {}).get("ok") else "missing"
+
+
+def health_due(health: Mapping[str, Any] | None, now: float, every_s: float = HEALTH_EVERY_S) -> bool:
+    return not health or now - float(health.get("time") or 0) >= every_s
+
+
+def build_log(data_dir: Path, tournament: Any, round_no: Any, team: str) -> Path:
+    """builds/<tournament>/<round>/<team>.jsonl: every message of every attempt for that round."""
+    return data_dir / "builds" / str(tournament or "no-tournament") / str(round_no) / f"{team}.jsonl"
+
+
+def add_tokens(total: Mapping[str, int], more: Mapping[str, int]) -> dict[str, int]:
+    return {kind: int(total.get(kind, 0)) + int(more.get(kind, 0)) for kind in {*total, *more}}
+
+
+def unchanged_problem(result: team_build.BuildResult, source: bytes, previous: bytes) -> str | None:
+    """A run that did not finish and left the team's live bot as it was has not built anything. Pure."""
+    if result.status != "ok" and source == previous:
+        return f"the agent did not change strategy.py ({result.status}: {result.reason or 'no reason'})"
+    return None
+
+
+def sdk_token() -> str:
+    """The team agent token (ARENA_TEAM_AGENT_TOKEN or ~/.config/arena/team-agent-token); with
+    ARENA_TEAM_AGENT_TOKEN_FROM_LOGIN=1, this machine's login token (a short test only). '' if none."""
+    try:
+        return team_agents.read_token(os.environ.get("ARENA_TEAM_AGENT_TOKEN_FROM_LOGIN") == "1")
+    except (SystemExit, OSError, KeyError, ValueError):
+        return ""
+
+
+class SdkWatcher:
+    """One pass's builds: a task per team, at most PARALLEL_BUILDS at once, the newest prompt wins."""
+
+    def __init__(self, site: Site, state: dict[str, Any], root: Path, token: str, data_dir: Path = DATA_DIR) -> None:
+        self.site, self.state, self.root, self.token, self.data_dir = site, state, root, token, data_dir
+        self.tasks: dict[str, asyncio.Task[None]] = {}
+        self.slots = asyncio.Semaphore(PARALLEL_BUILDS)
+        self.revealed = 0
+
+    # -- bookkeeping
+    def save(self) -> None:
+        save_state(self.state)
+
+    def running(self, team: str | None = None) -> bool:
+        if team is not None:
+            return team in self.tasks and not self.tasks[team].done()
+        return any(not task.done() for task in self.tasks.values())
+
+    async def report(self, team: str, row_state: Mapping[str, Any], status: str, **extra: Any) -> None:
+        moments = {"delivered_at": row_state.get("delivered_iso"), "started_at": row_state.get("picked_iso"),
+                   "finished_at": row_state.get("finished_iso"), "runner": "sdk"}
+        try:
+            await asyncio.to_thread(self.site.report, team, row_state, status, **moments, **extra)
+        except (OSError, ValueError) as exc:
+            log_line(note(team, row_state.get("round"), f"could not report {status} to the site: {exc}"))
+
+    async def health(self) -> None:
+        if not health_due(self.state.get("health"), time.time()):
+            return
+        ok, detail = await team_build.health(self.token, self.root / ".home" / "_health")
+        changed = bool((self.state.get("health") or {}).get("ok")) != ok
+        self.state["health"] = {"ok": ok, "time": time.time(), "detail": detail}
+        self.save()
+        if changed or not ok:
+            log_line(f"agent health: {'ok' if ok else 'DOWN'} ({detail})")
+
+    # -- one look
+    async def look(self) -> None:
+        status, info = await asyncio.to_thread(self.site.json, "GET", "/api/admin/prompts")
+        if status != 200 or not isinstance(info, dict):
+            print(f"site: HTTP {status} {str(info)[:200]}", file=sys.stderr)
+            return
+        self.state["tournament_id"] = info.get("tournament_id")
+        self.revealed = int(info.get("revealed_through") or 0)
+        prompts = info.get("prompts") or {}
+        for team in info.get("teams") or []:
+            team_state = self.state["teams"].setdefault(team, {})
+            newest = prompts.get(team)
+            plan = sdk_plan(team_state, newest, self.running(team))
+            if plan == "start":
+                await self.launch(team, dict(newest), why="a newer prompt")
+            elif plan == "resume" and (prompt := resume_prompt(team_state, newest)):
+                log_line(note(team, prompt.get("round"), "build again (the last pass stopped before it finished)"))
+                await self.launch(team, prompt, why="resume")
+        self.save()
+        await self.beat(info)
+
+    async def beat(self, info: Mapping[str, Any]) -> None:
+        """The heartbeat, and the admin's 'Resend to agent': the team's newest prompt is built again from the start."""
+        teams = list(info.get("teams") or [])
+        rows = {team: heartbeat_row(self.state["teams"].get(team, {}), sdk_agent(self.state.get("health"), self.running(team))) for team in teams}
+        status, answer = await asyncio.to_thread(self.site.json, "POST", "/api/admin/watcher", body={"teams": rows})
+        if status != 200 or not isinstance(answer, dict):
+            return
+        prompts = info.get("prompts") or {}
+        for team in resends_to_do(answer.get("resends") or {}, self.state["teams"]):
+            team_state = self.state["teams"].setdefault(team, {})
+            team_state["resend_seen"] = str(answer["resends"][team])
+            prompt = prompts.get(team)
+            if prompt:
+                log_line(note(team, prompt.get("round"), "resend asked by the admin: a fresh build"))
+                await self.launch(team, dict(prompt), why="the admin's resend")
+            self.save()
+
+    async def launch(self, team: str, prompt: dict[str, Any], *, why: str) -> None:
+        """Start a build for this prompt; a build already running for the team is cancelled first."""
+        old = self.tasks.get(team)
+        team_state = self.state["teams"].setdefault(team, {})
+        if old and not old.done():
+            replaced = {"prompt_id": team_state.get("prompt_id"), "round": team_state.get("round"), "attempt": team_state.get("attempt"),
+                        "delivered_iso": team_state.get("delivered_iso"), "picked_iso": team_state.get("picked_iso"), "finished_iso": iso_now()}
+            old.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await old
+            if replaced["prompt_id"] and replaced["prompt_id"] != prompt.get("id"):
+                team_state["built"] = [*team_state.get("built", []), replaced["prompt_id"]][-MAX_BUILT:]
+                await self.report(team, replaced, "failed", reason=f"replaced by {why} before it finished")
+            log_line(note(team, replaced["round"], f"build of {replaced['prompt_id']} stopped: {why}"))
+        self.tasks[team] = asyncio.create_task(self.run_team(team, prompt), name=f"build-{team}")
+
+    async def stop_all(self) -> None:
+        """The pass is out of time: stop the builds; they stay 'writing' and the next pass builds them again."""
+        for task in self.tasks.values():
+            task.cancel()
+        for task in self.tasks.values():
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+
+    # -- one team's build
+    async def run_team(self, team: str, prompt: dict[str, Any]) -> None:
+        team_state = self.state["teams"].setdefault(team, {})
+        round_no = prompt.get("round")
+        team_state.update(status="writing", prompt_id=prompt["id"], prompt=prompt, round=round_no, by=prompt.get("name"), attempt=1,
+                          started=time.time(), sent=time.time(), sent_iso=iso_now(), pending=None, reason=None, delivered_iso=None,
+                          picked_iso=None, finished_iso=None, compacting_since=None, runner="sdk")
+        self.save()
+        try:
+            await self.build_and_upload(team, team_state, prompt)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # a bug here must not stop the other teams: record it and keep the last good bot
+            log_line(note(team, round_no, f"watcher error: {type(exc).__name__}: {exc}"))
+            await self.finalize(team, team_state, "failed", 0.0, {}, reason=f"watcher error: {type(exc).__name__}: {str(exc)[:200]}")
+        finally:
+            self.save()
+
+    async def build_and_upload(self, team: str, team_state: dict[str, Any], prompt: dict[str, Any]) -> None:
+        folder = team_agents.team_folder(team, self.root)
+        round_no = prompt.get("round")
+        if not folder.path.exists():
+            return await self.finalize(team, team_state, "failed", 0.0, {}, reason="no team folder: run tools/team_agents.py prepare")
+        if not self.token:
+            return await self.finalize(team, team_state, "failed", 0.0, {}, reason="no team agent token (ARENA_TEAM_AGENT_TOKEN or ~/.config/arena/team-agent-token)")
+        async with self.slots:
+            facts, warnings = await asyncio.to_thread(round_inputs, self.site, team, folder, prompt, self.revealed)
+            previous = (folder.path / "previous_strategy.py").read_bytes() if (folder.path / "previous_strategy.py").exists() else b""
+            if previous:
+                write_file(folder.path / "strategy.py", previous)  # every round starts from the team's live bot
+            team_state["delivered_iso"] = iso_now()
+            await self.report(team, team_state, "writing")
+            self.save()
+            message = round_message(prompt, self.revealed, facts, warnings)
+            log_path = build_log(self.data_dir, self.state.get("tournament_id"), round_no, team)
+            cost, tokens, problems = 0.0, {}, []
+            result: team_build.BuildResult | None = None
+
+            def picked() -> None:
+                if not team_state.get("picked_iso"):
+                    team_state["picked_iso"] = iso_now()
+                    self.save()
+
+            for attempt in (1, 2):
+                team_state.update(attempt=attempt, status="writing")
+                result = await team_build.build(team, message, folder, token=self.token, log_path=log_path, on_start=picked, attempt=attempt)
+                cost, tokens = round(cost + result.cost_usd, 4), add_tokens(tokens, result.tokens)
+                log_line(note(team, round_no, f"attempt {attempt}: {result.status} in {result.duration_s:.0f}s, "
+                                              f"{result.turns} turns, ${result.cost_usd:.2f}{'; ' + result.reason if result.reason else ''}"))
+                team_state["status"] = "checking"
+                source = (folder.path / "strategy.py").read_bytes()
+                problems = [p for p in [unchanged_problem(result, source, previous)] if p] or await asyncio.to_thread(check_bot, folder, source)
+                if not problems:
+                    status, payload = await asyncio.to_thread(self.site.upload, team, upload_name(team_state.get("by")), source)
+                    if status == 200 and (payload or {}).get("status") == "accepted":
+                        sha = str(payload.get("hash") or hashlib.sha256(source).hexdigest())
+                        await self.finalize(team, team_state, "ready", cost, tokens, upload_id=payload.get("id"), sha=sha, reason=None)
+                        notify(note(team, round_no, f"ready ({sha[:8]}, passed tests, {team_state['seconds']:.0f}s, ${cost:.2f}, attempt {attempt})"))
+                        return None
+                    problems = [f"upload refused (HTTP {status}): {'; '.join((payload or {}).get('errors') or [str(payload)[:200]])}"]
+                if attempt == 1:
+                    team_state.update(status="writing", reason="; ".join(problems)[:300])
+                    await self.report(team, team_state, "writing", reason=team_state["reason"])
+                    self.save()
+                    message = fix_message(problems, result.summary, prompt)
+            reason = ("timed out; " if result and result.status == "timeout" else "") + "; ".join(problems)[:300]
+            await self.finalize(team, team_state, "failed", cost, tokens, reason=reason)
+            notify(note(team, round_no, f"FAILED: {reason[:160]} (kept the last good bot)"))
+        return None
+
+    async def finalize(self, team: str, team_state: dict[str, Any], status: str, cost: float, tokens: Mapping[str, int], **extra: Any) -> None:
+        seconds = round(time.time() - float(team_state.get("started") or time.time()), 1)
+        team_state["finished_iso"] = iso_now()
+        await self.report(team, team_state, status, seconds=seconds, tokens=dict(tokens), usd=cost, **extra)
+        built = [*team_state.get("built", []), team_state.get("prompt_id")]
+        team_state["built"] = [prompt_id for prompt_id in built if prompt_id][-MAX_BUILT:]
+        team_state.update(status=status, done_prompt_id=team_state.get("prompt_id"), seconds=seconds, usd=cost, tokens=dict(tokens), **extra)
+        self.save()
+
+
+async def sdk_pass(site: Site, state: dict[str, Any], root: Path, pass_s: float, max_pass_s: float = MAX_PASS_S) -> None:
+    """Look every 10 s for pass_s, and on while builds run (so a newer prompt still cancels its team's
+    build), up to max_pass_s; then stop what still runs (the next pass builds it again)."""
+    watcher = SdkWatcher(site, state, root, sdk_token())
+    began = time.monotonic()
+    while True:
+        await watcher.health()
+        await watcher.look()
+        elapsed = time.monotonic() - began
+        if elapsed >= max_pass_s:
+            if watcher.running():
+                log_line("pass out of time: stopping the running builds (the next pass builds them again)")
+            await watcher.stop_all()
+            break
+        if elapsed + CHECK_EVERY_S > pass_s and not watcher.running():
+            break
+        await asyncio.sleep(CHECK_EVERY_S)
+    save_state(state)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--once", action="store_true", help="one pass, then exit (what cron runs)")
@@ -638,6 +918,9 @@ def main(argv: list[str] | None = None) -> int:
         site = Site(args.site, key)
         state = load_state()
         state.setdefault("teams", {})
+        if RUNNER == "sdk":
+            asyncio.run(sdk_pass(site, state, Path(args.root), args.pass_s))
+            return 0
         deadline = time.monotonic() + args.pass_s
         while True:
             one_look(site, state, Path(args.root))
