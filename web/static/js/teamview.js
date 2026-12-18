@@ -76,6 +76,8 @@
   const sentKey = `arena_sent_${tournamentId}_${team}`;  // this browser's own texts, shown before the reveal
 
   async function getJson(url) {
+    // livepoll.js: ETag + If-None-Match, so polling unchanged data costs a 304.
+    if (root.ArenaLive) return (await root.ArenaLive.getJson(url)).data;
     const response = await fetch(url, { cache: "no-store" });
     if (!response.ok) throw new Error(`${response.status}`);
     return response.json();
@@ -213,14 +215,15 @@
     });
   }
 
-  let shown = "";
+  let shown = "", shownHero = "";
   async function refresh() {
     try {
       const [data, prompts, live] = await Promise.all([getJson(`/api/tournaments/${enc(tournamentId)}`),
         getJson(`/api/tournaments/${enc(tournamentId)}/prompts?team=${enc(team)}`),
         getJson(`/api/tournaments/${enc(tournamentId)}/teams`).catch(() => null)]);  // live members, like the sidebar
       const s = data.summary || {};
-      el("tv-hero").innerHTML = hero(data, live && live.teams);
+      const heroHtml = hero(data, live && live.teams);
+      if (heroHtml !== shownHero) { shownHero = heroHtml; el("tv-hero").innerHTML = heroHtml; }  // keep focus when nothing changed
       fallbackBoard(data);
       const open = !!data.is_current && s.state !== "finished";
       if (open) status = await getJson(`/api/prompts?team=${enc(team)}`).catch(() => status);
@@ -235,5 +238,13 @@
     }
   }
 
-  refresh().then((state) => { if (state !== "finished") setInterval(refresh, state === "setup" ? 5000 : 10000); });
+  // Live without a refresh: every 5 s while the tab is visible (30 s once finished), at once when it comes back.
+  // The strategy box is never repainted, so text being typed stays.
+  refresh().then((state) => {
+    if (root.ArenaLive) {
+      const live = root.ArenaLive.every(state === "finished" ? 30000 : 5000, async () => {
+        live.setEvery((await refresh()) === "finished" ? 30000 : 5000);
+      });
+    } else if (state !== "finished") setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+  });
 })(typeof window !== "undefined" ? window : globalThis);

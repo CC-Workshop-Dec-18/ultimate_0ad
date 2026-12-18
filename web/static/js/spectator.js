@@ -27,7 +27,11 @@
     (s.teams || []).forEach((t) => { byP[t.player] = t; });
     const labels = resourceLabels(s);
     const rows = s.standings || [];
-    if (!rows.length) { $("standings").innerHTML = `<p class="k empty-note">${esc(ArenaFullView.EMPTY_PANEL)}</p>`; return; }
+    // No live rows (before a match, or in a review once the match is over): the round table above already shows
+    // the results, so the box steps aside instead of saying "appears when the next match starts".
+    const card = $("standings").closest(".card");
+    if (card) card.hidden = !rows.length;
+    if (!rows.length) { $("standings").innerHTML = ""; return; }
     $("standings").innerHTML = rows.map((r) => {
       const t = byP[r.player] || {};
       const st = r.state && r.state !== "active" ? r.state : "";

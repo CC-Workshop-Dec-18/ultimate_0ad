@@ -380,3 +380,42 @@ def test_desktop_team_rows_are_one_line_with_members_behind_a_button():
     css = (JS.parent / "css" / "tsidebar.css").read_text()
     assert ".t-side .sb-people[hidden], .t-side .sb-members[hidden] { display: none; }" in css  # desktop: folded
     assert "@media (max-width: 899px)" in css  # phones: members stay shown
+
+
+# ---- live without a refresh (livepoll.js) ---------------------------------------------------------------
+
+
+@needs_node
+def test_live_polling_sends_the_last_etag_and_spots_a_changed_body():
+    assert run_node("livepoll.js", 'm.ifNoneMatch({etag: "\\"abc\\"", data: {}})') == '"abc"'
+    assert run_node("livepoll.js", "m.ifNoneMatch(null)") == ""
+    assert run_node("livepoll.js", "m.isChanged({data: {a: 1}}, {a: 1})") is False
+    assert run_node("livepoll.js", "m.isChanged({data: {a: 1}}, {a: 2})") is True
+    assert run_node("livepoll.js", "m.isChanged(null, {a: 1})") is True
+
+
+def test_every_live_page_loads_livepoll_before_its_script():
+    templates = Path(__file__).resolve().parents[1] / "templates"
+    for name, script in (("tournament_page.html", "tsidebar.js"), ("tournaments.html", "tournaments.js"),
+                         ("team_view.html", "tsidebar.js"), ("spectator.html", "tsidebar.js")):
+        page = (templates / name).read_text()
+        assert "/static/js/livepoll.js" in page and page.index("livepoll.js") < page.index(script), name
+    for script in ("tournaments.js", "tsidebar.js", "teamview.js", "livestate.js"):
+        assert "ArenaLive" in (JS / script).read_text(), script
+
+
+def test_a_tournament_answers_304_when_nothing_changed(tournament_app):
+    first = tournament_app.get("/api/tournaments/T1")
+    etag = first.headers.get("etag")
+    assert first.status_code == 200 and etag
+    assert tournament_app.get("/api/tournaments/T1", headers={"If-None-Match": etag}).status_code == 304
+
+
+@needs_node
+def test_map_badges_name_what_they_count():
+    script = "global.window = globalThis; global.document = undefined;"
+    js = (JS / "minimap.js").read_text()
+    assert "function badgeText(badge)" in js and "soldier" in js and "civilian" in js
+    assert "fv-chips" not in (JS / "fullview.js").read_text().split("(No separate")[0][-400:]  # the duplicate key is gone
+    spectator = (JS / "spectator.js").read_text()
+    assert "card.hidden = !rows.length" in spectator  # no empty Standings box in a review

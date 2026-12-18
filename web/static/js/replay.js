@@ -94,6 +94,12 @@
     return out;
   }
 
+  /** "5 soldiers · 4 civilians · 0 kills", the words the map's team badges use. */
+  function countWords(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
+  function countsText(soldiers, civilians, kills) {
+    return [countWords(soldiers, "soldier", "soldiers"), countWords(civilians, "civilian", "civilians"), countWords(kills, "kill", "kills")].join(" · ");
+  }
+
   /** Is this type a soldier (the same rule as /live's army count)? */
   function isMilitary(type, roleOf) {
     return MILITARY.includes(roleOf(type[0], type[1]));
@@ -213,7 +219,7 @@
     return out;
   }
 
-  const api = { decodeTracks, frameAt, trackAt, killCount, killsUntil, feedUntil, activeFights, teamState, snapAt, buildModel, seriesUntil, nearestStart, clock, SPEEDS, DEFAULT_SPEED };
+  const api = { countsText, decodeTracks, frameAt, trackAt, killCount, killsUntil, feedUntil, activeFights, teamState, snapAt, buildModel, seriesUntil, nearestStart, clock, SPEEDS, DEFAULT_SPEED };
   if (typeof module === "object" && module.exports) module.exports = api;
   if (typeof window === "undefined" || typeof document === "undefined") return;
 
@@ -374,10 +380,9 @@
         const out = team.state === "defeated";
         const army = team.units.filter((unit) => MILITARY.includes(roleOf(unit.kind, unit.cls))).length;
         return `<li class="${out ? "out" : ""}${team.state === "won" ? " won" : ""}"><i style="background:${esc(team.color)}"></i>` +
-          `<b>${esc(team.name)}</b><span class="rpl-n" title="soldiers"><i class="lg infantry"></i>${army}</span>` +
-          `<span class="rpl-n" title="civilians"><i class="lg civilian"></i>${team.force.civilians}</span>` +
-          `<span class="rpl-n kills" title="kills so far">${kills[team.slug] || 0} ${(kills[team.slug] || 0) === 1 ? "kill" : "kills"}</span>` +
-          (out ? `<small>out</small>` : team.state === "won" ? `<small class="ok">won</small>` : "") + `</li>`;
+          `<b>${esc(team.name)}</b>` +
+          (out ? `<small>out</small>` : team.state === "won" ? `<small class="ok">won</small>` : "") +
+          `<span class="rpl-counts">${countsText(army, team.force.civilians, kills[team.slug] || 0)}</span></li>`;
       }).join("");
       const upToNow = fightRows.filter((row) => row.fight.t <= t + 0.5);
       const html = upToNow.slice(-30).reverse().map((row) => row.html).join("") ||
