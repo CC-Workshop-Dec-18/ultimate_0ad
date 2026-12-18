@@ -127,10 +127,10 @@
 
   /* ---------- tournament stats ---------- */
   async function seasonView() {
-    const d = await api("season");
+    const d = await api("tournament");
     nav(d.viewer, d.me);
     revealBadge(d.revealed);
-    const S = d.season;
+    const S = d.tournament;
     const by = (slug) => S.teams.find((t) => t.slug === slug);
     const listLink = (qs, text, cls) => `<a class="cell ${cls || ""}" href="${base}?${qs}">${text}</a>`;
     const cols = [

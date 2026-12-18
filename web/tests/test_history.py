@@ -199,3 +199,13 @@ def test_tournament_page_and_its_old_season_link(hc) -> None:
     assert hc.get("/history/rome/season").status_code == 200
     js = hc.get("/static/js/history.js").text
     assert "Leaderboard by wins" not in js and "tournament: seasonView" in js
+
+
+def test_tournament_totals_have_their_own_name_and_the_old_season_path_still_answers(hc, hs) -> None:
+    k = key_of(hs, "team", "rome")
+    new = hc.get(f"/api/history/tournament?key={k}").json()
+    old = hc.get(f"/api/history/season?key={k}").json()
+    assert "season" not in new and new["tournament"]["matches"] == 6 and new["me"] == "rome"
+    assert old["season"] == new["tournament"]  # hidden alias for old scripts
+    spec = json.dumps(hc.get("/openapi.json").json())
+    assert "/api/history/tournament" in spec and "season" not in spec.lower()
