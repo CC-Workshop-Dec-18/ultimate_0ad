@@ -158,7 +158,7 @@ def prompts_router(context: AppContext) -> APIRouter:
         all_prompts, all_generations = store.prompts(), store.generations()
         prompts = [p for p in all_prompts if p.team == team][::-1][:limit]
         generations = latest_generations(all_generations)
-        tournament_id, stage, round_no, _, _ = tournament_now()
+        tournament_id, stage, round_no, review_left_s, review_s = tournament_now()
         # Ours: the newest prompt for a round not yet played (the next match, or the one after once the cutoff passed).
         pending = [p for p in all_prompts if p.team == team and p.round >= upcoming_round() and belongs_to(p, tournament_id, all_prompts)]
         mine = max(pending, key=lambda p: p.time) if pending else None
@@ -170,6 +170,7 @@ def prompts_router(context: AppContext) -> APIRouter:
         pins = team_pins(vault.dirs.root, tournament_id, team) if tournament_id else {}
         played = [played_in_round(n, pins[n], team_prompts, all_generations) for n in sorted(pins, reverse=True)[:20]]
         return {"team": team, "stage": stage, "next_prompt_round": round_no, "upcoming_round": upcoming_round(),
+                "review_left_s": review_left_s, "review_s": review_s, "cutoff_s": effective_cutoff(review_s, PROMPT_CUTOFF_S),
                 "current": row(mine) if mine else None, "prompts": [row(p) for p in prompts], "played": played}
 
     @router.get("/api/prompts/code")
