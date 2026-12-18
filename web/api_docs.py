@@ -26,7 +26,7 @@ from starlette.responses import HTMLResponse
 
 from web import api_models as models
 from web.prompt_docs import prompt_route_docs
-from web.api_models import BOT_UPLOAD, DATA_SQL, HISTORY, ORDERS, PUBLIC, TEAM_VIEW, TEAMS, TOURNAMENT, documented, error_responses
+from web.api_models import BOT_UPLOAD, DATA_SQL, GAME_DATA, HISTORY, ORDERS, PUBLIC, TEAM_VIEW, TEAMS, TOURNAMENT, documented, error_responses
 
 DOCS_PATH = "/docs"
 REDOC_PATH = "/redoc"
@@ -93,8 +93,9 @@ HIDDEN_PREFIXES = (
     "/enter",
     "/favicon.ico",
     "/rounds/",
+    "/tournaments/",
 )
-HIDDEN_EXACT = frozenset({"/", "/join", "/join/", "/rounds", "/standings", "/spectate", "/live"})
+HIDDEN_EXACT = frozenset({"/", "/join", "/join/", "/rounds", "/standings", "/spectate", "/live", "/tournaments", "/about"})
 
 
 def is_hidden_path(path: str) -> bool:
@@ -131,7 +132,7 @@ UPLOAD_BODY = {
     "required": True,
     "description": (
         "A multipart form with **`team`** (the slug), **`name`** (who is uploading) and a file field **`bot`** "
-        "(`general.py` or a `.zip` with `general.py` at the top); or the raw `general.py` text as the whole body "
+        "(`strategy.py` or a `.zip` with `strategy.py` at the top); or the raw `strategy.py` text as the whole body "
         "with `?team=` and `?name=`."
     ),
     "content": {
@@ -139,7 +140,7 @@ UPLOAD_BODY = {
             "schema": {"type": "object", "required": ["team", "bot"], "properties": {
                 "team": {"type": "string", "description": "Team slug, e.g. `rome`."},
                 "name": {"type": "string", "description": "Who is uploading, e.g. `Ada` (shown on the team page and the reveal)."},
-                "bot": {"type": "string", "format": "binary", "description": "general.py or a .zip"}}},
+                "bot": {"type": "string", "format": "binary", "description": "strategy.py or a .zip"}}},
         },
         "text/x-python": {"schema": {"type": "string"}, "example": "import arena\n\ndef act(view):\n    return []\n"},
     },
@@ -194,6 +195,32 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "whether it is full, its Slack channel and Linear project. `/join` polls this so "
         "full teams grey out live.",
         models.ok(models.JoinStatus, "The teams.", {"team_count": 8, "size_max": 5, "is_all_full": False, "teams": [JOIN_TEAM_EXAMPLE]}),
+    ),
+    ("GET", "/api/tournaments/{tournament_id}/teams"): RouteDoc(
+        TEAMS, "A tournament's teams, who is on each, and their room",
+        "No key needed. People join a team **in a tournament** (the same name can join the next one). Each team: "
+        "`slug`, `name`, `color`, `members`, `room` (places left), `size_max`, `is_full`, its Slack channel and Linear "
+        "project. **404** for an unknown tournament. `GET /api/join` lists the tournaments you can join.",
+        models.ok(dict, "The teams.", {"tournament_id": "T20261218-101500", "state": "setup", "is_joinable": True,
+                                       "teams": [{**JOIN_TEAM_EXAMPLE, "name": "Carthage", "members": ["Ana", "Bo", "@chen"], "room": 2}]}),
+    ),
+    ("POST", "/api/tournaments/{tournament_id}/join"): RouteDoc(
+        TEAMS, "Join a team in a tournament",
+        "Send `{\"name\": \"Ana\", \"team\": \"rome\"}` (or `\"anywhere\"` for the team with the fewest people). "
+        "The name must be free in **this** tournament. The answer has your team page `/tournaments/<id>/team/<slug>`, "
+        "its Slack channel and Linear project. **404** unknown tournament, **409** `closed` once it has finished.",
+        {**models.ok(models.JoinResult, "You joined.", {**JOIN_EXAMPLE, "tournament_id": "T20261218-101500",
+                                                         "team_page": "/tournaments/T20261218-101500/team/carthage"}), **JOIN_REFUSALS},
+        request_body=_json_body(models.JoinRequest, {"name": "@chen", "team": "anywhere"}, "Your name and a team slug, or `anywhere`."),
+    ),
+    ("GET", "/api/join/name"): RouteDoc(
+        TEAMS, "Check a name before picking a team",
+        "Step 1 of `/join`: send `?name=` and learn whether it can join, with the same rules as `POST /api/join` "
+        "(at most 24 characters, no email, letters, digits, spaces and . ' - ( ); not already on a team). "
+        "Nothing is saved. A taken name comes back with a free example that adds a last initial.",
+        models.ok(models.NameCheckReply, "Whether the name can join.",
+                  {"ok": False, "code": "name_taken", "name": "Ana", "error": "Someone called Ana is already on Carthage. Add your last initial, like Ana B.",
+                   "problems": ["Someone called Ana is already on Carthage. Add your last initial, like Ana B."], "team": "carthage", "suggestion": "Ana B."}),
     ),
     ("POST", "/api/join"): RouteDoc(
         TEAMS, "Join a team",
@@ -266,12 +293,12 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "becomes the team's newest bot. No lock-in or confirm step: each **match** pins every team's last accepted bot "
         "when it starts, so an upload during a match or a review plays in the **next match** (`queued_for_round`; `note` "
         "says it in words). After that match, every team can read the code.\n\n"
-        "```bash\ncurl -H \"Authorization: Bearer $ADMIN_KEY\" -F team=rome -F name=Ada -F bot=@general.py https://arena.gameplan-science.com/api/submit\n```\n\n"
+        "```bash\ncurl -H \"Authorization: Bearer $ADMIN_KEY\" -F team=rome -F name=Ada -F bot=@strategy.py https://arena.gameplan-science.com/api/submit\n```\n\n"
         "**200** accepted, **400** no or unknown `team`, **403** not the admin key, **413** too large (1 MB for "
-        "`general.py`, 2 MB for a zip), **422** stored but rejected (read `errors`: `general.py:<line>: ...`), "
+        "`strategy.py`, 2 MB for a zip), **422** stored but rejected (read `errors`: `strategy.py:<line>: ...`), "
         "**429** more than 6 uploads a minute for the team.",
         {
-            **models.ok(models.UploadResult, "Accepted.", {"id": "u7", "hash": "3f2a9c…", "status": "accepted", "errors": [], "files": ["general.py"], "team": "rome", "uploaded_by": "Ada", "queued_for_round": 3,
+            **models.ok(models.UploadResult, "Accepted.", {"id": "u7", "hash": "3f2a9c…", "status": "accepted", "errors": [], "files": ["strategy.py"], "team": "rome", "uploaded_by": "Ada", "queued_for_round": 3,
                                                              "note": "Submitted by Ada at 12:41. This is your team's bot for round 3 unless someone on your team submits again before it starts."}),
             **error_responses(400, 403, 413, 422, 429),
         },
@@ -286,10 +313,10 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         takes_team=True,
     ),
     ("GET", "/api/bot/source"): RouteDoc(
-        BOT_UPLOAD, "Download a team's newest bot's general.py",
+        BOT_UPLOAD, "Download a team's newest bot's strategy.py",
         "The source of a team's (`?team=<slug>`) newest accepted bot, as text, once a revealed round played it "
         "(**409** until then: sources are revealed after each match on `/api/rounds/<n>/bots`). **404** before its first accepted upload.",
-        {**_text("text/x-python", "general.py", "import arena\n\ndef act(view):\n    ..."), **error_responses(400, 404, 409, 429)},
+        {**_text("text/x-python", "strategy.py", "import arena\n\ndef act(view):\n    ..."), **error_responses(400, 404, 409, 429)},
         takes_team=True,
     ),
     ("GET", "/api/submissions"): RouteDoc(
@@ -389,16 +416,91 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "**409** until that round's match has ended.",
         models.ok(models.RoundViewResponse, "The round.") | NOT_REVEALED | error_responses(404, 429),
     ),
+    ("GET", "/api/rounds/{round_no}/replay"): RouteDoc(
+        TOURNAMENT, "A finished round's match as a replay for the map",
+        "What the round page's map plays: `times` (the game second of each frame, every 5 s), `teams`, `types` "
+        "(`[kind, classes]`), `units` (one track per stretch a unit was seen: `[team, type, first_frame, x0, z0, dx1, dz1, …]`, "
+        "whole metres, each step relative to the one before), `buildings` (`[team, type, first_frame, last_frame, x, z]`), "
+        "`scenery` (`{kinds, nodes: [[kind, x, z, gone_frame or -1]]}`), `feed` (kills, wins, diplomacy) and `fights` "
+        "(where units fell, per 48 m and 30 s). Gzipped and cached for good once the match ended (send `If-None-Match`). "
+        "`?tournament=<id>` reads a round of an earlier tournament. **409** until the match has ended.",
+        {200: {"description": "The replay (JSON, gzipped).", "content": {"application/json": {"example": {
+            "version": 1, "match": "R4-M1", "round": 4, "size": 1024.0, "times": [0.2, 6.0, 11.0],
+            "teams": [{"slot": "rome", "name": "Rome", "color": "#c0392b", "player": 1, "civ": "rome"}],
+            "types": [["unit", ["worker"]], ["civic_centre", []]], "units": [[0, 0, 0, 206, 369, 1, -2, 0, 3]],
+            "buildings": [[0, 1, 0, 2, 384, 176]], "scenery": {"kinds": ["tree"], "nodes": [[0, 410, 220, -1]]},
+            "feed": [{"t": 376.0, "kind": "kill", "team": "rome", "text": "Rome killed 3"}],
+            "fights": [{"t": 376.0, "t_last": 386.0, "x": 754, "z": 280, "deaths": 16, "losses": {"gaul": 9, "rome": 7}}]}}}}}
+        | NOT_REVEALED | error_responses(404, 429, 503),
+    ),
+    ("GET", "/api/tournaments/{tournament_id}/rounds/{round_no}/replay"): RouteDoc(
+        TOURNAMENT, "A round's replay, addressed by tournament",
+        "The same as `GET /api/rounds/<n>/replay?tournament=<id>`: one round of that tournament as a replay for the map. "
+        "A round of the running tournament opens when its match ends (**409** before); an earlier tournament's rounds are all open.",
+        {200: {"description": "The replay (JSON, gzipped), as `/api/rounds/<n>/replay`."}} | NOT_REVEALED | error_responses(404, 429, 503),
+    ),
     ("GET", "/api/rounds/{round_no}/bots"): RouteDoc(
         TOURNAMENT, "The source of every bot that played a finished round",
-        "For each nation: the team (name, members), nation and civ, the upload hash, `general.py` and any other files. "
+        "For each nation: the team (name, members), nation and civ, the upload hash, `strategy.py` and any other files. "
         "Only the bots pinned for that round: an upload made later plays the next match. **409** until the match has ended.",
         models.ok(models.RoundBotsResponse, "The bots.", {
             "round": 1, "match_id": "R1-M1", "tournament": TOURNAMENT_EXAMPLE,
             "bots": [{"slot": "rome", "nation": "Rome", "civ": "rome", "color": "#c0392b", "team": {"id": 4, "name": "Rome", "members": ["Ana", "Bo"]},
-                      "source": "bot", "sha": "3f2a…", "upload_id": "20261218T150201Z-3f2a…", "general_py": "import arena\n...",
-                      "files": [{"path": "general.py", "bytes": 2048, "text": "import arena\n...", "note": ""}]}],
+                      "source": "bot", "sha": "3f2a…", "upload_id": "20261218T150201Z-3f2a…", "strategy_py": "import arena\n...", "general_py": "import arena\n...",
+                      "files": [{"path": "strategy.py", "bytes": 2048, "text": "import arena\n...", "note": ""}]}],
         }) | NOT_REVEALED | error_responses(429),
+    ),
+    ("GET", "/api/tournaments"): RouteDoc(
+        TOURNAMENT, "Every tournament, newest first",
+        "One entry per tournament: `id`, `name`, `state` (`live` while a match or review runs, `setup` before it starts, "
+        "`finished`), `started_at`, `ended_at`, `rounds_played`, `rounds_planned`, `teams`, the `leader` (slug, name, colour) and "
+        "the page `href`. `current` is the running tournament's id. Cached for 5 seconds.",
+        {200: {"description": "The tournaments.", "content": {"application/json": {"example": {"current": "T20261218-140000", "tournaments": [
+            {"id": "T20261218-140000", "name": "Tournament", "state": "live", "started_at": "2026-12-18T14:00:00Z", "ended_at": None,
+             "rounds_played": 3, "rounds_planned": 6, "teams": 8, "leader": "persia", "leader_name": "Persia", "leader_color": "#CCBB44",
+             "href": "/tournaments/T20261218-140000"}]}}}}},
+    ),
+    ("GET", "/api/tournaments/{tournament_id}"): RouteDoc(
+        TOURNAMENT, "One tournament: leaderboard, charts, rounds and teams",
+        "`leaderboard`: ranked by the one rule (`ranking_rule`): rounds won, points, infantry kills, civilian kills, civic centres "
+        "destroyed; each row has the team's colour, members and its placement in every round. `charts`: the running total after each "
+        "round of `rounds_won`, `infantry_killed`, `civilians_killed` and `civic_centres_destroyed`, per team. `rounds`: each finished "
+        "round (winner, `ended_by`, `how`, game length `duration_s`, start and end); while the tournament runs, only rounds whose "
+        "match has ended. `teams`: who played, with links to their pages. ETag and Cache-Control: a finished tournament is cached.",
+        {200: {"description": "The tournament."}, 404: {"model": models.ErrorResponse, "description": "No such tournament."}},
+    ),
+    ("GET", "/api/tournaments/{tournament_id}/prompts"): RouteDoc(
+        TOURNAMENT, "Every prompt a team sent in a tournament, round by round",
+        "`?team=<slug>`. Newest round first; each round has the team's `result` (place, points, kills, link to the round page) "
+        "and every `submission`: who sent it (`name`), when (`sent`, UTC), the `text` (null and `hidden` until that round's match "
+        "ends), whether it `played` (the one its bot came from), and what the engineer made of it (`generation`: status, reason, "
+        "sha, build time, cost) with `code_api` once the round is revealed.",
+        {200: {"description": "The team's prompts.", "content": {"application/json": {"example": {"tournament_id": "T20261218-140000", "team": "rome", "rounds": [
+            {"round": 2, "is_revealed": True, "played_source": "bot",
+             "result": {"placement": 3, "teams": 8, "points": 6, "result": "loss", "ended_by": "cap", "infantry_killed": 21,
+                        "civilians_killed": 44, "civic_centres_destroyed": 0, "round_page": "/rounds/2?tournament=T20261218-140000"},
+             "submissions": [{"id": "20261218T141500Z-rome-3f2a", "round": 2, "name": "Ana", "sent": "2026-12-18T14:15:00.000+00:00",
+                              "text": "Boom to 40 workers, then spearmen.", "hidden": None, "played": True,
+                              "generation": {"status": "ready", "reason": None, "sha": "3f2a…", "time": "2026-12-18T14:17:10Z", "seconds": 130.0, "usd": 0.42, "attempts": 1},
+                              "code_api": "/api/prompts/code?team=rome&prompt_id=20261218T141500Z-rome-3f2a"}]}]}}}},
+         404: {"model": models.ErrorResponse, "description": "No such tournament or team."}},
+        takes_team=True,
+    ),
+    ("GET", "/api/tournaments/{tournament_id}/rounds/{round_no}/bots/{slug}"): RouteDoc(
+        TOURNAMENT, "One team's bot code for one finished round",
+        "The files of the bot that team played in that round (`strategy.py` first; older rounds may hold `general.py`), each with "
+        "its `text` (or a `note` when too big or binary), where it came from (`source`) and who sent it. Never changes once "
+        "revealed: `Cache-Control: immutable`, strong ETag. **409** while the match runs; **404** when that tournament's bots of "
+        "this round are no longer on the server (they are in git: `tournament/<id>/round-<n>`).",
+        {200: {"description": "The bot's files."}, **NOT_REVEALED, 404: {"model": models.ErrorResponse, "description": "No bot kept for that team and round."}},
+    ),
+    ("GET", "/api/tournaments/{tournament_id}/rounds/{round_no}"): RouteDoc(
+        TOURNAMENT, "One finished round of a tournament: stats, prompts and bots",
+        "The `match` (winner, how it ended, game length, replay), then every team in placement order: points, the main metrics, "
+        "grouped stats (`groups`: kills, losses, army and town, gathered, spent), its `prompt` (text, who sent it, when) and its `bot` "
+        "(its files' names and sizes, and `code_api`: the link to its source). A revealed round never changes: `Cache-Control: immutable` and a strong ETag (send "
+        "`If-None-Match` for a 304). **409** while the round's match has not ended.",
+        {200: {"description": "The round."}, **NOT_REVEALED, 404: {"model": models.ErrorResponse, "description": "No such round in that tournament."}},
     ),
     ("GET", "/api/tournament/standings"): RouteDoc(
         TOURNAMENT, "Tournament standings, per team of people",
@@ -451,6 +553,31 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "`name` is `<match_id>.zip`. Unzip into your 0 A.D. replays folder. **409** while the match is still running.",
         {200: {"description": "Replay zip.", "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}}, **error_responses(404, 409, 413, 429)},
     ),
+    # ---- Game data
+    ("GET", "/api/game/catalog"): RouteDoc(
+        GAME_DATA, "What each civ trains and builds",
+        "Every civ code (`rome`, `athen`, `spart`, `gaul`, `cart`, `pers`, `maur`, `brit`, ...), each unit kind "
+        "(`worker`, `spearman`, `cavalry`, ...) and building kind (`house`, `barracks`, ...) with the 0.28.0 template "
+        "it means for that civ, the kinds a civ cannot train (`untrainable`) and what each building trains and from "
+        "which phase (`trainers`). Fixed for the workshop: cache it.",
+        models.ok(dict, "The catalog.", {"source": "R28 0.28.0 public.zip", "civs": ["athen", "brit", "cart"],
+                                         "units": {"spearman": {"rome": "units/rome/infantry_spearman_b"}},
+                                         "structures": {"barracks": {"rome": "structures/rome/barracks"}},
+                                         "untrainable": {"spearman": ["iber", "rome"]}, "trainers": {}}),
+    ),
+    ("GET", "/api/game/stats"): RouteDoc(
+        GAME_DATA, "Costs, health, attack and speed of every unit and building",
+        "Base numbers (rank b, before technologies) from the 0.28.0 templates, by kind then civ. Narrow it with "
+        "`?civ=` (a civ code like `athen`, or a team slug like `athens`) and `?kind=` (`spearman`, `house`, ...). "
+        "Fields: `cost` (food, wood, stone, metal), `population`, `build_time_s`, `health`, `armour` (resistance "
+        "levels: each takes about 10% off that damage type), `attack` (`melee`/`ranged`: `damage`, `range_m`, "
+        "`repeat_s`), `speed_m_s`, `vision_m`, `gather_per_s` (e.g. `food.fruit`), `population_bonus` (houses, "
+        "civic centres) and `garrison`. **400** on an unknown civ or kind, with the valid ones.",
+        models.ok(dict, "Stats.", {"source": "R28 0.28.0 public.zip", "units": {"spearman": {"rome": {
+            "template": "units/rome/infantry_spearman_b", "cost": {"food": 50, "wood": 50}, "population": 1, "build_time_s": 10,
+            "health": 100, "armour": {"hack": 5, "pierce": 5, "crush": 15}, "speed_m_s": 9.5,
+            "attack": {"melee": {"damage": {"hack": 4.5, "pierce": 4}, "range_m": 4, "repeat_s": 1.0}}}}}, "structures": {}}),
+    ),
     # ---- Public
     ("GET", "/api/health"): RouteDoc(
         PUBLIC, "Is the server up?",
@@ -462,14 +589,14 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "Markdown your agent should read first: the bot contract, the orders, limits and gotchas.",
         {**_text("text/markdown", "AGENTS.md", "# Agent rules: legal Arena bots\n..."), **error_responses(429)},
     ),
-    ("GET", "/bot/starter/general.py"): RouteDoc(
+    ("GET", "/bot/starter/strategy.py"): RouteDoc(
         PUBLIC, "A starter bot that works",
         "Copy this, upload it unchanged to check your setup, then improve it.",
-        {**_text("text/x-python", "general.py", "import arena\n..."), **error_responses(429)},
+        {**_text("text/x-python", "strategy.py", "import arena\n..."), **error_responses(429)},
     ),
     ("GET", "/bot/submit.py"): RouteDoc(
         PUBLIC, "The upload helper script",
-        "Organiser tool: `TEAM=rome NAME=Ada ARENA_ADMIN_KEY=... python3 submit.py general.py` uploads a file and prints the result.",
+        "Organiser tool: `TEAM=rome NAME=Ada ARENA_ADMIN_KEY=... python3 submit.py strategy.py` uploads a file and prints the result.",
         {**_text("text/x-python", "submit.py", "#!/usr/bin/env python3\n..."), **error_responses(429)},
     ),
 }

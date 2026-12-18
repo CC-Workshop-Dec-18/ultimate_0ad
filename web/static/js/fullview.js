@@ -96,7 +96,7 @@
     return {
       pop: rows.map((row) => row[1]),
       army: rows.map((row) => row[2]),
-      gathered: rows.map((row) => row[3]),
+      gathered: rows.some((row) => row[3] != null) ? rows.map((row) => row[3]) : [],
     };
   }
 
@@ -283,7 +283,14 @@
     function viewer() {
       return { mode, slug, ended: isEnded() };
     }
+    // A page with its own data (the round replay) passes `data: {standings(), series(), round}`: no fetches.
+    const external = options.data || null;
     async function refreshStandings() {
+      if (external) {
+        standings = external.standings ? external.standings() || {} : {};
+        round = external.round || null;
+        return;
+      }
       try {
         const r = await fetch("/api/public/tournament");
         if (!r.ok) return;
@@ -299,6 +306,7 @@
       } catch (_) { /* keep the last */ }
     }
     async function refreshSeries() {
+      if (external) { series = (external.series && external.series()) || { teams: {} }; return; }
       try {
         const own = mode === "team" && !isEnded() ? "?team=" + encodeURIComponent(slug) : "";
         const r = await fetch("/api/live/series" + own);
@@ -468,7 +476,7 @@
     refreshStandings();
     refreshSeries();
     setInterval(refreshStandings, mode === "live" ? 5000 : 20000);
-    setInterval(refreshSeries, 5000);
+    setInterval(refreshSeries, external ? 1000 : 5000);
     setInterval(() => {
       if (shown) paintCard();
       if (isFull) { paintBar(); paintList(); }

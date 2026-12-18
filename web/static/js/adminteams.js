@@ -1,10 +1,9 @@
-/* Admin: the nation-teams and the people on them (move, remove), the team count, show key,
-   the empty-team setting and the records. */
+/* Admin: the nation-teams and the people on them (move, remove) and the records. Which teams play, the
+   team size and the empty-team rule are set by New tournament (adminmaker.js). */
 (function () {
   const el = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const KIND = { live: "Main", scrimmage: "Practice" };
-  const NATION_ORDER = ["rome", "athens", "sparta", "gaul", "carthage", "persia", "maurya", "britain"];
   const auth = () => ({ "Authorization": "Bearer " + window.ARENA_KEY, "Content-Type": "application/json" });
   let data = null;
 
@@ -48,20 +47,6 @@
       `<td class="secondary">${esc(team.slack_channel)}<br>${esc(team.linear_project)}</td><td>${pageCell}</td></tr>`;
   }
 
-  function paintTeamCount() {
-    const select = el("tm-team-count-select");
-    if (document.activeElement !== select) {
-      const max = data.team_count_max || NATION_ORDER.length;
-      select.innerHTML = Array.from({ length: max }, (_, i) => i + 1)
-        .map((n) => `<option value="${n}"${n === data.team_count ? " selected" : ""}>${n}: ${NATION_ORDER.slice(0, n).join(", ")}</option>`).join("");
-    }
-    select.disabled = !data.can_change_team_count;
-    el("tm-team-count-save").disabled = !data.can_change_team_count;
-    el("tm-team-count-note").textContent = data.can_change_team_count ? "" : "fixed: the tournament has started";
-    const sizeInput = el("tm-team-size-input");
-    if (sizeInput && document.activeElement !== sizeInput) sizeInput.value = data.size_max || "";
-  }
-
   function paintElsewhere() {
     const people = data.people_elsewhere || [];
     el("tm-elsewhere").innerHTML = people.length
@@ -92,8 +77,6 @@
       el("tm-rows").innerHTML = teams.map(row).join("") || "<tr><td colspan='5' class='k'>no teams</td></tr>";
       paintElsewhere();
     }
-    paintTeamCount();
-    if (document.activeElement !== el("tm-empty-mode")) el("tm-empty-mode").value = data.empty_slot_mode;
     paintRecords();
   }
 
@@ -121,32 +104,6 @@
     const d = await post(`/api/admin/people/${person.id}/move`, { team: select.value });
     say(d.ok ? d.text : (d.error || "move failed"), !d.ok);
     select.blur();
-    refresh();
-  });
-
-  el("tm-team-count").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const count = Number(el("tm-team-count-select").value);
-    if (!confirm(`Play with ${count} teams: ${NATION_ORDER.slice(0, count).join(", ")}?`)) return;
-    const d = await post("/api/admin/team-count", { count });
-    say(d.ok ? d.text : (d.error || "team count not changed"), !d.ok);
-    el("tm-team-count-select").blur();
-    refresh();
-  });
-
-  el("tm-team-size").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const size = Number(el("tm-team-size-input").value);
-    const d = await post("/api/admin/team-size", { size });
-    say(d.ok ? d.text : (d.error || "team size not changed"), !d.ok);
-    el("tm-team-size-input").blur();
-    refresh();
-  });
-
-  el("tm-empty").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const d = await post("/api/admin/empty-slot-mode", { mode: el("tm-empty-mode").value });
-    say(d.ok ? d.text : (d.error || "save failed"), !d.ok);
     refresh();
   });
 

@@ -38,7 +38,7 @@ Keys: **no team secrets** (Mason, Dec 17). People pick their team on `/join` and
 - [ ] **Rehearsal** (Thu 17th, full loop):
   1. `./ops/up.sh`, then `./ops/status.sh`. Web should be `200` and the connector `UP`.
   2. From a phone **on cellular**, scan the JOIN card, join a team. The team page `/team/<slug>` should load.
-  3. Submit the template bot (`TEAM=rome NAME=test ARENA_ADMIN_KEY=<admin key> python tools/submit.py factions/_template/general.py`). It should appear in the admin round panel as *test passed*.
+  3. Submit the template bot (`TEAM=rome NAME=test ARENA_ADMIN_KEY=<admin key> python tools/submit.py factions/_template/strategy.py`). It should appear in the admin round panel as *test passed*.
   4. Open a round, start it, then pause, resume, restart, and swap a bot to the starter (see below). Let auto-next run once.
   5. `./ops/down.sh`, reboot, `./ops/up.sh`. The engine should come back from `~/.local/opt`.
   6. **Rotate the admin key** (it was used during the rehearsal). Generate one with `python3 -c "import secrets; print(secrets.token_urlsafe(18))"`, put it in the `"admin"` field of `web/.local-keys.json`, restart web with `systemctl --user restart arena-web`, and reprint the admin card (`python3 tools/qr_cards.py`).

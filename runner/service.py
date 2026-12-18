@@ -44,6 +44,7 @@ import match_ctl as match_control  # noqa: E402
 import team_results  # noqa: E402
 from history_sink import HistorySink  # noqa: E402
 
+from arena.bot_file import find_bot_file  # noqa: E402
 from runner.config import MatchConfig, TeamConfig, load_match  # noqa: E402
 from runner.game import GameEngine, HttpGame, probe  # noqa: E402
 from runner.loop import MatchRunner  # noqa: E402
@@ -73,8 +74,8 @@ def teams_for_pins(config: MatchConfig, pins: tuple[match_control.Pin, ...], sta
             out.append(replace(team, faction_dir=str(IDLE_DIR)))
             continue
         path = Path(pin.path) if pin and pin.path and pin.source != "starter" else None
-        if path is not None and not (path / "general.py").is_file():
-            log.warning("pin for %s has no general.py at %s; using starter", team.slug, path)
+        if path is not None and find_bot_file(path) is None:
+            log.warning("pin for %s has no strategy.py (or an old general.py) at %s; using starter", team.slug, path)
             path = None
         out.append(replace(team, faction_dir=str(path or starter)))
     return tuple(out)
@@ -184,7 +185,7 @@ def engine_statistics(game: GameEngine, teams: tuple[TeamConfig, ...], full: boo
         "(function(){let o={};for (let p of " + json.dumps(list(ids)) + "){"
         "let st=QueryPlayerIDInterface(p, IID_StatisticsTracker); if(!st) continue;"
         "o[p]={enemyUnitsKilled:st.enemyUnitsKilled,unitsLost:st.unitsLost,enemyBuildingsDestroyed:st.enemyBuildingsDestroyed,"
-        "buildingsLost:st.buildingsLost,resourcesGathered:st.resourcesGathered};}return o;})()"
+        "buildingsLost:st.buildingsLost,buildingsCaptured:st.buildingsCaptured,resourcesGathered:st.resourcesGathered};}return o;})()"
     )
     try:
         raw = game.evaluate(js) or {}
@@ -248,6 +249,10 @@ class HistoryStore(MemoryStore):
             view, stats = players.get(str(player_id)), self._live_stats.get(slug)
             if isinstance(view, dict) and stats:
                 view["stats"] = {**(view.get("stats") or {}), **{k: v for k, v in stats.items() if k != "resourcesGathered"}}
+
+    def write_scenery(self, match_id: str, t_game: float, rows: list[list[Any]]) -> None:
+        """The map's resource nodes `[id, kind, x, z]`, for the round page's replay."""
+        self.sink.scenery(t_game, rows)
 
     def write_event(self, match_id: str, t_game: float, kind: str, text: str, team: str | None = None, data: dict[str, Any] | None = None) -> None:
         super().write_event(match_id, t_game, kind, text, team=team, data=data)

@@ -6,7 +6,7 @@
 Participants send only prompts (POST /api/submit with team, name, prompt). Each prompt is for one
 round of one tournament: the round whose match starts next, or the one after once the review's
 prompt cutoff has passed. The team's newest prompt for a round is the one its engineer (a Claude
-Code session, tools/team_agents.py) turns into general.py; tools/team_watcher.py uploads the result
+Code session, tools/team_agents.py) turns into strategy.py; tools/team_watcher.py uploads the result
 with the admin key and reports each step here.
 """
 
@@ -48,7 +48,7 @@ class Generation:
     status: GenerationStatus
     time: str
     upload_id: str | None = None
-    sha: str | None = None  # sha256 of the general.py that was uploaded
+    sha: str | None = None  # sha256 of the strategy.py that was uploaded
     reason: str | None = None
     attempts: int = 0
     seconds: float | None = None

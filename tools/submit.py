@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Organiser tool: upload a bot file for a team to the Arena. Standard library only.
 
-    TEAM=rome NAME=Ada ARENA_ADMIN_KEY=<admin key> ARENA_URL=https://arena.example python submit.py general.py
-    python submit.py --team rome --name Ada general.py      # ARENA_ADMIN_KEY and ARENA_URL from the environment
+    TEAM=rome NAME=Ada ARENA_ADMIN_KEY=<admin key> ARENA_URL=https://arena.example python submit.py strategy.py
+    python submit.py --team rome --name Ada strategy.py      # ARENA_ADMIN_KEY and ARENA_URL from the environment
 
 Participants send their team's prompt from the team page instead: a direct file upload needs
 the admin key (sent as `Authorization: Bearer`). There are no team keys. Sends multipart fields
@@ -23,7 +23,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-USAGE = "usage: TEAM=<slug> NAME=<who> ARENA_ADMIN_KEY=<admin key> ARENA_URL=<server> python submit.py general.py"
+USAGE = "usage: TEAM=<slug> NAME=<who> ARENA_ADMIN_KEY=<admin key> ARENA_URL=<server> python submit.py strategy.py"
 
 
 @dataclass(frozen=True)

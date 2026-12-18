@@ -14,7 +14,7 @@ def row(team: str, stamp: str, status: str = "accepted", digest: str | None = No
     h = digest or f"{team}{stamp}".ljust(12, "0")
     return Submission(
         id=f"{stamp}-{h}", team=team, time=f"2026-12-14T10:00:{stamp}.000+00:00", hash=h, size=10,
-        files=("general.py",), status=status, errors=() if status == "accepted" else ("syntax error",),
+        files=("strategy.py",), status=status, errors=() if status == "accepted" else ("syntax error",),
     )
 
 

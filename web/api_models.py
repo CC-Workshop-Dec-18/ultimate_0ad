@@ -24,10 +24,18 @@ DATA_SQL = "Data & SQL"
 HISTORY = "History"
 TOURNAMENT = "Tournament"
 PUBLIC = "Public"
+GAME_DATA = "Game data"
 
-PUBLIC_TAGS: tuple[str, ...] = (TEAMS, TEAM_VIEW, BOT_UPLOAD, TOURNAMENT, ORDERS, DATA_SQL, HISTORY, PUBLIC)
+PUBLIC_TAGS: tuple[str, ...] = (GAME_DATA, TEAMS, TEAM_VIEW, BOT_UPLOAD, TOURNAMENT, ORDERS, DATA_SQL, HISTORY, PUBLIC)
 
 TAG_DESCRIPTIONS: dict[str, str] = {
+    GAME_DATA: (
+        "The game's numbers, straight from the 0.28.0 templates: no summaries to go stale. "
+        "`GET /api/game/catalog`: every civ, the unit and building kinds it has, and what each building trains "
+        "from which phase. `GET /api/game/stats?civ=rome&kind=spearman`: cost, population, build time, health, "
+        "armour, attack, speed, vision and gather rates per kind and civ. The map and start positions of a "
+        "played round: `GET /api/public/rounds/{round_no}`. Have your agent read this page and take it from there."
+    ),
     TEAMS: (
         "The teams are **nations** (Rome, Athens, Sparta, ...): the organiser sets how many play. Each person "
         "joins on `/join` with their name and picks a team that still has room (or lets the game put them on "
@@ -42,7 +50,7 @@ TAG_DESCRIPTIONS: dict[str, str] = {
         "live map (nothing in a match is secret: uploads only count from the next match). Read-only."
     ),
     BOT_UPLOAD: (
-        "Upload `general.py` (or a .zip) for your team with `team=<slug>` and your `name`; no key. Anyone on "
+        "Upload `strategy.py` (or a .zip) for your team with `team=<slug>` and your `name`; no key. Anyone on "
         "a team may upload for it. There is no lock-in or confirm step: the **last** accepted upload before "
         "a match starts is the one that plays (`queued_for_round`); an upload during a match or a review plays "
         "in the match after it."
@@ -73,8 +81,12 @@ The Arena API for the Claude Code 0 A.D. workshop. Your team's agent can use eve
 `carthage`, `persia`, `maurya`, `britain`) to read one team, and send `team` and `name` with an
 upload. Only the organiser's admin routes (not listed here) need a key.
 
-**Start here:** `GET /bot/AGENTS.md` (the rules for your agent), `GET /bot/starter/general.py`
+**Start here:** `GET /bot/AGENTS.md` (the rules for your agent), `GET /bot/starter/strategy.py`
 (a bot that works), `POST /api/submit` (upload it), `GET /api/state` (watch it play).
+
+**Game data:** `GET /api/game/catalog` (what each civ trains), `GET /api/game/stats` (costs, health,
+attack, speed of every unit and building), `GET /api/public/rounds/{round_no}` (a played round's map). Have
+your agent read this page and take it from there.
 
 **Limits.** Each address has a request budget (a whole room can share one). Over budget you get
 **429** with a `Retry-After` header in seconds: wait that long and try again. Uploads: 6 per
@@ -108,7 +120,7 @@ _ERRORS: dict[int, tuple[str, type[BaseModel], dict[str, Any]]] = {
     409: ("Conflict with the match state (your team is not in this match).", ErrorResponse, {"error": "team gaul is not in the current match"}),
     410: ("Gone: live orders are off; bots play only by upload.", ErrorResponse, {"error": "live orders are off: bots play only by upload (POST /api/submit)"}),
     413: ("Request body too large.", ErrorResponse, {"error": "request body too large (cap 65536 bytes)"}),
-    422: ("The upload was stored but did not pass the checks.", RejectedUpload, {"id": "u7", "hash": "3f2a…", "status": "rejected", "errors": ["general.py: no act(view) function"]}),
+    422: ("The upload was stored but did not pass the checks.", RejectedUpload, {"id": "u7", "hash": "3f2a…", "status": "rejected", "errors": ["strategy.py: no act(view) function"]}),
     429: ("Too many requests from your address (or uploads for your team). Wait `Retry-After` seconds.", RateLimitedResponse, {"error": "rate limit: try again in 2s", "retry_after": 2}),
     503: ("Not ready yet (no match running, or no data until a game ends).", ErrorResponse, {"error": "no snapshot yet"}),
 }
@@ -215,10 +227,13 @@ class JoinTeam(BaseModel):
     """A team as /join shows it: who is on it and whether it has room."""
 
     slug: str = Field(description="Team slug: its page `/team/<slug>`, `?team=<slug>` and Slack channel (`carthage`).")
-    nation: str = Field(description="Display name (`Carthage`).")
+    name: str = Field("", description="Display name (`Carthage`).")
+    nation: str = Field(description="Display name (`Carthage`), the older field name.")
     civ: str = Field(description="0 A.D. civ code (`cart`).")
     color: str = Field(description="Nation colour on the map.")
-    people: list[str] = Field(description="Names of the people on it, in join order.")
+    members: list[str] = Field(default_factory=list, description="Names of the people on it, in join order.")
+    people: list[str] = Field(description="Same as `members` (the older field name).")
+    room: int = Field(0, description="Places left (`size_max - size`, at least 0).")
     size: int = Field(description="How many people are on it.")
     size_max: int = Field(description="Most people a team can have (`ARENA_TEAM_SIZE_MAX`, default 5).")
     is_full: bool = Field(description="True when `size` reached `size_max`: pick another team.")
@@ -235,19 +250,22 @@ class JoinPerson(BaseModel):
     joined_at: str = Field(description="When you joined.", json_schema_extra={"unit": "ISO 8601 UTC"})
     moved_at: str | None = Field(description="When the organiser last moved you; null if never.")
     removed: bool = Field(description="True if the organiser removed you.")
+    tournament_id: str = Field("", description="The tournament you joined (empty before any tournament existed).")
 
 
 class JoinRequest(BaseModel):
     name: str = Field(description="Your first name or handle: up to 24 characters, letters, digits, spaces and . ' - ( ) (a leading @ is fine). No emails. Unique among people.")
     team: str = Field("anywhere", description="Slug of a team with room (`rome`, `athens`, ...), or `anywhere`: the team with the fewest people.")
+    tournament: str | None = Field(None, description="On `POST /api/join`: the tournament id to join (default: the current one).")
 
 
 class JoinResult(BaseModel):
     ok: bool = Field(description="True: you joined.")
+    tournament_id: str = Field("", description="The tournament you joined.")
     person: JoinPerson = Field(description="You.")
     team: JoinTeam = Field(description="Your team, with you on it.")
     nation: str = Field(description="Your team's nation (`Carthage`).")
-    team_page: str = Field(description="Path of your team's public page (`/team/<slug>`).")
+    team_page: str = Field(description="Path of your team's page in that tournament (`/tournaments/<id>/team/<slug>`).")
     team_url: str = Field(description="Full URL of your team page.")
     slack_channel: str = Field(description="Your team's Slack channel (`#team-carthage`).")
     linear_project: str = Field(description="Your team's Linear project name.")
@@ -258,13 +276,37 @@ class JoinResult(BaseModel):
 
 class JoinRefusal(BaseModel):
     ok: bool = Field(description="Always false.")
-    code: Literal["invalid", "unknown_team", "name_taken", "team_full", "all_full", "rate_limited"] = Field(description="Why.")
+    code: Literal["invalid", "unknown_team", "name_taken", "team_full", "all_full", "rate_limited", "unknown_tournament", "closed", "conflict"] = Field(description="Why.")
     error: str = Field(description="The first problem, in plain words.")
     problems: list[str] = Field(default_factory=list, description="Every problem.")
     teams: list[JoinTeam] | None = Field(None, description="On `team_full`, `all_full` and `unknown_team`: the teams now, so you can pick again.")
 
 
+class NameCheckReply(BaseModel):
+    ok: bool = Field(description="True when this name can join (step 2: pick a team).")
+    code: Literal["ok", "invalid", "name_taken", "rate_limited", "unavailable"] = Field(description="`ok`, a name the rules refuse (`invalid`), one already on a team (`name_taken`), too many checks (`rate_limited`, 429) or the list of people unreadable just now (`unavailable`, 503).")
+    name: str = Field("", description="The name as it will be saved (spaces tidied).")
+    error: str | None = Field(None, description="The first problem, in plain words (null when ok).")
+    problems: list[str] = Field(default_factory=list, description="Every problem.")
+    team: str | None = Field(None, description="On `name_taken`: the team that name is already on.")
+    suggestion: str | None = Field(None, description="On `name_taken`: a free example with a last initial, e.g. `Ana B.`.")
+
+
+class JoinTournament(BaseModel):
+    id: str = Field(description="Tournament id (`T20261218-101500`).")
+    state: Literal["setup", "live", "finished"] = Field(description="Not started, playing, or over.")
+    is_joinable: bool = Field(description="True until it finishes.")
+    created_at: str | None = Field(None, description="When the organiser made it.", json_schema_extra={"unit": "ISO 8601 UTC"})
+    started_at: str | None = Field(None, description="When its first match started.")
+    rounds: int | None = Field(None, description="Rounds planned.")
+    team_count: int = Field(description="Teams that play.")
+    people: int = Field(description="People who joined it.")
+    open_teams: int = Field(description="Teams with room.")
+
+
 class JoinStatus(BaseModel):
+    tournament_id: str = Field("", description="The tournament `teams` belong to (`?tournament=`, default: the current one).")
+    tournaments: list[JoinTournament] = Field(default_factory=list, description="Tournaments you can join (setup or live), newest first.")
     team_count: int = Field(description="How many teams play (`ARENA_TEAM_COUNT`, default 8: the first N of rome athens sparta gaul carthage persia maurya britain).")
     size_max: int = Field(description="Most people per team.")
     is_all_full: bool = Field(description="True when every team is full.")
@@ -372,7 +414,7 @@ class SubmissionRow(BaseModel):
     files: list[str] = Field(description="Files in the upload.")
     status: str = Field(description="`accepted` or `rejected`.")
     errors: list[str] = Field(description="Why it was rejected.")
-    entry: str = Field(description="Entry file the runner loads (`general.py`).")
+    entry: str = Field(description="Entry file the runner loads (`strategy.py`).")
     uploaded_by: str = Field(description="Who uploaded it (empty if no name was sent).")
 
 
@@ -386,7 +428,7 @@ class BotVersion(BaseModel):
     hash: str = Field(description="Its content hash.")
     time: float = Field(description="When it was uploaded.", json_schema_extra={"unit": "unix seconds"})
     files: list[str] = Field(description="Its files.")
-    entry: str = Field(description="Entry file (`general.py`).")
+    entry: str = Field(description="Entry file (`strategy.py`).")
     uploaded_by: str = Field(description="Who uploaded it.")
 
 
@@ -558,7 +600,7 @@ class RoundViewResponse(BaseModel):
 
 
 class RevealedFile(BaseModel):
-    path: str = Field(description="Path inside the bot (general.py first).")
+    path: str = Field(description="Path inside the bot (strategy.py first).")
     bytes: int = Field(description="File size.", json_schema_extra={"unit": "bytes"})
     text: str | None = Field(description="The file's text (null if binary or too big).")
     note: str = Field(description="Why the text is not shown, if it is not.")
@@ -573,7 +615,8 @@ class RevealedBot(BaseModel):
     source: Literal["bot", "starter", "idle"] = Field(description="`bot`: an upload; `starter`: the house starter bot; `idle`: the slot sat out.")
     sha: str | None = Field(description="Upload hash (sha256) of the pinned bot.")
     upload_id: str | None = Field(description="Upload id.")
-    general_py: str | None = Field(description="The source of general.py.")
+    strategy_py: str | None = Field(description="The source of strategy.py (an old upload's general.py).")
+    general_py: str | None = Field(description="The same source as `strategy_py`, under the bot file's old name; kept for clients that read it.")
     files: list[RevealedFile] = Field(description="Every file of the bot.")
 
 
@@ -591,7 +634,7 @@ class StandingRowDoc(BaseModel):
     team_id: int | None = Field(description="The team of people on this nation now; null if nobody joined it (the house bot plays).")
     name: str = Field(description="The nation (`Rome`).")
     members: list[str] = Field(description="The people on the team now (extra information; empty if nobody joined).")
-    infantry_killed: int | None = Field(description="Main metric 1: enemy infantry killed, summed over the matches (null = not measured).")
+    infantry_killed: int | None = Field(description="Main metric 1: enemy infantry this team killed (by its units, towers or civic centre's arrows), summed over the matches (null = not measured).")
     civilians_killed: int | None = Field(description="Main metric 2: enemy civilians killed (women, traders: any unit that is not infantry, cavalry, siege or a ship).")
     civic_centres_destroyed: int | None = Field(description="Main metric 3: enemy civic centres destroyed. One a defeated team hands to Gaia counts for nobody.")
     rounds_won: int = Field(description="Main metric 4: rounds won.")

@@ -59,7 +59,7 @@ def test_upload_limits_match_the_submit_policy():
     zip_mb = DEFAULT_POLICY.max_zip_bytes // MEBIBYTE
     rules, route = read(SERVED_RULES), submit_route_text()
     for text in (rules, route):
-        assert f"{file_mb} MB for `general.py`" in text
+        assert f"{file_mb} MB for `strategy.py`" in text
         assert f"{zip_mb} MB for a zip" in text
         assert f"{DEFAULT_POLICY.rate_max} uploads" in text or f"{DEFAULT_POLICY.rate_max} per minute" in text
     assert f"{DEFAULT_POLICY.rate_max} per minute per team" in read(ROOT / "factions" / "README.md")

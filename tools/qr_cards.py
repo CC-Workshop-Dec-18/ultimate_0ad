@@ -119,7 +119,7 @@ def card_html(card: Card, base: str) -> str:
         steps = f"""
       <ol class="steps">
         <li><b>Scan</b> the code. It opens your team page.</li>
-        <li><b>Tell Claude Code:</b> “Our 0 A.D. Arena team page is {escape_html(card.url)} — read it and write our <code>general.py</code>.”</li>
+        <li><b>Tell Claude Code:</b> “Our 0 A.D. Arena team page is {escape_html(card.url)} — read it and write our <code>strategy.py</code>.”</li>
         <li><b>Submit</b>: Claude Code uploads it with one <code>curl</code> (or paste it on your team page). Watch the projector!</li>
       </ol>"""
         return f"""

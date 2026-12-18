@@ -95,9 +95,9 @@ _ENGINE_STATS = {
     "peak_population": ColumnDoc("Highest population reached." + _MEASURED, "units"),
 }
 _MAIN_METRICS = {
-    "infantry_killed": ColumnDoc("Enemy infantry killed (main metric 1)." + _MEASURED, "units"),
-    "civilians_killed": ColumnDoc("Enemy civilians killed: women, traders, any unit that is not infantry, cavalry, siege or a ship (main metric 2)." + _MEASURED, "units"),
-    "civic_centres_destroyed": ColumnDoc("Enemy civic centres destroyed (main metric 3). A civic centre a defeated team hands to Gaia counts for nobody." + _MEASURED, "buildings"),
+    "infantry_killed": ColumnDoc("Enemy infantry this team killed (main metric 1): citizen and champion infantry and infantry heroes, not cavalry, siege or ships. A kill counts for the killer's team, whatever made it: units, towers or a civic centre's arrows (so a team that holds its civic centre against an attack can top this)." + _MEASURED, "units"),
+    "civilians_killed": ColumnDoc("Enemy civilians this team killed: women, traders, any unit that is not infantry, cavalry, siege or a ship (main metric 2)." + _MEASURED, "units"),
+    "civic_centres_destroyed": ColumnDoc("Enemy civic centres this team destroyed or captured (main metric 3). A civic centre a defeated team hands to Gaia counts for nobody." + _MEASURED, "buildings"),
 }
 
 TABLE_DOCS: Mapping[str, TableDoc] = {
@@ -478,8 +478,19 @@ about it opens to every key, forever: these JSON routes (any team, spectator or 
 - `GET /api/rounds/<n>`: the omniscient post-match view: each team's stats, the timeline, army positions
   over time and the fights (where units fell), every team's rejected orders, and the replay link.
 - `GET /api/rounds/<n>/bots`: the source of every bot pinned for round n (team name, members, nation, civ,
-  upload hash, `general.py` and any other files). Uploads made later play the next match, not this one.
+  upload hash, `strategy.py` and any other files). Uploads made later play the next match, not this one.
 - `GET /api/tournament/standings`: the cumulative standings (same numbers as `tournament_standings`).
+
+Per tournament (every tournament, not only the running one; no key; revealed data is cached as immutable):
+
+- `GET /api/tournaments`: every tournament, newest first (the running one first): state (`live`, `setup`,
+  `finished`), rounds played, the leader.
+- `GET /api/tournaments/<id>`: the leaderboard (the one ranking rule), the running totals after each round of
+  rounds won, infantry kills, civilian kills and civic centres destroyed per team, the rounds and the teams.
+- `GET /api/tournaments/<id>/rounds/<n>`: one finished round: every team's stats, its prompt and a link to its bot.
+- `GET /api/tournaments/<id>/rounds/<n>/bots/<slug>`: that team's bot files for that round, with their source.
+- `GET /api/tournaments/<id>/prompts?team=<slug>`: every prompt a team sent, by round: who, when (UTC), the text
+  (once the round is revealed), which one played, and what the engineer built (status, time, cost, code).
 
 The organiser's full database (`ARENA_DB`, default `data/arena.db`) holds the same per-match rows with the
 upload hashes, for dashboards: `team_match_results` (one row per slot per ended match, migration 005, 006 and
@@ -493,8 +504,8 @@ SELECT s.tournament_id, s.slot, s.infantry_killed, s.civilians_killed, s.civic_c
        s.rounds_won, s.points
 FROM tournament_standings AS s
 WHERE s.kind = 'live'
-ORDER BY s.tournament_id, s.infantry_killed DESC, s.civilians_killed DESC,
-         s.civic_centres_destroyed DESC, s.rounds_won DESC, s.points DESC;
+ORDER BY s.tournament_id, s.rounds_won DESC, s.points DESC, s.infantry_killed DESC,
+         s.civilians_killed DESC, s.civic_centres_destroyed DESC;
 ```
 
 Teams and people in the full database (migration 007; not in the public database, which shows names only):

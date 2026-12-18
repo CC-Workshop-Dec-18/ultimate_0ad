@@ -5,7 +5,11 @@ Old links keep working mid-workshop: /t/<key> redirects to /team/<slug>, /specta
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+import asyncio
+from typing import Any
+from urllib.parse import quote
+
+from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, RedirectResponse
 
 from web.app_context import STATIC, AppContext, no_such_team_detail, not_found_page, page
@@ -18,6 +22,24 @@ LIVE_PAGE = "/live"
 
 def team_page_path(slug: str) -> str:
     return f"/team/{slug}"
+
+
+def tournament_team_path(tournament_id: str, slug: str) -> str:
+    """A participant's page (CONTRACT.md): their team's view in one tournament."""
+    return f"/tournaments/{quote(tournament_id, safe='')}/team/{slug}"
+
+
+def has_tournament_team_view(routes: Any) -> bool:
+    """Pure: does the app serve `/tournaments/<id>/team/<slug>` (the tournament lane's page)? Looks inside
+    included routers too: FastAPI 0.168 keeps each `include_router` as one `_IncludedRouter` entry."""
+    for route in routes:
+        path = getattr(route, "path", "") or ""
+        if path.startswith("/tournaments/{") and "/team/{" in path:
+            return True
+        inner = getattr(getattr(route, "original_router", None), "routes", None)
+        if inner and has_tournament_team_view(inner):
+            return True
+    return False
 
 
 def entry_redirect_path(key_record: KeyRecord) -> str:
@@ -45,6 +67,12 @@ def pages_router(context: AppContext) -> APIRouter:
 
     @router.get("/")
     async def root():
+        """The front page is the current tournament's leaderboard (FLOW.md); its JS picks the tournament."""
+        return page("tournament_page.html")
+
+    @router.get("/about")
+    async def about():
+        """How it works, in a few lines (the old home page), linked from the front page."""
         return page("home.html")
 
     @router.get("/enter")
@@ -55,10 +83,18 @@ def pages_router(context: AppContext) -> APIRouter:
         return RedirectResponse(url=entry_redirect_path(key_record), status_code=303)
 
     @router.get("/team/{slug}")
-    async def team_page(slug: str):
+    async def team_page(slug: str, request: Request):
         if team_by_slug(settings, slug) is None or slug != slug.lower():
             teams = [(team.slug, team.name) for team in TEAM_DEFS if team_by_slug(settings, team.slug) is not None]
             return not_found_page(*no_such_team_detail(slug[:40], teams))
+        # FLOW.md: a team lives in a tournament. Old links go to that team's view in the current tournament,
+        # once that page exists in this app (fail soft: without it, or with no tournament, the team page stays).
+        registry = context.registry
+        if registry is not None and has_tournament_team_view(request.app.routes):
+            tournament_id = await asyncio.to_thread(registry.current_tournament_id)
+            if tournament_id:
+                query = ("?" + request.url.query) if request.url.query else ""
+                return RedirectResponse(url=tournament_team_path(tournament_id, slug) + query, status_code=307)
         return page("team.html")
 
     @router.get("/live")

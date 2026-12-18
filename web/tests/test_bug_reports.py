@@ -122,7 +122,7 @@ def test_report_page_is_public_and_linked_from_home_nav_and_footer(make_client):
     page = client.get("/report")
     assert page.status_code == 200 and 'name="what_happened"' in page.text and 'name="website"' in page.text
     assert 'type="file"' in page.text and 'accept="image/png,image/jpeg"' in page.text
-    assert "/report" in client.get("/").text
+    assert "/report" in client.get("/about").text
     assert '"/report"' in client.get("/static/js/nav.js").text
     for path in ("/", "/join", "/live", "/standings"):
         assert "/static/js/footer.js" in client.get(path).text, path

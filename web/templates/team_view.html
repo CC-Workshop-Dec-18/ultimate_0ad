@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>My team · Arena</title>
+  <link rel="icon" href="/favicon.ico" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/arena.css?v=au3">
+  <link rel="stylesheet" href="/static/css/upload.css?v=au4">
+  <link rel="stylesheet" href="/static/css/tournaments.css?v=tn6">
+  <link rel="stylesheet" href="/static/css/nav.css?v=au2">
+  <script src="/static/js/nav.js?v=tn1"></script>
+</head>
+<body class="tournaments-page team-view">
+  <main class="t-main">
+    <section class="t-hero" id="tv-hero"><p class="k">Loading your team…</p></section>
+    <section class="t-sec card upload prompt-card" id="upload" hidden>
+      <h2 class="tv-h">Your prompt for the next round</h2>
+      <p class="k">Say your strategy in plain words. Your team's engineer (a Claude Code session) turns your team's newest prompt
+        for a round into its bot, tests it and plays it in that match. Send another to replace it: the last one before the cutoff plays.
+        Texts and code show to everyone once that round's match ends; until then this browser shows what you sent.</p>
+      <p class="up-links">
+        <a href="/bot/AGENTS.md" target="_blank" rel="noopener">What your engineer knows (the bot rules)</a>
+        <a href="/docs" target="_blank" rel="noopener">The API (have your agent read it)</a>
+      </p>
+      <p id="pr-over" class="pr-over"></p>
+      <div id="pr-played"></div>
+      <div class="up-live prompt-now" id="pr-current" aria-label="Your team's current prompt"></div>
+      <details id="pr-code-box" hidden><summary>The code your prompt became</summary><pre id="pr-code"></pre></details>
+      <p class="k" id="pr-code-later" hidden></p>
+      <button type="button" id="pr-edit" class="pr-edit" hidden>Edit / replace our prompt</button>
+      <div id="pr-form">
+        <p class="up-status"><span id="pr-round" class="tag"></span></p>
+        <label class="k" for="pr-name">Your name</label>
+        <input id="pr-name" maxlength="40" autocomplete="name" placeholder="Your first name">
+        <label class="k" for="pr-text">Your team's strategy (replaces any earlier prompt for that round)</label>
+        <textarea id="pr-text" spellcheck="true" maxlength="8000" placeholder="For example: boom the economy for 8 minutes, then mass cavalry and raid their workers. Rebuild if we lose the army."></textarea>
+        <div class="btnrow">
+          <button type="button" class="acc" id="pr-send">Send prompt</button>
+        </div>
+      </div>
+      <div class="up-verdict" id="pr-verdict" aria-live="polite"></div>
+      <ul class="up-hist" id="pr-hist" hidden></ul>
+    </section>
+    <section class="t-sec" aria-labelledby="h-tp"><h2 id="h-tp">Our prompts, round by round</h2><div id="tv-rounds"><p class="k">Loading…</p></div></section>
+    <section class="t-sec" aria-labelledby="h-tl"><h2 id="h-tl">Leaderboard</h2><div id="tv-board"><p class="k">Loading…</p></div></section>
+  </main>
+  <script src="/static/js/tournaments.js?v=tn6"></script>
+  <script src="/static/js/prompt.js?v=st3"></script>
+  <script src="/static/js/footer.js?v=f51"></script>
+</body>
+</html>

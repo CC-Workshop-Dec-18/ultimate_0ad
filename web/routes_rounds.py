@@ -3,6 +3,7 @@
 - `GET /api/rounds`: the tournament's stage, round x/total, the review countdown, and every round so far.
 - `GET /api/rounds/<n>`: round n's omniscient post-match view (teams' stats, timeline, armies map,
   fights, every team's rejects, the replay link). Only once round n's match has ended.
+- `GET /api/rounds/<n>/replay`: round n's match as a replay for the map (gzipped, immutable). Same rule.
 - `GET /api/rounds/<n>/bots`: the source of every bot pinned for round n. Same rule.
 - `GET /api/tournament/standings`: the cumulative standings per team (nation slot, people or not; who is
   on it as extra information), ranked by rounds won, then points, then infantry killed, civilians
@@ -25,10 +26,11 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Callable
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from arena import team_records as tr
+from web import match_replay as rv_replay
 from web import round_reveal as rv
 from web.app_context import AppContext, error_json, no_such_round_detail, not_found_page, page
 from web.keys import lookup
@@ -42,6 +44,7 @@ IDLE_TOURNAMENT: dict[str, Any] = {
 }
 RUNNER_STATUS_TTL_S = 15.0
 CACHE_ENTRIES = 12
+REPLAY_CACHE_ENTRIES = 24
 
 
 def is_round_in_tournament(round_no: int, rounds_total: int) -> bool:
@@ -131,6 +134,8 @@ def rounds_router(context: AppContext) -> APIRouter:
     league_root = Path(context.vault.dirs.root)
     views = SmallCache()
     sources = SmallCache()
+    replays = SmallCache(size=REPLAY_CACHE_ENTRIES)  # gzipped bytes, ~100 kB each
+    replay_build_lock = threading.Lock()
     runner_cache: dict[str, Any] = {"at": -1e9, "status": None}
 
     def cached_runner_status() -> dict[str, Any] | None:
@@ -179,9 +184,11 @@ def rounds_router(context: AppContext) -> APIRouter:
 
     @router.get("/rounds")
     @router.get("/rounds/{round_no}")
-    async def rounds_page(round_no: int | None = None):
-        rounds_total = int(tournament_status(director).get("rounds_total") or 0)
-        if round_no is not None and not is_round_in_tournament(round_no, rounds_total):
+    async def rounds_page(round_no: int | None = None, tournament: str = Query("", max_length=64)):
+        status = tournament_status(director)
+        rounds_total = int(status.get("rounds_total") or 0)
+        is_other_tournament = bool(tournament) and tournament != tournament_id_of(status)
+        if round_no is not None and not is_other_tournament and not is_round_in_tournament(round_no, rounds_total):
             return not_found_page(*no_such_round_detail(round_no, rounds_total))
         return page("round.html")
 
@@ -216,32 +223,41 @@ def rounds_router(context: AppContext) -> APIRouter:
     async def api_rounds():
         return await rounds_payload()
 
-    async def round_payload(round_no: int) -> dict[str, Any] | JSONResponse:
+    async def round_payload(round_no: int, tournament: str = "") -> dict[str, Any] | JSONResponse:
+        """Round n of the current tournament, or (`tournament` = an earlier one's id) of that tournament:
+        only ended matches are ever read, so an earlier tournament's rounds are all open."""
         status = tournament_status(director)
-        refused = refusal(round_no, status)
+        is_other_tournament = bool(tournament) and tournament != tournament_id_of(status)
+        if is_other_tournament and not rv_replay.is_safe_tournament_id(tournament):
+            return error_json("no such tournament", 404, round=round_no)
+        refused = None if is_other_tournament else refusal(round_no, status)
         if refused is not None:
             return refused
+        if round_no < 1:
+            return error_json(f"there is no round {round_no}", 404, round=round_no)
 
         def build() -> dict[str, Any] | None:
             connection = rv.open_read_only(settings.history_db)
             if connection is None:
                 return None
             try:
-                match = rv.round_match(connection, round_no, tournament_id_of(status))
-                if match is None:
+                match = rv.round_match(connection, round_no, tournament or tournament_id_of(status))
+                if match is None or (is_other_tournament and match.get("tournament_id") != tournament):
                     return None
                 return views.get((match["id"], match["ended_at"]), lambda: rv.load_round_view(connection, match))
             finally:
                 connection.close()
 
         view = await asyncio.to_thread(build)
+        if view is None and is_other_tournament:
+            return error_json(f"tournament {tournament} has no finished round {round_no}", 404, round=round_no)
         if view is None:
             return error_json(f"round {round_no} ended but its match is not in the history database (yet)", 404, round=round_no, tournament=status)
         return {"round": round_no, "tournament": status, **view}
 
     @router.get("/api/rounds/{round_no}")
-    async def api_round(round_no: int):
-        return await round_payload(round_no)
+    async def api_round(round_no: int, tournament: str = Query("", max_length=64)):
+        return await round_payload(round_no, tournament)
 
     @router.get("/api/rounds/{round_no}/bots")
     async def api_round_bots(round_no: int):
@@ -274,6 +290,50 @@ def rounds_router(context: AppContext) -> APIRouter:
             return rv.bots_json(round_no, pins, files, people, nations(), match["id"] if match else None, uploader_of)
 
         return {**(await asyncio.to_thread(build)), "tournament": status}
+
+    @router.get("/api/tournaments/{tournament_id}/rounds/{round_no}/replay")
+    async def api_tournament_round_replay(request: Request, tournament_id: str, round_no: int):
+        """The same replay, addressed by tournament (the tournament pages link here)."""
+        if not rv_replay.is_safe_tournament_id(tournament_id):
+            return error_json("no such tournament", 404)
+        return await api_round_replay(request, round_no, tournament_id)
+
+    @router.get("/api/rounds/{round_no}/replay")
+    async def api_round_replay(request: Request, round_no: int, tournament: str = Query("", max_length=64)):
+        """Round n's match as a replay for the round page's map (web/match_replay.py: unit paths every 5 game
+        seconds, buildings, scenery, kill feed, fights). Gzipped JSON, immutable once the match ended.
+        `?tournament=<id>` reads a round of an earlier, finished tournament."""
+        status = tournament_status(director)
+        current_id = tournament_id_of(status)
+        is_other_tournament = bool(tournament) and tournament != current_id
+        if not is_other_tournament:
+            refused = refusal(round_no, status)
+            if refused is not None:
+                return refused
+        if round_no < 1:
+            return error_json(f"there is no round {round_no}", 404, round=round_no)
+
+        def build() -> rv_replay.CachedReplay | None:
+            connection = rv.open_read_only(settings.history_db)
+            if connection is None:
+                return None
+            try:
+                match = rv.round_match(connection, round_no, tournament or current_id)
+                if match is None or (is_other_tournament and match.get("tournament_id") != tournament):
+                    return None
+                with replay_build_lock:  # a burst at the reveal builds it once; cache hits hold the lock for microseconds
+                    return replays.get(("replay", match["id"], match["ended_at"]), lambda: rv_replay.cached_replay(rv_replay.load_replay(connection, match)))
+            finally:
+                connection.close()
+
+        try:
+            cached = await asyncio.to_thread(build)
+        except Exception:  # noqa: BLE001  (fail soft: a broken row must not 500 the round page)
+            log.exception("replay for round %s failed", round_no)
+            return error_json(f"the replay of round {round_no} could not be built; the rest of the round page still works", 503, round=round_no)
+        if cached is None:
+            return error_json(f"round {round_no} has no recorded match to replay", 404, round=round_no)
+        return rv_replay.replay_response(cached, request.headers.get("if-none-match"), request.headers.get("accept-encoding"))
 
     async def standings_payload(tournament: str = "") -> dict[str, Any]:
         status = tournament_status(director)
@@ -332,9 +392,9 @@ def rounds_router(context: AppContext) -> APIRouter:
         return public_live(context.store.full, tournament_status(director))
 
     @router.get("/api/public/rounds/{round_no}")
-    async def api_public_round(round_no: int):
+    async def api_public_round(round_no: int, tournament: str = Query("", max_length=64)):
         """A finished round's revealed view (409/404 before its match ends, like /api/rounds/<n>), without people's names."""
-        view = await round_payload(round_no)
+        view = await round_payload(round_no, tournament)
         return view if isinstance(view, JSONResponse) else public_round(view)
 
     return router

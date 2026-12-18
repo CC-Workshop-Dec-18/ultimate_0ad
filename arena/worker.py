@@ -1,4 +1,4 @@
-"""Bot subprocess entry: load ``general.act`` and serve ticks over stdin/stdout."""
+"""Bot subprocess entry: load ``strategy.act`` (or an old ``general.act``) and serve ticks over stdin/stdout."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from arena.restrict import apply_restrictions  # noqa: E402
 
 apply_restrictions()
 
+from arena.bot_file import BOT_FILE, find_bot_file  # noqa: E402
 from arena.orders import Order  # noqa: E402
 from arena.protocol import ProtocolClosed, read_message, write_message  # noqa: E402
 from arena.view import View  # noqa: E402
@@ -37,15 +38,16 @@ def _apply_memory_limit() -> None:
 
 
 def _load_act(faction_dir: Path) -> Callable[[View], list[Any]]:
-    """Import ``general.py`` from ``faction_dir`` and return its ``act``."""
-    path = faction_dir / "general.py"
-    if not path.is_file():
-        raise FileNotFoundError(f"missing {path}")
-    spec = importlib.util.spec_from_file_location("general", path)
+    """Import ``strategy.py`` (or an old ``general.py``) from ``faction_dir`` and return its ``act``."""
+    path = find_bot_file(faction_dir)
+    if path is None:
+        raise FileNotFoundError(f"missing {faction_dir / BOT_FILE}")
+    module_name = path.stem
+    spec = importlib.util.spec_from_file_location(module_name, path)
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot load {path}")
     module = importlib.util.module_from_spec(spec)
-    sys.modules["general"] = module
+    sys.modules[module_name] = module
     spec.loader.exec_module(module)
     act = getattr(module, "act", None)
     if not callable(act):

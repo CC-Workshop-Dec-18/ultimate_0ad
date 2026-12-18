@@ -1,18 +1,21 @@
 ---
 name: arena-bot-writer
-description: Turn a team's plain-English strategy prompt into general.py, a 0 A.D. Arena bot, then test it offline with tester.py. Use for every round's prompt.
+description: Turn a team's plain-English strategy prompt into strategy.py, a 0 A.D. Arena bot, then test it offline with tester.py. Use for every round's prompt.
 ---
 
 # Arena bot writer
 
-You write ONE file: `general.py` in your working directory. It is your team's bot for the next
+You write ONE file: `strategy.py` in your working directory. It is your team's bot for the next
 match of the Arena tournament (0 A.D. R28, 8 teams, `conquest_units`: a team is out when it has no
 military units and no civic centres). The runner calls `act(view)` every decision tick.
+
+The file used to be called `general.py`; it is now `strategy.py` (the general carries out the
+strategy). Old reveals and older rivals' code may still say `general.py`: it is the same file.
 
 ## Steps, every round
 
 1. **Read the prompt** (the message you got) and `round/` (last round's reveal, if there is one:
-   every team's bot source, the stats, the rejects). Your team's previous bot is `previous_general.py`.
+   every team's bot source, the stats, the rejects). Your team's previous bot is `previous_strategy.py`.
 2. **Plan** in a few lines: what the team asked for, mapped to the game. For example "rush" means a
    barracks early and attacking with a small army; "boom" means many workers, then a big army; "turtle"
    means towers and walls near home, counterattacking late; "cavalry raid" means training cavalry and
@@ -21,7 +24,7 @@ military units and no civic centres). The runner calls `act(view)` every decisio
 3. **Follow the team's strategy faithfully, even if you think it is a bad one.** It is their
    tournament, not yours. Do not add your own strategy on top. Where the prompt is silent, use the
    template's sensible defaults (keep gathering, houses, rebuild after a wipe).
-4. **Write `general.py`**, starting from `reference/template_general.py` (it works: houses,
+4. **Write `strategy.py`**, starting from `reference/template_strategy.py` (it works: houses,
    barracks, farming, scouting, attacking remembered buildings). Change its policy numbers and
    functions to match the prompt.
 5. **Put a comment at the top of the file** saying how you read the prompt: 3 to 8 lines, starting
@@ -29,7 +32,7 @@ military units and no civic centres). The runner calls `act(view)` every decisio
    not do (and why).
 6. **Test:** run `python3 tester.py` (the only command you may run). Fix every problem it lists and run
    it again until it prints `PASS`.
-7. **Reply** with exactly one line: `DONE <first 8 hex of sha256 of general.py>` or
+7. **Reply** with exactly one line: `DONE <first 8 hex of sha256 of strategy.py>` or
    `FAILED <reason>`. Get the hash from the tester's last line (`sha256 ...`).
 
 ## The bot contract (from AGENTS.md)
@@ -93,9 +96,9 @@ def act(view: arena.View) -> list[arena.Order]:
 - Full-word names, units in names (`fight_after_game_s`), no `from __future__ import annotations`.
 - One self-contained file: no imports of other local modules.
 
-## Files here (read-only, except general.py)
+## Files here (read-only, except strategy.py)
 
-- `prompt.md`: this round's prompt (also in the message). `previous_general.py`: last round's bot.
-- `reference/`: `AGENTS.md`, `python-style.md`, `template_general.py`, `simple_bot.py`, `api.md`.
+- `prompt.md`: this round's prompt (also in the message). `previous_strategy.py`: last round's bot.
+- `reference/`: `AGENTS.md`, `python-style.md`, `template_strategy.py`, `simple_bot.py`, `api.md`.
 - `arena/`: the SDK (with `catalog.json`). `round/`: last round's reveal (may be empty in round 1).
 - `tester.py`, `states/`, `upload_check.py`: the offline tester and the site's upload rules.

@@ -132,6 +132,64 @@ class Person:
     joined_at: str
     moved_at: str | None = None
     removed_at: str | None = None
+    tournament_id: str = ""
+
+
+@dataclass(frozen=True)
+class Tournament:
+    """A tournament people can join: the tournament maker's plan (tournament_plans), or an older tournament
+    from the history tables (`teams` empty, `team_size` None: the registry's settings apply)."""
+
+    id: str
+    created_at: str = ""
+    teams: tuple[str, ...] = ()
+    team_size: int | None = None
+    rounds: int | None = None
+    started_at: str | None = None
+    finished_at: str | None = None
+
+    @property
+    def state(self) -> str:
+        return "finished" if self.finished_at else "live" if self.started_at else "setup"
+
+    @property
+    def is_joinable(self) -> bool:
+        return self.finished_at is None
+
+
+def plan_teams(raw: Any, slot_order: Sequence[str]) -> tuple[str, ...]:
+    """Pure: a plan's teams_json as nation slugs in slot order; () when unreadable."""
+    try:
+        wanted = set(json.loads(raw or "[]"))
+    except (TypeError, ValueError):
+        return ()
+    return tuple(slug for slug in slot_order if slug in wanted)
+
+
+def current_tournament(plans: Sequence[Tournament], older: Sequence[Tournament] = ()) -> Tournament | None:
+    """Pure: the newest plan not finished, else the newest plan, else the newest older tournament, else None."""
+    newest_first = sorted(plans, key=lambda t: (t.created_at, t.id), reverse=True)
+    open_plans = [t for t in newest_first if t.is_joinable]
+    if open_plans:
+        return open_plans[0]
+    if newest_first:
+        return newest_first[0]
+    older_first = sorted(older, key=lambda t: (t.created_at, t.id), reverse=True)
+    return older_first[0] if older_first else None
+
+
+def joinable_tournaments(plans: Sequence[Tournament], older: Sequence[Tournament] = ()) -> tuple[Tournament, ...]:
+    """Pure: the plans not finished, newest first; with no plans at all, the current older tournament if any
+    (a tournament set up before the tournament maker existed keeps working)."""
+    open_plans = tuple(sorted((t for t in plans if t.is_joinable), key=lambda t: (t.created_at, t.id), reverse=True))
+    if open_plans or plans:
+        return open_plans
+    current = current_tournament(plans, older)
+    return (current,) if current is not None and current.is_joinable else ()
+
+
+def in_tournament(people: Iterable["Person"], tournament_id: str) -> tuple["Person", ...]:
+    return tuple(p for p in people if p.tournament_id == tournament_id)
 
 
 @dataclass(frozen=True)
@@ -201,6 +259,49 @@ def is_person_name_taken(name: str, people: Iterable[Person], except_person_id: 
     return any(fold_team_name(p.name) == folded and p.removed_at is None and p.id != except_person_id for p in people)
 
 
+NameCheckOutcome = Literal["ok", "invalid", "name_taken"]
+INITIAL_LETTERS = "ABCDEFGHJKLMNPRSTW"
+
+
+@dataclass(frozen=True)
+class NameCheck:
+    """Step 1 of /join: is this name usable before the person picks a team?"""
+
+    outcome: NameCheckOutcome
+    name: str = ""
+    team: str | None = None
+    problems: tuple[str, ...] = ()
+    suggestion: str = ""
+
+    @property
+    def is_ok(self) -> bool:
+        return self.outcome == "ok"
+
+
+def initial_suggestion(name: str, people: Iterable[Person], policy: TeamPolicy = DEFAULT_TEAM_POLICY) -> str:
+    """Pure: an example of the name with a last initial added ('Ana B.') that nobody has taken and that fits."""
+    people = tuple(people)
+    for letter in INITIAL_LETTERS:
+        candidate = f"{name} {letter}."
+        if len(candidate) <= policy.max_member_chars and not is_person_name_taken(candidate, people):
+            return candidate
+    return ""
+
+
+def check_person_name(raw_name: Any, people: Sequence[Person], policy: TeamPolicy = DEFAULT_TEAM_POLICY) -> NameCheck:
+    """Pure: the same name rules as joining (format, then not already on a team), without choosing a team."""
+    name, problems = parse_person_name(raw_name, policy)
+    if problems:
+        return NameCheck("invalid", name, problems=problems)
+    holder = next((p for p in people if p.removed_at is None and fold_team_name(p.name) == fold_team_name(name)), None)
+    if holder is not None:
+        suggestion = initial_suggestion(name, people, policy)
+        hint = f"Add your last initial, like {suggestion}" if suggestion else "Add your last initial"
+        return NameCheck("name_taken", name, team=holder.team, suggestion=suggestion,
+                         problems=(f"Someone called {holder.name} is already on {holder.team.title()}. {hint}",))
+    return NameCheck("ok", name)
+
+
 def decide_person_join(
     raw_name: Any, raw_team: Any, people: Sequence[Person], teams: Sequence[str], size_max: int,
     policy: TeamPolicy = DEFAULT_TEAM_POLICY,
@@ -214,9 +315,8 @@ def decide_person_join(
     if choice != ANYWHERE and choice not in teams:
         return PersonJoinDecision("unknown_team", name, problems=(f"pick one of: {', '.join(teams)}, or anywhere",))
     if is_person_name_taken(name, people):
-        holder = next(p for p in people if p.removed_at is None and fold_team_name(p.name) == fold_team_name(name))
-        return PersonJoinDecision("name_taken", name, team=holder.team,
-                                  problems=(f"{name!r} has already joined {holder.team}; add an initial if you are someone else",))
+        checked = check_person_name(name, people, policy)
+        return PersonJoinDecision("name_taken", name, team=checked.team, problems=checked.problems)
     sizes = team_sizes(people, teams)
     if choice == ANYWHERE:
         team = team_with_room(sizes, size_max)
@@ -241,13 +341,15 @@ def team_links(slug: str, nation_name: str, linear_format: str,
 
 
 def person_from_row(row: Mapping[str, Any]) -> Person:
+    keys = row.keys() if hasattr(row, "keys") else row
     return Person(id=int(row["id"]), name=str(row["name"]), team=str(row["team_slug"]), joined_at=str(row["joined_at"]),
-                  moved_at=row["moved_at"], removed_at=row["removed_at"])
+                  moved_at=row["moved_at"], removed_at=row["removed_at"],
+                  tournament_id=str(row["tournament_id"] or "") if "tournament_id" in keys else "")
 
 
 def person_to_json(person: Person) -> dict[str, Any]:
     return {"id": person.id, "name": person.name, "team": person.team, "joined_at": person.joined_at,
-            "moved_at": person.moved_at, "removed": person.removed_at is not None}
+            "moved_at": person.moved_at, "removed": person.removed_at is not None, "tournament_id": person.tournament_id}
 
 
 def parse_empty_slot_mode(value: Any) -> EmptySlotMode | None:
@@ -400,6 +502,49 @@ class TeamRegistry:
         """Playing teams nobody is on (the house bot plays them)."""
         return tuple(team for team, size in self.sizes().items() if size == 0)
 
+    # -- tournaments (the tournament maker's plans; older ones from the history tables)
+
+    def _tournament_rows(self) -> tuple[tuple[Tournament, ...], tuple[Tournament, ...]]:
+        connection = self._read_connection()
+        if connection is None:
+            return (), ()
+        try:
+            tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            plan_rows = connection.execute(
+                "SELECT id, created_at, teams_json, team_size, rounds, started_at, finished_at FROM tournament_plans").fetchall() \
+                if "tournament_plans" in tables else []
+            older_rows = connection.execute("SELECT id, created_at, started_at, ended_at, status FROM tournaments").fetchall() \
+                if "tournaments" in tables else []
+        finally:
+            connection.close()
+        plans = tuple(Tournament(str(row["id"]), str(row["created_at"] or ""), plan_teams(row["teams_json"], self.slot_order),
+                                 int(row["team_size"]) if row["team_size"] else None, row["rounds"], row["started_at"], row["finished_at"])
+                      for row in plan_rows)
+        older = tuple(Tournament(str(row["id"]), str(row["created_at"] or ""), started_at=row["started_at"],
+                                 finished_at=row["ended_at"] or (row["created_at"] if row["status"] == "ended" else None))
+                      for row in older_rows)
+        return plans, older
+
+    def tournaments(self) -> tuple[Tournament, ...]:
+        plans, older = self._tournament_rows()
+        return plans or older
+
+    def tournament(self, tournament_id: str | None = None) -> Tournament | None:
+        plans, older = self._tournament_rows()
+        if tournament_id is None:
+            return current_tournament(plans, older)
+        return next((t for t in (*plans, *older) if t.id == tournament_id), None)
+
+    def joinable_tournaments(self) -> tuple[Tournament, ...]:
+        return joinable_tournaments(*self._tournament_rows())
+
+    def current_tournament_id(self) -> str:
+        current = self.tournament(None)
+        return current.id if current is not None else ""
+
+    def _tournament_id(self, tournament_id: str | None) -> str:
+        return self.current_tournament_id() if tournament_id is None else tournament_id
+
     # -- settings file
 
     def read_settings(self) -> dict[str, Any]:
@@ -445,7 +590,11 @@ class TeamRegistry:
         except (TypeError, ValueError):
             return self.default_team_count
 
-    def playing_teams(self) -> tuple[str, ...]:
+    def playing_teams(self, tournament_id: str | None = None) -> tuple[str, ...]:
+        """The nations that play: the tournament's plan if it has one, else the admin's choice or the first N."""
+        plan = self.tournament(tournament_id) if tournament_id is not None else self.tournament(None)
+        if plan is not None and plan.teams:
+            return plan.teams
         return self.chosen_teams() or playing_teams(self.team_count(), self.slot_order)
 
     def set_playing_teams(self, slugs: Any) -> tuple[str, ...]:
@@ -463,20 +612,27 @@ class TeamRegistry:
             self._write_settings(stored)
         return chosen
 
-    def clear_people(self) -> int:
-        """Clear teams for the next group: every person leaves, and each nation's team row is retired, so
-        the next people on Rome make a new team (their stats never mix with this group's). Rows stay."""
+    def clear_people(self, tournament_id: str | None = None) -> int:
+        """Clear one tournament's teams (default: the current one): its people leave. Clearing the current
+        tournament also retires each nation's team row, so the next people on Rome make a new team (their
+        stats never mix with this group's). Rows stay."""
         now = utc_now_iso()
+        current = self.current_tournament_id()
+        wanted = current if tournament_id is None else tournament_id
 
         def change(connection: sqlite3.Connection, people: tuple[Person, ...]) -> int:
-            connection.execute("UPDATE workshop_people SET removed_at = ? WHERE removed_at IS NULL", (now,))
-            connection.execute("UPDATE workshop_teams SET slot = NULL, removed_at = ? WHERE removed_at IS NULL", (now,))
-            return len(people)
+            connection.execute("UPDATE workshop_people SET removed_at = ? WHERE removed_at IS NULL AND tournament_id = ?", (now, wanted))
+            if wanted == current:
+                connection.execute("UPDATE workshop_teams SET slot = NULL, removed_at = ? WHERE removed_at IS NULL", (now,))
+            return len(in_tournament(people, wanted))
 
         return self._write_people(change)
 
-    def size_max(self) -> int:
-        """People per team: the admin's setting if made, else ARENA_TEAM_SIZE_MAX (``team_size_max``)."""
+    def size_max(self, tournament_id: str | None = None) -> int:
+        """People per team: the tournament's plan, else the admin's setting, else ARENA_TEAM_SIZE_MAX (``team_size_max``)."""
+        plan = self.tournament(tournament_id)
+        if plan is not None and plan.team_size:
+            return plan.team_size
         stored = self.read_settings().get("team_size_max")
         try:
             return max(1, int(stored)) if stored is not None else self.team_size_max
@@ -492,7 +648,17 @@ class TeamRegistry:
             self.write_setting("team_size_max", size_max)
             return size_max
 
-    def people(self, include_removed: bool = False) -> tuple[Person, ...]:
+    def people(self, include_removed: bool = False, tournament_id: str | None = None) -> tuple[Person, ...]:
+        """The people of one tournament (default: the current one)."""
+        wanted = self._tournament_id(tournament_id)
+        return in_tournament(self.everyone(include_removed), wanted)
+
+    def members_by_slot(self, tournament_id: str | None = None) -> dict[str, list[str]]:
+        """slug -> the names on that team in this tournament (default: the current one), in join order."""
+        people = self.people(tournament_id=tournament_id)
+        return {slug: [p.name for p in people if p.team == slug] for slug in self.playing_teams(tournament_id)}
+
+    def everyone(self, include_removed: bool = False) -> tuple[Person, ...]:
         connection = self._read_connection()
         if connection is None:
             return ()
@@ -501,11 +667,16 @@ class TeamRegistry:
             rows = connection.execute("SELECT * FROM workshop_people ORDER BY id").fetchall() if has_people else []
         finally:
             connection.close()
+        if rows and "tournament_id" not in rows[0].keys():
+            # A database from before migration 011: migrate once (every person gets the current tournament), then
+            # read again, so nobody drops off their team in the meantime.
+            self._write_connection().close()
+            return self.everyone(include_removed)
         people = tuple(person_from_row(row) for row in rows)
         return people if include_removed else tuple(p for p in people if p.removed_at is None)
 
-    def sizes(self) -> dict[str, int]:
-        return team_sizes(self.people(), self.playing_teams())
+    def sizes(self, tournament_id: str | None = None) -> dict[str, int]:
+        return team_sizes(self.people(tournament_id=tournament_id), self.playing_teams(tournament_id))
 
     def write_setting(self, name: str, value: Any) -> None:
         with self._lock:
@@ -532,10 +703,14 @@ class TeamRegistry:
         self._write_settings({**self.read_settings(), "team_count": count, "teams": None})  # the first N again
         return count
 
-    def sync_team(self, connection: sqlite3.Connection, slug: str) -> None:
-        """Mirror the people on `slug` into its workshop_teams row (created at the first person)."""
+    def sync_team(self, connection: sqlite3.Connection, slug: str, tournament_id: str | None = None) -> None:
+        """Mirror the people on `slug` in the current tournament into its workshop_teams row (created at the first
+        person). Joins to another tournament (one set up while this one finishes) leave the rows alone."""
+        current = self.current_tournament_id()
+        if tournament_id is not None and tournament_id != current:
+            return
         names = [row[0] for row in connection.execute(
-            "SELECT name FROM workshop_people WHERE team_slug = ? AND removed_at IS NULL ORDER BY id", (slug,))]
+            "SELECT name FROM workshop_people WHERE team_slug = ? AND tournament_id = ? AND removed_at IS NULL ORDER BY id", (slug, current))]
         # Not a retired row: after 'Clear teams' the next group's Rome is a new team with its own stats.
         row = connection.execute("SELECT id FROM workshop_teams WHERE key_slug = ? AND name_folded = ? AND removed_at IS NULL "
                                  "ORDER BY id DESC LIMIT 1",
@@ -570,17 +745,20 @@ class TeamRegistry:
             finally:
                 connection.close()
 
-    def join_person(self, raw_name: Any, raw_team: Any) -> tuple[PersonJoinDecision, Person | None]:
-        """Decide and insert under one write lock (and BEGIN IMMEDIATE across processes)."""
-        teams, size_max = self.playing_teams(), self.size_max()
+    def join_person(self, raw_name: Any, raw_team: Any, tournament_id: str | None = None) -> tuple[PersonJoinDecision, Person | None]:
+        """Decide and insert under one write lock (and BEGIN IMMEDIATE across processes). The name must be free in
+        that tournament (default: the current one); the same name may join another tournament."""
+        wanted = self._tournament_id(tournament_id)
+        teams, size_max = self.playing_teams(wanted), self.size_max(wanted)
 
         def change(connection: sqlite3.Connection, people: tuple[Person, ...]):
-            decision = decide_person_join(raw_name, raw_team, people, teams, size_max, self.policy)
+            decision = decide_person_join(raw_name, raw_team, in_tournament(people, wanted), teams, size_max, self.policy)
             if not decision.is_joined or decision.team is None:
                 return decision, None
-            cursor = connection.execute("INSERT INTO workshop_people (name, name_folded, team_slug, joined_at) VALUES (?, ?, ?, ?)",
-                                        (decision.name, fold_team_name(decision.name), decision.team, utc_now_iso()))
-            self.sync_team(connection, decision.team)
+            cursor = connection.execute(
+                "INSERT INTO workshop_people (name, name_folded, team_slug, joined_at, tournament_id) VALUES (?, ?, ?, ?, ?)",
+                (decision.name, fold_team_name(decision.name), decision.team, utc_now_iso(), wanted))
+            self.sync_team(connection, decision.team, wanted)
             row = connection.execute("SELECT * FROM workshop_people WHERE id = ?", (cursor.lastrowid,)).fetchone()
             return decision, person_from_row(row)
 
@@ -597,8 +775,8 @@ class TeamRegistry:
             if person is None:
                 raise RegistryError(f"no person with id {person_id}", 404)
             connection.execute("UPDATE workshop_people SET team_slug = ?, moved_at = ? WHERE id = ?", (team, utc_now_iso(), person_id))
-            self.sync_team(connection, person.team)
-            self.sync_team(connection, team)
+            self.sync_team(connection, person.team, person.tournament_id)
+            self.sync_team(connection, team, person.tournament_id)
             return person_from_row(connection.execute("SELECT * FROM workshop_people WHERE id = ?", (person_id,)).fetchone())
 
         return self._write_people(change)
@@ -610,7 +788,7 @@ class TeamRegistry:
             if person is None:
                 raise RegistryError(f"no person with id {person_id}", 404)
             connection.execute("UPDATE workshop_people SET removed_at = ? WHERE id = ?", (utc_now_iso(), person_id))
-            self.sync_team(connection, person.team)
+            self.sync_team(connection, person.team, person.tournament_id)
             return person_from_row(connection.execute("SELECT * FROM workshop_people WHERE id = ?", (person_id,)).fetchone())
 
         return self._write_people(change)

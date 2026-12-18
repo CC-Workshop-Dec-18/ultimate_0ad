@@ -21,13 +21,16 @@ def text(path: Path) -> str:
 # ---- 11. public pages ---------------------------------------------------------------------
 
 
-def test_standings_and_spectate_are_public_and_linked_from_home(client):
-    assert 'id="tourney"' in client.get("/standings").text
+def test_standings_opens_a_tournament_and_the_front_page_is_the_leaderboard(client):
+    standings = client.get("/standings", follow_redirects=False)
+    assert standings.status_code == 307 and standings.headers["location"].startswith("/tournaments")
     projector = client.get("/spectate")
     assert projector.status_code == 200 and "<title>Projector · Arena</title>" in projector.text and "spectate.js" in projector.text
-    home = client.get("/").text
-    assert 'href="/standings"' in home and 'href="/spectate"' in home
-    assert "own secret" not in home and "open to everyone" in home  # one story: these pages are open
+    front = client.get("/").text
+    assert "tournaments.js" in front and "tchart.js" in front  # the current tournament's leaderboard (FLOW.md)
+    about = client.get("/about").text
+    assert 'href="/standings"' in about and 'href="/spectate"' in about
+    assert "own secret" not in about and "open to everyone" in about  # one story: these pages are open
 
 
 def test_the_projector_live_feed_is_fog_safe(client):
@@ -124,7 +127,7 @@ def test_no_participant_doc_asks_for_a_team_key():
 
 def test_the_api_docs_show_the_admin_file_upload():
     body = text(ROOT / "web" / "api_docs.py").replace('\\"', '"')
-    assert 'curl -H "Authorization: Bearer $ADMIN_KEY" -F team=rome -F name=Ada -F bot=@general.py' in body
+    assert 'curl -H "Authorization: Bearer $ADMIN_KEY" -F team=rome -F name=Ada -F bot=@strategy.py' in body
 
 
 # ---- 2. real Slack and Linear names, as links --------------------------------------------------
@@ -146,8 +149,9 @@ def test_home_links_every_team_page_and_asks_for_no_key():
 
 def test_join_checks_the_name_beside_the_field_with_the_servers_rule():
     page, script = text(TEMPLATES / "join.html"), text(STATIC / "join.js")
-    assert page.index('id="join-name"') < page.index('id="name-error"') < page.index('id="join-anywhere"')
+    assert page.index('id="join-name"') < page.index('id="name-error"') < page.index('id="tournament-step"') < page.index('id="join-anywhere"')
     assert "nameProblem" in script and "( )" in script and 'addEventListener("input"' in script
+    assert "/api/join/name?name=" in script  # then the server's own check (rules + taken in that tournament) before step 2
 
 
 def test_the_team_card_reads_the_slug_from_the_path_even_with_an_old_common_js():
@@ -180,7 +184,10 @@ def test_a_not_found_heading_is_escaped():
 
 def test_the_join_success_card_has_one_big_button_and_folds_the_claude_code_block():
     join = (TEMPLATES / "join.html").read_text()
-    assert 'class="btn acc big-button reveal-go" id="reveal-page"' in join and "Go to your team page" in join
+    assert 'class="btn acc big-button reveal-go" id="reveal-page"' in join and "Go to your team" in join
+    assert join.count("big-button reveal-go") == 1
+    script = (STATIC / "join.js").read_text()
+    assert 'el("reveal-page").href = reply.team_page' in script  # the server's /tournaments/<id>/team/<slug>
     assert "<summary>Advanced: use your own Claude Code</summary>" in join and "<details open" not in join
 
 

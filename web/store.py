@@ -5,8 +5,11 @@ from __future__ import annotations
 import logging
 
 import asyncio
+import gzip
+import hashlib
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +55,11 @@ from web.models import Member
 
 
 log = logging.getLogger("arena.web")
+# /ws sends each client at most this many snapshots a second (newest wins); ARENA_WS_MAX_HZ.
+WS_MAX_HZ = 4.0
+VIEW_GZIP_LEVEL = 5
+# Distinct viewer kinds cached per snapshot (public, admin, one per team): more are built per request.
+MAX_CACHED_VIEWS = 64
 
 class ControlBus:
     """Admin stubs share this with the in-process fake publisher."""
@@ -71,12 +79,54 @@ class ControlBus:
         return ev
 
 
+@dataclass(frozen=True)
+class ViewBody:
+    """One viewer's live view of one snapshot, serialised once: the JSON text, its bytes and gzip, an ETag."""
+
+    version: int
+    text: str
+    body: bytes
+    gzip_body: bytes
+    etag: str
+
+
+def view_body_of(view: Mapping[str, Any], version: int) -> ViewBody:
+    """Pure: the wire form of a view (the same compact JSON `send_json` and `JSONResponse` write)."""
+    text = json.dumps(view, ensure_ascii=False, separators=(",", ":"), allow_nan=True)
+    body = text.encode()
+    return ViewBody(version, text, body, gzip.compress(body, VIEW_GZIP_LEVEL, mtime=0),
+                    '"' + hashlib.blake2b(body, digest_size=12).hexdigest() + '"')
+
+
+def view_cache_key(key_record: KeyRecord) -> tuple[str, str, int | None]:
+    """Pure: viewers who get the same view share one entry (a team's fogged view is only ever its own)."""
+    return (key_record.role, key_record.slug, key_record.player)
+
+
+class ClientFeed:
+    """Edge: one /ws client's sender. `wake` is set on each new snapshot; the pump sends the newest view."""
+
+    def __init__(self, key_record: KeyRecord) -> None:
+        self.key_record = key_record
+        self.wake = asyncio.Event()
+        self.loop = asyncio.get_running_loop()
+        self.sent_version = -1
+        self.task: asyncio.Task[None] | None = None
+
+    def notify(self) -> None:
+        self.loop.call_soon_threadsafe(self.wake.set)
+
+
 class Store:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        self.full: dict[str, Any] | None = None
+        self._full: dict[str, Any] | None = None
+        self.version = 0
+        self._views: dict[tuple[str, str, int | None], ViewBody | None] = {}
         self.control = ControlBus()
         self.clients: dict[WebSocket, KeyRecord] = {}
+        self.feeds: dict[WebSocket, ClientFeed] = {}
+        self.ws_min_gap_s = 1.0 / max(0.1, float(getattr(settings, "ws_max_hz", WS_MAX_HZ) or WS_MAX_HZ))
         self.lock = asyncio.Lock()
         self.deaths_path = Path(getattr(settings, "deaths_path", None) or default_deaths_file())
         self._persisted_kills: list[dict[str, Any]] = []
@@ -86,6 +136,33 @@ class Store:
         self.nodes = NodeBook()
         self.fog = FogBook()
         self._kill_covered: dict[int, int] = {}
+
+    @property
+    def full(self) -> dict[str, Any] | None:
+        return self._full
+
+    @full.setter
+    def full(self, value: dict[str, Any] | None) -> None:
+        """A new snapshot: every serialised view of the old one is dropped (built again on first use)."""
+        self._full = value
+        self.version += 1
+        self._views = {}
+
+    def view_body(self, key_record: KeyRecord) -> ViewBody | None:
+        """`view_for` serialised once per snapshot and viewer kind, shared by every request and socket."""
+        cache_key = view_cache_key(key_record)
+        version = self.version
+        views = self._views
+        if key_record.role == "admin":  # also shows pause, speed and benches, which change between snapshots
+            view = self.view_for(key_record)
+            return view_body_of(view, version) if view is not None else None
+        if cache_key in views:
+            return views[cache_key]
+        view = self.view_for(key_record)
+        body = view_body_of(view, version) if view is not None else None
+        if len(views) < MAX_CACHED_VIEWS:
+            views[cache_key] = body
+        return body
 
     def player_keys(self) -> dict[int, str]:
         """Player id -> that team's key, by the CURRENT snapshot's seating (not the keys' stored players)."""
@@ -542,26 +619,44 @@ class Store:
         return seat_of(self.full, slug, stored_player) is not None
 
     async def register(self, websocket: WebSocket, key_record: KeyRecord) -> None:
+        """Send the current view, then start this client's pump (it sends each newer snapshot)."""
         self.clients[websocket] = key_record
-        view = self.view_for(key_record)
-        if view:
-            await websocket.send_json(view)
+        feed = ClientFeed(key_record)
+        self.feeds[websocket] = feed
+        body = self.view_body(key_record)
+        if body is not None:
+            feed.sent_version = body.version
+            await websocket.send_text(body.text)
+        feed.task = asyncio.create_task(self._pump(websocket, feed), name="ws-pump")
 
     def drop(self, websocket: WebSocket) -> None:
         self.clients.pop(websocket, None)
+        feed = self.feeds.pop(websocket, None)
+        if feed is not None and feed.task is not None and feed.task is not asyncio.current_task():
+            feed.task.cancel()
+
+    async def _pump(self, websocket: WebSocket, feed: ClientFeed) -> None:
+        """Newest view only, at most `ws_max_hz` a second: a slow client skips frames and never holds
+        up ingest or the other clients (the old broadcast awaited every send in turn)."""
+        try:
+            while websocket in self.feeds:
+                await feed.wake.wait()
+                feed.wake.clear()
+                body = self.view_body(feed.key_record)
+                if body is None or body.version == feed.sent_version:
+                    continue
+                feed.sent_version = body.version
+                await websocket.send_text(body.text)
+                await asyncio.sleep(self.ws_min_gap_s)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 — a closed socket: forget the client
+            self.drop(websocket)
 
     async def broadcast(self) -> None:
-        closed_websockets: list[WebSocket] = []
-        for websocket, key_record in list(self.clients.items()):
-            view = self.view_for(key_record)
-            if view is None:
-                continue
-            try:
-                await websocket.send_json(view)
-            except Exception:
-                closed_websockets.append(websocket)
-        for websocket in closed_websockets:
-            self.clients.pop(websocket, None)
+        """Wake every client's pump; each sends the newest snapshot when it is ready. Never waits on a send."""
+        for feed in list(self.feeds.values()):
+            feed.notify()
 
 
 def _normalize_runner_snap(msg: dict[str, Any]) -> dict[str, Any]:

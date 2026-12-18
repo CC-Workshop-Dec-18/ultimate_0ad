@@ -1,4 +1,4 @@
-"""The template bot (factions/_template/general.py): pure functions driven by small fake views."""
+"""The template bot (factions/_template/strategy.py): pure functions driven by small fake views."""
 
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ if str(ROOT) not in sys.path:
 
 from arena import View, validate_orders  # noqa: E402
 
-TEMPLATE_PATH = ROOT / "factions" / "_template" / "general.py"
-spec = importlib.util.spec_from_file_location("template_general", TEMPLATE_PATH)
+TEMPLATE_PATH = ROOT / "factions" / "_template" / "strategy.py"
+spec = importlib.util.spec_from_file_location("template_strategy", TEMPLATE_PATH)
 template = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = template
 spec.loader.exec_module(template)  # type: ignore[union-attr]

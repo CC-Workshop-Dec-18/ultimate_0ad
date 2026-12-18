@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from arena.bot_file import resolve_bot_file
 from runner.config import MatchConfig, TeamConfig
 from runner.orders import validate_orders
 from runner.bot_io import Sandbox, maybe_ws3_open
@@ -35,17 +36,15 @@ def current_sha(team: TeamConfig, root: Path | None = None) -> str:
     marker = root / "factions" / team.slug / ".botsha"
     if marker.is_file():
         return marker.read_text(encoding="utf-8").strip()[:40]
-    general = Path(team.faction_dir or root / "factions" / team.slug / "general.py")
-    if not general.is_absolute():
-        general = root / general
-    if general.is_dir():  # faction_dir may be the folder (uploads, pins), not the file
-        general = general / "general.py"
-    if general.is_file():
-        folder = general.parent
+    location = Path(team.faction_dir or root / "factions" / team.slug)
+    # faction_dir may be the folder (uploads, pins) or the file; strategy.py, or an old general.py
+    strategy = resolve_bot_file(location if location.is_absolute() else root / location)
+    if strategy is not None:
+        folder = strategy.parent
         git_sha = _git_tree_sha(root, folder)
         if git_sha:
             return git_sha
-        return hashlib.sha1(general.read_bytes()).hexdigest()
+        return hashlib.sha1(strategy.read_bytes()).hexdigest()
     return f"builtin:{team.bot}"
 
 

@@ -1,4 +1,4 @@
-/* Team page: paste or pick general.py (or a .zip), POST /api/submit, show the verdict and GET /api/bot. */
+/* Team page: paste or pick strategy.py (or a .zip), POST /api/submit, show the verdict and GET /api/bot. */
 (function () {
   const g = window;
   const el = (id) => document.getElementById(id);
@@ -70,12 +70,12 @@
     const picked = file.files && file.files[0];
     const text = code.value;
     if (!picked && !text.trim()) {
-      showVerdict(400, { errors: ["paste your general.py or choose a file first"] });
+      showVerdict(400, { errors: ["paste your strategy.py or choose a file first"] });
       return;
     }
     const form = new FormData();
     if (picked) form.append("bot", picked, picked.name);
-    else form.append("bot", new Blob([text], { type: "text/x-python" }), "general.py");
+    else form.append("bot", new Blob([text], { type: "text/x-python" }), "strategy.py");
     send.disabled = true;
     verdict.className = "up-verdict";
     verdict.textContent = "Checking…";
@@ -109,7 +109,7 @@
   code.addEventListener("input", () => { if (file.value) { file.value = ""; el("up-fname").textContent = ""; } });
   send.addEventListener("click", submit);
   el("up-load").addEventListener("click", () => loadInto("/api/bot/source", { "X-Team-Key": key() }));
-  el("up-starter").addEventListener("click", () => loadInto("/bot/starter/general.py"));
+  el("up-starter").addEventListener("click", () => loadInto("/bot/starter/strategy.py"));
 
   refresh();
   setInterval(refresh, 15000);

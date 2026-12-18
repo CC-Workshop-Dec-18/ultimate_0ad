@@ -25,6 +25,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
+from arena.bot_file import find_bot_file
 from web import tournament_flow as tf
 from web.app_context import AppContext, error_json
 from web.keys import lookup
@@ -47,7 +48,7 @@ from web.prompt_store import (
 )
 from web.round_reveal import is_round_revealed, reveal_refusal
 from web.security import request_key
-from web.submissions import RUNNER_ENTRY, rate_decision, visible_submissions
+from web.submissions import rate_decision, visible_submissions
 
 PROMPT_CUTOFF_S = float(os.environ.get("ARENA_PROMPT_CUTOFF_S") or 120)
 DESKS: dict[int, Any] = {}  # id(AppContext) -> submit_prompt(team, name, text)
@@ -112,7 +113,11 @@ def prompts_router(context: AppContext) -> APIRouter:
             seconds = max(1, int(decision.retry_after + 0.999))
             return JSONResponse({"status": "rejected", "errors": [f"rate limit: try again in {seconds}s"]}, status_code=429, headers={"Retry-After": str(seconds)})
         prompt_times_by_team[team] = decision.history
-        tournament_id, _, round_no, _, _ = tournament_now()
+        tournament_id, stage, round_no, _, _ = tournament_now()
+        rounds_total = int(getattr(getattr(director, "tournament", None), "rounds_total", 0) or 0)
+        if tournament_id and is_past_last_round(stage, round_no, rounds_total):
+            return JSONResponse({"status": "rejected", "errors": [
+                f"the tournament ends after round {rounds_total}: a prompt sent now would not play"]}, status_code=409)
         prompt = await asyncio.to_thread(store.record, team, name, text, tournament_id, round_no)
         return JSONResponse({"status": "accepted", "id": prompt.id, "team": team, "name": name, "tournament_id": tournament_id,
                              "round": round_no, "queued_for_round": round_no, "time": prompt.time, "note": round_note(round_no, name, prompt.time)})
@@ -157,7 +162,7 @@ def prompts_router(context: AppContext) -> APIRouter:
         all_prompts, all_generations = store.prompts(), store.generations()
         prompts = [p for p in all_prompts if p.team == team][::-1][:limit]
         generations = latest_generations(all_generations)
-        tournament_id, stage, round_no, _, _ = tournament_now()
+        tournament_id, stage, round_no, review_left_s, review_s = tournament_now()
         # Ours: the newest prompt for a round not yet played (the next match, or the one after once the cutoff passed).
         pending = [p for p in all_prompts if p.team == team and p.round >= upcoming_round() and belongs_to(p, tournament_id, all_prompts)]
         mine = max(pending, key=lambda p: p.time) if pending else None
@@ -169,18 +174,20 @@ def prompts_router(context: AppContext) -> APIRouter:
         pins = team_pins(vault.dirs.root, tournament_id, team) if tournament_id else {}
         played = [played_in_round(n, pins[n], team_prompts, all_generations) for n in sorted(pins, reverse=True)[:20]]
         return {"team": team, "stage": stage, "next_prompt_round": round_no, "upcoming_round": upcoming_round(),
+                "review_left_s": review_left_s, "review_s": review_s, "cutoff_s": effective_cutoff(review_s, PROMPT_CUTOFF_S),
+                "rounds_total": int(getattr(getattr(director, "tournament", None), "rounds_total", 0) or 0) or None,
                 "current": row(mine) if mine else None, "prompts": [row(p) for p in prompts], "played": played}
 
     @router.get("/api/prompts/code")
     async def api_prompt_code(prompt_id: str = Query(...), team: str = Query(...), key: str = Depends(request_key)):
-        """The general.py a prompt became: for everyone once its round's match ended, like the bots."""
+        """The strategy.py a prompt became: for everyone once its round's match ended, like the bots."""
         generation = latest_generations(store.generations()).get(prompt_id)
         if generation is not None and not is_admin(key) and not is_round_revealed(generation.round, int(director.revealed_through())):
             return error_json(f"the code shows when match {generation.round} ends, like every bot", 409)
         if team not in team_slugs() or generation is None or generation.team != team or generation.status != "ready" or not generation.upload_id:
             return error_json("no code for this prompt yet", 404)
-        path = vault.dirs.team_dir(team) / generation.upload_id / "bot" / RUNNER_ENTRY
-        if not path.is_file():
+        path = find_bot_file(vault.dirs.team_dir(team) / generation.upload_id / "bot")
+        if path is None:
             return error_json("no code for this prompt yet", 404)
         return PlainTextResponse(path.read_text("utf-8", errors="replace"), media_type="text/x-python; charset=utf-8")
 
@@ -231,12 +238,17 @@ def prompts_router(context: AppContext) -> APIRouter:
         if not is_admin(key):
             return error_json("admin key required", 403)
         current = next((row for row in visible_submissions(vault.rows(), role="team", slug=team) if row.status == "accepted"), None)
-        path = vault.dirs.team_dir(team) / current.id / "bot" / RUNNER_ENTRY if current else None
-        if path is None or not path.is_file():
+        path = find_bot_file(vault.dirs.team_dir(team) / current.id / "bot") if current else None
+        if path is None:
             return error_json("no accepted bot yet", 404)
         return PlainTextResponse(path.read_text("utf-8", errors="replace"), media_type="text/x-python; charset=utf-8")
 
     return router
+
+
+def is_past_last_round(stage: str | None, round_no: int, rounds_total: int) -> bool:
+    """Would a prompt sent now be for a round after the tournament's last one? Pure."""
+    return stage == "finished" or (rounds_total > 0 and round_no > rounds_total)
 
 
 def round_prompt_rows(round_no: int, pins: list[dict[str, Any]], prompts: list[Prompt], generations: list[Generation], teams: list[str]) -> list[dict[str, Any]]:

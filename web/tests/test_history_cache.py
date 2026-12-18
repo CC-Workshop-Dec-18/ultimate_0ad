@@ -18,6 +18,13 @@ from web.app import create_app
 from web.config import Settings
 
 
+@pytest.fixture(autouse=True)
+def without_response_cache(monkeypatch):
+    """These test HistoryCache's own stamp. The shared response cache in front of it (web/response_cache.py)
+    adds at most its 2 s TTL, and nothing when the tournament state changes (web/tests/test_response_cache.py)."""
+    monkeypatch.setenv("ARENA_RESPONSE_CACHE", "off")
+
+
 @pytest.fixture()
 def settings(tmp_path):
     db = tmp_path / "arena.db"

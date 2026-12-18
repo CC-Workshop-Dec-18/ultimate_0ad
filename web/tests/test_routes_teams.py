@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 
 import pytest
@@ -32,7 +33,7 @@ def join(client, name="Ana", team="rome"):
 
 def test_join_page_is_public_and_linked_from_home(app_client):
     assert app_client.get("/join").status_code == 200
-    assert 'href="/join"' in app_client.get("/").text
+    assert 'href="/join"' in app_client.get("/about").text
 
 
 def test_join_answers_the_public_team_page_slack_linear_and_prompt_without_a_key(app_client):
@@ -217,3 +218,89 @@ def test_admin_team_size_route_raises_the_cap_on_join(app_client, settings):
     assert app_client.get("/api/join").json()["size_max"] == 3
     assert join(app_client, name="Cy").json()["ok"]
     assert app_client.post("/api/admin/team-size", json={"size": 1}, headers=admin_headers(settings)).status_code == 409
+
+
+def test_join_step_one_checks_the_name_without_saving_anyone(app_client):
+    join(app_client, name="Ana")
+    ok = app_client.get("/api/join/name", params={"name": " Cy  Lee "})
+    assert ok.status_code == 200 and ok.json() == {"ok": True, "code": "ok", "name": "Cy Lee", "error": None, "problems": [],
+                                                    "team": None, "suggestion": None}
+    assert ok.headers["cache-control"] == "private, no-store"
+    taken = app_client.get("/api/join/name", params={"name": "ana"}).json()
+    assert taken["code"] == "name_taken" and taken["team"] == "rome" and taken["suggestion"] == "ana A."
+    assert app_client.get("/api/join/name", params={"name": "a@b.co"}).json()["code"] == "invalid"
+    assert app_client.get("/api/join/name").json()["code"] == "invalid"
+    assert app_client.get("/api/join").json()["teams"][0]["people"] == ["Ana"]  # nothing saved by the checks
+
+
+def test_join_page_asks_the_name_first_and_shows_teams_only_in_step_two(app_client):
+    page = app_client.get("/join").text
+    assert page.index('id="name-step"') < page.index('id="join-name"') < page.index('id="tournament-step"') < page.index('id="team-step"') \
+        < page.index('id="team-picker"')
+    assert '<section class="card join-form" id="tournament-step" aria-labelledby="tournament-title" hidden>' in page
+    assert '<section class="card join-form" id="team-step" aria-labelledby="team-title" hidden>' in page
+
+
+# ---- membership per tournament (FLOW.md) --------------------------------------------------------
+
+
+def make_plan(settings, plan_id: str, teams=("rome", "gaul"), team_size=3, created_at="2026-12-18T15:00:00Z", finished_at=None):
+    connection = connect(settings.history_db)
+    migrate(connection)
+    connection.execute(
+        "INSERT INTO tournament_plans (id, created_at, teams_json, rounds, match_min, review_min, empty_slots, team_size, finished_at) "
+        "VALUES (?, ?, ?, 6, 5, 5, 'starter', ?, ?)", (plan_id, created_at, json.dumps(list(teams)), team_size, finished_at))
+    connection.commit()
+    connection.close()
+
+
+def test_join_lists_the_open_tournaments_and_their_teams(app_client, settings):
+    make_plan(settings, "T-old", created_at="2026-12-18T09:00:00Z", finished_at="2026-12-18T10:00:00Z")
+    make_plan(settings, "T-new")
+    status = app_client.get("/api/join").json()
+    assert status["tournament_id"] == "T-new" and [t["id"] for t in status["tournaments"]] == ["T-new"]
+    assert status["tournaments"][0]["state"] == "setup" and status["tournaments"][0]["team_count"] == 2
+    teams = app_client.get("/api/tournaments/T-new/teams").json()
+    assert teams["tournament_id"] == "T-new" and [t["slug"] for t in teams["teams"]] == ["rome", "gaul"]
+    assert teams["teams"][0]["room"] == 3 and teams["teams"][0]["members"] == [] and teams["teams"][0]["linear_url"]
+    assert app_client.get("/api/tournaments/T-nope/teams").status_code == 404
+
+
+def test_the_same_name_can_join_the_next_tournament_but_not_a_finished_one(app_client, settings):
+    make_plan(settings, "T-old", created_at="2026-12-18T09:00:00Z")
+    assert app_client.post("/api/tournaments/T-old/join", json={"name": "Ana", "team": "rome"}).json()["tournament_id"] == "T-old"
+    taken = app_client.get("/api/join/name", params={"name": "ana", "tournament": "T-old"}).json()
+    assert taken["code"] == "name_taken"
+    make_plan(settings, "T-new", created_at="2026-12-18T12:00:00Z")
+    assert app_client.get("/api/join/name", params={"name": "ana", "tournament": "T-new"}).json()["ok"]
+    joined = app_client.post("/api/tournaments/T-new/join", json={"name": "Ana", "team": "anywhere"}).json()
+    assert joined["ok"] and joined["tournament_id"] == "T-new" and joined["person"]["tournament_id"] == "T-new"
+    assert app_client.get("/api/tournaments/T-old/teams").json()["teams"][0]["members"] == ["Ana"]
+    connection = connect(settings.history_db)
+    connection.execute("UPDATE tournament_plans SET finished_at = '2026-12-18T13:00:00Z' WHERE id = 'T-old'")
+    connection.commit()
+    connection.close()
+    closed = app_client.post("/api/tournaments/T-old/join", json={"name": "Bo", "team": "rome"})
+    assert closed.status_code == 409 and closed.json()["code"] == "closed"
+    assert app_client.post("/api/tournaments/T-x/join", json={"name": "Bo", "team": "rome"}).status_code == 404
+    assert app_client.post("/api/join", json={"name": "Cy", "team": "gaul", "tournament": "T-new"}).json()["tournament_id"] == "T-new"
+
+
+def test_clear_people_empties_one_tournament(app_client, settings):
+    make_plan(settings, "T-old", created_at="2026-12-18T09:00:00Z")
+    app_client.post("/api/tournaments/T-old/join", json={"name": "Ana", "team": "rome"})
+    make_plan(settings, "T-new", created_at="2026-12-18T12:00:00Z")
+    app_client.post("/api/tournaments/T-new/join", json={"name": "Bo", "team": "rome"})
+    registry = app_client.app.state.director.registry
+    assert registry.members_by_slot("T-old") == {"rome": ["Ana"], "gaul": []} and registry.members_by_slot()["rome"] == ["Bo"]
+    assert registry.clear_people("T-old") == 1
+    assert registry.members_by_slot("T-old")["rome"] == [] and registry.members_by_slot("T-new")["rome"] == ["Bo"]
+
+
+def test_an_old_team_link_goes_to_the_team_view_of_the_current_tournament_once_that_page_exists(app_client, settings):
+    assert app_client.get("/team/rome", follow_redirects=False).status_code == 200  # no tournament yet: the page stays
+    make_plan(settings, "T-new")
+    # The tournament team view is served by an included router (FastAPI keeps it nested): the scan must find it.
+    moved = app_client.get("/team/rome?x=1", follow_redirects=False)
+    assert moved.status_code == 307 and moved.headers["location"] == "/tournaments/T-new/team/rome?x=1"
+    assert app_client.post("/api/join", json={"name": "Ana", "team": "rome"}).json()["team_page"] == "/tournaments/T-new/team/rome"

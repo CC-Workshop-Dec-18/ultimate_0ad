@@ -34,33 +34,33 @@ def test_pins_from_json_reads_the_round_directors_file():
 def test_file_plan_replaces_each_uploading_teams_folder():
     folders, copies = pr.file_plan(
         [pin("rome", path="/v/rome/bot"), pin("athens", path="/v/athens/bot")],
-        {"rome": ["general.py"], "athens": ["general.py", "helpers/plan.py"]},
+        {"rome": ["strategy.py"], "athens": ["strategy.py", "helpers/plan.py"]},
     )
     assert folders == ("factions/rome", "factions/athens")
     assert copies == (
-        pr.FileCopy(Path("/v/rome/bot/general.py"), "factions/rome/general.py"),
-        pr.FileCopy(Path("/v/athens/bot/general.py"), "factions/athens/general.py"),
+        pr.FileCopy(Path("/v/rome/bot/strategy.py"), "factions/rome/strategy.py"),
         pr.FileCopy(Path("/v/athens/bot/helpers/plan.py"), "factions/athens/helpers/plan.py"),
+        pr.FileCopy(Path("/v/athens/bot/strategy.py"), "factions/athens/strategy.py"),
     )
 
 
-def test_a_single_file_pin_becomes_general_py():
-    _, copies = pr.file_plan([pin("rome", path="/v/rome/upload.py")], {"rome": ["general.py"]})
-    assert copies == (pr.FileCopy(Path("/v/rome/upload.py"), "factions/rome/general.py"),)
+def test_a_single_file_pin_becomes_strategy_py():
+    _, copies = pr.file_plan([pin("rome", path="/v/rome/upload.py")], {"rome": ["strategy.py"]})
+    assert copies == (pr.FileCopy(Path("/v/rome/upload.py"), "factions/rome/strategy.py"),)
 
 
 def test_starter_and_idle_teams_change_nothing():
-    assert pr.file_plan([pin("rome", "starter"), pin("gaul", "idle")], {"rome": ["general.py"]}) == ((), ())
+    assert pr.file_plan([pin("rome", "starter"), pin("gaul", "idle")], {"rome": ["strategy.py"]}) == ((), ())
 
 
 @pytest.mark.parametrize("team", ["../etc", "_template", "Rome", "", "a/b"])
 def test_odd_slugs_are_never_written(team):
-    assert pr.file_plan([pin(team)], {team: ["general.py"]}) == ((), ())
+    assert pr.file_plan([pin(team)], {team: ["strategy.py"]}) == ((), ())
 
 
 def test_unsafe_or_cache_paths_are_dropped():
-    _, copies = pr.file_plan([pin("rome")], {"rome": ["general.py", "../escape.py", "/abs.py", "__pycache__/x.pyc"]})
-    assert [copy.target for copy in copies] == ["factions/rome/general.py"]
+    _, copies = pr.file_plan([pin("rome")], {"rome": ["strategy.py", "../escape.py", "/abs.py", "__pycache__/x.pyc"]})
+    assert [copy.target for copy in copies] == ["factions/rome/strategy.py"]
 
 
 def test_commit_message_names_round_match_sha8_and_uploader():
@@ -120,7 +120,7 @@ def make_league(tmp_path: Path, revealed_through: int) -> Path:
     for round_no, text in ((1, "# round one\n"), (2, "# round two\n")):
         bot = league / "submissions" / "rome" / f"U{round_no}" / "bot"
         bot.mkdir(parents=True)
-        (bot / "general.py").write_text(text)
+        (bot / "strategy.py").write_text(text)
         pins = {"round": round_no, "pins": [{"team": "rome", "sha": f"{round_no}" * 64, "path": str(bot), "source": "bot", "upload_id": f"U{round_no}"},
                                             {"team": "gaul", "sha": "", "path": "", "source": "starter", "upload_id": None}]}
         (league / "rounds" / str(round_no)).mkdir(parents=True)
@@ -151,7 +151,7 @@ def test_publishes_each_revealed_round_once_in_its_own_worktree(tmp_path, repos,
             "--worktree-root", str(tmp_path / "wt"), "--push"]
     assert pr.main(args) == 0
     worktree = tmp_path / "wt" / "T1"
-    assert (worktree / "factions" / "rome" / "general.py").read_text() == "# round one\n"
+    assert (worktree / "factions" / "rome" / "strategy.py").read_text() == "# round one\n"
     assert git(origin, "log", "-1", "--format=%s", "tournament/T1/round-1") == f"Round 1 (match R1-M?): rome {'1' * 8} by Ada, gaul starter"
     assert not (worktree / "factions" / "rome" / "PROMPT.md").exists()
     assert git(origin, "tag", "--list") == "T1-round-1"
@@ -161,7 +161,7 @@ def test_publishes_each_revealed_round_once_in_its_own_worktree(tmp_path, repos,
     tournament = json.loads((league / "tournament.json").read_text())
     (league / "tournament.json").write_text(json.dumps({**tournament, "revealed_through": 2}))
     assert pr.main(args) == 0  # round 1 is not redone; round 2 is added
-    assert (worktree / "factions" / "rome" / "general.py").read_text() == "# round two\n"
+    assert (worktree / "factions" / "rome" / "strategy.py").read_text() == "# round two\n"
     assert "Turtle." in (worktree / "factions" / "rome" / "PROMPT.md").read_text()
     assert sorted(git(origin, "tag", "--list").split()) == ["T1-round-1", "T1-round-2"]
     assert git(origin, "rev-list", "--count", "tournament/T1/round-1") == "2"
@@ -208,3 +208,16 @@ def test_hook_failure_is_logged_not_raised(tmp_path, caplog):
     waiter.join(10)
     assert "failed (exit 4" in caplog.text and "boom" in (tmp_path / "round-publish.log").read_text()
     assert round_publish.launch("T1", 3, tmp_path / "log", ["/no/such/command"]) is None
+
+
+def test_an_old_general_py_upload_lands_as_strategy_py():
+    _, copies = pr.file_plan([pin("rome", path="/v/rome/bot")], {"rome": ["general.py", "notes.md"]})
+    assert copies == (
+        pr.FileCopy(Path("/v/rome/bot/general.py"), "factions/rome/strategy.py"),
+        pr.FileCopy(Path("/v/rome/bot/notes.md"), "factions/rome/notes.md"),
+    )
+
+
+def test_a_general_py_beside_a_strategy_py_keeps_its_name():
+    _, copies = pr.file_plan([pin("rome", path="/v/rome/bot")], {"rome": ["general.py", "strategy.py"]})
+    assert [copy.target for copy in copies] == ["factions/rome/general.py", "factions/rome/strategy.py"]

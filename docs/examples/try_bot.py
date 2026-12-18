@@ -1,6 +1,6 @@
 """Run your bot once on your team's current game state and print its orders. Nothing is sent.
 
-    TEAM=rome python docs/examples/try_bot.py factions/_template/general.py
+    TEAM=rome python docs/examples/try_bot.py factions/_template/strategy.py
 
 Uses https://arena.gameplan-science.com unless ARENA_URL says otherwise. Run it from the repo
 root so `import arena` finds the SDK. Reads are public: no key. Standard library only.

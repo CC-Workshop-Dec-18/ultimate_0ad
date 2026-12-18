@@ -49,6 +49,21 @@ def merge_tokens(base: str, layer: str) -> str:
     return " ".join(out)
 
 
+NUMBER_OPS = ("add", "mul", "mul_round")
+
+
+def apply_number_op(base: str, layer: str, op: str) -> str:
+    """`<WalkSpeed op="add">1.3</WalkSpeed>`: the parent's number changed by this one (0 when the parent has none)."""
+    try:
+        left, right = float(base.strip() or 0), float(layer)
+    except ValueError:
+        return layer
+    value = left + right if op == "add" else left * right
+    if op == "mul_round":
+        value = float(round(value))
+    return str(int(value)) if value.is_integer() else repr(round(value, 6))
+
+
 def apply_layer(base: Node, element: ElementTree.Element) -> Node:
     """`base` with one XML element applied on top (returns a new node)."""
     attributes = element.attrib
@@ -58,6 +73,8 @@ def apply_layer(base: Node, element: ElementTree.Element) -> Node:
     text = (element.text or "").strip()
     if is_tokens:
         merged_text = merge_tokens(base.text, text)
+    elif attributes.get("op") in NUMBER_OPS and text:
+        merged_text = apply_number_op(base.text, text, attributes["op"])
     else:
         merged_text = text if text else base.text
     children = dict(base.children)

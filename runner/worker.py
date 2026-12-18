@@ -38,7 +38,7 @@ def _wrap(value: Any) -> Any:
 def _load_act(path: Path):
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("faction_general", path)
+    spec = importlib.util.spec_from_file_location("faction_strategy", path)
     if spec is None or spec.loader is None:
         raise SystemExit(f"cannot load {path}")
     module = importlib.util.module_from_spec(spec)
@@ -54,7 +54,7 @@ def main(argv: list[str] | None = None) -> int:
 
     args = argv if argv is not None else sys.argv[1:]
     if not args:
-        print("usage: python -m runner.worker path/to/general.py", file=sys.stderr)
+        print("usage: python -m runner.worker path/to/strategy.py", file=sys.stderr)
         return 2
     act = _load_act(Path(args[0]))
     memory: dict[str, Any] = {}

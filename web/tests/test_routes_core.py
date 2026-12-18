@@ -60,7 +60,7 @@ def test_uploader_name_is_optional_but_must_be_a_name():
 
 
 def test_the_upload_reply_says_it_plays_unless_someone_submits_again():
-    row = Submission("u1", "gaul", "2026-12-18T17:41:05Z", "ab", 3, ("general.py",), "accepted", uploaded_by="Ada")
+    row = Submission("u1", "gaul", "2026-12-18T17:41:05Z", "ab", 3, ("strategy.py",), "accepted", uploaded_by="Ada")
     note = queue_note(row, 4)
     assert note.startswith("Submitted by Ada at ") and note.endswith(
         "This is your team's bot for round 4 unless someone on your team submits again before it starts.")

@@ -36,7 +36,7 @@ def test_route_classes_for_upload_routes():
     assert route_class("/api/bot/source") == "bot"
     assert route_class("/api/botx") is None
     assert route_class("/bot/AGENTS.md") == "public"
-    assert route_class("/bot/starter/general.py") == "public"
+    assert route_class("/bot/starter/strategy.py") == "public"
     assert route_class("/api/submit") is None  # its own per-team limiter (6/min)
 
 
@@ -67,7 +67,7 @@ def test_a_file_upload_needs_the_admin_key(web):
     assert web.post("/api/submit", content=GOOD, params={"team": "rome", "key": admin_headers(web)["Authorization"][7:]}).status_code == 403
     assert web.post("/api/submit", content=GOOD, headers=admin_headers(web)).status_code == 400  # which team?
     assert web.post("/api/submit", content=GOOD, params={"team": "rome", "name": "<b>x"}, headers=admin_headers(web)).status_code == 400
-    accepted = web.post("/api/submit", files={"bot": ("general.py", GOOD)}, data={"team": "rome", "name": "Ada"}, headers=admin_headers(web))
+    accepted = web.post("/api/submit", files={"bot": ("strategy.py", GOOD)}, data={"team": "rome", "name": "Ada"}, headers=admin_headers(web))
     assert accepted.status_code == 200 and accepted.json()["team"] == "rome" and accepted.json()["uploaded_by"] == "Ada"
     assert "unless someone on your team submits again before it starts" in accepted.json()["note"]
 
@@ -98,7 +98,7 @@ def test_api_bot_is_rate_limited_per_key(web):
 
 
 def test_public_files_limited_per_ip_with_room_sized_burst(web):
-    codes = [web.get("/bot/starter/general.py").status_code for _ in range(125)]
+    codes = [web.get("/bot/starter/strategy.py").status_code for _ in range(125)]
     assert codes[:120] == [200] * 120 and codes[-1] == 429
     # A valid key does not dodge the IP bucket on public files.
     assert web.get("/bot/AGENTS.md", headers={"X-Team-Key": "ccworkshop_rome_1234"}).status_code == 429
