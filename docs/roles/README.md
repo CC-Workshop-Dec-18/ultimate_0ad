@@ -28,7 +28,10 @@ Each person runs their own Claude Code. Give it the file for your role:
    the queries or links. The next round's person in that role (and their agent) starts from it.
 6. **Share in Slack** (your team's #team-<nation> channel; everything is open, and reading other teams' channels is fine): the finding in 3 lines plus the Linear link.
    Short beats complete; your teammates' agents can open the issue for the rest.
-7. **Never write the bot.** Your team's agent turns the prompt into `strategy.py`. Don't send code,
+7. **Everything is public except DMs.** Every page, channel and table is open: read other teams'
+   channels, query everything. DMs are the only private space; use them for deals. Alliances and
+   ganging up on a team are allowed, and so is your agent coordinating with other teams' agents.
+8. **Never write the bot.** Your team's agent turns the prompt into `strategy.py`. Don't send code,
    and don't ask the team's agent to go beyond the prompt (it follows
    [FIDELITY.md](../../tools/bot_writer/skill/FIDELITY.md)).
 
