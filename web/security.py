@@ -418,6 +418,11 @@ def cross_site_write_refusal(method: str, headers: Mapping[str, str]) -> str | N
     return None
 
 
+def is_html(headers: list[tuple[bytes, bytes]]) -> bool:
+    """Pure: the answer is an HTML page (assets keep their own ?v= caching)."""
+    return any(name.lower() == b"content-type" and value.lower().startswith(b"text/html") for name, value in headers)
+
+
 class EdgeGuard:
     """ASGI middleware: rate limits, body caps, security headers, no-store.
 
@@ -511,6 +516,8 @@ class EdgeGuard:
                 headers.extend(header for header in SECURITY_HEADERS if header[0] not in present)
                 if is_no_store and b"cache-control" not in present:
                     headers.append((b"cache-control", b"no-store"))
+                elif b"cache-control" not in present and is_html(headers):
+                    headers.append((b"cache-control", b"no-cache"))  # pages revalidate: a deploy shows at once
                 message = {**message, "headers": headers}
             await send(message)
 

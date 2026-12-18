@@ -238,3 +238,30 @@ def test_no_prompt_is_taken_for_a_round_after_the_last():
     assert is_past_last_round("review", 3, 2) and is_past_last_round("finished", 1, 2)
     assert not is_past_last_round("review", 2, 2) and not is_past_last_round("match", 2, 2)
     assert not is_past_last_round("idle", 1, 0)
+
+
+def test_a_tournament_in_setup_is_the_current_one(tournament_app):
+    """Made in the tournament maker, not started: the front page shows it (name, teams with 0s, Join)."""
+    tournament_app.stand_in.stage = "idle"
+    listed = tournament_app.get("/api/tournaments").json()
+    assert listed["current"] == "T1" and listed["tournaments"][0]["state"] == "setup"
+    current = tournament_app.get("/api/tournaments/current")
+    assert current.status_code == 200 and current.json()["id"] == "T1" and current.json()["summary"]["state"] == "setup"
+
+
+def test_an_old_history_tournament_never_ended_is_finished_once_a_newer_exists():
+    from web.team_registry import Tournament, close_superseded, joinable_tournaments
+
+    old = Tournament("T20261218-014111", "2026-12-18T01:41:11Z", started_at="2026-12-18T01:41:11Z")
+    new = Tournament("T20261218-033009", "2026-12-18T03:30:09Z", started_at="2026-12-18T03:30:09Z")
+    closed = {t.id: t for t in close_superseded([old, new])}
+    assert closed["T20261218-014111"].state == "finished" and closed["T20261218-033009"].is_joinable
+    assert [t.id for t in joinable_tournaments((), close_superseded([old, new]))] == ["T20261218-033009"]
+    plan = Tournament("T20261218-040000", "2026-12-18T04:00:00Z")
+    assert [t.id for t in joinable_tournaments((plan,), close_superseded([old]))] == ["T20261218-040000"]
+
+
+def test_the_current_alias_is_never_cached_long(tournament_app):
+    """/api/tournaments/current changes when the organiser makes a new tournament: short cache even once finished."""
+    reply = tournament_app.get("/api/tournaments/current")
+    assert reply.status_code == 200 and reply.json()["id"] == "T1" and reply.headers["cache-control"] == "public, max-age=5"

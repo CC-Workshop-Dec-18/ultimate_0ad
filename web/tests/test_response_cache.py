@@ -300,3 +300,12 @@ def test_public_reads_say_how_long_they_keep(client):
     assert reply.status_code == 200 and reply.headers["cache-control"].startswith("public, max-age=")
     assert client.get("/api/rounds", headers={"if-none-match": reply.headers["etag"]}).status_code == 304
     assert client.get("/static/css/arena.css?v=1").headers["cache-control"] == "public, max-age=31536000, immutable"
+
+
+
+def test_html_pages_revalidate_and_static_files_keep_their_long_cache(client):
+    """A deploy must show at once: pages say no-cache (Mason's browser kept the old /join), assets keep ?v= caching."""
+    for path in ("/", "/join", "/tournaments"):  # keyed and live pages stay no-store (security.py)
+        reply = client.get(path)
+        assert reply.status_code == 200 and reply.headers["cache-control"] == "no-cache", path
+    assert "no-cache" not in client.get("/static/js/nav.js?v=1").headers.get("cache-control", "")
