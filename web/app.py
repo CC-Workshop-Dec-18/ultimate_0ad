@@ -34,6 +34,7 @@ from web.ingest import ingest_loop
 from web.keys import install_redaction
 from web.orders import sink_from_env
 from web.replays import replays_router
+from web.admin_host import AdminHost
 from web.response_cache import ResponseCache, StaticCacheHeaders
 from web.round_director import RoundDirector, RunnerClient
 from web.routes_admin import admin_router
@@ -178,6 +179,8 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True, report_
     # gzip for every other text answer over 1 KB (cached ones and /api/state arrive already compressed; zips are skipped).
     app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
     app.add_middleware(EdgeGuard, settings=settings, limiter=limiter)
+    # Outermost: on admin.gameplan-science.com every request is the admin's (web/admin_host.py), before the guard and cache.
+    app.add_middleware(AdminHost, settings=settings)
     app.state.limiter = limiter
     app.state.order_sink = sink_from_env()
     app.state.store = store

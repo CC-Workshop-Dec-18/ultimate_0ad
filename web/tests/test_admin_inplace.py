@@ -98,3 +98,9 @@ def test_tournaments_js_loads_the_admin_controls_from_a_handed_over_fragment():
     source = (Path(__file__).resolve().parents[1] / "static" / "js" / "tournaments.js").read_text()
     assert "admin_key=" in source and "location.hash" in source and "document.cookie" not in source
     assert "Remove and create new" in Path(JS.strip('"')).read_text()
+
+
+@needs_node
+def test_the_admin_host_needs_no_key_in_the_browser():
+    assert run_node("['admin.gameplan-science.com', 'Admin.localhost', 'arena.gameplan-science.com', '127.0.0.1'].map(m.isAdminHostname)") == [True, True, False, False]
+    assert "/^admin\\./i.test(location.hostname)" in (Path(__file__).resolve().parents[1] / "static" / "js" / "tournaments.js").read_text()
