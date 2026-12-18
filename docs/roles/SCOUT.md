@@ -1,5 +1,7 @@
 # Scout: know the rivals
 
+> **First read [README.md](README.md) in this folder:** the rules every role's agent follows.
+
 **Your question:** what will the other teams do next round, and who is a threat or a possible ally?
 
 ## Do
