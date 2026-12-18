@@ -12,6 +12,8 @@ dependencies = []
 [project.optional-dependencies]
 duckdb = ["duckdb"]
 dev = ["pytest>=8"]
+# the team agents (tools/team_build.py, ARENA_AGENT_RUNNER=sdk); pinned: its bundled claude CLI comes with it
+agents = ["claude-agent-sdk==0.2.199"]
 
 [project.scripts]
 arena = "arena.cli:main"

@@ -1,7 +1,7 @@
-"""One persistent Sonnet Claude Code session per team, in a herdr tab "teams": each team's engineer.
+"""Each team's engineer: its folder, and (herdr runner only) one Sonnet Claude Code session per team.
 
-    python tools/team_agents.py prepare              # build the team folders only (no herdr)
-    python tools/team_agents.py up                   # folders, the "teams" tab, 8 sessions rome..britain
+    python tools/team_agents.py prepare              # build the team folders: all the SDK runner needs
+    python tools/team_agents.py up                   # herdr runner: folders, the "teams" tab, 8 sessions rome..britain
     python tools/team_agents.py up --teams rome,gaul
     python tools/team_agents.py status
     python tools/team_agents.py down                 # stops only the sessions and the tab it started
@@ -18,6 +18,10 @@ Sign-in: the sessions need a Claude token in their own environment. Put a long-l
 `claude setup-token` in ARENA_TEAM_AGENT_TOKEN or ~/.config/arena/team-agent-token (mode 600). For a
 short test, --token-from-login reuses this machine's current login token (it expires in hours).
 tools/team_watcher.py feeds them the teams' prompts; the admin key never goes in these folders.
+
+With the SDK runner (ARENA_AGENT_RUNNER=sdk, the default) there are no sessions to start or stop:
+the watcher makes one headless Agent SDK run per prompt in the prepared folder (tools/team_build.py),
+with the same settings, tools, private HOME and token. `up` / `down` / `status` are for herdr mode.
 """
 
 from __future__ import annotations
@@ -114,7 +118,7 @@ def settings_json() -> dict[str, Any]:
                 "Edit(./.claude/**)", "Edit(./CLAUDE.md)", "Edit(./tester.py)", "Edit(./states/**)", "Edit(./arena/**)",
             ],
         },
-        "sandbox": {"enabled": True, "allowUnsandboxedCommands": False, "network": {"allowedDomains": []}},
+        "sandbox": {"enabled": True, "autoAllowBashIfSandboxed": False, "allowUnsandboxedCommands": False, "network": {"allowedDomains": []}},
         "enableAllProjectMcpServers": False,
         "includeCoAuthoredBy": False,
     }
