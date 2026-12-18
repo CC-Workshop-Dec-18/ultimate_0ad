@@ -409,3 +409,13 @@ def test_a_tournament_answers_304_when_nothing_changed(tournament_app):
     etag = first.headers.get("etag")
     assert first.status_code == 200 and etag
     assert tournament_app.get("/api/tournaments/T1", headers={"If-None-Match": etag}).status_code == 304
+
+
+@needs_node
+def test_map_badges_name_what_they_count():
+    script = "global.window = globalThis; global.document = undefined;"
+    js = (JS / "minimap.js").read_text()
+    assert "function badgeText(badge)" in js and "soldier" in js and "civilian" in js
+    assert "fv-chips" not in (JS / "fullview.js").read_text().split("(No separate")[0][-400:]  # the duplicate key is gone
+    spectator = (JS / "spectator.js").read_text()
+    assert "card.hidden = !rows.length" in spectator  # no empty Standings box in a review

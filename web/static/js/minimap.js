@@ -209,6 +209,13 @@
   }
   g.showChips = showChips;
 
+  /** What a team's map badge says: units on the map now, named (never a bare pair of numbers). Pure. */
+  function badgeText(badge) {
+    const soldiers = Number(badge.infantry || 0), civilians = Number(badge.civilians || 0);
+    return `${soldiers} soldier${soldiers === 1 ? "" : "s"} · ${civilians} civilian${civilians === 1 ? "" : "s"}`;
+  }
+  g.badgeText = badgeText;
+
   function hqBadgeKind(zoom) {
     if (!(zoom > 1.12)) return "pip";
     if (zoom < 1.55) return "compact";
@@ -283,27 +290,24 @@
     const uh = spriteH(fit, "civic");
     const [sx, sy] = g.screenXY(fit, badge.x, badge.z);
     if (!onCanvas(sx, sy, canvasW, canvasH, 0)) return;
-    let kind = hqBadgeKind(zoom);
-    if (kind === "pip") {
+    // A bare "● 17 · ● 25" read as a kill count beside the kill table: the badge now says what it counts,
+    // and only once zoomed in; further out a pip marks the team (a tap or hover opens its card with the counts).
+    const kind = hqBadgeKind(zoom);
+    if (kind !== "full") {
       drawHqPip(cx, sx, sy, uh, badge.color, taken);
       return;
     }
     // Never below 11px text (phones read 7px as noise): a crowded spot falls back to a pip instead.
     const baseFs = narrow ? 11 : 13;
-    const zScale = Math.max(CHIP_MIN_FS / baseFs, kind === "compact" ? 0.72 : Math.max(0.78, Math.min(1, 0.5 + zoom * 0.26)));
+    const zScale = Math.max(CHIP_MIN_FS / baseFs, Math.max(0.78, Math.min(1, 0.5 + zoom * 0.26)));
     const fs = baseFs * zScale;
-    const inf = String(badge.infantry == null ? 0 : badge.infantry);
-    const civ = String(badge.civilians == null ? 0 : badge.civilians);
+    const text = badgeText(badge);
     cx.font = "700 " + fs + "px ui-sans-serif, system-ui, sans-serif";
-    const infW = Math.max(10 * zScale, cx.measureText(inf).width);
-    const civW = Math.max(10 * zScale, cx.measureText(civ).width);
-    const icon = (narrow ? 8 : 10) * zScale;
     const padX = 8 * zScale;
-    const gap = 7 * zScale;
     const bar = 4 * zScale;
-    const tw = bar + padX + icon + 4 * zScale + infW + gap + icon + 4 * zScale + civW + padX;
+    const tw = bar + padX + cx.measureText(text).width + padX;
     const th = Math.max(16 * zScale, fs + 12 * zScale);
-    const ty = sy - uh * (kind === "compact" ? 0.7 : 0.92);
+    const ty = sy - uh * 0.92;
     const pos = g.clampLabel(sx, ty, tw, th, canvasW, canvasH, narrow ? 6 : 8);
     if (pos[1] - th < 2 || badgeHits(taken, pos[0], pos[1] - th / 2, tw, th + 10)) {
       drawHqPip(cx, sx, sy, uh, badge.color, taken);
@@ -321,26 +325,10 @@
     cx.stroke();
     cx.fillStyle = badge.color || "#888";
     cx.fillRect(x, y + 1, bar, th - 2);
-    let cursor = x + bar + padX;
-    const mid = y + th / 2;
-    cx.fillStyle = badge.color || "#888";
-    cx.beginPath();
-    cx.arc(cursor + icon / 2, mid, icon / 2, 0, Math.PI * 2);
-    cx.fill();
-    cursor += icon + 4 * zScale;
     cx.fillStyle = "#F6F1E4";
-    cx.font = "700 " + fs + "px ui-sans-serif, system-ui, sans-serif";
     cx.textAlign = "left";
     cx.textBaseline = "middle";
-    cx.fillText(inf, cursor, mid + 0.5);
-    cursor += infW + gap;
-    cx.fillStyle = "#E8D5B5";
-    cx.beginPath();
-    cx.arc(cursor + icon / 2, mid, icon * 0.38, 0, Math.PI * 2);
-    cx.fill();
-    cursor += icon + 4 * zScale;
-    cx.fillStyle = "#F6F1E4";
-    cx.fillText(civ, cursor, mid + 0.5);
+    cx.fillText(text, x + bar + padX, y + th / 2 + 0.5);
     cx.restore();
   }
 
