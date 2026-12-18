@@ -33,14 +33,14 @@ class Profile:
 
 
 PROFILES: tuple[Profile, ...] = (
-    Profile("sparta", "Sparta", "#D9561F", "spart", 0.9, 1.5, (0.3, 0.55, 0.05, 0.1), False),
-    Profile("gaul", "Gaul", "#2F6FDE", "gaul", 1.1, 0.9, (0.35, 0.35, 0.15, 0.15), False),
-    Profile("rome", "Rome", "#C41E3A", "rome", 1.0, 1.2, (0.5, 0.5, 0.0, 0.0), False),
-    Profile("carthage", "Carthage", "#7B2D8E", "cart", 1.3, 0.5, (0.3, 0.3, 0.2, 0.2), True),
-    Profile("persia", "Persia", "#D4A017", "pers", 1.2, 0.8, (0.4, 0.3, 0.1, 0.2), False),
-    Profile("athens", "Athens", "#1AA6A6", "athen", 0.8, 0.7, (0.7, 0.2, 0.05, 0.05), True),
-    Profile("britain", "Britain", "#3B7A3B", "brit", 1.0, 1.0, (0.4, 0.4, 0.1, 0.1), False),
-    Profile("maurya", "Maurya", "#C44B8A", "maur", 1.15, 1.1, (0.3, 0.35, 0.15, 0.2), False),
+    Profile("sparta", "Sparta", "#EE6677", "spart", 0.9, 1.5, (0.3, 0.55, 0.05, 0.1), False),
+    Profile("gaul", "Gaul", "#4477AA", "gaul", 1.1, 0.9, (0.35, 0.35, 0.15, 0.15), False),
+    Profile("rome", "Rome", "#AA3377", "rome", 1.0, 1.2, (0.5, 0.5, 0.0, 0.0), False),
+    Profile("carthage", "Carthage", "#BBBBBB", "cart", 1.3, 0.5, (0.3, 0.3, 0.2, 0.2), True),
+    Profile("persia", "Persia", "#CCBB44", "pers", 1.2, 0.8, (0.4, 0.3, 0.1, 0.2), False),
+    Profile("athens", "Athens", "#66CCEE", "athen", 0.8, 0.7, (0.7, 0.2, 0.05, 0.05), True),
+    Profile("britain", "Britain", "#228833", "brit", 1.0, 1.0, (0.4, 0.4, 0.1, 0.1), False),
+    Profile("maurya", "Maurya", "#F2E8CF", "maur", 1.15, 1.1, (0.3, 0.35, 0.15, 0.2), False),
 )
 
 ROUNDS = (1, 2, 3)
