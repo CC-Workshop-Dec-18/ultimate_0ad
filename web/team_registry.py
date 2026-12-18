@@ -219,6 +219,13 @@ def playing_teams(team_count: int, order: Sequence[str] = TEAM_ORDER) -> tuple[s
     return tuple(order[: max(1, min(len(order), int(team_count)))])
 
 
+def team_number(slug: str, order: Sequence[str] = TEAM_ORDER) -> int | None:
+    """The count-off number of a team (Mason, Dec 18): people count off 1 to 8 and number N sits at table N.
+    1 Rome, 2 Athens, … 8 Britain, the place in the fixed team order; None for a slug not in it. Pure."""
+    wanted = str(slug or "").strip().lower()
+    return order.index(wanted) + 1 if wanted in order else None
+
+
 TEAM_SIZE_LIMIT = 20
 
 

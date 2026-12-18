@@ -43,13 +43,13 @@ def test_two_tents_per_sheet_each_folded_with_the_top_face_upside_down():
     assert page.count('class="tc-sheet"') == 3 and page.count('class="tc-card"') == 5  # 5 teams: 2 + 2 + 1
     assert page.count('class="tc-fold"') == 5 and page.count("tc-face is-flipped") == 5
     rome = page[page.index('data-team="rome"'):page.index('data-team="athens"')]
-    assert "Sit here = you're on <b>Rome</b>. Type the address, type your name, done." in rome and "Slack: #team-rome" in rome
+    assert "Number 1 sits here: you're on <b>Rome</b>. Type the address, type your name, done." in rome and "Slack: #team-rome" in rome
     # Laptops: the address to type is the main element, huge; the QR (phones) is small.
     assert '<span class="tc-host">arena.gameplan-science.com</span><span class="tc-path">/rome</span>' in rome
     assert "/api/qr?format=png&amp;data=https%3A%2F%2Farena.gameplan-science.com%2Fjoin%3Fteam%3Drome" in rome
     assert "nav.js" not in page and "arena.css" not in page  # no site chrome
     css = (WEB / "static" / "css" / "table-cards.css").read_text()
-    assert re.search(r"\.tc-path \{[^}]*font-size: 1\.05in", css) and re.search(r"\.tc-qr \{[^}]*width: 1\.05in", css)
+    assert re.search(r"\.tc-path \{[^}]*font-size: 0\.56in", css) and re.search(r"\.tc-qr \{[^}]*width: 0\.9in", css)
     assert "size: letter landscape" in css and "dashed" in css and "rotate(180deg)" in css and "@media print" in css
 
 
@@ -70,7 +70,7 @@ def test_table_cards_are_for_the_admin_only(app_client, settings):
 
 def test_the_join_page_has_the_name_only_step_and_the_admin_links_the_cards():
     page = (WEB / "templates" / "join.html").read_text()
-    assert 'id="seat-step"' in page and 'id="seat-name"' in page and 'id="seat-nearest"' in page and "join.js?v=join6" in page
+    assert 'id="seat-step"' in page and 'id="seat-name"' in page and 'id="seat-nearest"' in page and "join.js?v=join7" in page
     inplace = (WEB / "static" / "js" / "admininplace.js").read_text()
     assert "/admin/table-cards" in inplace and "Teams by table" in inplace and "Table cards" in inplace
 
@@ -123,8 +123,8 @@ def test_typed_short_links_open_setup_at_the_join_step_in_any_case(app_client):
 
 def test_the_home_page_asks_which_table_you_are_at(app_client):
     page = app_client.get("/").text
-    assert "Which table are you at?" in page and 'id="land-table-row"' in page and "landing.js?v=land2" in page
-    assert page.index("Which table are you at?") < page.index('id="land-title"')  # at the top
+    assert "What's your number from the count-off?" in page and 'id="land-table-row"' in page and "landing.js?v=land3" in page
+    assert page.index("What's your number from the count-off?") < page.index('id="land-title"')  # at the top
 
 
 @pytest.mark.skipif(NODE is None, reason="node not installed")

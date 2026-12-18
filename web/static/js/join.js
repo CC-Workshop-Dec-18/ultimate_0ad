@@ -17,6 +17,11 @@ const ArenaJoinSeat = {
     open.sort((a, b) => distance(a) - distance(b) || (a.team.size || 0) - (b.team.size || 0) || a.index - b.index);
     return open[0].team;
   },
+  /** "1 · Rome": people count off 1 to 8 and number N sits at table N (the server's `number`). Pure. */
+  teamLabel(team) {
+    const name = (team && (team.name || team.nation || team.slug)) || "";
+    return team && team.number ? `${team.number} · ${name}` : name;
+  },
 };
 if (typeof module !== "undefined" && module.exports) module.exports = ArenaJoinSeat;
 
@@ -175,7 +180,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaJoinS
     const disabled = team.is_full || isSending ? "disabled" : "";
     return `<button type="button" class="team-choice${team.is_full ? " is-full" : ""}" data-team="${esc(team.slug)}" ${disabled}` +
       ` style="--nation:${esc(team.color || "#888")}" aria-label="Join ${esc(team.nation)}${team.is_full ? " (full)" : ""}">` +
-      `<span class="team-choice-head"><span class="sw"></span><b>${esc(team.nation)}</b>` +
+      `<span class="team-choice-head"><span class="sw"></span><b>${esc(ArenaJoinSeat.teamLabel(team))}</b>` +
       `<span class="team-size">${team.size}/${team.size_max}${team.is_full ? " · full" : ""}</span></span>` +
       `<span class="members">${people}</span></button>`;
   }
@@ -328,7 +333,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaJoinS
     const team = seatTeams.find((t) => t.slug === seatTeam);
     if (!team) return false;
     el("seat-step").style.setProperty("--nation", team.color || "#D9561F");
-    el("seat-team").textContent = team.name || team.nation;
+    el("seat-team").textContent = ArenaJoinSeat.teamLabel(team);
     el("seat-lede").innerHTML = `Type your name and press Enter: you're on <b>${esc(team.name || team.nation)}</b>.`;
     el("seat-go").textContent = `Join ${team.name || team.nation} →`;
     const isFull = team.is_full;

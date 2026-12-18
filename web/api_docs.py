@@ -613,7 +613,7 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
     ("GET", "/api/setup.md"): RouteDoc(
         PUBLIC, "Get a laptop ready: the /setup steps as Markdown",
         "No key needed. The same steps as the page `/setup`, in slide 1's order: Slack, Linear, GitHub, Claude Code, "
-        "herdr, the repo, then your name and the team at your table (`/join?team=<slug>`), and the setup prompt to paste "
+        "herdr, the repo, then your name and the team for your count-off number (`/join?team=<slug>`), and the setup prompt to paste "
         "into Claude Code. Commands for Mac, Linux and Windows.",
         {**_text("text/markdown", "setup.md", "# Arena setup: 7 steps\n..."), **error_responses(429)},
     ),
