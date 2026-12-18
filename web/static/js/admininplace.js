@@ -178,15 +178,15 @@
   /** What plays if the round starts now, when the team has no new ready bot: its newest ready bot from an earlier
    *  round of this tournament (row.kept_round), else the starter bot. Pure. */
   function keptBot(row) {
-    return row && row.kept_round ? `Round ${row.kept_round} bot (kept)` : "Starter bot";
+    return row && row.kept_round ? `Round ${row.kept_round} bot plays again` : "Starter bot plays";
   }
 
   /** The lobby table's Bot cell: {tone, label}: the bot that will actually play. Pure. */
   function botCell(row) {
     const status = row && row.status;
-    if (status === "ready") return { tone: "good", label: row.round ? `Round ${row.round} bot ready` : "Ready" };
-    if (status === "failed") return { tone: "bad", label: `Failed${row.reason ? ": " + row.reason : ""} · ${keptBot(row)} plays` };
-    if (BUILDING.has(status)) return { tone: "warn", label: `${status === "queued" ? "Queued" : status === "writing" ? "Writing…" : "Checking…"} · ${keptBot(row)} until it is ready` };
+    if (status === "ready") return { tone: "good", label: "New prompt: ready" };
+    if (status === "failed") return { tone: "bad", label: `New prompt failed${row.reason ? ": " + row.reason : ""} · ${keptBot(row)}` };
+    if (BUILDING.has(status)) return { tone: "warn", label: `New prompt: ${status === "queued" ? "queued" : status === "writing" ? "writing…" : "testing…"} · if not ready in time: ${keptBot(row)}` };
     return { tone: "dim", label: keptBot(row) };
   }
 
@@ -210,7 +210,7 @@
     const waiting = rows.filter((r) => r.status !== "ready");
     const starter = waiting.filter((r) => !r.kept_round).length, kept = waiting.length - starter;
     const parts = [];
-    if (kept) parts.push(`${kept} ${kept === 1 ? "team keeps its" : "teams keep their"} earlier bot`);
+    if (kept) parts.push(`${kept} ${kept === 1 ? "team will play its" : "teams will play their"} earlier bot again`);
     if (starter) parts.push(`${starter} ${starter === 1 ? "team will play" : "teams will play"} the starter bot`);
     return parts.join(", ");
   }
@@ -237,7 +237,7 @@
       const row = byTeam[slug] || {};
       const status = row.status;
       if (status === "ready") continue;
-      const fallback = `the ${keptBot(row).charAt(0).toLowerCase() + keptBot(row).slice(1)} plays`;
+      const fallback = row.kept_round ? `its round ${row.kept_round} bot plays again` : "the starter bot plays";
       const name = nationName(slug, nations);
       if (!members && !row.kept_round) warnings.push(`${name}: nobody joined, the starter bot plays.`);
       else if (BUILDING.has(status)) warnings.push(`${name}: its bot is still being written; ${fallback} if it is not ready in time.`);

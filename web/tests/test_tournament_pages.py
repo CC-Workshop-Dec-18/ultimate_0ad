@@ -96,6 +96,7 @@ def test_team_prompts_hide_texts_until_the_round_is_revealed():
     assert two["submissions"][0]["generation"]["status"] == "writing" and two["submissions"][0]["code_api"] is None
     assert one["submissions"][0]["text"] == "round one plan" and one["submissions"][0]["played"] is True
     assert one["submissions"][0]["code_api"] == "/api/prompts/code?team=rome&prompt_id=p1" and one["result"] == {"placement": 1}
+    assert one["played_bot_round"] == 1 and two["played_bot_round"] is None  # 'the round 1 bot played'; round 2 has no pin yet
     finished = tp.team_prompts_payload("T1", "rome", prompts, generations, {}, {}, revealed_through=None, rounds_over=[1, 2])
     assert finished["rounds"][0]["submissions"][0]["text"] == "secret"
 
@@ -334,7 +335,7 @@ def test_the_tournament_pages_carry_the_sidebar_and_the_admin_slots(tournament_a
     assert 'data-admin-slot="tournament-actions"' in page and "admininplace.js" not in page  # loaded only with an admin key
     listing = tournament_app.get("/tournaments").text
     assert 'data-admin-slot="tournaments-actions"' in listing
-    assert "/static/js/admininplace.js?v=kb1" in (JS / "tournaments.js").read_text()
+    assert "/static/js/admininplace.js?v=nb2" in (JS / "tournaments.js").read_text()
     sidebar = (Path(__file__).resolve().parents[1] / "static" / "js" / "tsidebar.js").read_text()
     assert 'data-admin-slot="person-actions"' in sidebar and "arena:rendered" in sidebar
 

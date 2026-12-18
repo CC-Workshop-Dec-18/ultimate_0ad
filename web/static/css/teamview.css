@@ -8,6 +8,14 @@
 .tv-strategy h2 { font-size: 22px; margin: 0 0 4px; text-transform: none; letter-spacing: 0; color: var(--ink); }
 .tv-strategy textarea { width: 100%; min-height: 150px; margin: 8px 0; font: inherit; font-size: 16px; resize: vertical; }
 .tv-strategy .big-button { width: 100%; min-height: 48px; font-size: 17px; font-weight: 700; }
+.tv-send-row { align-items: stretch; }
+.tv-send-row .big-button { flex: 2 1 160px; width: auto; }
+.tv-reuse { flex: 1 1 140px; min-height: 48px; font-weight: 600; }
+.tv-next { margin: 8px 0 0; padding: 8px 10px; border-left: 3px solid var(--acc); background: var(--bg); border-radius: 4px; font-weight: 600; }
+.tv-next:empty { display: none; }
+.tv-next .tv-step { font-weight: 400; color: var(--dim); }
+.tv-next .bad { color: var(--bad); }
+.tv-next .ok { color: var(--ok); }
 .up-verdict { margin-top: 8px; font-size: 14px; line-height: 1.4; }
 .up-verdict:empty { display: none; }
 .up-verdict.ok { color: var(--ok); }

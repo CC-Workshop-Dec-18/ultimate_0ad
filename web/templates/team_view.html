@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/static/css/arena.css?v=au3">
   <link rel="stylesheet" href="/static/css/tournaments.css?v=tn6">
   <link rel="stylesheet" href="/static/css/tsidebar.css?v=sb6">
-  <link rel="stylesheet" href="/static/css/teamview.css?v=tv2">
+  <link rel="stylesheet" href="/static/css/teamview.css?v=nb2">
   <link rel="stylesheet" href="/static/css/nav.css?v=fl3">
   <link rel="stylesheet" href="/static/css/slack-invite.css?v=si1">
   <script src="/static/js/nav.js?v=fl3"></script>
@@ -24,10 +24,12 @@
       <section class="t-sec card tv-strategy" id="strategy" aria-labelledby="strategy-title" hidden>
         <h2 id="strategy-title">Team strategy — <span id="strategy-round">next round</span></h2>
         <p class="k" id="strategy-when"></p>
+        <p class="tv-next" id="strategy-next" role="status" aria-live="polite"></p>
         <label class="sr-only" for="strategy-text">Your team's strategy</label>
         <textarea id="strategy-text" spellcheck="true" maxlength="8000"
           placeholder="Say it in plain words. For example: boom the economy for 8 minutes, then mass cavalry and raid their workers. Rebuild if we lose the army."></textarea>
-        <div class="btnrow"><button type="button" class="acc big-button" id="strategy-send">Send</button></div>
+        <div class="btnrow tv-send-row"><button type="button" class="acc big-button" id="strategy-send">Send</button>
+          <button type="button" class="tv-reuse" id="strategy-reuse" hidden>Reuse round 1 prompt</button></div>
         <div class="up-verdict" id="strategy-verdict" role="status" aria-live="polite"></div>
         <p class="k">Your team's agent (a Claude Code session) turns the team's newest strategy for a round into its bot.
           Send again to replace it. Everyone sees it, and the code, once that round's match ends.
@@ -41,7 +43,7 @@
   </div>
   <script src="/static/js/livepoll.js?v=lp1"></script>
   <script src="/static/js/tsidebar.js?v=sb7"></script>
-  <script src="/static/js/teamview.js?v=lp1"></script>
+  <script src="/static/js/teamview.js?v=nb2"></script>
   <script src="/static/js/footer.js?v=f52"></script>
 </body>
 </html>

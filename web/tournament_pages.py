@@ -470,7 +470,7 @@ def team_prompts_payload(
     """GET /api/tournaments/<id>/prompts?team=: every submission of one team, grouped by round, newest round first. Pure.
 
     `revealed_through` None means the whole tournament is over (every text shows)."""
-    from web.prompt_store import latest_generations
+    from web.prompt_store import bot_prompt_round, latest_generations
 
     newest = latest_generations(generations)
     over = set(rounds_over)
@@ -488,6 +488,7 @@ def team_prompts_payload(
             "is_revealed": is_revealed,
             "result": dict(results_by_round[round_no]) if round_no in results_by_round else None,
             "played_source": pin.get("source"),
+            "played_bot_round": bot_prompt_round(pin, prompts, generations),  # 'the round 1 bot played again'
             "submissions": [prompt_submission(prompt, newest.get(prompt.id), is_revealed, prompt.id == played) for prompt in round_prompts],
         })
     return {"tournament_id": tournament_id, "team": team, "rounds": rounds}
