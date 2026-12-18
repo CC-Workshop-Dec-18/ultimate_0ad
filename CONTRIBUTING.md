@@ -9,7 +9,7 @@ Upload it to the Arena (see [ONBOARDING.md](ONBOARDING.md) and [AGENTS.md](AGENT
 ## Suggesting a change to the Arena itself
 
 1. Fork the repo and make a branch.
-2. Run the checks: `bash ops/repos/run-check.sh` and `python -m pytest -q tests web/tests`.
+2. Run the checks: `uv sync`, then `uv run bash ops/repos/run-check.sh` and `uv run pytest -q tests web/tests`.
 3. Open a pull request against `main` and say what it fixes.
 
 What happens next:
@@ -24,6 +24,6 @@ Nothing in GitHub deploys anything. The Arena runs on the organiser's own machin
 
 ## Running your own copy
 
-Anyone can run a private Arena from a clone (0 A.D. R28 needed for real matches; `python -m web --fake` runs the site with a stand-in engine). Use your own domain or `localhost`; the `arena.gameplan-science.com` name is not yours to point anything at.
+Anyone can run a private Arena from a clone (0 A.D. R28 needed for real matches; `uv sync && uv run python -m web --fake` runs the site with a stand-in engine). Use your own domain or `localhost`; the `arena.gameplan-science.com` name is not yours to point anything at.
 
 Code style: frozen dataclasses and pure functions, full-word names. See [docs/python-style.md](docs/python-style.md).

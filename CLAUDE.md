@@ -15,6 +15,8 @@ are below; follow the shared ones always.
 - **Analyst work:** DuckDB reads the tables straight from the URL,
   `read_parquet('https://arena.gameplan-science.com/api/data/export/<table>.parquet')`; table list at
   `GET /api/data/schema`, everything else at `https://arena.gameplan-science.com/docs`.
+- **Running code from this repo:** `uv sync` once, then `uv run ...` (e.g. `uv run python` has DuckDB;
+  `uv run python tools/bot_writer/tester.py strategy.py` checks a bot offline).
 - **Never write the bot.** The team's own agent turns their prompt into `strategy.py`. Your output
   is findings, artifacts and prompt drafts, in game terms.
 

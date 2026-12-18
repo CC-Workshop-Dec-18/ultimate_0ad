@@ -78,6 +78,18 @@ arena_load_env() {
     export DISPLAY="${DISPLAY:-:0}"
   fi
   export XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
+  arena_use_python
+}
+
+# The stack's interpreter (ops/bin/arena-python: the uv .venv, else the fallback) as ARENA_PYTHON, and
+# first on PATH, so `python -m web` in ARENA_WEB_CMD / ARENA_RUNNER_CMD runs on it too.
+arena_use_python() {
+  : "${ARENA_PYTHON:=$("${ARENA_ROOT}/ops/bin/arena-python")}"
+  export ARENA_PYTHON
+  if [[ "$ARENA_PYTHON" == */* ]]; then
+    PATH="$(dirname "$ARENA_PYTHON"):$PATH"
+    export PATH
+  fi
 }
 
 # Match instance "A" -> RL port 6000, "B" -> 6001, … (SPEC: ports 6000, 6001, …).
