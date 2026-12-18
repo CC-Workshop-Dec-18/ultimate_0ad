@@ -373,9 +373,12 @@ class Settings:
     # A Slack invite link (Mason, Dec 17): a "Join our Slack" button on /join and each team view; empty = none.
     slack_invite_url: str = field(default_factory=lambda: slack_invite_url(os.environ))
     linear_project_format: str = field(default_factory=lambda: os.environ.get("ARENA_LINEAR_PROJECT", "{name}"))
-    tournament_rounds: int = field(default_factory=lambda: int(os.environ.get("ARENA_ROUNDS", "6")))
+    # Workshop defaults (Mason, Dec 18): 3 rounds of 10-min matches at Max, 5-min reviews, the admin starts each round.
+    # Dev and stage runs keep theirs short with the ARENA_* env.
+    tournament_rounds: int = field(default_factory=lambda: int(os.environ.get("ARENA_ROUNDS", "3")))
     review_s: float = field(default_factory=lambda: 60.0 * float(os.environ.get("ARENA_REVIEW_MIN", "5")))
-    match_min: float = field(default_factory=lambda: float(os.environ.get("ARENA_MATCH_MIN", "5")))
+    match_min: float = field(default_factory=lambda: float(os.environ.get("ARENA_MATCH_MIN", "10")))
+    next_round: str = field(default_factory=lambda: os.environ.get("ARENA_NEXT_ROUND", "manual").strip().lower())
     match_speed: float = field(default_factory=lambda: float(os.environ.get("ARENA_MATCH_SPEED", "16")))
     # /ws: at most this many snapshots a second per client, newest wins (web/store.py). The engine
     # publishes in bursts of up to ~16 a second at 16x; every one sent to every browser costs CPU and wifi.

@@ -25,6 +25,8 @@ from typing import Any, Literal
 
 EmptySlots = Literal["starter", "sit_out"]
 EMPTY_SLOT_CHOICES: tuple[str, ...] = ("starter", "sit_out")
+GAME_SPEED_CHOICES: tuple[float, ...] = (1.0, 2.0, 4.0, 8.0, 16.0)  # 16 = Max: as fast as the engine holds
+MAX_GAME_SPEED = 16.0
 NEXT_ROUND_CHOICES: tuple[str, ...] = ("auto", "manual")  # after a review: start by itself, or wait for the admin
 
 STEPS: tuple[tuple[str, str, str], ...] = (
@@ -74,6 +76,7 @@ class TournamentPlan:
     name: str = ""  # the organiser's name for it ("Our First Tournament"); '' for a plan made before names
     next_round: str = "auto"  # 'auto' (the review ends, the next match starts) or 'manual' (the admin starts it)
     hidden_at: str | None = None  # archived on its page: no longer listed on /tournaments (nothing is deleted)
+    game_speed: float = MAX_GAME_SPEED  # sent to the runner at every match start (GAME_SPEED_CHOICES)
 
     @property
     def review_s(self) -> float:
@@ -85,7 +88,7 @@ class TournamentPlan:
             "match_min": self.match_min, "review_min": self.review_min, "empty_slots": self.empty_slots,
             "team_size": self.team_size, "started_at": self.started_at, "finished_at": self.finished_at,
             "archived_at": self.archived_at, "cleared_at": self.cleared_at, "hidden_at": self.hidden_at,
-            "next_round": self.next_round,
+            "next_round": self.next_round, "game_speed": self.game_speed,
         }
 
 
@@ -169,18 +172,35 @@ def parse_plan(raw: Mapping[str, Any], nation_order: Sequence[str], tournament_i
     next_round = str(raw.get("next_round") or "auto").strip().lower()
     if next_round not in NEXT_ROUND_CHOICES:
         return PlanRefusal("next round must be 'auto' (starts after the review) or 'manual' (the admin starts it)")
+    game_speed = parse_game_speed(raw.get("game_speed", MAX_GAME_SPEED))
+    if isinstance(game_speed, PlanRefusal):
+        return game_speed
     return TournamentPlan(
         id=tournament_id, created_at=created_at, teams=teams, rounds=int(values["rounds"]),
         match_min=values["match_min"], review_min=values["review_min"], empty_slots=empty_slots,  # type: ignore[arg-type]
-        team_size=int(values["team_size"]), name=tournament_name, next_round=next_round,
+        team_size=int(values["team_size"]), name=tournament_name, next_round=next_round, game_speed=game_speed,
     )
 
 
+def parse_game_speed(raw: Any) -> float | PlanRefusal:
+    """1, 2, 4, 8, or 16 / 'max' (as fast as the engine holds). Pure."""
+    if isinstance(raw, str) and raw.strip().lower() == "max":
+        return MAX_GAME_SPEED
+    try:
+        speed = float(str(raw).strip().lower().rstrip("x"))
+    except (TypeError, ValueError):
+        speed = -1.0
+    if speed not in GAME_SPEED_CHOICES:
+        return PlanRefusal("game speed must be 1, 2, 4, 8 or max")
+    return speed
+
+
 def default_plan_fields(nation_order: Sequence[str], team_count: int, rounds: int, match_min: float, review_s: float,
-                        empty_slots: str, team_size: int) -> dict[str, Any]:
-    """The form's starting values: the last plan's if there is one, else these (from the env). Pure."""
+                        empty_slots: str, team_size: int, next_round: str = "manual", game_speed: float = MAX_GAME_SPEED) -> dict[str, Any]:
+    """The Create form's starting values, from the settings (workshop defaults; ARENA_* env for dev and stage). Pure."""
     return {
-        "name": "", "next_round": "auto",
+        "name": "", "next_round": next_round if next_round in NEXT_ROUND_CHOICES else "manual",
+        "game_speed": game_speed if game_speed in GAME_SPEED_CHOICES else MAX_GAME_SPEED,
         "teams": list(nation_order[: max(2, min(len(nation_order), team_count))]),
         "rounds": rounds, "match_min": match_min, "review_min": round(review_s / 60.0, 2),
         "empty_slots": empty_slots if empty_slots in EMPTY_SLOT_CHOICES else "starter", "team_size": team_size,
@@ -264,7 +284,7 @@ def is_upload_for_plan(upload_time_iso: str, plan: TournamentPlan | None) -> boo
 
 
 PLAN_COLUMNS = ("id, created_at, teams_json, rounds, match_min, review_min, empty_slots, team_size, "
-                "started_at, finished_at, archived_at, cleared_at, name, hidden_at, next_round")
+                "started_at, finished_at, archived_at, cleared_at, name, hidden_at, next_round, game_speed")
 MILESTONES = ("started_at", "finished_at", "archived_at", "cleared_at", "hidden_at")
 
 
@@ -275,6 +295,7 @@ def plan_from_row(row: sqlite3.Row) -> TournamentPlan:
         team_size=int(row["team_size"]), started_at=row["started_at"], finished_at=row["finished_at"],
         archived_at=row["archived_at"], cleared_at=row["cleared_at"], name=str(row["name"] or ""),
         hidden_at=row["hidden_at"], next_round=str(row["next_round"] or "auto"),
+        game_speed=float(row["game_speed"] if row["game_speed"] is not None else MAX_GAME_SPEED),
     )
 
 
@@ -302,10 +323,10 @@ class PlanStore:
             connection = self.connection()
             try:
                 connection.execute(
-                    f"INSERT OR REPLACE INTO tournament_plans ({PLAN_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    f"INSERT OR REPLACE INTO tournament_plans ({PLAN_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (plan.id, plan.created_at, json.dumps(list(plan.teams)), plan.rounds, plan.match_min, plan.review_min,
                      plan.empty_slots, plan.team_size, plan.started_at, plan.finished_at, plan.archived_at, plan.cleared_at,
-                     plan.name, plan.hidden_at, plan.next_round))
+                     plan.name, plan.hidden_at, plan.next_round, plan.game_speed))
                 if plan.name:  # the name wins over the history sink's placeholder (it inserts ON CONFLICT DO NOTHING)
                     connection.execute(
                         "INSERT INTO tournaments (id, name, created_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name",

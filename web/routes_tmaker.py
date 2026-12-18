@@ -89,7 +89,8 @@ def archive_readme(plan: dict[str, Any] | None, tournament: dict[str, Any], roun
     return "\n".join(lines) + "\n"
 
 
-SETTING_FIELDS = ("teams", "rounds", "match_min", "review_min", "team_size", "empty_slots", "next_round")
+SETTING_FIELDS = ("teams", "rounds", "match_min", "review_min", "team_size", "empty_slots", "next_round", "game_speed")
+RUNNING_FIELDS = frozenset({"next_round", "game_speed"})  # may change while it runs: the next review / match obeys them
 
 
 @dataclass(frozen=True)
@@ -150,9 +151,9 @@ def tmaker_router(context: AppContext) -> APIRouter:
         defaults = tp.default_plan_fields(
             registry.slot_order if registry is not None else (), settings.team_count, settings.tournament_rounds,
             settings.match_min, settings.review_s, registry.empty_slot_mode() if registry is not None else "starter",
-            settings.team_size_max)
-        if last is not None:  # the last plan is the best guess for the next group
-            defaults = {**defaults, **{k: v for k, v in last.to_json().items() if k in defaults and k != "name"}}
+            settings.team_size_max, getattr(settings, "next_round", "manual"), float(getattr(settings, "match_speed", tp.MAX_GAME_SPEED)))
+        if last is not None:  # the last plan's teams are the best guess for the next group; the times stay the workshop's
+            defaults = {**defaults, **{k: v for k, v in last.to_json().items() if k in ("teams", "team_size")}}
         nations = [{"slug": n.slug, "name": n.name, "color": n.color} for n in (registry.nations if registry is not None else ())]
         tournament = director.tournament_json()
         git = git_rounds(tournament.get("id"), int(tournament.get("revealed_through") or 0),
@@ -193,18 +194,27 @@ def tmaker_router(context: AppContext) -> APIRouter:
             return error_json("admin key required", 403)
         return JSONResponse({"ok": True, "role": "admin"}, headers={"Cache-Control": "no-store"})
 
+    def is_in_setup(tournament_id: str) -> bool:
+        plan, tournament = director.plans.get(tournament_id), director.tournament
+        return plan is not None and tournament_id == tournament.id and tournament.stage == "idle" and not plan.started_at and not plan.finished_at
+
     def patch_tournament_now(tournament_id: str, patch: TournamentPatch) -> tuple[int, dict[str, Any]]:
-        if set(patch.settings) == {"next_round"}:  # auto/manual may change while it runs (the next review obeys it)
+        if patch.settings and set(patch.settings) <= RUNNING_FIELDS and not is_in_setup(tournament_id):
+            # auto/manual and the game speed may change while it runs (the next review and match obey them)
             plan = director.plans.get(tournament_id)
-            mode = str(patch.settings["next_round"] or "").strip().lower()
             if plan is None or plan.finished_at:
                 return 409, {"ok": False, "error": "only a tournament that has not finished has a next round"}
+            mode = str(patch.settings.get("next_round", plan.next_round) or "").strip().lower()
             if mode not in tp.NEXT_ROUND_CHOICES:
                 return 400, {"ok": False, "error": "next round must be 'auto' or 'manual'"}
-            saved = director.plans.save(replace(plan, next_round=mode, name=patch.name or plan.name))
+            speed = tp.parse_game_speed(patch.settings.get("game_speed", plan.game_speed))
+            if isinstance(speed, tp.PlanRefusal):
+                return 400, {"ok": False, "error": speed.error}
+            saved = director.plans.save(replace(plan, next_round=mode, game_speed=speed, name=patch.name or plan.name))
             if patch.name:
                 director.plans.rename(tournament_id, patch.name)
-            director.log_action("tournament-next-round", True, f"tournament {tournament_id}: next round {'starts by itself' if mode == 'auto' else 'waits for the admin'}")
+            director.log_action("tournament-next-round", True, f"tournament {tournament_id}: next round {'starts by itself' if mode == 'auto' else 'waits for the admin'}"
+                                f", game speed {'Max' if speed >= tp.MAX_GAME_SPEED else f'{speed:g}x'} from the next match")
             return 200, {"ok": True, "text": "saved", "plan": saved.to_json()}
         if patch.settings:
             plan = director.plans.get(tournament_id)

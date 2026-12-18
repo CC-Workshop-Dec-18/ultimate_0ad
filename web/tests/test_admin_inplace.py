@@ -56,9 +56,10 @@ def test_the_form_needs_a_name_and_checks_its_values():
     good = {"name": " Our  First Tournament ", "teams": ["rome", "gaul"], "rounds": "5", "match_min": "5", "review_min": "5",
             "team_size": "5", "next_round": "manual"}
     assert run_node(f"m.formBody({json.dumps(good)}, {json.dumps(limits)})") == {"body": {
-        "name": "Our First Tournament", "teams": ["rome", "gaul"], "next_round": "manual", "rounds": 5, "match_min": 5, "review_min": 5, "team_size": 5}}
+        "name": "Our First Tournament", "teams": ["rome", "gaul"], "next_round": "manual", "game_speed": 16, "rounds": 5, "match_min": 5, "review_min": 5, "team_size": 5}}
     assert run_node(f"m.formBody({json.dumps({**good, 'mode': 'name'})}, {json.dumps(limits)})") == {"body": {"name": "Our First Tournament"}}
-    assert run_node(f"m.formBody({json.dumps({**good, 'mode': 'running'})}, {json.dumps(limits)})") == {"body": {"name": "Our First Tournament", "next_round": "manual"}}
+    assert run_node(f"m.formBody({json.dumps({**good, 'mode': 'running'})}, {json.dumps(limits)})") == {"body": {"name": "Our First Tournament", "next_round": "manual", "game_speed": 16}}
+    assert run_node(f"m.formBody({json.dumps({**good, 'mode': 'running', 'game_speed': '4'})}, {json.dumps(limits)}).body.game_speed") == 4
     assert "name" in run_node(f"m.formBody({json.dumps({**good, 'name': ''})}, {json.dumps(limits)}).error")
     assert "Pick 2" in run_node(f"m.formBody({json.dumps({**good, 'teams': ['rome']})}, {json.dumps(limits)}).error")
 
@@ -141,3 +142,14 @@ def test_the_readiness_line_the_fallback_note_and_each_teams_steps():
     assert steps == ["good:Sent S by Ana", "good:Agent picked it up K", "bad:Stuck: still writing after 4 min"]
     assert run_node("m.promptSteps({prompt_id: 'p', sent: 's', status: 'queued'}).map(s => s.label)") == ["Sent s", "Not delivered to the agent yet"]
     assert run_node("m.promptSteps(null)[0].label") == "No prompt yet"
+
+
+
+@needs_node
+def test_the_game_speed_estimate():
+    """Measured at Max: about 6x with 8 teams, 9x with 3, 11x with 2; a slower choice is what it says."""
+    assert run_node("m.gameEstimate(10, 16, 8)") == "≈ 60 game-min with 8 teams at Max"
+    assert run_node("[m.effectiveSpeed(16, 2), m.effectiveSpeed(16, 3), m.effectiveSpeed(16, 8), m.effectiveSpeed(2, 8), m.effectiveSpeed(8, 8)]") == [11, 9, 6, 2, 6]
+    assert run_node("m.gameEstimate(10, 4, 3)") == "≈ 40 game-min with 3 teams at 4x"
+    assert run_node("m.planSummary({rounds: 3, match_min: 10, review_min: 5, game_speed: 16, next_round: 'manual', teams: ['a','b','c','d','e','f','g','h']})") == \
+        "3 rounds · 10-min matches at Max (≈ 60 game-min with 8 teams at Max) · 5-min reviews · you start each round"
