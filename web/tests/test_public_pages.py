@@ -21,13 +21,13 @@ def text(path: Path) -> str:
 # ---- 11. public pages ---------------------------------------------------------------------
 
 
-def test_standings_opens_a_tournament_and_the_front_page_is_the_leaderboard(client):
+def test_standings_opens_a_tournament_and_the_front_page_is_the_landing_page(client):
     standings = client.get("/standings", follow_redirects=False)
     assert standings.status_code == 307 and standings.headers["location"].startswith("/tournaments")
     projector = client.get("/spectate")
     assert projector.status_code == 200 and "<title>Projector · Arena</title>" in projector.text and "spectate.js" in projector.text
     front = client.get("/").text
-    assert "tournaments.js" in front and "tchart.js" in front  # the current tournament's leaderboard (FLOW.md)
+    assert "landing.js" in front and "Get connected" in front and "tchart.js" not in front  # FLOW-2: not a leaderboard
     about = client.get("/about").text
     assert 'href="/standings"' in about and 'href="/spectate"' in about
     assert "own secret" not in about and "open to everyone" in about  # one story: these pages are open

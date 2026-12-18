@@ -50,6 +50,7 @@ class PlanLimits:
     min_review_min: float = 0.5
     max_review_min: float = 60.0
     max_team_size: int = 20
+    max_name_chars: int = 80
 
 
 DEFAULT_LIMITS = PlanLimits()
@@ -69,6 +70,8 @@ class TournamentPlan:
     finished_at: str | None = None
     archived_at: str | None = None
     cleared_at: str | None = None
+    name: str = ""  # the organiser's name for it ("Our First Tournament"); '' for a plan made before names
+    hidden_at: str | None = None  # archived on its page: no longer listed on /tournaments (nothing is deleted)
 
     @property
     def review_s(self) -> float:
@@ -76,10 +79,10 @@ class TournamentPlan:
 
     def to_json(self) -> dict[str, Any]:
         return {
-            "id": self.id, "created_at": self.created_at, "teams": list(self.teams), "rounds": self.rounds,
+            "id": self.id, "name": self.name, "created_at": self.created_at, "teams": list(self.teams), "rounds": self.rounds,
             "match_min": self.match_min, "review_min": self.review_min, "empty_slots": self.empty_slots,
             "team_size": self.team_size, "started_at": self.started_at, "finished_at": self.finished_at,
-            "archived_at": self.archived_at, "cleared_at": self.cleared_at,
+            "archived_at": self.archived_at, "cleared_at": self.cleared_at, "hidden_at": self.hidden_at,
         }
 
 
@@ -118,9 +121,24 @@ def number_in(raw: Any, name: str, low: float, high: float, *, whole: bool = Fal
     return value
 
 
+def plan_name(raw: Any, limits: PlanLimits = DEFAULT_LIMITS) -> str | PlanRefusal:
+    """The tournament's name: required, one line, spaces tidied, at most `max_name_chars`. Pure."""
+    if raw is not None and not isinstance(raw, str):
+        return PlanRefusal("name must be text, e.g. \"Our First Tournament\"")
+    name = " ".join(str(raw or "").split())
+    if not name:
+        return PlanRefusal("give the tournament a name, e.g. \"Our First Tournament\"")
+    if len(name) > limits.max_name_chars:
+        return PlanRefusal(f"the name is too long: at most {limits.max_name_chars} characters")
+    return name
+
+
 def parse_plan(raw: Mapping[str, Any], nation_order: Sequence[str], tournament_id: str, created_at: str,
                limits: PlanLimits = DEFAULT_LIMITS) -> TournamentPlan | PlanRefusal:
     """The New tournament form → a plan, or why it is refused. Teams keep the fixed nation order. Pure."""
+    tournament_name = plan_name(raw.get("name"), limits)
+    if isinstance(tournament_name, PlanRefusal):
+        return tournament_name
     chosen = raw.get("teams")
     if not isinstance(chosen, (list, tuple)) or not all(isinstance(slug, str) for slug in chosen):
         return PlanRefusal("teams must be a list of nations, e.g. [\"rome\", \"athens\"]")
@@ -148,7 +166,7 @@ def parse_plan(raw: Mapping[str, Any], nation_order: Sequence[str], tournament_i
     return TournamentPlan(
         id=tournament_id, created_at=created_at, teams=teams, rounds=int(values["rounds"]),
         match_min=values["match_min"], review_min=values["review_min"], empty_slots=empty_slots,  # type: ignore[arg-type]
-        team_size=int(values["team_size"]),
+        team_size=int(values["team_size"]), name=tournament_name,
     )
 
 
@@ -156,6 +174,7 @@ def default_plan_fields(nation_order: Sequence[str], team_count: int, rounds: in
                         empty_slots: str, team_size: int) -> dict[str, Any]:
     """The form's starting values: the last plan's if there is one, else these (from the env). Pure."""
     return {
+        "name": "",
         "teams": list(nation_order[: max(2, min(len(nation_order), team_count))]),
         "rounds": rounds, "match_min": match_min, "review_min": round(review_s / 60.0, 2),
         "empty_slots": empty_slots if empty_slots in EMPTY_SLOT_CHOICES else "starter", "team_size": team_size,
@@ -239,8 +258,8 @@ def is_upload_for_plan(upload_time_iso: str, plan: TournamentPlan | None) -> boo
 
 
 PLAN_COLUMNS = ("id, created_at, teams_json, rounds, match_min, review_min, empty_slots, team_size, "
-                "started_at, finished_at, archived_at, cleared_at")
-MILESTONES = ("started_at", "finished_at", "archived_at", "cleared_at")
+                "started_at, finished_at, archived_at, cleared_at, name, hidden_at")
+MILESTONES = ("started_at", "finished_at", "archived_at", "cleared_at", "hidden_at")
 
 
 def plan_from_row(row: sqlite3.Row) -> TournamentPlan:
@@ -248,7 +267,8 @@ def plan_from_row(row: sqlite3.Row) -> TournamentPlan:
         id=row["id"], created_at=row["created_at"], teams=tuple(json.loads(row["teams_json"] or "[]")), rounds=int(row["rounds"]),
         match_min=float(row["match_min"]), review_min=float(row["review_min"]), empty_slots=row["empty_slots"],
         team_size=int(row["team_size"]), started_at=row["started_at"], finished_at=row["finished_at"],
-        archived_at=row["archived_at"], cleared_at=row["cleared_at"],
+        archived_at=row["archived_at"], cleared_at=row["cleared_at"], name=str(row["name"] or ""),
+        hidden_at=row["hidden_at"],
     )
 
 
@@ -276,9 +296,14 @@ class PlanStore:
             connection = self.connection()
             try:
                 connection.execute(
-                    f"INSERT OR REPLACE INTO tournament_plans ({PLAN_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    f"INSERT OR REPLACE INTO tournament_plans ({PLAN_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (plan.id, plan.created_at, json.dumps(list(plan.teams)), plan.rounds, plan.match_min, plan.review_min,
-                     plan.empty_slots, plan.team_size, plan.started_at, plan.finished_at, plan.archived_at, plan.cleared_at))
+                     plan.empty_slots, plan.team_size, plan.started_at, plan.finished_at, plan.archived_at, plan.cleared_at,
+                     plan.name, plan.hidden_at))
+                if plan.name:  # the name wins over the history sink's placeholder (it inserts ON CONFLICT DO NOTHING)
+                    connection.execute(
+                        "INSERT INTO tournaments (id, name, created_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name",
+                        (plan.id, plan.name, plan.created_at))
                 connection.commit()
             finally:
                 connection.close()
@@ -301,6 +326,49 @@ class PlanStore:
         finally:
             connection.close()
         return plan_from_row(row) if row else None
+
+    def is_known(self, connection: sqlite3.Connection, tournament_id: str) -> bool:
+        """A plan, a tournaments row or a match of this tournament exists."""
+        return any(connection.execute(query, (tournament_id,)).fetchone() for query in (
+            "SELECT 1 FROM tournament_plans WHERE id = ?", "SELECT 1 FROM tournaments WHERE id = ?",
+            "SELECT 1 FROM matches WHERE tournament_id = ? LIMIT 1"))
+
+    def rename(self, tournament_id: str, name: str) -> bool:
+        """The tournament's name, any time (Setup, running or finished): on its plan and its tournaments row.
+        False when no plan, tournaments row or match knows this id."""
+        with self.lock:
+            connection = self.connection()
+            try:
+                if not self.is_known(connection, tournament_id):
+                    return False
+                connection.execute("UPDATE tournament_plans SET name = ? WHERE id = ?", (name, tournament_id))
+                connection.execute(
+                    "INSERT INTO tournaments (id, name, created_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name",
+                    (tournament_id, name, utc_now_iso()))
+                connection.commit()
+                return True
+            finally:
+                connection.close()
+
+    def hide(self, tournament_id: str, when: str | None = None) -> bool:
+        """Archive a finished tournament: it leaves /tournaments; nothing is deleted. A plan nobody finished counts as
+        finished from now (so /join stops offering it). False when the id is unknown."""
+        moment = when or utc_now_iso()
+        with self.lock:
+            connection = self.connection()
+            try:
+                if not self.is_known(connection, tournament_id):
+                    return False
+                connection.execute("UPDATE tournament_plans SET hidden_at = COALESCE(hidden_at, ?), finished_at = COALESCE(finished_at, ?) "
+                                   "WHERE id = ?", (moment, moment, tournament_id))
+                connection.execute(
+                    "INSERT INTO tournaments (id, name, created_at, hidden_at) VALUES (?, '', ?, ?) "
+                    "ON CONFLICT(id) DO UPDATE SET hidden_at = COALESCE(tournaments.hidden_at, excluded.hidden_at)",
+                    (tournament_id, moment, moment))
+                connection.commit()
+                return True
+            finally:
+                connection.close()
 
     def mark(self, plan_id: str | None, milestone: str, when: str | None = None) -> TournamentPlan | None:
         """Set one milestone (started_at, finished_at, archived_at, cleared_at) once; later calls keep the first time."""

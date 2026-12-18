@@ -84,10 +84,11 @@ def test_the_ready_chips_say_which_team_has_a_bot_for_the_next_round():
 
 @needs_node
 def test_the_form_checks_its_values_before_sending():
-    good = {"teams": ["rome", "gaul"], "rounds": "2", "match_min": "2", "review_min": "1", "team_size": "3", "empty_slots": "sit_out"}
+    good = {"name": " Our  First Tournament ", "teams": ["rome", "gaul"], "rounds": "2", "match_min": "2", "review_min": "1", "team_size": "3", "empty_slots": "sit_out"}
     limits = tp.DEFAULT_LIMITS.__dict__
     assert run_node(f"m.formBody({json.dumps(good)}, {json.dumps(limits)})") == {"body": {
-        "teams": ["rome", "gaul"], "rounds": 2, "match_min": 2, "review_min": 1, "empty_slots": "sit_out", "team_size": 3}}
+        "name": "Our First Tournament", "teams": ["rome", "gaul"], "rounds": 2, "match_min": 2, "review_min": 1, "empty_slots": "sit_out", "team_size": 3}}
+    assert "Give the tournament a name" in run_node(f"m.formBody({json.dumps({**good, 'name': ' '})}, {json.dumps(limits)}).error")
     assert run_node(f"m.formBody({json.dumps({**good, 'teams': ['rome']})}, {json.dumps(limits)}).error") == "Pick 2 to 8 teams."
     assert "Rounds must be a whole number" in run_node(f"m.formBody({json.dumps({**good, 'rounds': '1.5'})}, {json.dumps(limits)}).error")
     assert "Review minutes" in run_node(f"m.formBody({json.dumps({**good, 'review_min': '0'})}, {json.dumps(limits)}).error")

@@ -181,7 +181,8 @@ def test_the_team_view_api_and_pages(tournament_app):
     assert body["team"] == "rome" and body["rounds"][0]["round"] == 1 and body["rounds"][0]["result"]["placement"] == 1
     assert tournament_app.get("/api/tournaments/T1/prompts?team=atlantis").status_code == 404
     page = tournament_app.get("/tournaments/T1/team/rome")
-    assert page.status_code == 200 and "prompt.js" in page.text and 'id="pr-text"' in page.text
+    assert page.status_code == 200 and "teamview.js" in page.text and 'id="strategy-text"' in page.text and "tsidebar.js" in page.text
+    assert 'id="pr-name"' not in page.text  # FLOW-2: no name field, the team sends it
     assert tournament_app.get("/tournaments/T1/team/atlantis").status_code == 404
     assert "tournaments.js" in tournament_app.get("/tournaments/T1").text and "tournaments.js" in tournament_app.get("/tournaments").text
     standings = tournament_app.get("/standings", follow_redirects=False)
@@ -265,3 +266,87 @@ def test_the_current_alias_is_never_cached_long(tournament_app):
     """/api/tournaments/current changes when the organiser makes a new tournament: short cache even once finished."""
     reply = tournament_app.get("/api/tournaments/current")
     assert reply.status_code == 200 and reply.json()["id"] == "T1" and reply.headers["cache-control"] == "public, max-age=5"
+
+
+# ---- FLOW-2: the shared sidebar, the Setup list of joins, the admin slots --------------------------------
+
+
+@needs_node
+def test_the_sidebar_offers_join_until_you_are_on_a_team():
+    teams = [{"slug": "rome", "name": "Rome", "members": ["Ana"], "persons": [{"id": 1, "name": "Ana"}], "size_max": 2},
+             {"slug": "athens", "name": "Athens", "members": ["Bo", "Cy"], "size_max": 2}]
+    rows = lambda me, joinable=True: run_node("tsidebar.js", f"m.teamRows({json.dumps(teams)}, {json.dumps(me)}, 'T1', {json.dumps(joinable)})")
+    assert [row["action"] for row in rows(None)] == ["join", "full"]
+    assert [row["action"] for row in rows({"name": "Ana", "tournament_id": "T1", "team": "rome"})] == ["mine", "none"]
+    assert [row["action"] for row in rows({"name": "Ana", "tournament_id": "T0", "team": "rome"})] == ["join", "full"]  # another tournament
+    assert [row["action"] for row in rows(None, False)] == ["none", "none"]  # finished: nobody joins
+    first = rows(None)[0]
+    assert first["href"] == "/tournaments/T1/team/rome" and first["persons"] == [{"id": 1, "name": "Ana"}]
+    assert run_node("tsidebar.js", f"m.joinedCount({json.dumps(teams)})") == 3
+
+
+@needs_node
+def test_the_sidebar_state_says_stage_round_and_countdown():
+    words = lambda status, summary=None, since=0: run_node("tsidebar.js", f"m.stateWords({json.dumps(status)}, {json.dumps(summary or {})}, 'T1', {since})")
+    assert words({"id": "T1", "stage": "idle", "round": 0, "rounds_total": 5}) == {
+        "stage": "Setup", "line": "5 rounds planned", "countdown": "Waiting for the organiser to start", "live": ""}
+    match = words({"id": "T1", "stage": "match", "round": 2, "rounds_total": 5, "match_min": 5, "match_elapsed_s": 60}, None, 10)
+    assert match["stage"] == "Round 2 match" and match["line"] == "Round 2 of 5" and match["countdown"] == "3:50 left (at most)" and match["live"] == "match"
+    review = words({"id": "T1", "stage": "review", "round": 2, "rounds_total": 5, "review_left_s": 125, "next_match_round": 3})
+    assert review["countdown"] == "Round 3 starts in 2:05" and review["live"] == "review"
+    last = words({"id": "T1", "stage": "review", "round": 2, "rounds_total": 2, "review_left_s": 30, "next_match_round": 3})
+    assert last["countdown"] == "The tournament ends after this review in 0:30"
+    assert words({"id": "T9", "stage": "match", "round": 1}, {"state": "finished", "rounds_played": 4})["stage"] == "Finished"
+
+
+def test_the_teams_api_lists_joins_newest_first_and_person_ids():
+    from web.routes_teams import recent_joins
+    from web.team_registry import Person
+
+    people = [Person(1, "Ana", "rome", "2026-12-18T04:00:00Z"), Person(2, "Bo", "athens", "2026-12-18T04:05:00Z")]
+    assert recent_joins(people, {"rome": "Rome", "athens": "Athens"}) == [
+        {"name": "Bo", "team": "athens", "team_name": "Athens", "joined_at": "2026-12-18T04:05:00Z"},
+        {"name": "Ana", "team": "rome", "team_name": "Rome", "joined_at": "2026-12-18T04:00:00Z"},
+    ]
+
+
+def test_joins_show_within_seconds_while_the_tournament_waits_to_start():
+    from web.response_cache import DEFAULT_RULES, compiled_rules, rule_for, ttl_of
+
+    rule = rule_for("/api/tournaments/T1/teams", compiled_rules(DEFAULT_RULES))
+    assert rule is not None and ttl_of(rule, "idle") <= 2.0
+    assert ttl_of(rule_for("/api/tournaments/T1", compiled_rules(DEFAULT_RULES)), "idle") > 2.0
+
+
+def test_a_match_reports_how_long_it_has_run():
+    from dataclasses import replace
+
+    from web import tournament_flow as flow
+
+    running = replace(flow.started("T1", 3, 300.0), match_started_at=100.0)
+    assert flow.to_json(running, 160.0)["match_elapsed_s"] == 60.0
+    assert flow.to_json(flow.Tournament(), 10.0)["match_elapsed_s"] is None
+
+
+def test_the_tournament_pages_carry_the_sidebar_and_the_admin_slots(tournament_app):
+    page = tournament_app.get("/tournaments/T1").text
+    assert 'class="t-layout"' in page and 'id="t-side"' in page and "/static/js/tsidebar.js" in page
+    assert 'data-admin-slot="tournament-actions"' in page and "admininplace.js" not in page  # loaded only with an admin key
+    listing = tournament_app.get("/tournaments").text
+    assert 'data-admin-slot="tournaments-actions"' in listing
+    assert "/static/js/admininplace.js?v=ai1" in (JS / "tournaments.js").read_text()
+    sidebar = (Path(__file__).resolve().parents[1] / "static" / "js" / "tsidebar.js").read_text()
+    assert 'data-admin-slot="person-actions"' in sidebar and "arena:rendered" in sidebar
+
+
+def test_archived_tournaments_leave_the_list_but_their_link_still_opens():
+    import sqlite3
+
+    connection = sqlite3.connect(":memory:")
+    connection.execute("CREATE TABLE tournaments (id TEXT, name TEXT, created_at TEXT, started_at TEXT, ended_at TEXT, settings_json TEXT, hidden_at TEXT)")
+    connection.execute("CREATE TABLE tournament_plans (id TEXT, created_at TEXT, started_at TEXT, finished_at TEXT, rounds INT, name TEXT, hidden_at TEXT)")
+    connection.execute("INSERT INTO tournaments VALUES ('T1', 'Old', 'a', 'a', 'b', '{}', '2026-12-18T05:00:00Z'), ('T2', 'Kept', 'c', 'c', NULL, '{}', NULL)")
+    connection.execute("INSERT INTO tournament_plans VALUES ('T3', 'd', NULL, NULL, 5, 'Our First Tournament', NULL)")
+    listed = {fact.id: fact.name for fact in tp.load_tournament_facts(connection)}
+    assert listed == {"T2": "Kept", "T3": "Our First Tournament"}
+    assert "T1" in {fact.id for fact in tp.load_tournament_facts(connection, include_hidden=True)}

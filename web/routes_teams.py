@@ -13,7 +13,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
@@ -30,6 +30,7 @@ from web.team_registry import (
     EMPTY_SLOT_MODES,
     Tournament,
     NameCheck,
+    Person,
     PersonJoinDecision,
     RegistryError,
     TeamRegistry,
@@ -65,14 +66,23 @@ def teams_json(registry: TeamRegistry, linear_format: str, tournament_id: str | 
     out = []
     for slug in registry.playing_teams(wanted):
         nation = nations[slug]
-        names = [person.name for person in people if person.team == slug]
+        on_team = [person for person in people if person.team == slug]
+        names = [person.name for person in on_team]
         out.append({
             "slug": slug, "name": nation.name, "nation": nation.name, "civ": nation.civ, "color": nation.color,
-            "members": names, "people": names, "size": len(names), "size_max": size_max,
+            "members": names, "people": names, "persons": [{"id": person.id, "name": person.name} for person in on_team],
+            "size": len(names), "size_max": size_max,
             "room": max(0, size_max - len(names)), "is_full": len(names) >= size_max,
             **team_links(slug, nation.name, linear_format),
         })
     return out
+
+
+def recent_joins(people: Iterable[Person], team_names: dict[str, str], limit: int = 50) -> list[dict[str, Any]]:
+    """Pure: who joined the tournament, newest first (the Setup page's live list). Names and teams only."""
+    ordered = sorted(people, key=lambda person: (person.joined_at or "", person.id), reverse=True)[:limit]
+    return [{"name": person.name, "team": person.team, "team_name": team_names.get(person.team, person.team), "joined_at": person.joined_at}
+            for person in ordered]
 
 
 def tournament_choice_json(tournament: Tournament, teams: list[dict[str, Any]]) -> dict[str, Any]:
@@ -188,7 +198,9 @@ def teams_router(context: AppContext) -> APIRouter:
         if found is None:
             return error_json(f"no tournament {tournament_id[:80]!r}", 404, ok=False)
         teams = await asyncio.to_thread(teams_json, registry, settings.linear_project_format, tournament_id)
-        return JSONResponse({"tournament_id": tournament_id, "state": found.state, "is_joinable": found.is_joinable, "teams": teams},
+        people = await asyncio.to_thread(registry.people, tournament_id=tournament_id)
+        return JSONResponse({"tournament_id": tournament_id, "state": found.state, "is_joinable": found.is_joinable, "teams": teams,
+                             "joins": recent_joins(people, {team["slug"]: team["name"] for team in teams})},
                             headers=NO_STORE)
 
     @router.post("/api/tournaments/{tournament_id}/join")
@@ -374,6 +386,11 @@ def teams_router(context: AppContext) -> APIRouter:
             return error_json(str(refusal), refusal.http_status, ok=False)
         director.log_action(f"person-{action}", True, text)
         return {"ok": True, "action": action, "person": person_to_json(person), "text": text}
+
+    @router.delete("/api/admin/people/{person_id}")
+    async def api_admin_person_delete(person_id: int, request: Request, key: str = Depends(request_key)):
+        """Remove a person from their team (the same as POST .../remove; the tournament page's sidebar uses this)."""
+        return await api_admin_person_action(person_id, "remove", request, key)
 
     @router.post("/api/admin/team-count")
     async def api_admin_team_count(request: Request, key: str = Depends(request_key)):

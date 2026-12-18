@@ -79,9 +79,11 @@
   /** The form's values → the JSON body for POST /api/admin/tournament/new, or the reason it is wrong. Pure. */
   function formBody(values, limits) {
     const l = limits || {};
+    const name = String(values.name || "").split(/\s+/).filter(Boolean).join(" ");
+    if (!name) return { error: "Give the tournament a name, e.g. “Our First Tournament”." };
     const teams = (values.teams || []).slice();
     if (teams.length < (l.min_teams || 2) || teams.length > (l.max_teams || 8)) return { error: `Pick ${l.min_teams || 2} to ${l.max_teams || 8} teams.` };
-    const body = { teams, rounds: Number(values.rounds), match_min: Number(values.match_min), review_min: Number(values.review_min),
+    const body = { name, teams, rounds: Number(values.rounds), match_min: Number(values.match_min), review_min: Number(values.review_min),
       empty_slots: values.empty_slots === "sit_out" ? "sit_out" : "starter", team_size: Number(values.team_size) };
     const bad = [["rounds", "Rounds", 1, l.max_rounds || 30, true], ["match_min", "Match minutes", l.min_match_min || 1, l.max_match_min || 60, false],
       ["review_min", "Review minutes", l.min_review_min || 0.5, l.max_review_min || 60, false], ["team_size", "Team size", 1, l.max_team_size || 20, true]]
@@ -122,6 +124,7 @@
     <form id="mk-form" class="mk-form" hidden>
       <fieldset id="mk-fields">
         <legend class="mk-legend">New tournament</legend>
+        <label class="mk-field"><span class="mk-label">Name</span> <input id="mk-name" type="text" maxlength="80" placeholder="Our First Tournament" autocomplete="off"></label>
         <div class="mk-field">
           <span class="mk-label">Teams <span class="k" id="mk-team-count"></span></span>
           <div class="mk-nations" id="mk-nations"></div>
@@ -251,6 +254,7 @@
   }
 
   function fillForm(defaults) {
+    $m("mk-name").value = (maker.plan && !maker.plan.started_at && maker.plan.name) || "";
     const chosen = new Set(defaults.teams || []);
     $m("mk-nations").innerHTML = (maker.nations || []).map((n) =>
       `<label class="mk-nation" style="--c:${esc(n.color || "#888")}"><input type="checkbox" value="${esc(n.slug)}"${chosen.has(n.slug) ? " checked" : ""}>` +
@@ -271,6 +275,7 @@
 
   function formValues() {
     return {
+      name: $m("mk-name").value,
       teams: Array.from($m("mk-nations").querySelectorAll("input:checked")).map((input) => input.value),
       rounds: $m("mk-rounds").value, match_min: $m("mk-match").value, review_min: $m("mk-review").value, team_size: $m("mk-size").value,
       empty_slots: (box.querySelector('input[name="mk-empty"]:checked') || {}).value,

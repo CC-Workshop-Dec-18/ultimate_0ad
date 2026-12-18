@@ -12,8 +12,9 @@ from web.api_models import BOT_UPLOAD, TOURNAMENT, error_responses
 
 class PromptRequest(BaseModel):
     team: str
-    name: str
     prompt: str
+    name: str = ""  # optional: who sent it, kept with the prompt (the team page sends the name /join remembered)
+    tournament: str = ""  # optional: the tournament it is for; another one than the one taking prompts is refused (409)
 
 
 class PromptAccepted(BaseModel):
@@ -68,10 +69,11 @@ def prompt_route_docs(route_doc: Any, json_body: Any, text: Any, not_revealed: A
             "No key needed. Your team's engineer (a Claude Code session) turns your team's **newest prompt for a round** into "
             "its `strategy.py`, tests it and plays it in that round's match. A prompt sent during a match, or in the first "
             "`ARENA_PROMPT_CUTOFF_S` (120 s) of a review, is for the next match; later ones wait for the one after. The last "
-            "prompt sent wins. `POST /api/submit` with the same fields does the same.\n\n"
+            "prompt sent wins. `name` is optional (kept as who sent it); `tournament`, when given, must be the tournament taking "
+            "prompts (**409** otherwise). `POST /api/submit` with the same fields does the same.\n\n"
             "```bash\ncurl -F team=rome -F name=Ada -F prompt=@strategy.md https://arena.gameplan-science.com/api/submit\n```",
-            {**models.ok(PromptAccepted, "Stored for that round.", ACCEPTED_EXAMPLE), **error_responses(400, 422, 429)},
-            request_body=json_body(PromptRequest, {"team": "rome", "name": "Ada", "prompt": PROMPT_EXAMPLE}, "Team, your name, the prompt."),
+            {**models.ok(PromptAccepted, "Stored for that round.", ACCEPTED_EXAMPLE), **error_responses(400, 409, 422, 429)},
+            request_body=json_body(PromptRequest, {"team": "rome", "tournament": "T20261218-140000", "prompt": PROMPT_EXAMPLE, "name": "Ada"}, "Team and prompt; tournament and your name optional."),
         ),
         ("GET", "/api/prompts"): route_doc(
             BOT_UPLOAD, "Your team's prompts and what became of each",

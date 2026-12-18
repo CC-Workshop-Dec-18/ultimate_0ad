@@ -1,0 +1,48 @@
+/* The team page /tournaments/<id>/team/<slug> (join lane): strategy box first, then one row per round with
+   Prompt / Round stats tabs. The left column (.t-layout, .t-side) is styled by tsidebar.css. */
+.team-view .t-main { min-width: 0; }
+.tv-back { margin: 0 0 8px; }
+.tv-back a { color: var(--dim); text-decoration: none; font-weight: 600; }
+.tv-back a:hover { color: var(--ink); }
+.tv-strategy { margin-top: 14px; padding: 16px; }
+.tv-strategy h2 { font-size: 22px; margin: 0 0 4px; text-transform: none; letter-spacing: 0; color: var(--ink); }
+.tv-strategy textarea { width: 100%; min-height: 150px; margin: 8px 0; font: inherit; font-size: 16px; resize: vertical; }
+.tv-strategy .big-button { width: 100%; min-height: 48px; font-size: 17px; font-weight: 700; }
+.up-verdict { margin-top: 8px; font-size: 14px; line-height: 1.4; }
+.up-verdict:empty { display: none; }
+.up-verdict.ok { color: var(--ok); }
+.up-verdict.bad { color: var(--bad); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.tv-round { margin: 0 0 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.tv-round > summary { display: flex; justify-content: space-between; gap: 10px; padding: 12px 14px; min-height: 44px;
+  cursor: pointer; font-weight: 700; list-style: none; align-items: center; }
+.tv-round > summary::-webkit-details-marker { display: none; }
+.tv-round > summary::after { content: "▸"; color: var(--dim); margin-left: 6px; }
+.tv-round[open] > summary::after { content: "▾"; }
+.tv-round > summary > span:first-child { flex: 1; }
+.tv-tabs { display: flex; gap: 6px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+.tv-tabs button { background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; color: var(--dim);
+  padding: 8px 6px; min-height: 40px; font-weight: 600; }
+.tv-tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--acc); }
+.tv-panel { padding: 10px 14px 14px; overflow-wrap: anywhere; }
+.tv-subs { list-style: none; margin: 0; padding: 0; }
+.tv-subs li + li { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.tv-sub-head { margin: 0 0 6px; }
+.tv-subs blockquote { margin: 0; padding: 8px 10px; border-left: 3px solid var(--line); white-space: pre-wrap; }
+.tv-panel h4 { margin: 12px 0 4px; font-size: 13px; color: var(--dim); }
+.tv-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 14px; margin: 0; }
+.tv-stats div { display: flex; justify-content: space-between; gap: 8px; }
+.tv-stats dt { color: var(--dim); }
+.tv-stats dd { margin: 0; font-variant-numeric: tabular-nums; }
+/* the stand-in leaderboard (only when the shared sidebar is missing) */
+.tv-side-h { font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); margin: 16px 14px 6px; }
+.tv-board { list-style: none; margin: 0 14px; padding: 0; }
+.tv-board li { display: grid; grid-template-columns: 24px 1fr auto auto; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.tv-board li.me { font-weight: 700; }
+.tv-board a { color: var(--ink); text-decoration: none; }
+/* FLOW-2: on a phone the team strategy box is the first thing; the sidebar (teams, leaderboard) follows the page. */
+@media (max-width: 899px) {
+  .team-view .t-layout { display: flex; flex-direction: column; }
+  .team-view .t-layout > .t-main { order: 1; }
+  .team-view .t-layout > .t-side { order: 2; }
+}

@@ -1,6 +1,6 @@
 """Prompts: participants send a strategy prompt; the team engineers turn it into the team's bot.
 
-    POST /api/prompt                       team, name, prompt (form or JSON): store it for the next round
+    POST /api/prompt                       team, prompt (+ name, tournament: optional) (form or JSON): store it for the next round
     GET  /api/prompts?team=<slug>          a team's prompts and their generations (public, like the team page)
     GET  /api/rounds/{n}/prompts           the prompt behind every team's bot in round n (once revealed)
     GET  /api/admin/prompts                the watcher's view: upcoming round, each team's newest prompt for it
@@ -59,6 +59,16 @@ def clean_name(raw: Any) -> str:
     return " ".join(str(raw or "").split())[:MAX_NAME_CHARS]
 
 
+PROMPT_FIELDS = ("team", "name", "prompt", "tournament")
+
+
+def wrong_tournament(sent_for: str, taking: str | None) -> str:
+    """Pure: why a prompt for another tournament is refused (a page left open from an old tournament)."""
+    if not taking:
+        return f"tournament {sent_for} is not taking prompts now"
+    return f"tournament {sent_for} is not taking prompts now: prompts go to {taking} (open its team page)"
+
+
 def local_clock(iso_time: str) -> str:
     """`2026-12-18T22:29:05.123+00:00` → `14:29` in the server's local time (the room's clock, as the upload notes). Pure but for the zone."""
     try:
@@ -102,7 +112,7 @@ def prompts_router(context: AppContext) -> APIRouter:
     def upcoming_round() -> int:
         return int(director.state.round_no) + 1 if director.locked else int(director.state.round_no)
 
-    async def submit_prompt(team: str, name: str, text: str) -> JSONResponse:
+    async def submit_prompt(team: str, name: str, text: str, tournament: str = "") -> JSONResponse:
         if team not in team_slugs():
             return JSONResponse({"status": "rejected", "errors": [f"unknown team {team!r}: send team=<slug>, one of {', '.join(team_slugs())}"]}, status_code=400)
         problem = prompt_problem(text)
@@ -114,6 +124,8 @@ def prompts_router(context: AppContext) -> APIRouter:
             return JSONResponse({"status": "rejected", "errors": [f"rate limit: try again in {seconds}s"]}, status_code=429, headers={"Retry-After": str(seconds)})
         prompt_times_by_team[team] = decision.history
         tournament_id, stage, round_no, _, _ = tournament_now()
+        if tournament and tournament != tournament_id:
+            return JSONResponse({"status": "rejected", "errors": [wrong_tournament(tournament, tournament_id)]}, status_code=409)
         rounds_total = int(getattr(getattr(director, "tournament", None), "rounds_total", 0) or 0)
         if tournament_id and is_past_last_round(stage, round_no, rounds_total):
             return JSONResponse({"status": "rejected", "errors": [
@@ -126,10 +138,10 @@ def prompts_router(context: AppContext) -> APIRouter:
         content_type = request.headers.get("content-type", "").lower()
         if content_type.startswith("application/json"):
             body = await request.json()
-            return {k: str(body.get(k) or "") for k in ("team", "name", "prompt")} if isinstance(body, dict) else {}
-        form = await request.form(max_files=1, max_fields=6)
+            return {k: str(body.get(k) or "") for k in PROMPT_FIELDS} if isinstance(body, dict) else {}
+        form = await request.form(max_files=1, max_fields=8)
         fields: dict[str, str] = {}
-        for key in ("team", "name", "prompt"):
+        for key in PROMPT_FIELDS:
             value = form.get(key)
             if value is not None and not isinstance(value, str):
                 value = (await value.read(MAX_PROMPT_CHARS * 4 + 1)).decode("utf-8", errors="replace")
@@ -143,8 +155,9 @@ def prompts_router(context: AppContext) -> APIRouter:
         try:
             fields = await read_prompt_fields(request)
         except Exception:  # noqa: BLE001 - a malformed body is the sender's problem
-            return JSONResponse({"status": "rejected", "errors": ["send team, name and prompt as form fields (curl -F) or JSON"]}, status_code=400)
-        return await submit_prompt(fields.get("team", "").strip().lower(), clean_name(fields.get("name")), fields.get("prompt", ""))
+            return JSONResponse({"status": "rejected", "errors": ["send team and prompt (name optional) as form fields (curl -F) or JSON"]}, status_code=400)
+        return await submit_prompt(fields.get("team", "").strip().lower(), clean_name(fields.get("name")), fields.get("prompt", ""),
+                                   fields.get("tournament", "").strip()[:80])
 
     def shown(prompt: Prompt, key: str) -> dict[str, Any]:
         """A prompt as this viewer may see it: its text only once its round's match ended (or for the admin)."""

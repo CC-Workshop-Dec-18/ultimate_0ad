@@ -32,7 +32,7 @@
 }
 .nav-bar.on { color: var(--ink, #F4F4F5); box-shadow: inset 0 2px 0 var(--acc, #D9561F); background: var(--panel, #1E1E22); }
 .nav-bottom .nav-teamlist { top: auto; bottom: calc(100% + 6px); right: 0; left: auto; }
-body.hasnav { padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px)); }
+body.hasbottom { padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px)); }
 .nav-item, .nav-tab {
   display: flex; align-items: center; justify-content: center; text-align: center;
   min-height: 44px; padding: 6px 10px; border-radius: 8px;
@@ -85,4 +85,13 @@ body.hasnav:not(.waiting) main.team, body.hasnav main.admin { height: calc(100dv
 body.hasnav main.spectator { height: calc(100dvh - 64px - var(--tabh)); }
 @media (max-width: 900px) {
   body.hasnav main.team, body.hasnav main.admin, body.hasnav main.spectator { height: auto; }
+}
+
+/* FLOW-2: the same three items on every width; on a phone the row wraps under the brand. */
+.nav-main .nav-desktop, .nav-main .in-bottom { display: flex; }
+@media (max-width: 560px) {
+  .nav-row { flex-wrap: wrap; row-gap: 0; }
+  .nav-brand { flex: 1 0 100%; min-height: 40px; }
+  .nav-main { justify-content: flex-start; flex: 1 1 100%; gap: 2px; }
+  .nav-main .nav-item { padding: 6px 8px; font-size: 14px; min-height: 44px; }
 }
