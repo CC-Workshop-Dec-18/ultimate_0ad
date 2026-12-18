@@ -38,7 +38,9 @@ def test_options_run_in_the_team_folder_with_only_the_writer_tools(tmp_path: Pat
     allowed = options["allowed_tools"]
     assert "Write(./strategy.py)" in allowed and "Edit(./strategy.py)" in allowed
     assert [rule for rule in allowed if rule.startswith(("Write", "Edit"))] == ["Edit(./strategy.py)", "Write(./strategy.py)"]
-    assert [rule for rule in allowed if rule.startswith("Bash")] == ["Bash(python3 tester.py)", "Bash(python3 tester.py strategy.py)"]
+    bash_rules = [rule for rule in allowed if rule.startswith("Bash")]
+    assert bash_rules == [f"Bash({python} tester.py{argument})" for python in ("python3", "python") for argument in ("", " strategy.py", " ./strategy.py")]
+    assert not any("*" in rule or ":" in rule for rule in bash_rules)  # no wildcard: only the tester, on strategy.py
     assert options["skills"] == ["arena-bot-writer"]
     assert options["mcp_servers"] == {} and options["strict_mcp_config"] is True
     assert options["verbatim_prompts"] is True
@@ -263,3 +265,10 @@ def test_no_token_fails_with_the_reason(watcher, monkeypatch) -> None:
     sdk.token = ""
     asyncio.run(sdk.run_team("rome", prompt("P1")))
     assert "no team agent token" in sdk.state["teams"]["rome"]["reason"]
+
+
+def test_every_message_states_the_exact_tester_command() -> None:
+    first, fix = tw.round_message(prompt("P1"), 0), tw.fix_message(["tester: x"], "", prompt("P1"))
+    for message in (first, fix):
+        assert "exactly `python3 tester.py`" in message and "Write/Edit" in message
+    assert "exactly `python3 tester.py`" in (ROOT / "tools" / "bot_writer" / "skill" / "SKILL.md").read_text()

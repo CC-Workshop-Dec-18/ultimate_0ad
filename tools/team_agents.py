@@ -49,6 +49,13 @@ TEAMS_DIR = Path(os.environ.get("ARENA_TEAMS_DIR") or Path.home() / ".cache" / "
 TOKEN_FILE = Path(os.environ.get("ARENA_TEAM_AGENT_TOKEN_FILE") or Path(pwd.getpwuid(os.getuid()).pw_dir) / ".config" / "arena" / "team-agent-token")
 TAB_LABEL = "teams"
 TESTER_COMMAND = "python3 tester.py"
+# The tester in this folder, the harmless ways agents write it; a pipe into tail/head or a 2>&1 is read-only
+# and allowed as it is. Anything else in Bash (a heredoc that writes files, another script) stays denied.
+TESTER_COMMANDS = tuple(f"{python} tester.py{argument}" for python in ("python3", "python")
+                        for argument in ("", " strategy.py", " ./strategy.py"))
+TESTER_HINT = ("Run the tester with exactly `python3 tester.py` (a `2>&1 | tail -20` after it is fine). It is the only "
+               "Bash command allowed: write strategy.py with the Write/Edit tools, never from Bash (a heredoc or "
+               "`python3 -` that writes files is denied; that denial does not mean the tester is denied).")
 ALLOWED_TOOLS = ("Read", "Glob", "Grep", "Edit", "Write", "Bash", "Skill")
 # Team folders made before general.py became strategy.py: prepare() renames these.
 LEGACY_NAMES = {"general.py": "strategy.py", "previous_general.py": "previous_strategy.py"}
@@ -112,7 +119,7 @@ def settings_json() -> dict[str, Any]:
             "allow": [
                 "Read(./**)", "Glob(./**)", "Grep(./**)",
                 "Edit(./strategy.py)", "Write(./strategy.py)",
-                f"Bash({TESTER_COMMAND})", f"Bash({TESTER_COMMAND} strategy.py)",
+                *(f"Bash({command})" for command in TESTER_COMMANDS),
                 "Skill(arena-bot-writer)",
             ],
             "deny": [

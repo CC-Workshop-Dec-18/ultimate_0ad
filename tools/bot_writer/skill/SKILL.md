@@ -31,7 +31,7 @@ strategy). Old reveals and older rivals' code may still say `general.py`: it is 
 5. **Put a comment at the top of the file** saying how you read the prompt: 3 to 8 lines, starting
    `# Strategy (from the team's prompt):`, then what the bot does and any part of the prompt you could
    not do (and why).
-6. **Test:** run `python3 tester.py` (the only command you may run). Fix every problem it lists and run
+6. **Test:** run exactly `python3 tester.py` (the only command you may run; `2>&1 | tail -20` after it is fine). Write strategy.py with Write/Edit, never from Bash: a heredoc or `python3 -` is denied, and that denial does not mean the tester is. Fix every problem it lists and run
    it again until it prints `PASS`.
 7. **Reply** with exactly one line: `DONE <first 8 hex of sha256 of strategy.py>` or
    `FAILED <reason>`. Get the hash from the tester's last line (`sha256 ...`).
