@@ -9,12 +9,10 @@
 .rpl-map:not(.fv-on) canvas.map { flex: 1 1 auto; height: auto; min-height: 0; }
 .rpl-map:not(.fv-on) .legend { position: static; flex: none; border-radius: 0 0 12px 12px; background: rgba(12,12,14,.9); }
 
-/* Kill feed over the map, as a game shows it: under the "infantry · civilians" chip, never wider than half. */
-.rpl-feed.killfeed {
-  position: absolute; top: 44px; left: 10px; z-index: 2; width: min(340px, 48%);
-  max-height: 9.6em; pointer-events: none;
-}
-.rpl-feed.killfeed .kf { font-size: 13px; padding: 4px 9px 4px 7px; }
+/* Kill feed: at the top of the side panel (fixed height, so nothing jumps); over the map only in full view. */
+.rpl-feed-home .rpl-feed.killfeed { max-height: none; height: calc(4 * 31px + 3 * 4px); pointer-events: auto; }
+.rpl-feed.killfeed .kf { font-size: 13px; padding: 5px 9px 5px 7px; min-height: 31px; }
+.rpl-map.fv-on .rpl-feed.killfeed { position: absolute; z-index: 3; max-height: 9.8em; pointer-events: none; }
 
 /* The controls: play, the clock, the slider with fight marks, the end time, the speeds. */
 .rpl-controls {
@@ -35,7 +33,7 @@
 .rpl-end { font-size: 13px; color: var(--dim); }
 .rpl-track { position: relative; flex: 1 1 auto; min-width: 80px; height: 36px; display: flex; align-items: center; }
 .rpl-ticks { position: absolute; left: 8px; right: 8px; top: 2px; bottom: 2px; pointer-events: none; }
-.rpl-ticks i { position: absolute; bottom: 50%; width: 2px; margin-left: -1px; background: rgba(226, 75, 75, .7); border-radius: 1px; transform: translateY(50%); }
+.rpl-ticks i { position: absolute; bottom: 50%; width: 2px; margin-left: -1px; background: rgba(226, 75, 75, .5); border-radius: 1px; transform: translateY(50%); }
 .rpl-track input[type=range] { position: relative; width: 100%; margin: 0; accent-color: var(--acc); background: transparent; height: 36px; cursor: pointer; }
 .rpl-speeds { display: inline-flex; flex: none; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .rpl-speeds button {
@@ -100,15 +98,14 @@
   .rpl-stage { grid-template-columns: minmax(0, 1fr); }
   .rpl-map:not(.fv-on) { height: auto; }
   .rpl-map:not(.fv-on) canvas.map { flex: none; height: min(58vh, 520px); }
-  .rpl-map:not(.fv-on) .rpl-feed.killfeed { position: static; order: 4; width: 100%; max-height: 9.5em; padding: 6px 8px; background: #111113; pointer-events: auto; }
-  .rpl-map:not(.fv-on) .rpl-feed.killfeed:empty { display: none; }
   .rpl-map:not(.fv-on) .rpl-controls { order: 3; }
   .rpl-map:not(.fv-on) .legend { order: 6; }
   .rpl-side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 12px; }
-  .rpl-side h3:nth-of-type(1) { grid-column: 1; grid-row: 1; }
-  .rpl-side h3:nth-of-type(2) { grid-column: 2; grid-row: 1; }
-  .rpl-teams { grid-column: 1; grid-row: 2; }
-  .rpl-fights { grid-column: 2; grid-row: 2; }
+  .rpl-feed-home { grid-column: 1 / -1; grid-row: 1; }
+  .rpl-side h3:nth-of-type(1) { grid-column: 1; grid-row: 2; }
+  .rpl-side h3:nth-of-type(2) { grid-column: 2; grid-row: 2; }
+  .rpl-teams { grid-column: 1; grid-row: 3; }
+  .rpl-fights { grid-column: 2; grid-row: 3; }
 }
 @media (max-width: 600px) {
   .rpl-map:not(.fv-on) canvas.map { height: min(52vh, calc(70vw + 76px)); }

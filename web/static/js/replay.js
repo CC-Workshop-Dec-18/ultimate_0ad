@@ -250,6 +250,7 @@
           <ul class="legend" id="rpl-legend" aria-label="Map legend"></ul>
         </div>
         <aside class="rpl-side">
+          <div class="rpl-feed-home" id="rpl-feed-home"></div>
           <h3>At <span id="rpl-at">0:00</span></h3>
           <ol class="rpl-teams" id="rpl-teams" aria-label="Teams at this moment"></ol>
           <h3>Fights <span class="secondary" id="rpl-fight-count"></span></h3>
@@ -392,6 +393,15 @@
       element.querySelectorAll("[data-speed]").forEach((other) => other.setAttribute("aria-checked", String(other === button)));
     }));
     const wrap = element.querySelector(".rpl-map");
+    // The kill feed sits beside the map (never over a team's name); in full view it moves onto the map.
+    const feedEl = $("rpl-feed"), feedHome = $("rpl-feed-home");
+    function placeFeed() {
+      const target = wrap.classList.contains("fv-on") ? wrap : feedHome;
+      if (feedEl.parentElement !== target) target.appendChild(feedEl);
+    }
+    placeFeed();
+    const feedObserver = new MutationObserver(placeFeed);
+    feedObserver.observe(wrap, { attributes: true, attributeFilter: ["class"] });
     function onKey(event) {
       if (event.key !== " " || event.ctrlKey || event.metaKey || event.altKey) return;
       const tag = String((event.target && event.target.tagName) || "").toLowerCase();
@@ -424,6 +434,7 @@
         cancelAnimationFrame(raf);
         if (typeof stopLoop === "function") stopLoop();
         document.removeEventListener("keydown", onKey);
+        feedObserver.disconnect();
         mounted = null;
       },
       seek: setTime, play: () => setPlaying(true), pause: () => setPlaying(false), model,
