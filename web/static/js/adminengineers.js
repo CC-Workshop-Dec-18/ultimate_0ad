@@ -1,4 +1,4 @@
-/* Admin page: each team's engineer (waiting / queued / writing / checking / ready / failed), the round its
+/* Admin page: each team's agent (waiting / queued / writing / checking / ready / failed), the round its
  * prompt is for, and the running token cost (GET /api/admin/generations, written by tools/team_watcher.py). */
 (function () {
   const g = window;

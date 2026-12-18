@@ -80,7 +80,7 @@ def archive_readme(plan: dict[str, Any] | None, tournament: dict[str, Any], roun
               "tournament.json, plan.json the tournament and the organiser's plan",
               "round-<N>/round.json      the full round: map, timeline, fights, stats, rejects",
               "round-<N>/bots.json       every team's bot source for that match",
-              "round-<N>/prompts.json    every team's prompt and what its engineer made of it",
+              "round-<N>/prompts.json    every team's prompt and what its agent made of it",
               "round-<N>/replay.zip      the 0 A.D. replay (open it in 0 A.D. 0.28.0)", ""]
     lines += [f"round {r['round']}: {r.get('winner') or 'no winner'}" + (" (time cap)" if r.get("ended_by") == "cap" else "") for r in rounds]
     if git:

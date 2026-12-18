@@ -2,7 +2,7 @@
  * Join → Prompts → Start → Rounds → Finished → Archive → Clear, with the current one lit and only the
  * buttons it allows; the New tournament form; Clear teams; the archive zip and the git branch per round;
  * and which team's bot is ready for the next round. Reads GET /api/admin/tournament/maker (the rules
- * live in web/tournament_plan.py) and the engineers' statuses (adminengineers.js sends them). */
+ * live in web/tournament_plan.py) and the agents' statuses (adminengineers.js sends them). */
 (function () {
   const STATUS = {
     ready: ["Ready", "good"], writing: ["Writing", "busy"], checking: ["Checking", "busy"], queued: ["Queued", "busy"],
@@ -331,7 +331,7 @@
     const d = await call("GET", "/api/admin/tournament/maker");
     if (!d.ok) return;  // next poll; a dead key is handled by nav.js
     maker = d;
-    window.ArenaPlanTeams = (d.plan && d.plan.teams) || null;  // the engineers table lists only these
+    window.ArenaPlanTeams = (d.plan && d.plan.teams) || null;  // the agents table lists only these
     paint();
   }
 

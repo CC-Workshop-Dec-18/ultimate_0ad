@@ -67,7 +67,7 @@
     const warnings = check.stuckWarnings(samples);
     box.hidden = !warnings.length;
     box.innerHTML = warnings.map((w) => `<div>${esc(w)}</div>`).join("") +
-      (warnings.length ? `<div class="k">Say how to fix it in your next prompt; your engineer also gets this warning.</div>` : "");
+      (warnings.length ? `<div class="k">Say how to fix it in your next prompt; your agent also gets this warning.</div>` : "");
   }
 
   startArena((d) => {

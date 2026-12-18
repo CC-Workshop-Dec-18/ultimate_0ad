@@ -39,12 +39,12 @@
     return { round: next, when: next === 1 ? "Before the first match: what you send now plays in round 1." : `What you send now plays in round ${next}.` };
   }
 
-  const STEP = { queued: "queued", writing: "engineer writing", checking: "testing", ready: "ready", failed: "failed" };
+  const STEP = { queued: "queued", writing: "agent writing", checking: "testing", ready: "ready", failed: "failed" };
 
   /** A submission's status in words. Pure. */
   function statusWords(submission) {
     const g = submission.generation || {};
-    const step = STEP[g.status] || "waiting for the engineer";
+    const step = STEP[g.status] || "waiting for the agent";
     return submission.played ? `${step} · this one played` : step;
   }
 

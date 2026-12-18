@@ -1,6 +1,6 @@
 /* "Your bot looks stuck": pure checks over the team page's live samples (game time, population, cap,
  * unspent resources). Flags a population flat at the cap, or more than 1500 resources unspent, for 3+
- * game minutes. The engineer gets the same warnings from the round's reveal in the next prompt's context. */
+ * game minutes. The agent gets the same warnings from the round's reveal in the next prompt's context. */
 (function (g) {
   const FLAT_S = 180, UNSPENT = 1500;
 

@@ -168,7 +168,7 @@
     return Math.round(r * m + (r - 1) * v);
   }
 
-  /** The lobby table's Prompt cell for a team's engineer row: {tone, label}. Pure. */
+  /** The lobby table's Prompt cell for a team's agent row: {tone, label}. Pure. */
   function promptCell(row, timeText) {
     if (!row || !row.prompt_id) return { tone: "dim", label: "— not yet" };
     const when = row.sent ? ` at ${timeText ? timeText(row.sent) : row.sent}` : "";

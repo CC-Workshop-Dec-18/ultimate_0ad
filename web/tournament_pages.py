@@ -421,7 +421,7 @@ def load_round_teams(connection: sqlite3.Connection, match_id: str, all_rows: Se
 
 
 def prompt_submission(prompt: Any, generation: Any | None, is_revealed: bool, is_played: bool) -> dict[str, Any]:
-    """One submission: who, when, what (once its round is revealed), whether it played, what the engineer made. Pure."""
+    """One submission: who, when, what (once its round is revealed), whether it played, what the agent made. Pure."""
     built = None
     if generation is not None:
         built = {
@@ -442,7 +442,7 @@ def played_prompt_id(
     round_prompts: Sequence[Any], pin_upload_id: str | None, generations: Sequence[Any], is_round_over: bool,
 ) -> str | None:
     """Which submission played a round: the one whose bot was pinned; without a pin record, the last one the
-    engineer built before the round ended (else the last one sent). None before the round is over. Pure."""
+    agent built before the round ended (else the last one sent). None before the round is over. Pure."""
     if not is_round_over or not round_prompts:
         return None
     ids = {prompt.id for prompt in round_prompts}

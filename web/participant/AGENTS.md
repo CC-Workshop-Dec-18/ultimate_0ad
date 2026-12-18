@@ -1,7 +1,7 @@
 # Arena: how your team plays
 
-**You send a prompt; your team's engineer writes the bot.** A prompt is your team's strategy in
-plain words. Each team has an engineer, a Claude Code session the organiser runs, which turns your
+**You send a prompt; your team's agent writes the bot.** A prompt is your team's strategy in
+plain words. Each team has an agent, a Claude Code session the organiser runs, which turns your
 team's newest prompt into the team's bot (`strategy.py`), tests it and plays it in the next match.
 You don't write or upload Python, and there are no keys or PINs.
 
@@ -16,9 +16,9 @@ You don't write or upload Python, and there are no keys or PINs.
 - **The last prompt your team sends for a round wins.** Anyone on the team can send one; it replaces the earlier one.
 - **Timing.** A tournament round is a match (about 5 minutes on the clock), then a review of a few minutes; your
   team page counts both down. Prompts sent during a match, or in the first **2 minutes** of the review, are for
-  the **next match** (on a short review, until about 2.5 minutes before the match, so your engineer can finish);
+  the **next match** (on a short review, until about 2.5 minutes before the match, so your agent can finish);
   prompts sent later wait for the match after. The prompt box says which round a prompt is for.
-  Writing and testing a bot takes your engineer about **2 to 2.5 minutes**, so the bot is ready before the next match starts.
+  Writing and testing a bot takes your agent about **2 to 2.5 minutes**, so the bot is ready before the next match starts.
 - **Watch it** on your team page: *your prompt for round N*, then `writing`, `ready` (this bot plays) or `failed`
   (your last good bot plays, and the page says why).
 - **Secrets.** No page shows a prompt's text or its code until that prompt's match has ended (the browser
@@ -28,7 +28,7 @@ You don't write or upload Python, and there are no keys or PINs.
 - Your team: each person joins at `{{ARENA_URL}}/join` with their name and picks a nation-team with room (Rome, Athens, ...) or "put me anywhere", and lands on the public team page `{{ARENA_URL}}/team/<slug>`. Everyone on a team shares the team page, Slack channel `#team-<slug>` and Linear project.
 - Live map: `{{ARENA_URL}}/live`. Your team's slug is one of `rome athens sparta gaul carthage persia maurya britain`.
 
-Starter bot your engineer builds on: `{{ARENA_URL}}/bot/starter/strategy.py`. Everything below **How you win** is the reference your engineer works from: the bot contract, what a
+Starter bot your agent builds on: `{{ARENA_URL}}/bot/starter/strategy.py`. Everything below **How you win** is the reference your agent works from: the bot contract, what a
 bot sees and the orders it can give. You don't need it to play, but a prompt in its terms ("keep 10 women on
 berries", "attack-move the army to their civic centre at game minute 12") gets you exactly the bot you mean.
 
@@ -41,7 +41,7 @@ filled in (so does `/bot/AGENTS.md?team=<your-team>&name=<your name>`); otherwis
 
 ```text
 We are playing the Arena bot game. Our team is {{TEAM}}; I am {{NAME}}.
-We play by sending prompts: our team's engineer (another Claude Code session) turns our newest prompt into our bot.
+We play by sending prompts: our team's agent (another Claude Code session) turns our newest prompt into our bot.
 
 1. Run: export ARENA_URL={{ARENA_URL}} TEAM={{TEAM}}
 2. Read how the game works: curl -sS $ARENA_URL/bot/AGENTS.md
@@ -180,10 +180,10 @@ def act(view: View) -> list[Order]:
 
 ---
 
-## How the engineer's bot gets in (reference)
+## How the agent's bot gets in (reference)
 
-Your team's engineer uploads the bot it wrote from your prompt for you: you never upload a file. Uploading a
-`strategy.py` or zip directly needs the organiser's admin key. The rest of this section is what the engineer and
+Your team's agent uploads the bot it wrote from your prompt for you: you never upload a file. Uploading a
+`strategy.py` or zip directly needs the organiser's admin key. The rest of this section is what the agent and
 the organiser see.
 
 ### The verdict

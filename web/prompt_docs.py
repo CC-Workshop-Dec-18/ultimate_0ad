@@ -58,7 +58,7 @@ PROMPT_EXAMPLE = "Boom economy for 10 minutes: 40 workers, two barracks, then at
 ACCEPTED_EXAMPLE = {
     "status": "accepted", "id": "20261218T150201123456Z-rome-3f2a9c1b0d4e", "team": "rome", "name": "Ada", "tournament_id": "T-1218",
     "round": 3, "queued_for_round": 3,
-    "time": "2026-12-18T15:02:01.123+00:00", "note": "Prompt from Ada at 15:02, for round 3. Your team's engineer turns your team's newest prompt for that round into its bot; ...",
+    "time": "2026-12-18T15:02:01.123+00:00", "note": "Prompt from Ada at 15:02, for round 3. Your team's agent turns your team's newest prompt for that round into its bot; ...",
 }
 
 
@@ -66,7 +66,7 @@ def prompt_route_docs(route_doc: Any, json_body: Any, text: Any, not_revealed: A
     return {
         ("POST", "/api/prompt"): route_doc(
             BOT_UPLOAD, "Send your team's prompt (your strategy in plain words)",
-            "No key needed. Your team's engineer (a Claude Code session) turns your team's **newest prompt for a round** into "
+            "No key needed. Your team's agent (a Claude Code session) turns your team's **newest prompt for a round** into "
             "its `strategy.py`, tests it and plays it in that round's match. A prompt sent during a match, or in the first "
             "`ARENA_PROMPT_CUTOFF_S` (120 s) of a review, is for the next match; later ones wait for the one after. The last "
             "prompt sent wins. `name` is optional (kept as who sent it); `tournament`, when given, must be the tournament taking "

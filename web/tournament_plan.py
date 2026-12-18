@@ -31,7 +31,7 @@ STEPS: tuple[tuple[str, str, str], ...] = (
     ("setup", "Set up", "New tournament: teams, rounds, match and review minutes"),
     ("doors", "Open doors", "Show the Join QR code"),
     ("join", "Join", "People join a team on /join"),
-    ("prompts", "Prompts", "Teams send round 1 prompts; engineers build the bots"),
+    ("prompts", "Prompts", "Teams send round 1 prompts; agents build the bots"),
     ("start", "Start", "Every team is ready (or time is up): Start"),
     ("rounds", "Rounds", "Match, then review, round after round"),
     ("finished", "Finished", "Final standings"),
