@@ -62,6 +62,7 @@
 .su-with-qr > p { flex: 1; min-width: 0; margin-top: 0; }
 .su-qr { flex: none; margin: 0; width: 120px; text-align: center; font-size: 12px; color: var(--dim, #A1A1A8); }
 .su-qr img { display: block; width: 112px; height: 112px; margin: 0 auto 4px; border-radius: 6px; background: #fff; padding: 4px; image-rendering: pixelated; }
+.su-stay { margin: 8px 0 0; font-weight: 700; }
 .su-channel-link { text-decoration: underline; }
 .su-hello-wait { color: var(--dim, #A1A1A8); font-style: italic; }
 .su-ready { margin-top: 16px; padding: 16px 18px; border-radius: 12px; border: 2px solid var(--c, #2f9e5b); background: #121a14; }
