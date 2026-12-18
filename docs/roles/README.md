@@ -7,9 +7,9 @@ Each person runs their own Claude Code. Give it the file for your role:
 
 | Role | Looks at | Produces | Hands off in |
 |---|---|---|---|
-| [Scout](SCOUT.md) | rivals: their prompts, code, replays | a short rivals report | your team's Slack channel + Linear issue |
-| [Analyst](ANALYST.md) | the numbers: Parquet, SQL, stats | findings with the query behind each | your team's Slack channel + Linear issue |
-| [Writer](WRITER.md) | the Scout's and Analyst's findings, the team's call | the round's prompt | the prompt box + Linear issue |
+| [Scout](SCOUT.md) | rivals: their prompts, code, replays | a short rivals report | your team's Slack channel + a Linear sub-issue |
+| [Analyst](ANALYST.md) | the numbers: Parquet, SQL, stats | findings with the query behind each | your team's Slack channel + a Linear sub-issue |
+| [Writer](WRITER.md) | the Scout's and Analyst's findings, the team's call | the round's prompt | the prompt box + a Linear sub-issue |
 
 Running several agents at once (panes, a lead agent, an orchestrator, a fleet, a swarm)? Each
 **agent architecture** has a ready-made prompt in [../agent-architecture/README.md](../agent-architecture/README.md),
@@ -27,9 +27,20 @@ with the herdr commands to run it.
    changes. The SQL endpoint allows 30 queries a minute per team.
 4. **Show your evidence.** Every claim carries its source: a round, a query, a link.
    "Persia rushed at 6:00 (round 2 replay; their prompt says 'attack at 6 minutes')."
-5. **Log your work in Linear** on your team's project, one issue per role per round, titled
-   `R<N> <Role>: <one-line finding>`. Body: what you looked at, what you found, what you'd suggest,
-   the queries or links. The next round's person in that role (and their agent) starts from it.
+5. **Log your work in Linear: create a sub-issue under your team's <Role> parent issue in your team's
+   Linear project.** Each team has its own project (Rome, Athens … Britain) in the *CC Workshop Dec 18*
+   workspace, with exactly three parent issues: `Scout: Know the rivals`, `Analyst: What the numbers say`
+   and `Writer: One prompt per round` (each parent's description has the role's checklist). Each round,
+   add one sub-issue under your role's parent, titled `R<N> <Role>: <one-line finding>`
+   (e.g. `R2 Scout: Sparta rushes at 6:00`). Body: what you looked at, what you found, what you'd
+   suggest, the queries or links. The next round's person in that role (and their agent) starts from it.
+   - **With the Linear MCP:** `list_issues` with `project=<Team>` (e.g. `Rome`) and take the issue
+     whose title starts `<Role>:` (e.g. `Scout:`): that's the parent. Then `save_issue` with
+     `parentId` set to its id, `team="CC Workshop Dec 18"`, `project=<Team>`, the title and the body.
+   - **Without the MCP:** ask your person to open the parent issue and click **Add sub-issue**, then
+     paste the title and body you wrote.
+   - **Never** create a top-level issue in the team project, and **never** touch another team's
+     project (reading it is fine; don't create, edit or comment there).
 6. **Share in Slack** (your team's #team-<nation> channel; everything is open, and reading other teams' channels is fine): the finding in 3 lines plus the Linear link.
    Short beats complete; your teammates' agents can open the issue for the rest.
 7. **Everything is public except DMs.** Every page, channel and table is open: read other teams'
