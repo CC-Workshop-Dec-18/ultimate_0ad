@@ -31,7 +31,7 @@ import hashlib
 import re
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import parse_qsl
@@ -357,16 +357,36 @@ def static_cache_control(path: str, query_string: bytes) -> bytes | None:
     return VERSIONED_STATIC_CACHE if any(name == "v" and value for name, value in query) else UNVERSIONED_STATIC_CACHE
 
 
+HTML_CACHE_CONTROL = b"no-cache"  # pages revalidate on every load, so a deploy shows at once; assets keep ?v= caching
+
+
+def with_html_cache_control(headers: Sequence[tuple[bytes, bytes]]) -> list[tuple[bytes, bytes]]:
+    """Pure: an HTML answer without its own `Cache-Control` gets `no-cache`; anything else is left as is."""
+    headers = list(headers or ())
+    is_html = any(name.lower() == b"content-type" and value.lower().startswith(b"text/html") for name, value in headers)
+    has_cache_control = any(name.lower() == b"cache-control" for name, _ in headers)
+    return headers + [(b"cache-control", HTML_CACHE_CONTROL)] if is_html and not has_cache_control else headers
+
+
 class StaticCacheHeaders:
-    """ASGI middleware: `Cache-Control` on 200 answers for /static/ (see `static_cache_control`)."""
+    """ASGI middleware: `Cache-Control` on 200 answers for /static/ (see `static_cache_control`), and `no-cache`
+    on HTML pages that set none (browsers otherwise reuse an old page after a deploy)."""
 
     def __init__(self, app: Any) -> None:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        cache_control = static_cache_control(scope.get("path") or "", scope.get("query_string") or b"") if scope.get("type") == "http" else None
-        if cache_control is None:
+        if scope.get("type") != "http":
             await self.app(scope, receive, send)
+            return
+        cache_control = static_cache_control(scope.get("path") or "", scope.get("query_string") or b"")
+        if cache_control is None:
+            async def with_page_cache_control(message: dict[str, Any]) -> None:
+                if message["type"] == "http.response.start":
+                    message = {**message, "headers": with_html_cache_control(message.get("headers") or ())}
+                await send(message)
+
+            await self.app(scope, receive, with_page_cache_control)
             return
 
         async def with_cache_control(message: dict[str, Any]) -> None:
