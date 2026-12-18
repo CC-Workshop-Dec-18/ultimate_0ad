@@ -411,3 +411,14 @@ def test_the_team_count_opens_again_once_a_tournament_has_finished(tournament_ap
     stand_in.stage = "finished"
     allowed = tournament_app.post("/api/admin/team-count", headers=admin_headers(settings), json={"count": 2})
     assert allowed.status_code == 200 and allowed.json()["team_count"] == 2
+
+
+def test_reveal_page_says_what_played_and_the_map_once():
+    """The prompts list names the bot that actually played; the page says the map is the same every round; no shouty or repeated labels."""
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[1] / "static/js/round.js").read_text("utf-8")
+    for caption in ("from this prompt", "an organiser upload", "the starter bot"):
+        assert caption in js
+    assert "Same map every round" in js and "No prompt for this round." in js
+    assert "its engineer wrote the bot from this prompt" not in js and "starter bot (no upload yet)" not in js

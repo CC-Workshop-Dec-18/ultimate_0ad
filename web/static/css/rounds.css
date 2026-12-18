@@ -79,3 +79,13 @@ main.round { max-width: 1280px; margin: 0 auto; padding: 14px; display: flex; fl
 .tourney-links { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; }
 .cols-bar { align-items: center; }
 .cols-bar button { min-height: 40px; padding: 0 14px; font-size: 13px; }
+
+/* Reveal (audit pass 2): the stats table scrolls sideways inside its card; legend and notes are readable. */
+.all-stats .standings-wrap { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+.all-stats .standings-table td:last-child { white-space: nowrap; }
+.armies .legend-row { font-size: 13px; gap: 6px 14px; }
+.armies .legend-row .sw { width: 12px; height: 12px; }
+.map-note { margin: 2px 0 10px; }
+.prompts .prompt-bot { margin: 6px 0 4px; }
+.prompts .prompt-none { padding: 9px 0; min-height: 40px; box-sizing: border-box; }
+.prompts .prompt-none a { display: inline-flex; align-items: center; min-height: 32px; }

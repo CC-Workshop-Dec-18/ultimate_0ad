@@ -30,10 +30,11 @@
   function paintCountdown() {
     if (!tournament) return;
     const left = tournament.review_left_s == null ? null : tournament.review_left_s - (Date.now() - tournamentAt) / 1000;
-    $("rp-stage").textContent = (tournament.stage || "idle") + (tournament.rounds_total ? ` · round ${tournament.round} of ${tournament.rounds_total}` : "");
-    $("rp-count").textContent = tournament.is_paused ? "paused"
-      : tournament.stage === "review" && left != null ? `next match in ${clock(left)}` + (tournament.next_match_round ? ` (round ${tournament.next_match_round})` : "")
-      : tournament.stage === "match" ? `match ${tournament.round} is playing` : "";
+    const stage = { match: "Match", review: "Review", finished: "Finished", idle: "Not started" }[tournament.stage || "idle"] || tournament.stage;
+    $("rp-stage").textContent = stage + (tournament.rounds_total ? ` · round ${tournament.round} of ${tournament.rounds_total}` : "");
+    $("rp-count").textContent = tournament.is_paused ? "Paused"
+      : tournament.stage === "review" && left != null ? `Next match in ${clock(left)}` + (tournament.next_match_round ? ` (round ${tournament.next_match_round})` : "")
+      : tournament.stage === "match" ? `Match ${tournament.round} is playing` : "";
   }
 
   function paintRoundNav(rows) {
@@ -55,10 +56,22 @@
   function teamName(t) { return t.team ? t.team.name : (t.nation || t.slot); }
   // Under a team's name: its people, the nation if the team has its own name, the civilisation. No repeats.
   function subline(t) {
-    const name = teamName(t), nation = t.nation || t.slot;
-    return [t.team && t.team.members ? t.team.members.join(", ") : "", nation !== name ? nation : "", civName(t.civ)].filter(Boolean).join(" · ");
+    const nation = String(t.nation || t.slot || "");
+    const own = String(teamName(t)).toLowerCase() !== nation.toLowerCase();
+    return [t.team && t.team.members ? t.team.members.join(", ") : "", own ? nation : ""].filter(Boolean).join(" · ");
   }
-  function botLabel(t) { return t.version_no ? "v" + t.version_no : "starter bot (no upload yet)"; }
+  function botLabel(t) { return t.version_no ? "v" + t.version_no : "starter"; }
+  // "maps/random/mainland" -> "Mainland"
+  function mapName(path) {
+    const last = String(path || "").split("/").pop().replace(/[_-]+/g, " ");
+    return last ? last.charAt(0).toUpperCase() + last.slice(1) : "";
+  }
+  // Every round is played on the same map (fair, and the reveal teaches the start positions).
+  let lastMapNote = "";
+  function mapNote(match) {
+    if (!match || !match.map) return "";
+    return `Same map every round: ${esc(mapName(match.map))}${match.seed != null ? ", seed " + esc(match.seed) : ""}.`;
+  }
 
   function localTime(iso) {
     const when = new Date(iso);
@@ -123,21 +136,21 @@
     const k = size / 256;  // marker sizes grow with the map so they stay readable
     const maxDeaths = Math.max(1, ...fights.map((f) => f.deaths));
     const fightMarks = fights.map((f) => {
-      const r = (6 + 22 * Math.sqrt(f.deaths / maxDeaths)) * k;
+      const r = (3 + 7 * Math.sqrt(f.deaths / maxDeaths)) * k;  // capped at 10 map tiles so rings never hide the armies
       const who = Object.entries(f.losses_by_team || {}).map(([s, n]) => `${names[s] || s} ${n}`).join(", ");
-      return `<circle cx="${f.x}" cy="${y(f.z)}" r="${r}" fill="rgba(226,75,75,.18)" stroke="#E24B4B" stroke-width="${1.5 * k}"><title>${f.deaths} fell at ${clock(f.t_first)}–${clock(f.t_last)}: ${esc(who)}</title></circle>`;
+      return `<circle cx="${f.x}" cy="${y(f.z)}" r="${r}" fill="#E24B4B" fill-opacity=".12" stroke="#E24B4B" stroke-opacity=".3" stroke-width="${1.2 * k}"><title>${f.deaths} fell at ${clock(f.t_first)}–${clock(f.t_last)}: ${esc(who)}</title></circle>`;
     }).join("");
     function frameMarks(frame) {
       if (!frame) return "";
       return Object.entries(frame.teams || {}).map(([slug, team]) => {
         const color = colors[slug] || "#ccc";
         const centres = (team.centres || []).map(([x, z]) => `<rect x="${x - 7 * k}" y="${y(z) - 7 * k}" width="${14 * k}" height="${14 * k}" fill="none" stroke="${color}" stroke-width="${2.5 * k}"><title>${esc(slug)} civic centre</title></rect>`).join("");
-        const army = (team.army || []).map(([x, z]) => `<circle cx="${x}" cy="${y(z)}" r="${3 * k}" fill="${color}"/>`).join("");
+        const army = (team.army || []).map(([x, z]) => `<circle cx="${x}" cy="${y(z)}" r="${4.5 * k}" fill="${color}" stroke="#101012" stroke-width="${0.8 * k}"/>`).join("");
         return centres + army;
       }).join("");
     }
     const legend = Object.entries(colors).map(([slug, color]) => `<span><span class="sw" style="background:${esc(color)}"></span> ${esc(names[slug] || slug)}</span>`).join("");
-    return `<div class="card armies"><h2>Armies and fights <span class="secondary">dots: soldiers · squares: civic centres · red rings: where units fell</span></h2>
+    return `<div class="card armies"><h2>Armies and fights <span class="secondary">Dots: soldiers · squares: civic centres · faint red rings: where units fell</span></h2>
       <svg viewBox="0 0 ${size} ${size}" id="rp-svg" role="img" aria-label="Map of the armies and fights">
         <g id="rp-fights">${fightMarks}</g><g id="rp-frame">${frameMarks(frames[frames.length - 1])}</g></svg>
       ${frames.length > 1 ? `<label class="k">Game time <b id="rp-frame-t">${clock(frames[frames.length - 1].t)}</b>
@@ -156,7 +169,7 @@
       $("rp-frame").innerHTML = Object.entries(frame.teams || {}).map(([slug, team]) => {
         const color = colors[slug] || "#ccc";
         return (team.centres || []).map(([x, z]) => `<rect x="${x - 7 * size / 256}" y="${size - z - 7 * size / 256}" width="${14 * size / 256}" height="${14 * size / 256}" fill="none" stroke="${color}" stroke-width="${2.5 * size / 256}"/>`).join("") +
-          (team.army || []).map(([x, z]) => `<circle cx="${x}" cy="${size - z}" r="${3 * size / 256}" fill="${color}"/>`).join("");
+          (team.army || []).map(([x, z]) => `<circle cx="${x}" cy="${size - z}" r="${4.5 * size / 256}" fill="${color}" stroke="#101012" stroke-width="${0.8 * size / 256}"/>`).join("");
       }).join("");
     });
   }
@@ -181,28 +194,35 @@
   function botsBlock(bots) {
     if (!bots) return "";
     const blocks = (bots.bots || []).map((b) => {
-      const named = b.team && b.team.name && b.team.name !== (b.nation || b.slot) ? `${esc(b.team.name)} ` : "";
+      const named = b.team && b.team.name && b.team.name.toLowerCase() !== String(b.nation || b.slot).toLowerCase() ? `${esc(b.team.name)} ` : "";
       const who = b.team ? `${named}<span class="secondary">${esc((b.team.members || []).join(", "))}</span>` : `<span class="secondary">nobody on it yet</span>`;
       const files = (b.files || []).map((f) => f.text == null
         ? `<div class="k">${esc(f.path)} · ${f.bytes} bytes · ${esc(f.note)}</div>`
         : `<div><b>${esc(f.path)}</b> <button type="button" data-copy="${esc(b.slot)}|${esc(f.path)}">Copy</button><pre>${esc(f.text)}</pre></div>`).join("");
       // The organiser seeds every nation with a starter bot; a team's own upload replaces it.
       const seeded = b.source === "starter" || (!b.team && b.uploaded_by === "Organiser");
-      const kind = seeded ? "starter bot (no upload yet)" : b.source === "idle" ? "sat out"
+      const kind = seeded ? "the starter bot" : b.source === "idle" ? "sat out"
         : "upload " + esc((b.sha || "").slice(0, 10)) + (b.uploaded_by ? " by " + esc(b.uploaded_by) : "");
       return `<details id="bot-${esc(b.slot)}"><summary>${esc(b.nation || b.slot)} · ${who} · ${kind}</summary>${files || "<div class='k'>no files</div>"}</details>`;
     }).join("");
     return `<div class="card bots"><h2>Every bot that played this round</h2>${blocks}</div>`;
   }
 
+  // What actually played for a team, under its prompt (the server's "played": prompt | organiser upload | starter | idle | no bot).
+  function playedAs(played) {
+    return { prompt: "from this prompt", "organiser upload": "an organiser upload", bot: "an organiser upload",
+      starter: "the starter bot", idle: "none (sat out)", "no bot": "none" }[played] || esc(played || "unknown");
+  }
   // Every team's prompt for the round (public once the match ends; GET /api/rounds/<n>/prompts).
   function promptsBlock(prompts) {
     if (!prompts || !(prompts.teams || []).length) return "";
     const rows = prompts.teams.map((p) => {
-      const made = p.played === "prompt" ? "its engineer wrote the bot from this prompt" : esc(p.played);
       const sent = p.sent ? ` · ${esc(p.by || "someone")} · ${esc(localTime(p.sent))}` : "";
-      const body = p.prompt == null ? `<div class="k">no prompt for this round</div>` : `<div class="prompt-text">${esc(p.prompt)}</div>`;
-      return `<details${p.prompt ? " open" : ""}><summary><b>${esc(p.team.charAt(0).toUpperCase() + p.team.slice(1))}</b><span class="secondary">${sent}</span> · <a href="#bot-${esc(p.team)}" data-bot="${esc(p.team)}">see the code</a></summary>${body}</details>`;
+      const name = esc(p.team.charAt(0).toUpperCase() + p.team.slice(1));
+      const bot = `Bot: ${playedAs(p.played)} · <a href="#bot-${esc(p.team)}" data-bot="${esc(p.team)}">see the code</a>`;
+      if (!p.prompt) return `<div class="prompt-none"><b>${name}</b> <span class="k">No prompt for this round. ${bot}</span></div>`;
+      return `<details open><summary><b>${name}</b><span class="secondary">${sent}</span></summary><div class="prompt-text">${esc(p.prompt)}</div>
+        <p class="k prompt-bot">${bot}</p></details>`;
     }).join("");
     return `<div class="card prompts"><h2>Prompts</h2><p class="k">What each team asked its engineer to build this round.</p>${rows}</div>`;
   }
@@ -236,7 +256,14 @@
       const playing = tournament.stage === "match" && Number(tournament.round) === roundNo;
       $("rp-body").innerHTML = `<div class="card round-hidden"><h2>Round ${roundNo}</h2><p>${playing
         ? `Round ${roundNo} is playing now. Its map, fights, every team's stats, prompts and bot code open here when the match ends.`
-        : `Round ${roundNo} has not been played yet.`}</p><p><a href="/live">Watch the match live</a>${through ? ` · <a href="${base}${through}">Round ${through}</a>` : ""}</p></div>`;
+        : `Round ${roundNo} has not been played yet.`}</p><p class="k map-note" id="rp-mapnote">${lastMapNote}</p><p><a href="/live">Watch the match live</a>${through ? ` · <a href="${base}${through}">Round ${through}</a>` : ""}</p></div>`;
+      if (!lastMapNote && through) {  // the map is the same every round: read it from the last revealed one
+        fetch(`/api/public/rounds/${through}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((body) => {
+          lastMapNote = mapNote(body && body.match);
+          const note = $("rp-mapnote");
+          if (note) note.innerHTML = lastMapNote;
+        }).catch(() => {});
+      }
       return;
     }
     const [view, bots, prompts] = await Promise.all([get(`/api/rounds/${roundNo}`), get(`/api/rounds/${roundNo}/bots`), getPrompts(roundNo)]);
@@ -251,8 +278,10 @@
     const v = view.body;
     const colors = colorOf(v.teams || []);
     const match = v.match || {};
+    lastMapNote = mapNote(match);
     $("rp-body").innerHTML = `
       <div class="card"><h2>Round ${roundNo} <span class="secondary">${match.duration_s ? clock(match.duration_s) + " game time · " : ""}${match.ended_by === "cap" ? "time cap: decided by the score tiebreak" : "won by conquest"}</span></h2>
+        ${match.map ? `<p class="k map-note">${mapNote(match)}</p>` : ""}
         ${teamCards(v.teams || [], colors)}
         <details class="all-stats"><summary>All stats</summary>${resultsTable(v.teams || [], colors)}</details>
         <p class="tourney-links"><a href="${esc(v.replay || "#")}" id="rp-replay" download>Download the replay (.zip)</a> <span class="k">open it in 0 A.D. 0.28.0</span></p></div>
