@@ -665,8 +665,13 @@ def sdk_agent(health: Mapping[str, Any] | None, running: bool) -> str:
     return "idle" if (health or {}).get("ok") else "missing"
 
 
+HEALTH_RETRY_S = 60.0  # a failed check is tried again sooner
+
+
 def health_due(health: Mapping[str, Any] | None, now: float, every_s: float = HEALTH_EVERY_S) -> bool:
-    return not health or now - float(health.get("time") or 0) >= every_s
+    if not health:
+        return True
+    return now - float(health.get("time") or 0) >= (every_s if health.get("ok") else HEALTH_RETRY_S)
 
 
 def build_log(data_dir: Path, tournament: Any, round_no: Any, team: str) -> Path:
@@ -838,6 +843,8 @@ class SdkWatcher:
             for attempt in (1, 2):
                 team_state.update(attempt=attempt, status="writing")
                 result = await team_build.build(team, message, folder, token=self.token, log_path=log_path, on_start=picked, attempt=attempt)
+                if result.status != "failed" or result.turns:  # claude answered: the agent is reachable
+                    self.state["health"] = {"ok": True, "time": time.time(), "detail": f"{team}'s build answered"}
                 cost, tokens = round(cost + result.cost_usd, 4), add_tokens(tokens, result.tokens)
                 log_line(note(team, round_no, f"attempt {attempt}: {result.status} in {result.duration_s:.0f}s, "
                                               f"{result.turns} turns, ${result.cost_usd:.2f}{'; ' + result.reason if result.reason else ''}"))

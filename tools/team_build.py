@@ -216,8 +216,8 @@ async def health(token: str, home: Path, *, model: str = MODEL, timeout_s: float
         return False, "no team agent token (ARENA_TEAM_AGENT_TOKEN or ~/.config/arena/team-agent-token)"
     try:
         from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
-    except ImportError:
-        return False, "claude-agent-sdk is not installed (pip install -e '.[agents]')"
+    except ImportError as exc:  # also a dependency missing from this interpreter (installed only in a user site)
+        return False, f"claude-agent-sdk cannot be imported ({exc}): PYTHONNOUSERSITE=1 pip install -e '.[agents]'"
     home.mkdir(parents=True, exist_ok=True)
     folder = team_agents.TeamFolder("_health", home, home)
     options = ClaudeAgentOptions(cwd=str(home), setting_sources=[], tools=[], max_turns=1, model=model, strict_mcp_config=True,
