@@ -374,3 +374,6 @@ class Settings:
     review_s: float = field(default_factory=lambda: 60.0 * float(os.environ.get("ARENA_REVIEW_MIN", "5")))
     match_min: float = field(default_factory=lambda: float(os.environ.get("ARENA_MATCH_MIN", "5")))
     match_speed: float = field(default_factory=lambda: float(os.environ.get("ARENA_MATCH_SPEED", "16")))
+    # /ws: at most this many snapshots a second per client, newest wins (web/store.py). The engine
+    # publishes in bursts of up to ~16 a second at 16x; every one sent to every browser costs CPU and wifi.
+    ws_max_hz: float = field(default_factory=lambda: float(os.environ.get("ARENA_WS_MAX_HZ", "4")))

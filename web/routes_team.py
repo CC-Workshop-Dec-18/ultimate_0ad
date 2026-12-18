@@ -11,8 +11,8 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse, Response
 
 from web.app_context import AppContext, error_json
 from web.config import KeyRecord
@@ -21,7 +21,7 @@ from web.keys import key_from, viewer_of
 from web.maps import map_name_of
 from web.rejects import all_rejects, team_rejects, team_rejects_to_json
 from web.security import request_viewer
-from web.store import seat_of
+from web.store import ViewBody, seat_of
 
 log = logging.getLogger("arena.web")
 ORDERS_OFF_MESSAGE = "live orders are off: bots play only by upload (POST /api/submit); the newest accepted upload plays the next match"
@@ -60,6 +60,17 @@ def logs_payload(view: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def live_view_response(body: ViewBody, accept_encoding: str, if_none_match: str) -> Response:
+    """The live view, already serialised for this snapshot: gzip when accepted, 304 for the same ETag.
+    Never stored by Cloudflare or a browser cache (a team's view is fogged and changes every tick)."""
+    headers = {"etag": body.etag, "cache-control": "no-store", "vary": "Accept-Encoding"}
+    if body.etag in [tag.strip().removeprefix("W/") for tag in if_none_match.split(",") if tag.strip()]:
+        return Response(status_code=304, headers=headers)
+    if "gzip" in accept_encoding.lower():
+        return Response(body.gzip_body, media_type="application/json", headers={**headers, "content-encoding": "gzip"})
+    return Response(body.body, media_type="application/json", headers=headers)
+
+
 def rejects_payload(key_record: KeyRecord, snapshot: dict[str, Any]) -> dict[str, Any] | None:
     """A team sees its own rejects; spectator and admin see everyone's."""
     if key_record.role == "team":
@@ -85,11 +96,11 @@ def team_router(context: AppContext) -> APIRouter:
                           503, match=full.get("match"), team=key_record.slug)
 
     @router.get("/api/state")
-    async def api_state(key_record: KeyRecord = Depends(request_viewer)):
-        view = store.view_for(key_record)
-        if view is None:
+    async def api_state(request: Request, key_record: KeyRecord = Depends(request_viewer)):
+        body = store.view_body(key_record)
+        if body is None:
             return not_playing(key_record) if store.full and key_record.role == "team" else no_snapshot()
-        return view
+        return live_view_response(body, request.headers.get("accept-encoding", ""), request.headers.get("if-none-match", ""))
 
     def errors_response(key_record: KeyRecord):
         snapshot = store.full
