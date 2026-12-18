@@ -37,7 +37,7 @@
           <span class="sw" style="background:${r.color}"></span>
           <b>${esc(r.name)}</b>${nationLabel(r, t)}
           <small>${esc(r.phase || "")}${st ? " · " + st : ""}</small>
-          <span class="pct">${Math.round(r.percentMapControlled)}% map</span>
+          <span class="pct" title="share of the map inside this team's territory">holds ${Math.round(r.percentMapControlled)}% of the map</span>
         </div>
         <div class="st-res">${resBits(t, labels)}</div>
         <div class="st-force">${forceBits(t.force)}</div>
@@ -46,8 +46,12 @@
     }).join("");
   }
 
+  // The public kill feed is fights only: a team's rejected orders (unnamed here) stay in History.
   function killfeed(s) {
-    paintKillfeed($("killfeed"), s);
+    const notReject = (e) => !(window.isRejectFeed && isRejectFeed(e)) && String((e && e.kind) || "") !== "reject";
+    paintKillfeed($("killfeed"), Object.assign({}, s, {
+      feed: (s.feed || []).filter(notReject), events: (s.events || []).filter(notReject), kills: s.kills,
+    }));
   }
 
   function feed(s) {

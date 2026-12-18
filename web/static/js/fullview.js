@@ -103,7 +103,9 @@
   }
 
   function prettyKind(kind) {
-    return String(kind || "unit").replace(/^(units?|structures?)\//, "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+    // "support_civilian" → "Civilian", "infantry_spearman_b" → "Infantry Spearman" (no rank suffix, no "support").
+    return String(kind || "unit").replace(/^.*\//, "").replace(/^support_/, "").replace(/_[bae]$/, "")
+      .replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
   }
 
   /** Everything the card shows, from plain data. `team`: {player, slug, name, color, state, pop, army}

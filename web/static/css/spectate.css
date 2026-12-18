@@ -10,3 +10,11 @@ main.spectate { display: grid; grid-template-columns: minmax(320px, 520px) minma
 .sp-table .sw { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
 .sp-round iframe { width: 100%; height: calc(100vh - 110px); border: 0; border-radius: 10px; background: var(--panel); }
 @media (max-width: 900px) { main.spectate { grid-template-columns: 1fr; } }
+/* During a match (no revealed round beside it) the board is the whole projector: centred and large. */
+body.sp-solo main.spectate { grid-template-columns: minmax(0, 1100px); justify-content: center; }
+body.sp-solo .sp-table { font-size: clamp(20px, 2.2vw, 30px); }
+/* Beside the revealed round the column is narrow: the table fits its card, team names never wrap. */
+.sp-board { min-width: 0; overflow-x: auto; }
+.sp-table td.team { white-space: nowrap; }
+body:not(.sp-solo) .sp-table { font-size: 16px; }
+body:not(.sp-solo) .sp-table th { font-size: 13px; }

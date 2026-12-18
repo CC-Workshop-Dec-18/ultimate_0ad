@@ -240,6 +240,36 @@
   }
   g.onCanvas = onCanvas;
 
+  /** The camera that frames every civic centre (the mainland where the teams are) in a box, with room
+      for the name and chip above each one and clear of panels along the edges (insets, in px).
+      Frames by both width and height, so a tall phone box or a wide projector has no dead space.
+      With no civic centres it is the whole map. Pure: same math as iso.js. */
+  function framedCam(points, mapSize, width, height, insets) {
+    const size = Number(mapSize) || 320;
+    const pts = (points || []).filter((p) => p && isFinite(p.x) && isFinite(p.z));
+    if (!pts.length || width <= 0 || height <= 0) return g.defaultCam(size, 1);
+    const inset = Object.assign({ top: 0, right: 0, bottom: 0, left: 0 }, insets || {});
+    const base = g.fittedIso(size, width, height);
+    const iso = pts.map((p) => [p.x - p.z, -(p.x + p.z) * 0.5]);
+    const xs = iso.map((v) => v[0]), ys = iso.map((v) => v[1]);
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+    const side = width < 520 ? 52 : 80;      // half a chip, each side
+    const above = width < 520 ? 62 : 84;     // name + chip over the civic centre
+    const below = width < 520 ? 20 : 34;     // the civic centre's own sprite
+    const left = inset.left + side, right = width - inset.right - side;
+    const top = inset.top + above, bottom = height - inset.bottom - below;
+    const availW = Math.max(40, right - left), availH = Math.max(40, bottom - top);
+    const spanX = Math.max(size * 0.15, maxX - minX), spanY = Math.max(size * 0.08, maxY - minY);
+    const scale = Math.min(availW / spanX, availH / spanY);
+    const zoom = Math.min(4, Math.max(g.ZOOM_MIN, scale / base.scale));
+    const s = base.scale * zoom;
+    const centreX = (minX + maxX) / 2 - ((left + right) / 2 - width / 2) / s;
+    const centreY = (minY + maxY) / 2 - ((top + bottom) / 2 - height / 2) / s;
+    if (zoom <= g.ZOOM_MIN + 1e-6) return g.defaultCam(size, g.ZOOM_MIN);
+    return { zoom: zoom, focus_x: (centreX - 2 * centreY) / 2, focus_z: (-2 * centreY - centreX) / 2 };
+  }
+  g.framedCam = framedCam;
+
   function drawHqBadge(cx, fit, badge, canvasW, canvasH, taken, narrow, zoom) {
     const uh = spriteH(fit, "civic");
     const [sx, sy] = g.screenXY(fit, badge.x, badge.z);
@@ -268,7 +298,7 @@
       drawHqPip(cx, sx, sy, uh, badge.color, taken);
       return;
     }
-    taken.push({ x: pos[0], y: pos[1] - th / 2, w: tw, h: th + 10 });
+    taken.push({ x: pos[0], y: pos[1] - th / 2, w: tw, h: th + 10, chip: true, player: badge.player });
     const x = pos[0] - tw / 2;
     const y = pos[1] - th;
     cx.save();
@@ -315,10 +345,18 @@
     cx.font = "800 " + fs + "px ui-sans-serif, system-ui, sans-serif";
     const tw = cx.measureText(badge.name).width + 14;
     const th = fs + 8;
+    // Above the chip first; then higher or lower; then beside the team's own chip (left or right),
+    // so a crowded corner never loses a name.
+    const own = taken.find((t) => t.chip && t.player === badge.player);
+    const spots = [0, th + 4, -(th + 4), 2 * (th + 4)].map((lift) => [sx, top - 4 - lift]);
+    if (own) {
+      const side = own.w / 2 + tw / 2 + 4;
+      spots.push([own.x + side, own.y + th / 2], [own.x - side, own.y + th / 2]);
+    }
     let pos = null;
-    for (const lift of [0, th + 4, -(th + 4), 2 * (th + 4)]) {
-      const p = g.clampLabel(sx, top - 4 - lift, tw, th, canvasW, canvasH, narrow ? 6 : 8);
-      if (!badgeHits(taken.filter((t) => t.reserved || t.name), p[0], p[1] - th / 2, tw, th)) { pos = p; break; }
+    for (const [px, py] of spots) {
+      const p = g.clampLabel(px, py, tw, th, canvasW, canvasH, narrow ? 6 : 8);
+      if (!badgeHits(taken, p[0], p[1] - th / 2, tw, th)) { pos = p; break; }
     }
     if (!pos) { cx.restore(); return null; }
     const x = pos[0] - tw / 2, y = pos[1] - th;
@@ -545,23 +583,67 @@
     return cam;
   }
 
+  /** Panels along the map's edges that the framing keeps clear of: the full view's team list (left)
+      and the zoom buttons (right). */
+  function edgeInsets(cv) {
+    const wrap = cv.closest && cv.closest(".mapwrap");
+    const box = cv.getBoundingClientRect();
+    const out = { top: 0, right: 0, bottom: 0, left: 0 };
+    if (!wrap || !box.width) return out;
+    const list = wrap.querySelector(".fv-teams");
+    if (list) {
+      const b = list.getBoundingClientRect();
+      if (b.width && b.height && b.left - box.left < box.width / 3) out.left = Math.max(0, b.right - box.left);
+    }
+    const tools = wrap.querySelector(".map-tools");
+    if (tools) {
+      const b = tools.getBoundingClientRect();
+      if (b.width && b.height && b.top - box.top < box.height / 2) out.right = Math.max(0, box.right - b.left) * 0.6;
+    }
+    return out;
+  }
+
+  function framedFor(cv, snap) {
+    const r = cv.getBoundingClientRect();
+    const size = Number((snap.map || {}).size) || 320;
+    return framedCam(collectHqBadges(snap), size, r.width, r.height, edgeInsets(cv));
+  }
+
+  function boxKeyOf(cv) {
+    const r = cv.getBoundingClientRect();
+    return Math.round(r.width) + "x" + Math.round(r.height);
+  }
+
   function frameOnce(cv, snap, opts) {
     const cam = cams.get(cv);
-    if (!cam || cam.framed || cam.user) return;
+    if (!cam || cam.user) return;
+    const boxKey = boxKeyOf(cv);
+    // Frame again (without animation) when the box changes size, e.g. entering the full view,
+    // until the viewer moves the map themselves.
+    if (cam.framed && cam.framedBox === boxKey) return;
     const size = Number((snap.map || {}).size) || 320;
     if ((opts && opts.frame) === "civic") {
+      if (cam.framed) { cam.framedBox = boxKey; return; }
       const civic = (snap.buildings || []).find((b) => g.roleOf(b.kind, b.cls) === "civic") || (snap.buildings || [])[0];
       if (civic) {
         cam.focus_x = civic.x;
         cam.focus_z = civic.z;
         cam.zoom = 2.8;
       }
+    } else if (collectHqBadges(snap).length) {
+      snapCam(cam, framedFor(cv, snap));
     } else {
-      cam.focus_x = size / 2;
-      cam.focus_z = size / 2;
+      snapCam(cam, g.defaultCam(size, 1.9));
     }
     cam.framed = true;
+    cam.framedBox = boxKey;
     cam.anim = null;
+  }
+
+  /** Where "fit" goes: every team's civic centre framed, or the whole map when none is known. */
+  function fitCam(cv, snap) {
+    const size = Number(((snap || {}).map || {}).size) || 320;
+    return collectHqBadges(snap || {}).length > 1 ? framedFor(cv, snap) : g.defaultCam(size, 1);
   }
 
   function localXY(cv, e) {
@@ -764,8 +846,9 @@
           const r = cv.getBoundingClientRect();
           const act = btn.getAttribute("data-zoom");
           if (act === "fit") {
-            const size = Number(((getSnap() || {}).map || {}).size) || 320;
-            queueFly(cam, g.defaultCam(size, 1));
+            queueFly(cam, fitCam(cv, getSnap()));
+            cam.user = false;
+            cam.framedBox = boxKeyOf(cv);
           } else {
             const factor = act === "in" ? 1.45 : 1 / 1.45;
             const units = unitScreenPoints();
@@ -1009,7 +1092,10 @@
       },
       fit() {
         const c = cam();
-        if (c) queueFly(c, g.defaultCam(size(), 1));
+        if (!c) return;
+        queueFly(c, fitCam(cv, getSnap()));
+        c.user = false;
+        c.framedBox = boxKeyOf(cv);
       },
     };
   };

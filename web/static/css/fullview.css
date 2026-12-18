@@ -1,6 +1,6 @@
 /* The map's full view, team list and tooltip card (web/static/js/fullview.js). */
 .fv-open {
-  position: absolute; left: 10px; bottom: 10px; z-index: 3;
+  position: absolute; right: 56px; top: 10px; z-index: 3;  /* beside the zoom buttons, never over the legend */
   padding: 8px 12px; min-height: 36px; font-weight: 700; font-size: 13px;
   background: rgba(12,12,14,.82); border: 1px solid var(--line); color: var(--ink); border-radius: 8px;
 }
@@ -85,3 +85,9 @@ body.fv-full .site-nav, body.fv-full .nav-bottom { visibility: hidden; }
 body.spectator header [hidden] { display: none !important; }
 .pill.finished { outline-color: var(--dim); }
 .empty-note { margin: 6px 0; }
+
+/* Phones: the map box is no taller than the framed mainland needs (the diamond is twice as wide as tall),
+   so there is no dead band above or below it on a tall screen. */
+@media (max-width: 520px) {
+  .mapwrap:not(.fv-on) { height: min(52vh, calc(80vw + 76px)); }
+}

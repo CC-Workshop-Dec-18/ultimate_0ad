@@ -107,7 +107,11 @@
     hint();
   }
 
+  // Before any team has finished a tournament match every row is zeros: no rank numbers then.
+  const anyMatchPlayed = (rows) => (rows || []).some((row) => Number(row.matches) > 0 || Number(row.points) > 0 || Number(row.rounds_won) > 0);
+
   function standingsRows(rows) {
+    const ranked = anyMatchPlayed(rows);
     const head = "<tr><th>#</th><th>Team</th><th title='enemy infantry killed'><span class='long'>Infantry kills</span><span class='short'>Inf</span></th><th title='enemy civilians killed'><span class='long'>Civilian kills</span><span class='short'>Civ</span></th>" +
       "<th title='enemy civic centres destroyed'><span class='long'>CCs destroyed</span><span class='short'>CC</span></th><th title='rounds won'><span class='long'>Rounds won</span><span class='short'>Won</span></th>" +
       "<th title='placement points (tiebreak)'>Pts</th><th title='matches'>M</th><th title='placements by round'>Places</th>" +
@@ -117,7 +121,7 @@
     return head + rows.map((s) => {
       const places = (s.rounds || []).map((r) => r.placement).join(" ") || "—";
       const mine = mySlot && (s.slot || (s.nations || []).slice(-1)[0]) === mySlot;
-      return `<tr class="${mine ? "me" : ""}"><td>${s.rank}</td><td><b>${esc(s.name)}</b><span class="members">${esc((s.members || []).join(", "))}</span></td>` +
+      return `<tr class="${mine ? "me" : ""}"><td>${ranked ? s.rank : ""}</td><td><b>${esc(s.name)}</b><span class="members">${esc((s.members || []).join(", "))}</span></td>` +
         `<td><b>${num(s.infantry_killed)}</b></td><td><b>${num(s.civilians_killed)}</b></td><td><b>${num(s.civic_centres_destroyed)}</b></td>` +
         `<td><b>${num(s.rounds_won)}</b></td><td>${s.points}</td><td>${s.matches}</td><td>${places}</td>` +
         `<td>${num(s.units_killed)}/${num(s.units_lost)}</td><td>${num(s.buildings_destroyed)}/${num(s.buildings_lost)}</td>` +
@@ -130,7 +134,7 @@
 
   function paintStandings(d) {
       const rows = d.standings || [];
-      if (d.ranking_rule) document.getElementById("tn-rule").textContent = d.ranking_rule;
+      if (d.ranking_rule) document.getElementById("tn-rule").textContent = (rows.length && !anyMatchPlayed(rows) ? "Standings start after round 1. " : "") + d.ranking_rule;
       document.getElementById("tn-table").innerHTML = rows.length ? standingsRows(rows) : "<tr><td class='k'>no team has played a tournament match yet</td></tr>";
       if (rows.length) wireColumns(document.getElementById("tn-wrap"));
       const scrim = d.scrimmage || [];

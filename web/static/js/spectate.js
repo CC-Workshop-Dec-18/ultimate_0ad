@@ -3,6 +3,14 @@
  * During a match it shows nothing a team could not already see: no positions, armies or rival numbers.
  * Reads GET /api/public/tournament (every 5 s) and GET /api/public/live (every 2 s); no key. */
 (function () {
+  /** Has any team finished a tournament match yet? Before that every row is zeros and dashes,
+      so the board shows no rank numbers and says when the standings start. Pure. */
+  function anyMatchPlayed(rows) {
+    return (rows || []).some((row) => Number(row.matches) > 0 || Number(row.points) > 0 || Number(row.rounds_won) > 0);
+  }
+  const BEFORE_FIRST = "Standings start after round 1.";
+  if (typeof module === "object" && module.exports) module.exports = { anyMatchPlayed, BEFORE_FIRST };
+  if (typeof document === "undefined") return;
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const clock = (s) => { s = Math.max(0, Math.round(Number(s) || 0)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
@@ -32,17 +40,18 @@
     const rows = board.standings || [];
     const playing = (live && live.teams) || [];
     const color = Object.fromEntries(playing.map((team) => [team.name, team.color]));
+    const ranked = anyMatchPlayed(rows);
     $("sp-table").innerHTML = rows.length
       ? "<tr><th>#</th><th>Team</th><th class='num'>Infantry kills</th><th class='num'>Civilian kills</th><th class='num'>CCs destroyed</th>" +
         "<th class='num'>Rounds won</th><th class='num'>Points</th></tr>" +
-        rows.map((row) => `<tr><td>${row.rank}</td><td><span class="sw" style="background:${esc(color[row.name] || "#888")}"></span>${esc(row.name)}</td>` +
+        rows.map((row) => `<tr><td>${ranked ? row.rank : ""}</td><td class="team"><span class="sw" style="background:${esc(color[row.name] || "#888")}"></span>${esc(row.name)}</td>` +
           `<td class="num"><b>${count(row.infantry_killed)}</b></td><td class="num"><b>${count(row.civilians_killed)}</b></td>` +
           `<td class="num"><b>${count(row.civic_centres_destroyed)}</b></td><td class="num"><b>${count(row.rounds_won)}</b></td>` +
           `<td class="num">${row.points}</td></tr>`).join("")
       : "<tr><td class='k'>No match has finished yet.</td></tr>";
     const t = board.tournament || {};
     const rule = board.ranking_rule || "How ranking works: rounds won, then points, then infantry kills, civilian kills, civic centres destroyed.";
-    $("sp-note").textContent = rule + (t.stage === "match" ? " Fog is on while the match plays: the map, fights and every team's stats open here when it ends." : "");
+    $("sp-note").textContent = (rows.length && !ranked ? BEFORE_FIRST + " " : "") + rule + (t.stage === "match" ? " Fog is on while the match plays: the map, fights and every team's stats open here when it ends." : "");
   }
 
   function paintRound() {
@@ -50,6 +59,7 @@
     const stage = board && board.tournament ? board.tournament.stage : "idle";
     const show = through > 0 && stage !== "match";
     $("sp-round").hidden = !show;
+    document.body.classList.toggle("sp-solo", !show);
     if (show && shownRound !== through) {
       $("sp-frame").src = "/rounds/" + through;
       shownRound = through;

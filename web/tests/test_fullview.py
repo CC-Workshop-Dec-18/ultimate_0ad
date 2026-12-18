@@ -267,3 +267,62 @@ def test_live_has_one_pill_and_empty_panels_say_when_they_fill():
     header = page[page.index("<header>"):page.index("</header>")]
     assert header.count('class="pill') == 1 and 'id="livepill"' in header
     assert page.count("Appears when the next match starts.") == 2
+
+
+# ---- audit (platform lane): framing, unit names, standings before round 1 --------------------------
+
+CIVIC_CENTRES = [[384, 176], [660, 184], [848, 384], [840, 660], [640, 848], [364, 840], [176, 640], [184, 364]]
+
+
+def frame(width: int, height: int, insets: dict | None = None):
+    points = json.dumps([{"x": x, "z": z} for x, z in CIVIC_CENTRES])
+    program = (f"globalThis.window = globalThis; require({json.dumps(str(WEB / 'static/js/iso.js'))}); require({json.dumps(str(MINIMAP_JS))}); "
+               f"const cam = framedCam({points}, 1024, {width}, {height}, {json.dumps(insets or {})}); "
+               f"const fit = camFit(fittedIso(1024, {width}, {height}), cam, {width}, {height}); "
+               f"console.log(JSON.stringify({{zoom: cam.zoom, points: {points}.map((p) => screenXY(fit, p.x, p.z))}}));")
+    return json.loads(subprocess.run([NODE, "-e", program], capture_output=True, text=True, check=True, timeout=30).stdout)
+
+
+@needs_node
+@pytest.mark.parametrize(("width", "height", "insets"), [
+    (1920, 1040, {"left": 200, "right": 30}),  # full view: team list on the left, zoom buttons on the right
+    (1280, 720, {}), (1376, 240, {}),            # projector; the short admin map
+    (366, 300, {}), (820, 480, {}),               # phone; tablet
+])
+def test_the_framed_map_shows_every_civic_centre_with_room_for_its_label(width, height, insets):
+    framed = frame(width, height, insets)
+    left = insets.get("left", 0)
+    for x, y in framed["points"]:
+        assert left + 40 <= x <= width - insets.get("right", 0) - 40, (x, framed)
+        assert 50 <= y <= height - 15, (y, framed)
+
+
+@needs_node
+def test_the_framed_map_fills_a_wide_box_more_than_the_whole_map_does():
+    assert frame(1920, 1040, {"left": 200})["zoom"] > 1.4
+    assert frame(366, 300)["zoom"] >= 1
+
+
+@needs_node
+@pytest.mark.parametrize(("kind", "label"), [
+    ("support_civilian", "Civilian"), ("infantry_spearman_b", "Infantry Spearman"),
+    ("units/athen/cavalry_javelineer_a", "Cavalry Javelineer"), ("war_dog", "War Dog"),
+])
+def test_unit_types_read_like_words(kind, label):
+    unit = run(f'fv.tooltipModel({{player: 1, name: "Rome"}}, null, null, {{mode: "live"}}, {{kind: {json.dumps(kind)}}})')["unit"]
+    assert unit == label
+
+
+@needs_node
+def test_no_rank_numbers_before_any_round_ends():
+    spectate = WEB / "static" / "js" / "spectate.js"
+    zeros = [{"rank": 1, "matches": 0, "points": 0, "rounds_won": 0}] * 8
+    played = [{"rank": 1, "matches": 1, "points": 8, "rounds_won": 1}]
+    assert run(f"[fv.anyMatchPlayed({json.dumps(zeros)}), fv.anyMatchPlayed({json.dumps(played)}), fv.BEFORE_FIRST]", spectate) == \
+        [False, True, "Standings start after round 1."]
+    assert "anyMatchPlayed(rows)" in (WEB / "static" / "js" / "tourney.js").read_text()
+
+
+def test_the_team_page_asks_for_a_briefing_only_after_a_reveal():
+    source = (WEB / "static" / "js" / "teambrief.js").read_text()
+    assert source.index("/api/public/tournament") < source.index("/api/history/briefing") and "revealed_through" in source
