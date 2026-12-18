@@ -1,13 +1,13 @@
 # Writing and sending your prompt
 
-On your team page, write your strategy in plain words and press **Send prompt**. Your engineer builds and
+On your team page, write your strategy in plain words and press **Send prompt**. Your team's agent builds and
 tests the bot in 1–2 minutes, and it plays the next match.
 
 - **The last prompt your team sends before the match is the one that plays.** Decide together; one person sends.
 - **Send it in the first two minutes of the review.** A prompt sent later plays in the match after next.
 - Your prompt stays hidden while its round plays, and goes public with everyone else's when the match ends.
   Don't put personal information in it.
-- At most 8,000 characters. No Python needed: the engineer writes the code.
+- At most 8,000 characters. No Python needed: your team's agent writes the code.
 
 ## What a good prompt looks like
 
