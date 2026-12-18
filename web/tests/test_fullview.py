@@ -352,3 +352,30 @@ def test_the_projector_embeds_the_round_without_the_site_chrome():
 def test_spectate_swatches_take_colours_from_the_revealed_round_too():
     source = (WEB / "static" / "js" / "spectate.js").read_text()
     assert "remember(round.teams)" in source and "remember(d.teams)" in source
+
+
+# ---- pass 3: admin bots card labels, chip text size ------------------------------------------------
+
+@needs_node
+@pytest.mark.parametrize(("status", "stage", "label"), [
+    ("older", "match", "playing now"), ("older", "review", "plays next match"),
+    ("none", "match", "house bot playing"), ("passed", "review", "test passed"),
+    ("older", "idle", "earlier bot"),  # outside a tournament the old wording still holds
+])
+def test_the_bots_card_never_calls_a_playing_bot_earlier(status, stage, label):
+    assert run(f"fv.statusLabel({json.dumps(status)}, {json.dumps(stage)})", WEB / "static" / "js" / "admin.js") == label
+
+
+@needs_node
+def test_chip_text_is_never_below_11px():
+    program = (f"globalThis.window = globalThis; require({json.dumps(str(WEB / 'static/js/iso.js'))}); require({json.dumps(str(MINIMAP_JS))}); "
+               "console.log(JSON.stringify(CHIP_MIN_FS));")
+    assert json.loads(subprocess.run([NODE, "-e", program], capture_output=True, text=True, check=True, timeout=30).stdout) == 11
+    assert "Math.max(CHIP_MIN_FS / baseFs" in MINIMAP_JS.read_text()
+
+
+@needs_node
+def test_phones_show_names_first_and_chips_once_zoomed_in():
+    program = (f"globalThis.window = globalThis; require({json.dumps(str(WEB / 'static/js/iso.js'))}); require({json.dumps(str(MINIMAP_JS))}); "
+               "console.log(JSON.stringify([showChips(false, 1), showChips(true, 1.7), showChips(true, 2.4), showChips(true, 4)]));")
+    assert json.loads(subprocess.run([NODE, "-e", program], capture_output=True, text=True, check=True, timeout=30).stdout) == [True, False, True, True]

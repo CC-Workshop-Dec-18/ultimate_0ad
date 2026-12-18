@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from arena.history import MILITARY_CLASSES
+from web.config import roster_color
 
 REJECT_PREFIX = "order rejected:"
 CIVIC_CENTRE = "civic_centre"
@@ -417,6 +418,8 @@ def load_round_view(connection: sqlite3.Connection, match: Mapping[str, Any], po
     slot_columns = has_columns(connection, "teams")
     team_column = ", workshop_team_id" if "workshop_team_id" in slot_columns else ""
     slots = [dict(row) for row in connection.execute(f"SELECT slug, name, color, civ, player_id{team_column} FROM teams WHERE match_id = ? ORDER BY player_id", (match_id,))]
+    for slot in slots:  # today's roster colour, not the one the runner had when this match was played
+        slot["color"] = roster_color(slot["slug"], slot.get("color"))
     history_rows = {str(row["slug"]): dict(row) for row in connection.execute("SELECT * FROM history_results WHERE match_id = ?", (match_id,))}
     result_rows: dict[str, dict[str, Any]] = {}
     all_rows = tr.load_result_rows(connection)

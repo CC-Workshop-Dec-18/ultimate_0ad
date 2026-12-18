@@ -32,7 +32,7 @@ body.tourn main { padding: 14px; max-width: 78rem; margin: 0 auto; display: grid
 .tourn .admin { display: grid; gap: 8px; }
 .tourn .admin .line { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .tourn input, .tourn select { background: #0f1012; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-height: 40px; font: inherit; }
-.tourn button { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--acc); color: #fff; font-weight: 650; cursor: pointer; }
+.tourn button { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--acc-fill, #C24A15); color: #fff; font-weight: 650; cursor: pointer; }
 .tourn button.ghost { background: transparent; color: var(--ink); }
 .tourn .err { color: var(--bad); }
 .tourn .empty { padding: 28px 10px; text-align: center; color: var(--dim); }

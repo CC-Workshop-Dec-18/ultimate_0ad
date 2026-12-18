@@ -113,3 +113,11 @@ body.spectator header [hidden] { display: none !important; }
   }
   .mapwrap:not(.fv-on) .legend { border-radius: 0; }
 }
+
+/* Desktop /live and team pages: the map box is no taller than its column's width calls for (the mainland
+   is about twice as wide as tall), so a tall window never leaves a dark band above the map. It sits at
+   the top of its row; the framing camera fills it the way the admin map is filled. */
+@media (min-width: 901px) {
+  main.spectator > .mapwrap:not(.fv-on) { align-self: start; height: 100%; max-height: max(320px, calc((100vw - 496px) * 0.62)); }
+  main.team > .mapwrap:not(.fv-on) { align-self: start; height: 100%; max-height: max(320px, calc((100vw - 416px) * 0.62)); }
+}

@@ -26,7 +26,7 @@ from arena import history_db as hdb
 from arena.season import build_season, match_highlights
 from arena.history import MatchRecord, MatchSummary, TeamResult
 from arena.visibility import Viewer, can_see_bot_sha, can_see_match, visible_record
-from web.config import KeyRecord, Settings
+from web.config import KeyRecord, Settings, roster_color
 from web.keys import viewer_of
 from web.security import request_key
 
@@ -245,6 +245,16 @@ def with_kills_from_results(connection: sqlite3.Connection | None, records: Sequ
     return [with_kill_counts(record, counts.get(record.id, {})) for record in records]
 
 
+def with_roster_colors(record: MatchRecord) -> MatchRecord:
+    """Pure: the record with each team's colour from the roster, not the colour stored when it was played."""
+    return replace(record, results=tuple(replace(result, color=roster_color(result.slug, result.color) or result.color) for result in record.results))
+
+
+def served_records(connection: sqlite3.Connection | None, records: Sequence[MatchRecord]) -> list[MatchRecord]:
+    """Records as the API serves them: measured kills and losses, and today's team colours."""
+    return [with_roster_colors(record) for record in with_kills_from_results(connection, records)]
+
+
 def current_tournament_match_ids(db_path: str | Path) -> frozenset[str] | None:
     """The match ids of the newest tournament that has matches, or None (no tournaments: keep every match).
 
@@ -369,7 +379,7 @@ def build_match_listing(connection: sqlite3.Connection) -> MatchListing:
     for summary in hdb.list_summaries(connection):
         full_record = hdb.load_record(connection, summary.id)
         if full_record is not None:
-            full_record = with_kills_from_results(connection, [full_record])[0]
+            full_record = served_records(connection, [full_record])[0]
         cards.append(card_from_record(full_record) if full_record and full_record.results else card_from_summary(summary))
     people = people_by_match(connection, [card.id for card in cards if card.status == "ended"])
     entries = []
@@ -380,7 +390,7 @@ def build_match_listing(connection: sqlite3.Connection) -> MatchListing:
 
 
 def build_ended_records(connection: sqlite3.Connection) -> EndedRecords:
-    return EndedRecords(hdb.is_revealed(connection), tuple(with_kills_from_results(connection, hdb.load_ended_records(connection))))
+    return EndedRecords(hdb.is_revealed(connection), tuple(served_records(connection, hdb.load_ended_records(connection))))
 
 
 @dataclass
@@ -479,7 +489,7 @@ def history_router(settings: Settings, cache: HistoryCache | None = None) -> API
         viewer = viewer_for(key_record)
         with open_history(settings) as connection:
             record = hdb.load_record(connection, match_id) if connection else None
-            record = with_kills_from_results(connection, [record])[0] if record else None
+            record = served_records(connection, [record])[0] if record else None
             is_revealed = hdb.is_revealed(connection) if connection else False
             people = people_by_match(connection, [match_id]).get(match_id, {}) if record and record.status == "ended" else {}
         shown = visible_record(viewer, record, is_revealed) if record else None

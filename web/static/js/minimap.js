@@ -200,6 +200,15 @@
     cx.closePath();
   }
 
+  const CHIP_MIN_FS = 11;
+  g.CHIP_MIN_FS = CHIP_MIN_FS;
+  const NARROW_CHIP_ZOOM = 2.4;
+  /** Draw the chips? Always on a wide map; on a phone only from NARROW_CHIP_ZOOM in. Pure. */
+  function showChips(narrow, zoom) {
+    return !narrow || zoom >= NARROW_CHIP_ZOOM;
+  }
+  g.showChips = showChips;
+
   function hqBadgeKind(zoom) {
     if (!(zoom > 1.12)) return "pip";
     if (zoom < 1.55) return "compact";
@@ -279,8 +288,10 @@
       drawHqPip(cx, sx, sy, uh, badge.color, taken);
       return;
     }
-    const zScale = kind === "compact" ? 0.72 : Math.max(0.78, Math.min(1, 0.5 + zoom * 0.26));
-    const fs = (narrow ? 11 : 13) * zScale;
+    // Never below 11px text (phones read 7px as noise): a crowded spot falls back to a pip instead.
+    const baseFs = narrow ? 11 : 13;
+    const zScale = Math.max(CHIP_MIN_FS / baseFs, kind === "compact" ? 0.72 : Math.max(0.78, Math.min(1, 0.5 + zoom * 0.26)));
+    const fs = baseFs * zScale;
     const inf = String(badge.infantry == null ? 0 : badge.infantry);
     const civ = String(badge.civilians == null ? 0 : badge.civilians);
     cx.font = "700 " + fs + "px ui-sans-serif, system-ui, sans-serif";
@@ -971,8 +982,12 @@
     const taken = reservedAreas(cv, r);
     const narrow = r.width < 520;
     const badges = collectHqBadges(snap);
-    for (const badge of badges) {
-      drawHqBadge(cx, fit, badge, r.width, r.height, taken, narrow, cam.zoom);
+    // Phones at the fitted view: names only (11px chips for 8 teams don't fit a 360px map); the
+    // infantry · civilians chips appear once zoomed in, and a tap on a team shows its card.
+    if (showChips(narrow, cam.zoom)) {
+      for (const badge of badges) {
+        drawHqBadge(cx, fit, badge, r.width, r.height, taken, narrow, cam.zoom);
+      }
     }
     // Every team's name above its civic centre, always: the colours alone don't say who is who.
     for (const badge of badges) {

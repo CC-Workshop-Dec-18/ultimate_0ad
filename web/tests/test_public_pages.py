@@ -218,3 +218,27 @@ def test_the_api_docs_fit_a_phone_and_are_titled_like_the_site():
 
     page = with_top_bar("<html><head><title>API docs · Arena</title></head><body></body></html>")
     assert DOCS_PHONE_CSS in page and "overflow-wrap: anywhere" in page and 'name="viewport"' in page
+
+
+def test_filled_orange_buttons_keep_white_text_readable():
+    """Audit pass 3: white on the accent was 3.96:1; buttons use --acc-fill (>= 4.5:1), links keep --link."""
+    import re
+
+    from web.app_context import STATIC
+
+    css = (STATIC / "css" / "arena.css").read_text()
+    fill = re.search(r"--acc-fill: (#[0-9A-Fa-f]{6})", css).group(1)
+
+    def luminance(hex_color: str) -> float:
+        channels = [int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    assert (1.05) / (luminance(fill) + 0.05) >= 4.5
+    assert "button.acc, .btn.acc { background: var(--acc-fill)" in css and "a { color: var(--link); }" in css
+
+
+def test_home_page_describes_the_prompt_flow_not_writing_bots():
+    home = (TEMPLATES / "home.html").read_text()
+    assert "Writing a bot?" not in home and "<h1>Arena</h1>" not in home
+    assert "Send your strategy" in home and 'href="/bot/AGENTS.md">the bot rules</a>' in home

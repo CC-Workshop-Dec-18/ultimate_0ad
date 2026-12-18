@@ -5,6 +5,7 @@
   --dim: #A1A1A8;
   --acc: #D9561F;
   --link: #F0703A; /* links: 5.6:1 on panels (the accent is 4.2:1) */
+  --acc-fill: #C24A15; /* filled buttons and chips: white text on it is 4.9:1 (on --acc it was 3.96:1) */
   --line: #2E2E34;
   --ok: #3DDC84;
   --warn: #E6B325;
@@ -358,7 +359,7 @@ button, .btn {
 }
 a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; color: var(--ink); min-height: 40px; box-sizing: border-box; }
 button:hover, .btn:hover { border-color: var(--acc); }
-button.acc, .btn.acc { background: var(--acc); border-color: var(--acc); color: #fff; }
+button.acc, .btn.acc { background: var(--acc-fill); border-color: var(--acc-fill); color: #fff; }
 .qrs { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 8px; }
 .qr { background: #161618; border-radius: 8px; padding: 8px; text-align: center; }
 .qr img { width: 100%; height: auto; background: #F5F5F5; border-radius: 4px; }
