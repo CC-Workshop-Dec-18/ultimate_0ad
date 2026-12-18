@@ -375,6 +375,11 @@ def teams_router(context: AppContext) -> APIRouter:
         director.log_action(f"person-{action}", True, text)
         return {"ok": True, "action": action, "person": person_to_json(person), "text": text}
 
+    @router.delete("/api/admin/people/{person_id}")
+    async def api_admin_person_delete(person_id: int, request: Request, key: str = Depends(request_key)):
+        """Remove a person from their team (the same as POST .../remove; the tournament page's sidebar uses this)."""
+        return await api_admin_person_action(person_id, "remove", request, key)
+
     @router.post("/api/admin/team-count")
     async def api_admin_team_count(request: Request, key: str = Depends(request_key)):
         if not is_admin(key):

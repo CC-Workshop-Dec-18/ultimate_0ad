@@ -10,6 +10,16 @@ Participants only ever use the front page (the leaderboard), `/join` (name, tour
 
 ## 1. The organiser's workflow
 
+**Admin in place (FLOW-2).** The admin uses the same pages as everyone. Open `/admin/<key>` once (or any page
+with `?key=<admin key>`): the browser keeps the key (`localStorage`) and the tournament pages show admin controls
+in place. **Tournaments:** *Create tournament* (top right): a name (required, stored at creation) and every
+setting. **A tournament's page:** in Setup, *Start tournament* (an in-page confirm that warns about teams without
+a ready bot), *Edit* (name and settings), *Join QR*, *Archive*; while it runs, *Pause* / *Resume*, *End review
+now*, *Rename*, *End tournament*; finished, *Download the zip*, *Rename*, *Archive* (it leaves the list; nothing is
+deleted). **Sidebar:** each member's ⋯ moves them to another team or removes them. API:
+`GET /api/admin/whoami`, `PATCH /api/admin/tournaments/<id>` (the name any time, the settings in Setup only),
+`POST /api/admin/tournaments/<id>/archive`, `DELETE /api/admin/people/<id>`.
+
 ```mermaid
 flowchart TD
     A[Set up<br/>Tournament maker → New tournament:<br/>teams, rounds, match and review minutes,<br/>empty slots: house bot or sit out, team size] --> B[Open the doors<br/>Show the Join QR, full screen,<br/>for the projector]

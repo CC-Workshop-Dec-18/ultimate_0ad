@@ -6,6 +6,10 @@
                                             one): its people leave; history stays (never the one playing)
     GET  /api/admin/tournament/archive.zip  the current tournament: standings, every revealed round's
                                             prompts, bots, stats and replay, and its git branch/tag
+    GET  /api/admin/whoami                  200 {"role": "admin"} for the admin key, else 403 (admininplace.js)
+    PATCH /api/admin/tournaments/<id>       {name?, teams?, rounds?, match_min?, review_min?, team_size?, empty_slots?}:
+                                            the name any time, the rest only while it is in Setup (409 otherwise)
+    POST /api/admin/tournaments/<id>/archive a finished tournament leaves /tournaments (nothing is deleted)
 
 All admin-only. The archive reuses the site's own JSON (the same the round pages show), so it never
 drifts from what people saw.
@@ -20,6 +24,7 @@ import json
 import logging
 import subprocess
 import zipfile
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -84,6 +89,33 @@ def archive_readme(plan: dict[str, Any] | None, tournament: dict[str, Any], roun
     return "\n".join(lines) + "\n"
 
 
+SETTING_FIELDS = ("teams", "rounds", "match_min", "review_min", "team_size", "empty_slots")
+
+
+@dataclass(frozen=True)
+class TournamentPatch:
+    """A PATCH body, checked: the new name (None = keep) and the settings to change ({} = none). Pure."""
+
+    name: str | None = None
+    settings: dict[str, Any] = field(default_factory=dict)
+    error: str = ""
+
+
+def parse_patch(raw: Any) -> TournamentPatch:
+    if not isinstance(raw, dict) or not raw:
+        return TournamentPatch(error="send a JSON object: {\"name\": ...} and/or the settings to change")
+    unknown = sorted(set(raw) - {"name", *SETTING_FIELDS})
+    if unknown:
+        return TournamentPatch(error=f"unknown field: {', '.join(unknown)}")
+    name = None
+    if "name" in raw:
+        checked = tp.plan_name(raw["name"])
+        if isinstance(checked, tp.PlanRefusal):
+            return TournamentPatch(error=checked.error)
+        name = checked
+    return TournamentPatch(name=name, settings={k: raw[k] for k in SETTING_FIELDS if k in raw})
+
+
 def clear_people(registry: Any, tournament_id: str | None) -> int:
     """One tournament's people leave their teams: the registry keeps membership per tournament
     (`clear_people(tournament_id)`); an older registry without it clears everyone."""
@@ -120,7 +152,7 @@ def tmaker_router(context: AppContext) -> APIRouter:
             settings.match_min, settings.review_s, registry.empty_slot_mode() if registry is not None else "starter",
             settings.team_size_max)
         if last is not None:  # the last plan is the best guess for the next group
-            defaults = {**defaults, **{k: v for k, v in last.to_json().items() if k in defaults}}
+            defaults = {**defaults, **{k: v for k, v in last.to_json().items() if k in defaults and k != "name"}}
         nations = [{"slug": n.slug, "name": n.name, "color": n.color} for n in (registry.nations if registry is not None else ())]
         tournament = director.tournament_json()
         git = git_rounds(tournament.get("id"), int(tournament.get("revealed_through") or 0),
@@ -152,6 +184,64 @@ def tmaker_router(context: AppContext) -> APIRouter:
         if not reply.ok:
             return JSONResponse({"ok": False, "error": reply.error}, status_code=reply.status)
         return {"ok": True, "text": "tournament set up", **reply.payload, "maker": await asyncio.to_thread(maker_json)}
+
+    @router.get("/api/admin/whoami", include_in_schema=False)
+    async def whoami(key: str = Depends(request_key)):
+        """Is this browser's key the admin's? admininplace.js asks once per page."""
+        if not key or not is_admin(key):
+            return error_json("admin key required", 403)
+        return JSONResponse({"ok": True, "role": "admin"}, headers={"Cache-Control": "no-store"})
+
+    def patch_tournament_now(tournament_id: str, patch: TournamentPatch) -> tuple[int, dict[str, Any]]:
+        if patch.settings:
+            plan = director.plans.get(tournament_id)
+            tournament = director.tournament
+            if plan is None or tournament_id != tournament.id or tournament.stage != "idle" or plan.started_at or plan.finished_at:
+                return 409, {"ok": False, "error": "the settings change only while the tournament is in Setup (the name can change any time)"}
+            raw = {**plan.to_json(), **patch.settings, "name": patch.name or plan.name}
+            reply = director.new_tournament(raw)  # Setup keeps the id: the people who joined stay
+            if not reply.ok:
+                return reply.status, {"ok": False, "error": reply.error}
+            return 200, {"ok": True, "text": "settings saved", "plan": reply.payload.get("plan")}
+        if not director.plans.rename(tournament_id, patch.name or ""):
+            return 404, {"ok": False, "error": f"no tournament {tournament_id}"}
+        director.log_action("tournament-rename", True, f"tournament {tournament_id} renamed to {patch.name}")
+        plan = director.plans.get(tournament_id)
+        return 200, {"ok": True, "text": "renamed", "name": patch.name, "plan": plan.to_json() if plan else None}
+
+    @router.patch("/api/admin/tournaments/{tournament_id}", include_in_schema=False)
+    async def patch_tournament(tournament_id: str, request: Request, key: str = Depends(request_key)):
+        if not is_admin(key):
+            return error_json("admin key required", 403)
+        if len(tournament_id) > 64:
+            return error_json("no such tournament", 404)
+        try:
+            raw = await request.json()
+        except (json.JSONDecodeError, ValueError):
+            return error_json("send the changes as JSON", 400)
+        patch = parse_patch(raw)
+        if patch.error:
+            return error_json(patch.error, 400)
+        status, body = await asyncio.to_thread(patch_tournament_now, tournament_id, patch)
+        return JSONResponse(body, status_code=status)
+
+    def hide_tournament_now(tournament_id: str) -> tuple[int, dict[str, Any]]:
+        tournament = director.tournament
+        if tournament_id == tournament.id and tf.is_running(tournament):
+            return 409, {"ok": False, "error": "only a finished tournament (or one still in Setup) can be archived: end it first"}
+        if not director.plans.hide(tournament_id):
+            return 404, {"ok": False, "error": f"no tournament {tournament_id}"}
+        director.log_action("tournament-hide", True, f"tournament {tournament_id} archived: no longer listed (nothing deleted)")
+        return 200, {"ok": True, "text": "archived", "tournament": tournament_id}
+
+    @router.post("/api/admin/tournaments/{tournament_id}/archive", include_in_schema=False)
+    async def hide_tournament(tournament_id: str, key: str = Depends(request_key)):
+        if not is_admin(key):
+            return error_json("admin key required", 403)
+        if len(tournament_id) > 64:
+            return error_json("no such tournament", 404)
+        status, body = await asyncio.to_thread(hide_tournament_now, tournament_id)
+        return JSONResponse(body, status_code=status)
 
     @router.post("/api/admin/teams/clear", include_in_schema=False)
     async def clear_teams(key: str = Depends(request_key), tournament: str = Query("", max_length=64)):

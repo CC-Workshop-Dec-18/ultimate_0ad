@@ -350,7 +350,7 @@ class RoundDirector:
             # Replacing a plan nobody has played yet keeps its id and time: the people who joined it stay in it
             # (membership is per tournament) and its uploads still count. After a played one, a new id.
             previous = self.current_plan() if self.tournament.stage == "idle" else None
-            if previous is not None and not previous.started_at:
+            if previous is not None and not previous.started_at and not previous.finished_at and not previous.hidden_at:
                 tournament_id, created_at = previous.id, previous.created_at
             else:
                 tournament_id = tp.unique_tournament_id(tp.new_tournament_id(moment), plans.get)
@@ -386,13 +386,18 @@ class RoundDirector:
     def tournament_json(self) -> dict[str, Any]:
         with self._lock:
             out = tf.to_json(self.tournament, self.clock())
+            match_started_at = self.tournament.match_started_at if self.tournament.stage == "match" else None
+            elapsed_s = None if match_started_at is None else max(0.0, self.clock() - match_started_at)
         status = self._last_runner_status
         plan = self.current_plan()
+        out["name"] = plan.name if plan is not None else ""
         out["match_id"] = status.get("match_id") or status.get("match")
         out["match_min"] = plan.match_min if plan is not None else float(getattr(self.settings, "match_min", 5.0))
         out["match_speed"] = float(getattr(self.settings, "match_speed", 16.0))
         out["rounds_planned"] = plan.rounds if plan is not None else int(getattr(self.settings, "tournament_rounds", 0) or 0)
         out["runner_match_limit_min"] = status.get("match_limit_min")
+        # The match's time cap left, for the admin countdown (approximate: a pause during the match is not taken off).
+        out["match_left_s"] = None if elapsed_s is None else round(max(0.0, out["match_min"] * 60.0 - elapsed_s), 1)
         out["plan"] = plan.to_json() if plan is not None else None
         return out
 
@@ -408,7 +413,7 @@ class RoundDirector:
                 return reply
             # The plan made with 'New tournament' (if any) gives the id, rounds and times; else the env.
             plan = self.current_plan() if self.tournament.stage == "idle" else None
-            plan = plan if plan is not None and not plan.started_at else None
+            plan = plan if plan is not None and not plan.started_at and not plan.finished_at else None
             tournament_id = plan.id if plan is not None else "T" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
             rounds_total = plan.rounds if plan is not None else int(self.settings.tournament_rounds)
             review_s = plan.review_s if plan is not None else float(self.settings.review_s)
