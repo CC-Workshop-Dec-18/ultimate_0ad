@@ -44,9 +44,10 @@ from web.team_registry import (
 
 log = logging.getLogger("arena.web")
 
-# /join is keyless, so it has its own per-IP budget. A whole room can share one IP: the burst
-# covers every group joining at once plus typos.
-JOIN_LIMIT = BucketLimit(tokens_per_s=0.2, burst_tokens=30.0)
+# /join is keyless, so it has its own per-IP budget. A whole workshop room shares ONE public IP (venue NAT,
+# CF-Connecting-IP): the burst covers 40 people joining in the same minute with moves and retries (night walk,
+# Dec 18: 0.2/s + 30 refused 10 of 40 and made the rest wait up to 50 s); 2/s refills a burst in a minute.
+JOIN_LIMIT = BucketLimit(tokens_per_s=2.0, burst_tokens=120.0)
 # Step 1's name check saves nothing and is cheap: a looser budget of its own, so a room behind one IP that checks
 # names never uses up the join budget it needs a moment later.
 NAME_CHECK_LIMIT = BucketLimit(tokens_per_s=2.0, burst_tokens=80.0)
