@@ -31,6 +31,7 @@ def write_numpy_bot(folder: Path) -> Path:
 
 @pytest.mark.parametrize("is_bwrap", SANDBOX_KINDS, ids=lambda is_bwrap: "bwrap" if is_bwrap else "fallback")
 def test_a_numpy_bot_loads_and_plays_under_the_memory_cap(tmp_path, is_bwrap):
+    pytest.importorskip("numpy")  # the bots' one extra package; missing where only `arena` is installed
     folder = write_numpy_bot(tmp_path / "numpy_bot")
     with BotSandbox(folder, use_bwrap=is_bwrap, budget_ms=2000, startup_timeout_s=10) as bot:
         result = bot.decide(sample_state())
