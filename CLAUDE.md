@@ -20,6 +20,9 @@ are below; follow the shared ones always.
 - **Never write the bot.** The team's own agent turns their prompt into `strategy.py`. Your output
   is findings, artifacts and prompt drafts, in game terms.
 
+- **Agent architecture** (several agents at once, run with herdr): ready-made prompts in
+  [docs/AGENT-ARCHITECTURE.md](docs/AGENT-ARCHITECTURE.md). Use the `herdr` CLI for panes and agents.
+
 @docs/roles/README.md
 @docs/roles/SCOUT.md
 @docs/roles/ANALYST.md

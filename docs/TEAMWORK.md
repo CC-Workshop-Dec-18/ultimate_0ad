@@ -31,3 +31,6 @@ Each team also has a Linear project with the same name.
 
 Each round, rotate **Scout**, **Analyst** and **Writer**. The rules for each role's agent, and what
 it logs in Linear and shares in Slack, are in [docs/roles/](roles/README.md).
+
+To try different **agent architectures** (panes, a lead agent, main ↔ orchestrator, a fleet, a
+swarm), paste a prompt from [AGENT-ARCHITECTURE.md](AGENT-ARCHITECTURE.md). Each one runs in herdr.
