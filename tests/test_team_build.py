@@ -124,7 +124,8 @@ def test_heartbeat_agent_and_health_schedule() -> None:
     assert tw.sdk_agent({"ok": True}, running=False) == "idle"
     assert tw.sdk_agent({"ok": False}, running=False) == "missing"
     assert tw.sdk_agent(None, running=False) == "missing"
-    assert tw.health_due(None, 1000) and tw.health_due({"time": 0}, 400) and not tw.health_due({"time": 200}, 400)
+    assert tw.health_due(None, 1000) and tw.health_due({"ok": True, "time": 0}, 400) and not tw.health_due({"ok": True, "time": 200}, 400)
+    assert tw.health_due({"ok": False, "time": 300}, 400) and not tw.health_due({"ok": False, "time": 350}, 400)  # down: retried each minute
 
 
 def test_build_log_path_and_unchanged_bot() -> None:
@@ -203,6 +204,7 @@ def test_a_newer_prompt_cancels_the_running_build(watcher, monkeypatch) -> None:
     state = sdk.state["teams"]["rome"]
     assert state["status"] == "ready" and state["done_prompt_id"] == "P2" and "P1" in state["built"]
     assert state["delivered_iso"] and state["picked_iso"]
+    assert sdk.state["health"]["ok"]  # a build that answered says the agent is online
 
 
 def test_timeouts_go_to_one_fix_attempt_then_keep_the_last_good_bot(watcher, monkeypatch) -> None:

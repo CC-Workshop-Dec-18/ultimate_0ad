@@ -30,6 +30,7 @@ import argparse
 import inspect
 import json
 import os
+import pwd
 import shutil
 import stat
 import subprocess
@@ -44,7 +45,8 @@ TEAM_ORDER = ("rome", "athens", "sparta", "gaul", "carthage", "persia", "maurya"
 NATIONS = {"rome": "Rome", "athens": "Athens", "sparta": "Sparta", "gaul": "Gaul", "carthage": "Carthage",
            "persia": "Persia", "maurya": "Maurya", "britain": "Britain"}
 TEAMS_DIR = Path(os.environ.get("ARENA_TEAMS_DIR") or Path.home() / ".cache" / "arena-teams")
-TOKEN_FILE = Path.home() / ".config" / "arena" / "team-agent-token"
+# The account's own home, not $HOME: the watcher runs with the site's HOME (e.g. ~/.cache/arena-live/home).
+TOKEN_FILE = Path(os.environ.get("ARENA_TEAM_AGENT_TOKEN_FILE") or Path(pwd.getpwuid(os.getuid()).pw_dir) / ".config" / "arena" / "team-agent-token")
 TAB_LABEL = "teams"
 TESTER_COMMAND = "python3 tester.py"
 ALLOWED_TOOLS = ("Read", "Glob", "Grep", "Edit", "Write", "Bash", "Skill")
