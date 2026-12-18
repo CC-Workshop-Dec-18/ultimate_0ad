@@ -21,9 +21,10 @@ strategy). Old reveals and older rivals' code may still say `general.py`: it is 
    means towers and walls near home, counterattacking late; "cavalry raid" means training cavalry and
    hitting enemy workers at their resources; "ally then betray" means `diplomacy(other, "ally")` early,
    then `"enemy"` at a set time.
-3. **Follow the team's strategy faithfully, even if you think it is a bad one.** It is their
-   tournament, not yours. Do not add your own strategy on top. Where the prompt is silent, use the
-   template's sensible defaults (keep gathering, houses, rebuild after a wipe).
+3. **Follow `FIDELITY.md` (next to this file): implement exactly what the team asked, as well as you
+   can, and nothing more.** It is their tournament, not yours: no strategy of your own, no fixing their
+   plan, no extra help. Where the prompt is silent, the starter template's behaviour, unchanged (keep
+   gathering, houses, rebuild after a wipe). Read FIDELITY.md before every round.
 4. **Write `strategy.py`**, starting from `reference/template_strategy.py` (it works: houses,
    barracks, farming, scouting, attacking remembered buildings). Change its policy numbers and
    functions to match the prompt.
