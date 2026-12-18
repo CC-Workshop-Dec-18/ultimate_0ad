@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import queue
 import threading
 import time
@@ -43,6 +44,10 @@ from runner.views import (
     team_state,
     visible_target_ids,
 )
+
+
+log = logging.getLogger("arena.runner")
+SCENERY_EVERY_S = 120.0  # web/match_replay.py reads these rows
 
 
 @dataclass
@@ -96,6 +101,7 @@ class MatchRunner:
         self._rejects: dict[str, list[dict[str, Any]]] = {}
         self._stances: dict[tuple[int, int], str] = {}  # (a, b) -> a's stance toward b, last tick
         self._publication: tuple[dict[str, Any], dict[int | None, dict[int, NodeSeen]]] | None = None
+        self._scenery_t: float | None = None  # game time of the last scenery row for the replay
         # Orders from HTTP sidecars (web POST /api/orders -> runner admin /orders), per team slug.
         self._external: dict[str, list[Any]] = {}
         # Per-team engine fog from the last decision tick, published so the web can filter team views.
@@ -271,6 +277,7 @@ class MatchRunner:
         self._rejects = {}
         self._stances = {}
         self._publication = None
+        self._scenery_t = None
         fetch = getattr(self.game, "resource_nodes", None)
         if fetch is None:
             return
@@ -563,6 +570,7 @@ class MatchRunner:
         spec["step"] = self.step
         self.store.write_snapshot(self.config.id, t_game, None, spec)
         self.hub.publish(self._with_nodes(spec))
+        self._maybe_record_scenery(t_game)
         for team in self.config.teams:
             view = team_state(raw, team, self.config, self.step)
             self.store.write_snapshot(self.config.id, t_game, team.slug, view)
@@ -571,6 +579,20 @@ class MatchRunner:
                 self.store.write_stats(
                     self.config.id, t_game, team.slug, players[team.player_id]
                 )
+
+    def _maybe_record_scenery(self, t_game: float) -> None:
+        """For the round page's replay: the map's resource nodes at the start and every SCENERY_EVERY_S
+        game seconds (a store without `write_scenery` records none). Never stops the match."""
+        record = getattr(self.store, "write_scenery", None)
+        if record is None or not self._node_spectator:
+            return
+        if self._scenery_t is not None and 0 <= t_game - self._scenery_t < SCENERY_EVERY_S:
+            return
+        self._scenery_t = t_game
+        try:
+            record(self.config.id, t_game, [[node.id, node.kind, round(node.x, 1), round(node.z, 1)] for node in self._node_spectator.values()])
+        except Exception:  # noqa: BLE001
+            log.exception("scenery row for the replay failed")
 
     def _node_sources(self) -> dict[int | None, dict[int, NodeSeen]]:
         sources: dict[int | None, dict[int, NodeSeen]] = {None: self._node_spectator}

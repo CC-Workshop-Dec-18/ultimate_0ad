@@ -9,6 +9,11 @@
   let key = keyed ? parts[1] : (new URLSearchParams(location.search).get("key") || sessionStorage.getItem("arena_key") || "");
   let roundNo = Number(parts[roundAt]) || 0;
   const base = keyed ? "/" + parts[0] + "/" + parts[1] + "/rounds/" : "/rounds/";
+  // /rounds/<n>?tournament=<id>: a round of that tournament (the tournament page and team view link here).
+  const tournamentParam = (new URLSearchParams(location.search).get("tournament") || "").trim();
+  const tournamentQuery = tournamentParam ? "?tournament=" + encodeURIComponent(tournamentParam) : "";
+  // Is the page about another tournament than the one running now? (Known once /api/rounds answers.)
+  const isOtherTournament = () => !!tournamentParam && !!tournament && tournament.id !== tournamentParam;
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const num = (v) => (v == null ? "—" : Number(v).toLocaleString());
@@ -18,7 +23,7 @@
 
   function publicPath(path) {
     if (path === "/api/rounds") return "/api/public/tournament";
-    return path.replace(/^\/api\/rounds\/(\d+)$/, "/api/public/rounds/$1");
+    return path.replace(/^\/api\/rounds\/(\d+)(\?.*)?$/, "/api/public/rounds/$1$2");
   }
 
   async function get(path) {
@@ -29,6 +34,7 @@
 
   function paintCountdown() {
     if (!tournament) return;
+    if (isOtherTournament()) { $("rp-stage").style.display = "none"; $("rp-count").textContent = ""; return; }
     const left = tournament.review_left_s == null ? null : tournament.review_left_s - (Date.now() - tournamentAt) / 1000;
     // One short line beside the "Round N" pill: what the tournament is doing now (not the same fact three ways).
     const of = tournament.rounds_total ? ` of ${tournament.rounds_total}` : "";
@@ -42,7 +48,7 @@
 
   function paintRoundNav(rows) {
     $("rp-rounds").innerHTML = rows.map((r) =>
-      `<a href="${base}${r.round}" class="${r.round === roundNo ? "on" : ""} ${r.is_revealed ? "" : "hidden"}">Round ${r.round}${r.is_revealed ? "" : " (playing)"}</a>`).join("");
+      `<a href="${base}${r.round}${tournamentQuery}" class="${r.round === roundNo ? "on" : ""} ${r.is_revealed ? "" : "hidden"}">Round ${r.round}${r.is_revealed ? "" : " (playing)"}</a>`).join("");
   }
 
   function colorOf(teams) {
@@ -114,67 +120,6 @@
       <th title="enemy civic centres destroyed">CCs destroyed</th><th title="round won">Won</th><th title="placement points">Pts</th>
       <th title="units killed / lost">Units K/L</th><th title="buildings destroyed / lost">Bldg K/L</th><th>Food</th><th>Wood</th><th>Stone</th><th>Metal</th>
       <th>Spent</th><th>Trained</th><th>Built</th><th>Peak pop</th><th>Out at</th><th>Bot</th></tr>${rows}</table></div>`;
-  }
-
-  // map.size is in TILES (256); positions are world metres, 4 per tile. Use whichever extent the data fits.
-  function worldSize(map) {
-    const tiles = Number(map.size) || 512;
-    let most = 0;
-    for (const frame of map.frames || []) {
-      for (const team of Object.values(frame.teams || {})) {
-        for (const [x, z] of [...(team.army || []), ...(team.centres || [])]) most = Math.max(most, x, z);
-      }
-    }
-    for (const fight of map.fights || []) most = Math.max(most, fight.x || 0, fight.z || 0);
-    return most > tiles ? tiles * 4 : tiles;
-  }
-
-  function armiesMap(view, colors) {
-    const names = Object.fromEntries((view.teams || []).map((t) => [t.slot, t.nation || t.slot]));
-    const map = view.map || {};
-    const size = worldSize(map);
-    const frames = map.frames || [];
-    const fights = map.fights || [];
-    const y = (z) => size - z;
-    const k = size / 256;  // marker sizes grow with the map so they stay readable
-    const maxDeaths = Math.max(1, ...fights.map((f) => f.deaths));
-    const fightMarks = fights.map((f) => {
-      const r = (3 + 7 * Math.sqrt(f.deaths / maxDeaths)) * k;  // capped at 10 map tiles so rings never hide the armies
-      const who = Object.entries(f.losses_by_team || {}).map(([s, n]) => `${names[s] || s} ${n}`).join(", ");
-      return `<circle cx="${f.x}" cy="${y(f.z)}" r="${r}" fill="#E24B4B" fill-opacity=".12" stroke="#E24B4B" stroke-opacity=".3" stroke-width="${1.2 * k}"><title>${f.deaths} fell at ${clock(f.t_first)}–${clock(f.t_last)}: ${esc(who)}</title></circle>`;
-    }).join("");
-    function frameMarks(frame) {
-      if (!frame) return "";
-      return Object.entries(frame.teams || {}).map(([slug, team]) => {
-        const color = colors[slug] || "#ccc";
-        const centres = (team.centres || []).map(([x, z]) => `<rect x="${x - 7 * k}" y="${y(z) - 7 * k}" width="${14 * k}" height="${14 * k}" fill="none" stroke="${color}" stroke-width="${2.5 * k}"><title>${esc(slug)} civic centre</title></rect>`).join("");
-        const army = (team.army || []).map(([x, z]) => `<circle cx="${x}" cy="${y(z)}" r="${4.5 * k}" fill="${color}" stroke="#101012" stroke-width="${0.8 * k}"/>`).join("");
-        return centres + army;
-      }).join("");
-    }
-    const legend = Object.entries(colors).map(([slug, color]) => `<span><span class="sw" style="background:${esc(color)}"></span> ${esc(names[slug] || slug)}</span>`).join("");
-    return `<div class="card armies"><h2>Armies and fights <span class="secondary">Dots: soldiers · squares: civic centres · faint red rings: where units fell</span></h2>
-      <svg viewBox="0 0 ${size} ${size}" id="rp-svg" role="img" aria-label="Map of the armies and fights">
-        <g id="rp-fights">${fightMarks}</g><g id="rp-frame">${frameMarks(frames[frames.length - 1])}</g></svg>
-      ${frames.length > 1 ? `<label class="k">Game time <b id="rp-frame-t">${clock(frames[frames.length - 1].t)}</b>
-        <input type="range" id="rp-slider" min="0" max="${frames.length - 1}" value="${frames.length - 1}"></label>` : ""}
-      <div class="legend-row">${legend}</div></div>`;
-  }
-
-  function wireSlider(view, colors) {
-    const slider = $("rp-slider");
-    if (!slider) return;
-    const frames = view.map.frames;
-    const size = worldSize(view.map);
-    slider.addEventListener("input", () => {
-      const frame = frames[Number(slider.value)];
-      $("rp-frame-t").textContent = clock(frame.t);
-      $("rp-frame").innerHTML = Object.entries(frame.teams || {}).map(([slug, team]) => {
-        const color = colors[slug] || "#ccc";
-        return (team.centres || []).map(([x, z]) => `<rect x="${x - 7 * size / 256}" y="${size - z - 7 * size / 256}" width="${14 * size / 256}" height="${14 * size / 256}" fill="none" stroke="${color}" stroke-width="${2.5 * size / 256}"/>`).join("") +
-          (team.army || []).map(([x, z]) => `<circle cx="${x}" cy="${size - z}" r="${4.5 * size / 256}" fill="${color}" stroke="#101012" stroke-width="${0.8 * size / 256}"/>`).join("");
-      }).join("");
-    });
   }
 
   function timeline(view) {
@@ -253,7 +198,7 @@
     }
     $("rp-title").textContent = "Round " + roundNo;
     const through = (tournament && tournament.revealed_through) || 0;
-    if (tournament && roundNo > through) {
+    if (tournament && roundNo > through && !isOtherTournament()) {
       // Not revealed yet: say so plainly, without asking for what the server will refuse (no console errors).
       shownRound = null;
       const playing = tournament.stage === "match" && Number(tournament.round) === roundNo;
@@ -269,7 +214,11 @@
       }
       return;
     }
-    const [view, bots, prompts] = await Promise.all([get(`/api/rounds/${roundNo}`), get(`/api/rounds/${roundNo}/bots`), getPrompts(roundNo)]);
+    // Bots and prompts are kept for the running tournament's rounds only; an earlier tournament shows its match.
+    const other = isOtherTournament();
+    const none = Promise.resolve({ status: 0, body: {} });
+    const [view, bots, prompts] = await Promise.all([get(`/api/rounds/${roundNo}${tournamentQuery}`),
+      other ? none : get(`/api/rounds/${roundNo}/bots`), other ? none : getPrompts(roundNo)]);
     const promptsHtml = prompts.status === 200 ? promptsBlock(prompts.body) : "";
     if (view.status === 409 || view.status === 404 && !view.body.match) {
       shownRound = null;
@@ -289,11 +238,15 @@
         <details class="all-stats"><summary>All stats</summary>${resultsTable(v.teams || [], colors)}</details>
         <p class="tourney-links"><a href="${esc(v.replay || "#")}" id="rp-replay" download>Download the replay (.zip)</a> <span class="k">open it in 0 A.D. 0.28.0</span></p></div>
       ${promptsHtml}
-      ${armiesMap(v, colors)}
+      <div id="rp-replay-mount"></div>
       ${timeline(v)}
       ${botsBlock(bots.status === 200 ? bots.body : null)}
       ${rejectsBlock(v, v.teams || [])}`;
-    wireSlider(v, colors);
+    // The match, replayed in the same map as /live (replay.js); the rest of the page never waits for it.
+    if (window.ArenaReplay) {
+      ArenaReplay.mount($("rp-replay-mount"), { round: roundNo, tournament: tournamentParam, teams: v.teams || [] });
+      if (location.hash === "#replay") $("rp-replay-mount").scrollIntoView({ block: "start" });
+    }
     if (key) $("rp-replay").addEventListener("click", (ev) => { ev.preventDefault(); downloadReplay(v.replay, match.id); });
     document.querySelectorAll("[data-bot]").forEach((link) => link.addEventListener("click", () => {
       const bot = document.getElementById("bot-" + link.dataset.bot);
@@ -312,7 +265,10 @@
     tournament = listing.body.tournament;
     tournamentAt = Date.now();
     tournament.revealed_through = listing.body.revealed_through;
-    paintRoundNav(listing.body.rounds || []);
+    if (isOtherTournament()) {
+      // Another tournament's round: a way back to it (its page lists every round).
+      $("rp-rounds").innerHTML = `<a href="/tournaments/${encodeURIComponent(tournamentParam)}">← Back to the tournament</a><a class="on" href="${base}${roundNo}${tournamentQuery}">Round ${roundNo}</a>`;
+    } else paintRoundNav(listing.body.rounds || []);
     paintCountdown();
     return true;
   }

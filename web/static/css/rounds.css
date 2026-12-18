@@ -32,9 +32,6 @@ main.round { max-width: 1280px; margin: 0 auto; padding: 14px; display: flex; fl
 .round-nav a.hidden { color: var(--dim); }
 .round-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 14px; }
 @media (max-width: 900px) { .round-grid { grid-template-columns: 1fr; } }
-.armies svg { width: 100%; max-width: min(100%, 72vh); height: auto; background: var(--map); border-radius: 8px; display: block; margin: 0 auto; }
-.armies input[type=range] { width: 100%; }
-.armies .legend-row { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--dim); }
 .timeline { list-style: none; padding: 0; margin: 0; max-height: 360px; overflow: auto; font-size: 13px; }
 .timeline li { padding: 3px 0; border-bottom: 1px solid var(--line); }
 .timeline time { color: var(--dim); font-variant-numeric: tabular-nums; margin-right: 8px; }
@@ -59,7 +56,6 @@ main.round { max-width: 1280px; margin: 0 auto; padding: 14px; display: flex; fl
 @media (max-width: 420px) { .tc-metrics { grid-template-columns: repeat(2, 1fr); row-gap: 10px; } }
 .all-stats summary, .timeline-fold summary { cursor: pointer; color: var(--dim); }
 .timeline-fold summary h2 { display: inline; }
-.armies { overflow: hidden; }
 .prompts details { margin: 6px 0; }
 .standings-table .short { display: none; }
 .standings-wrap.narrow .standings-table .long { display: none; }
@@ -81,8 +77,6 @@ main.round { max-width: 1280px; margin: 0 auto; padding: 14px; display: flex; fl
 /* Reveal (audit pass 2): the stats table scrolls sideways inside its card; legend and notes are readable. */
 .all-stats .standings-wrap { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
 .all-stats .standings-table td:last-child { white-space: nowrap; }
-.armies .legend-row { font-size: 13px; gap: 6px 14px; }
-.armies .legend-row .sw { width: 12px; height: 12px; }
 .map-note { margin: 2px 0 10px; }
 .prompts .prompt-bot { margin: 6px 0 4px; }
 .prompts .prompt-none { padding: 9px 0; min-height: 40px; box-sizing: border-box; }

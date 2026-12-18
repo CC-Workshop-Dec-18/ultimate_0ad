@@ -265,6 +265,26 @@ class MatchFogTests(unittest.TestCase):
         self.assertTrue(full["map"]["nodes"]["full"])
         self.assertEqual(len(full["map"]["nodes"]["rows"]), len(game.nodes))
 
+    def test_the_replay_gets_the_maps_nodes_once_at_the_start(self) -> None:
+        rows = []
+
+        class SceneryStore(MemoryStore):
+            def write_scenery(self, match_id, t_game, nodes):
+                rows.append((t_game, nodes))
+
+        cfg = replace(load_match(ROOT / "match" / "two.json"), speed=50, decision_interval_steps=1, snapshot_interval_steps=5)
+        game = FakeGame(cfg)
+        runner = MatchRunner(cfg, game=game, store=SceneryStore(), clock=FakeClock(),
+                             open_sandbox=lambda team, config, sha=None, **kwargs: InProcessSandbox(lambda view: [], sha="t"), force_fake=True)
+        runner.run(max_steps=60)
+        self.assertEqual(len(rows), 1)  # 60 steps is far less than two game minutes
+        self.assertEqual({row[0] for row in rows[0][1]}, set(game.nodes))
+        self.assertTrue(all(len(row) == 4 and isinstance(row[1], str) for row in rows[0][1]))
+
+    def test_a_store_without_scenery_is_left_alone(self) -> None:
+        runner, game, store, _ = self._run({"sparta": lambda v: [], "gaul": lambda v: []})
+        self.assertFalse(hasattr(store, "write_scenery"))
+
 
 if __name__ == "__main__":
     unittest.main()

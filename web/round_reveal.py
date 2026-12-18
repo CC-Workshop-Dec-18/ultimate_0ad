@@ -449,6 +449,7 @@ def load_round_view(connection: sqlite3.Connection, match: Mapping[str, Any], po
             "frames": [frame_to_json(frame) for frame in pick_frames(frames, policy.map_frames)],
             "fights": [asdict(fight) for fight in find_fights(frames, policy)],
             "samples": len(frames),
+            "replay": f"/api/rounds/{match.get('round')}/replay" if match.get("round") else None,
         },
         "rejects": load_rejects(connection, match_id, policy),
         "replay": f"/api/replays/{match_id}.zip",

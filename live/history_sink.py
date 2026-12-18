@@ -206,6 +206,25 @@ class HistorySink:
             self.last_t = t_game
             return True
 
+    def scenery(self, t_game: float, rows: Sequence[Sequence[Any]]) -> bool:
+        """One spectator row (`team_id` NULL) with the map's resource nodes `[id, kind, x, z]`, read by
+        web/match_replay.py to draw trees and mines in the replay. A failure is logged, never raised."""
+        if not self.active:
+            return False
+        with self._lock:
+            try:
+                conn = self._connect()
+                conn.execute(
+                    "INSERT OR REPLACE INTO snapshots (match_id, t_game, team_id, json) VALUES (?, ?, NULL, ?)",
+                    (self.match_id, float(t_game), json.dumps({"scenery": [list(row) for row in rows]}, separators=(",", ":"))),
+                )
+                conn.commit()
+                return True
+            except Exception as exc:  # noqa: BLE001
+                self._rollback()
+                self._fail("scenery", exc)
+                return False
+
     def record_speed(self, requested_speed: float) -> bool:
         """The admin changed the sim speed: matches.speed holds the speed requested for this match."""
         if not self.active:

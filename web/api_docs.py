@@ -389,6 +389,29 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "**409** until that round's match has ended.",
         models.ok(models.RoundViewResponse, "The round.") | NOT_REVEALED | error_responses(404, 429),
     ),
+    ("GET", "/api/rounds/{round_no}/replay"): RouteDoc(
+        TOURNAMENT, "A finished round's match as a replay for the map",
+        "What the round page's map plays: `times` (the game second of each frame, every 5 s), `teams`, `types` "
+        "(`[kind, classes]`), `units` (one track per stretch a unit was seen: `[team, type, first_frame, x0, z0, dx1, dz1, …]`, "
+        "whole metres, each step relative to the one before), `buildings` (`[team, type, first_frame, last_frame, x, z]`), "
+        "`scenery` (`{kinds, nodes: [[kind, x, z, gone_frame or -1]]}`), `feed` (kills, wins, diplomacy) and `fights` "
+        "(where units fell, per 48 m and 30 s). Gzipped and cached for good once the match ended (send `If-None-Match`). "
+        "`?tournament=<id>` reads a round of an earlier tournament. **409** until the match has ended.",
+        {200: {"description": "The replay (JSON, gzipped).", "content": {"application/json": {"example": {
+            "version": 1, "match": "R4-M1", "round": 4, "size": 1024.0, "times": [0.2, 6.0, 11.0],
+            "teams": [{"slot": "rome", "name": "Rome", "color": "#c0392b", "player": 1, "civ": "rome"}],
+            "types": [["unit", ["worker"]], ["civic_centre", []]], "units": [[0, 0, 0, 206, 369, 1, -2, 0, 3]],
+            "buildings": [[0, 1, 0, 2, 384, 176]], "scenery": {"kinds": ["tree"], "nodes": [[0, 410, 220, -1]]},
+            "feed": [{"t": 376.0, "kind": "kill", "team": "rome", "text": "Rome killed 3"}],
+            "fights": [{"t": 376.0, "t_last": 386.0, "x": 754, "z": 280, "deaths": 16, "losses": {"gaul": 9, "rome": 7}}]}}}}}
+        | NOT_REVEALED | error_responses(404, 429, 503),
+    ),
+    ("GET", "/api/tournaments/{tournament_id}/rounds/{round_no}/replay"): RouteDoc(
+        TOURNAMENT, "A round's replay, addressed by tournament",
+        "The same as `GET /api/rounds/<n>/replay?tournament=<id>`: one round of that tournament as a replay for the map. "
+        "A round of the running tournament opens when its match ends (**409** before); an earlier tournament's rounds are all open.",
+        {200: {"description": "The replay (JSON, gzipped), as `/api/rounds/<n>/replay`."}} | NOT_REVEALED | error_responses(404, 429, 503),
+    ),
     ("GET", "/api/rounds/{round_no}/bots"): RouteDoc(
         TOURNAMENT, "The source of every bot that played a finished round",
         "For each nation: the team (name, members), nation and civ, the upload hash, `general.py` and any other files. "
