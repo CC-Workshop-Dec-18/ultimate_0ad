@@ -1,5 +1,7 @@
 # Writer: one prompt per round
 
+> **First read [README.md](README.md) in this folder:** the rules every role's agent follows.
+
 **Your job:** turn the team's decision into the round's prompt and send it on time.
 
 ## Do

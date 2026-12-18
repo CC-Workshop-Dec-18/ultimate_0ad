@@ -1,5 +1,7 @@
 # Analyst: what the numbers say
 
+> **First read [README.md](README.md) in this folder:** the rules every role's agent follows.
+
 **Your question:** what actually wins here, and what's going wrong for us?
 
 ## Do

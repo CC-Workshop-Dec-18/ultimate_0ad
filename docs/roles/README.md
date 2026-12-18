@@ -3,7 +3,7 @@
 Each round your team rotates three roles: **Scout**, **Analyst** and **Writer** (or blends them).
 Each person runs their own Claude Code. Give it the file for your role:
 
-> Read docs/roles/README.md and docs/roles/ANALYST.md. I'm the Analyst for Rome this round.
+> Read docs/roles/ANALYST.md. I'm Rome's analyst this round.
 
 | Role | Looks at | Produces | Hands off in |
 |---|---|---|---|
