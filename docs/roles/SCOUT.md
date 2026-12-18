@@ -17,7 +17,8 @@
 
 ## Hand off
 
-- Linear: `R<N> Scout: <the biggest threat>`, the per-team lines, links to the rounds and replays.
+- Linear: create a sub-issue under your team's Scout parent issue (`Scout: Know the rivals`) in your team's Linear project
+  (how: [README.md](README.md) rule 5), titled `R<N> Scout: <the biggest threat>`; body: the per-team lines, links to the rounds and replays.
 - Slack (#team-<nation>): the top threat and the top opportunity, plus the Linear link.
 
 ## Don't

@@ -26,7 +26,8 @@
 
 ## Hand off
 
-- Linear: `R<N> Analyst: <the key finding>`, with each query and its result.
+- Linear: create a sub-issue under your team's Analyst parent issue (`Analyst: What the numbers say`) in your team's Linear project
+  (how: [README.md](README.md) rule 5), titled `R<N> Analyst: <the key finding>`; body: each query and its result.
 - Slack (#team-<nation>): 3 lines and the chart, plus the Linear link.
 
 ## Don't

@@ -79,9 +79,10 @@ def linear_body(invite_url: str) -> str:
     if invite_url:
         link = html.escape(invite_url)
         return (f'<p>Join the workshop Linear: <a href="{link}" target="_blank" rel="noopener">{link}</a>. Then open your team\'s '
-                'project. Your team logs its findings there, one issue per role per round.</p>')
-    return ("<p>Ask the organiser for the Linear invite, then open your team's project. Your team logs its findings there, "
-            "one issue per role per round.</p>")
+                'project. Your team\'s project has 3 issues, one per role; each round you add a sub-issue to yours '
+                '(<b>R2 Scout: …</b>). Your Claude Code knows how.</p>')
+    return ("<p>Ask the organiser for the Linear invite, then open your team's project. Your team's project has 3 issues, "
+            "one per role; each round you add a sub-issue to yours (<b>R2 Scout: …</b>). Your Claude Code knows how.</p>")
 
 
 def steps(invite_url: str = "", linear_invite: str = "") -> tuple[Step, ...]:

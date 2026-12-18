@@ -20,6 +20,15 @@ are below; follow the shared ones always.
 - **Never write the bot.** The team's own agent turns their prompt into `strategy.py`. Your output
   is findings, artifacts and prompt drafts, in game terms.
 
+- **Logging your work in Linear:** each team's Linear project (in the *CC Workshop Dec 18* workspace)
+  has exactly three parent issues, one per role (`Scout: …`, `Analyst: …`, `Writer: …`). Each round,
+  create a **sub-issue** under your person's role's parent, titled `R<N> <Role>: <one-line finding>`:
+  with the Linear MCP, `list_issues` with `project=<Team>`, take the one titled `<Role>: …`, then
+  `save_issue` with `parentId` set to it, `team="CC Workshop Dec 18"`, `project=<Team>`; without the
+  MCP, ask your person to open the parent and click **Add sub-issue**. Never create top-level issues
+  in the team project; never touch another team's project. Details:
+  [docs/roles/README.md](docs/roles/README.md) rule 5.
+
 - **Agent architecture** (several agents at once, run with herdr): ready-made prompts in
   [docs/agent-architecture/README.md](docs/agent-architecture/README.md). Use the `herdr` CLI for panes and agents.
 
