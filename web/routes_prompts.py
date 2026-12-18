@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import sqlite3
 import os
 import time
 from datetime import datetime, timezone
@@ -54,6 +56,7 @@ from web.round_reveal import is_round_revealed, pins_data, reveal_refusal, tourn
 from web.security import request_key
 from web.submissions import rate_decision, visible_submissions
 
+log = logging.getLogger(__name__)
 PROMPT_CUTOFF_S = float(os.environ.get("ARENA_PROMPT_CUTOFF_S") or 120)
 DESKS: dict[int, Any] = {}  # id(AppContext) -> submit_prompt(team, name, text)
 MAX_NAME_CHARS = 40
@@ -64,6 +67,21 @@ def clean_name(raw: Any) -> str:
 
 
 PROMPT_FIELDS = ("team", "name", "prompt", "tournament")
+PUBLIC_SITE = "https://arena.gameplan-science.com"
+
+
+def same_name(a: Any, b: Any) -> bool:
+    """Names match trimmed, spaces collapsed, case-insensitive ('  ana b. ' == 'Ana B.'). Pure."""
+    return " ".join(str(a or "").split()).casefold() == " ".join(str(b or "").split()).casefold()
+
+
+def not_member_message(team: str, team_name: str, site: str = PUBLIC_SITE) -> str:
+    return f"Only people on {team_name} can send {team_name}'s prompt. Join {team_name} first: {site}/join?team={team}"
+
+
+def is_team_member(name: str, team: str, people: Iterable[Any]) -> bool:
+    """Mason, Dec 18: only someone who joined THAT team (in the current tournament) may send its prompt. Pure."""
+    return bool(name.strip()) and any(person.team == team and same_name(person.name, name) for person in people)
 
 
 def wrong_tournament(sent_for: str, taking: str | None) -> str:
@@ -122,9 +140,28 @@ def prompts_router(context: AppContext) -> APIRouter:
     def upcoming_round() -> int:
         return int(director.state.round_no) + 1 if director.locked else int(director.state.round_no)
 
-    async def submit_prompt(team: str, name: str, text: str, tournament: str = "") -> JSONResponse:
+    def member_problem(team: str, name: str) -> str | None:
+        """Why this name may not send this team's prompt, or None. No registry (tests, old setups): no limit.
+        The registry unreadable: let it through (fail soft) rather than block a team mid-review."""
+        registry = context.registry
+        if registry is None:
+            return None
+        try:
+            if is_team_member(name, team, registry.people()):
+                return None
+            nation = registry.nations_by_slug.get(team)
+        except sqlite3.Error:
+            log.exception("prompt member check failed; letting %s through", team)
+            return None
+        return not_member_message(team, getattr(nation, "name", None) or team.capitalize())
+
+    async def submit_prompt(team: str, name: str, text: str, tournament: str = "", is_admin_sender: bool = False) -> JSONResponse:
         if team not in team_slugs():
             return JSONResponse({"status": "rejected", "errors": [f"unknown team {team!r}: send team=<slug>, one of {', '.join(team_slugs())}"]}, status_code=400)
+        if not is_admin_sender:  # the organiser (admin key, or the admin host) may send for any team
+            problem = await asyncio.to_thread(member_problem, team, name)
+            if problem:
+                return JSONResponse({"status": "rejected", "code": "not_on_team", "errors": [problem]}, status_code=403)
         problem = prompt_problem(text)
         if problem:
             return JSONResponse({"status": "rejected", "errors": [problem]}, status_code=422)
@@ -167,7 +204,7 @@ def prompts_router(context: AppContext) -> APIRouter:
         except Exception:  # noqa: BLE001 - a malformed body is the sender's problem
             return JSONResponse({"status": "rejected", "errors": ["send team and prompt (name optional) as form fields (curl -F) or JSON"]}, status_code=400)
         return await submit_prompt(fields.get("team", "").strip().lower(), clean_name(fields.get("name")), fields.get("prompt", ""),
-                                   fields.get("tournament", "").strip()[:80])
+                                   fields.get("tournament", "").strip()[:80], is_admin_sender=is_admin(request_key(request)))
 
     def shown(prompt: Prompt, key: str) -> dict[str, Any]:
         """A prompt as this viewer may see it: its text only once its round's match ended (or for the admin)."""

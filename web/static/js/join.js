@@ -1,9 +1,32 @@
+/* /join?team=<slug> (the table cards, web/table_cards.py): the team is the table you sit at, so the page asks only
+   for your name, joins that team in the current tournament (the one set up, or the one playing: the printed QR codes
+   stay valid all day) and lands you on your team page. A full team: say so and offer the nearest team with room. */
+const ArenaJoinSeat = {
+  /** The team a /join link names (?team=rome), lowercased; "" if none or not a slug. Pure. */
+  seatSlug(search) {
+    const value = String(new URLSearchParams(search || "").get("team") || "").trim().toLowerCase();
+    return /^[a-z]{2,24}$/.test(value) ? value : "";
+  },
+  /** The team with room nearest to `slug` in the tournament's order (tables sit in that order), then the smallest. Pure. */
+  nearestWithRoom(teams, slug) {
+    const list = teams || [];
+    const at = list.findIndex((team) => team.slug === slug);
+    const open = list.map((team, index) => ({ team, index })).filter((row) => !row.team.is_full && row.team.slug !== slug);
+    if (!open.length) return null;
+    const distance = (row) => (at < 0 ? 0 : Math.abs(row.index - at));
+    open.sort((a, b) => distance(a) - distance(b) || (a.team.size || 0) - (b.team.size || 0) || a.index - b.index);
+    return open[0].team;
+  },
+};
+if (typeof module !== "undefined" && module.exports) module.exports = ArenaJoinSeat;
+
 /* /join, in a fixed order (FLOW.md): 1. your name only, checked here and by the server (GET /api/join/name: the
    rules and "already in this tournament"); 2. the tournament (the open ones; one is preselected); 3. a team in it
    with room, or "put me anywhere" (POST /api/tournaments/<id>/join). Nothing later shows before the step before
    it is done. Then the reveal: your team view, its Slack channel and Linear project. The browser remembers you in
    localStorage `arena_me` = {name, tournament_id, team} (CONTRACT.md: the nav's "My team" reads it). */
 (function () {
+  if (typeof document === "undefined") return;
   const el = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const POLL_MS = 5000;
@@ -294,7 +317,113 @@
       el("join-again").hidden = false;
     }
   } catch (_) { /* private mode or a bad value */ }
-  if (location.hash) history.replaceState(null, "", location.pathname);  // a reload starts at step 1
+  // ---- /join?team=<slug>: the name only ------------------------------------------------------------
+  const seat = ArenaJoinSeat.seatSlug(location.search);
+  let seatTeam = seat;           // the team this screen joins (the nearest one, once the table's is full)
+  let seatTournament = "";
+  let seatTeams = [];
+
+  function seatShow(teams) {
+    seatTeams = teams || seatTeams;
+    const team = seatTeams.find((t) => t.slug === seatTeam);
+    if (!team) return false;
+    el("seat-step").style.setProperty("--nation", team.color || "#D9561F");
+    el("seat-team").textContent = team.name || team.nation;
+    el("seat-lede").innerHTML = `Type your name and press Enter: you're on <b>${esc(team.name || team.nation)}</b>.`;
+    el("seat-go").textContent = `Join ${team.name || team.nation} →`;
+    const isFull = team.is_full;
+    el("seat-full").hidden = !isFull;
+    el("seat-go").hidden = isFull;
+    if (isFull) {
+      const nearest = ArenaJoinSeat.nearestWithRoom(seatTeams, seatTeam);
+      el("seat-full-text").textContent = nearest
+        ? `${team.name || team.nation} is full (${team.size}/${team.size_max}). The nearest team with room is ${nearest.name || nearest.nation}.`
+        : `${team.name || team.nation} is full, and so is every other team. Ask the organiser: they can make room or move someone.`;
+      el("seat-nearest").hidden = !nearest;
+      if (nearest) { el("seat-nearest").textContent = `Join ${nearest.name || nearest.nation} instead →`; el("seat-nearest").dataset.team = nearest.slug; }
+    }
+    return true;
+  }
+
+  function seatError(text) {
+    el("seat-error").hidden = !text;
+    el("seat-error").textContent = text || "";
+  }
+
+  function seatGo(reply) {
+    const team = (reply.team && reply.team.slug) || seatTeam;
+    try {
+      localStorage.setItem("arena_me", JSON.stringify({ name: reply.person.name, tournament_id: reply.tournament_id || "", team }));
+      localStorage.setItem("arena_name", reply.person.name);
+      localStorage.setItem("arena_team", team);
+    } catch (_) { /* private mode */ }
+    location.replace(reply.team_page + "#name=" + encodeURIComponent(reply.person.name));
+  }
+
+  async function seatJoin(team) {
+    if (isSending) return;
+    const name = el("seat-name").value.trim().replace(/\s+/g, " ");
+    const problem = nameProblem(name);
+    seatError(problem);
+    if (problem) { el("seat-name").focus(); return; }
+    isSending = true;
+    el("seat-go").disabled = el("seat-nearest").disabled = true;
+    try {
+      const url = seatTournament ? "/api/tournaments/" + encodeURIComponent(seatTournament) + "/join" : "/api/join";
+      const response = await postJoin(url, { name, team }, (seconds) => seatError(`Busy: the room is joining at once. Trying again in ${seconds}s…`));
+      const reply = await response.json().catch(() => ({}));
+      if (response.ok && reply.ok) { seatGo(reply); return; }
+      if (reply.code === "team_full" || reply.code === "all_full") { seatError(""); seatTeam = team; seatShow(reply.teams); }
+      else if (reply.code === "closed" || reply.code === "unknown_tournament") { await seatLoad(); seatError("The tournament changed just now. Press Join again."); }
+      else seatError(reply.error || (response.status === 429 ? "Too many tries from this network; wait a moment." : "Could not join. Try again."));
+      el("seat-name").focus();
+    } catch (_) {
+      seatError("Could not reach the server. Try again.");
+    }
+    isSending = false;
+    el("seat-go").disabled = el("seat-nearest").disabled = false;
+  }
+
+  async function seatLoad() {
+    const { response, body } = await getJson("/api/join");
+    if (!response.ok) return "error";
+    const open = body.tournaments || [];
+    if (!open.length) return "none";
+    seatTournament = open[0].id;  // the current tournament: the newest one not finished
+    const teams = seatTournament === body.tournament_id ? body.teams : (await getJson("/api/join?tournament=" + encodeURIComponent(seatTournament))).body.teams;
+    return seatShow(teams) ? "ok" : "unknown_team";
+  }
+
+  async function startSeat() {
+    STEPS.forEach((id) => { el(id).hidden = true; });
+    el("seat-step").hidden = false;
+    el("seat-name").focus({ preventScroll: true });
+    try {
+      const me = JSON.parse(localStorage.getItem("arena_me") || "null");
+      if (me && me.name && me.team) el("seat-name").value = me.name;  // the same phone again: one tap
+    } catch (_) { /* private mode */ }
+    const state = await seatLoad().catch(() => "error");
+    if (state === "none") { el("seat-step").hidden = true; noTournament(); return; }
+    if (state === "unknown_team") {  // a card from another tournament's teams: the usual picker, with a word why
+      el("seat-step").hidden = true;
+      showStep(1, false);
+      el("join-again").textContent = `There is no team called ${seat} in this tournament: pick one below.`;
+      el("join-again").hidden = false;
+      loadTournaments().catch(() => {});
+      return;
+    }
+    if (state === "error") seatError("Could not reach the server. Type your name and press Join anyway.");
+  }
+
+  el("seat-form").addEventListener("submit", (event) => { event.preventDefault(); seatJoin(seatTeam); });
+  el("seat-nearest").addEventListener("click", () => { const team = el("seat-nearest").dataset.team; if (team) { seatTeam = team; seatShow(); seatJoin(team); } });
+  el("seat-name").addEventListener("input", () => {
+    const name = el("seat-name").value.trim();
+    seatError(name ? nameProblem(name) : "");
+  });
+
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);  // a reload starts at step 1
+  if (seat) { startSeat(); return; }
   el("join-name").focus({ preventScroll: true });
   loadTournaments().then((ok) => { if (ok && !tournaments.length) noTournament(); }).catch(() => {});
 })();

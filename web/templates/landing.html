@@ -7,12 +7,17 @@
   <meta name="description" content="Teams write a strategy prompt, an agent turns it into a bot, the bots fight in 0 A.D. After each match everything is revealed.">
   <link rel="icon" href="/favicon.ico" type="image/svg+xml">
   <link rel="stylesheet" href="/static/css/arena.css?v=au3">
-  <link rel="stylesheet" href="/static/css/landing.css?v=land3">
+  <link rel="stylesheet" href="/static/css/landing.css?v=land4">
   <link rel="stylesheet" href="/static/css/nav.css?v=fl3">
   <script src="/static/js/nav.js?v=fl3"></script>
 </head>
 <body class="landing-page">
   <main class="land">
+    <section class="land-tables" id="land-tables" aria-labelledby="tables-title" data-player-only hidden>
+      <h2 id="tables-title">Which table are you at?</h2>
+      <p class="land-tables-note">Click your table's colour, type your name, done.</p>
+      <div class="land-table-row" id="land-table-row"></div>
+    </section>
     <section class="land-hero" aria-labelledby="land-title">
       <h1 id="land-title">0 A.D. Arena</h1>
       <p class="land-lede">Your team writes a strategy in plain words. Your team's agent turns it into a bot.
@@ -90,7 +95,7 @@
         every endpoint: <a href="/docs">Docs for agents</a></p>
     </section>
   </main>
-  <script src="/static/js/landing.js?v=land1"></script>
+  <script src="/static/js/landing.js?v=land2"></script>
   <script src="/static/js/footer.js?v=f52"></script>
 </body>
 </html>

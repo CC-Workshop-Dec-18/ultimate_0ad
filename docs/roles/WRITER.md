@@ -18,6 +18,9 @@
    the prompt leaves out, your team's agent fills with the starter's defaults, nothing cleverer.
 4. Read it back to the team, then **send it** on your team page `/team/<slug>`, in the first two
    minutes of the review (later goes to the round after). The last prompt sent for a round wins.
+   Only people on the team can send its prompt: the page fills in the name you joined with. If
+   your agent sends it (`curl -F team=<slug> -F name=<your joined name> -F prompt=@prompt.md
+   https://arena.gameplan-science.com/api/submit`), it must use **your** joined name, or it gets a 403.
 5. After the match, check the team page: the code it became, and the top comment where the agent
    says how it read the prompt and what it couldn't do.
 

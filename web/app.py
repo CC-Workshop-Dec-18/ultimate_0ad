@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 
@@ -43,6 +43,7 @@ from web.routes_bot import bot_router
 from web.routes_prompts import prompts_router
 from web.routes_tmaker import tmaker_router
 from web.routes_pages import pages_router
+from web.table_cards import table_cards_router
 from web.routes_report import report_retry_loop, report_router
 from web.routes_rounds import rounds_router
 from web.routes_team import team_router
@@ -95,7 +96,17 @@ def wants_page(path: str, accept: str) -> bool:
     return "text/html" in accept and not path.startswith(("/api/", "/ws", "/static/", "/openapi.json"))
 
 
+def short_team_link(path: str, slugs: tuple[str, ...] = TEAM_ORDER) -> str | None:
+    """Pure: a typed short link, /rome (any case, a trailing slash too), is that team's join link (the table cards
+    and laptops: Mason, Dec 18); None for anything else. Only paths no route answers get here, so it shadows nothing."""
+    name = path.strip("/")
+    return f"/join?team={name.lower()}" if name and "/" not in name and name.lower() in slugs else None
+
+
 async def not_found(request: Request, exc: Exception) -> Response:
+    short = short_team_link(request.url.path) if request.method in ("GET", "HEAD") else None
+    if short is not None:
+        return RedirectResponse(short, status_code=307)
     if wants_page(request.url.path, request.headers.get("accept", "")):
         return not_found_page()
     detail = getattr(exc, "detail", None) or "Not Found"
@@ -196,6 +207,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True, report_
     app.include_router(tournament_router(settings))
     app.include_router(replays_router(settings))
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    app.include_router(table_cards_router(context))  # before pages_router: its /admin/{key} would take /admin/table-cards
     app.include_router(pages_router(context))
     app.include_router(team_router(context))
     app.include_router(teams_router(context))

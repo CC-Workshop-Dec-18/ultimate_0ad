@@ -42,6 +42,38 @@
     }
   }
 
+  /** "Which table are you at?": one button per team of the tournament people can join now (GET /api/join),
+      each to /join?team=<slug>; [] when none is open. Pure. */
+  function tableButtons(payload) {
+    if (!payload || !(payload.tournaments || []).length) return [];
+    return (payload.teams || []).map((team) => ({ slug: team.slug, name: team.name || team.nation || team.slug, color: team.color || "#888",
+      href: "/join?team=" + encodeURIComponent(team.slug), isFull: !!team.is_full }));
+  }
+
+  /** Dark text on a light team colour, white on a dark one (the same rule as the table cards). Pure. */
+  function inkOn(color) {
+    let raw = String(color || "").replace("#", "");
+    if (raw.length === 3) raw = raw.split("").map((c) => c + c).join("");
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(raw.slice(i, i + 2), 16));
+    if ([r, g, b].some(Number.isNaN)) return "#ffffff";
+    return 0.299 * r + 0.587 * g + 0.114 * b > 160 ? "#1c1c1e" : "#ffffff";
+  }
+
+  const escapeHtml = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  async function loadTables() {
+    try {
+      const response = await fetch("/api/join", { cache: "no-store", headers: { Accept: "application/json" } });
+      if (!response.ok) return;
+      const buttons = tableButtons(await response.json());
+      if (!buttons.length) return;
+      document.getElementById("land-table-row").innerHTML = buttons.map((b) =>
+        `<a class="land-table${b.isFull ? " is-full" : ""}" href="${escapeHtml(b.href)}" style="--c:${escapeHtml(b.color)};--ink:${inkOn(b.color)}">` +
+        `<span class="land-table-name">${escapeHtml(b.name)}</span>${b.isFull ? '<span class="land-table-full">full</span>' : ""}</a>`).join("");
+      document.getElementById("land-tables").hidden = false;
+    } catch (_) { /* fail soft: the rest of the page still works */ }
+  }
+
   function copyText(text) {
     if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
     const area = document.createElement("textarea");
@@ -55,7 +87,7 @@
     return Promise.resolve();
   }
 
-  if (typeof module !== "undefined" && module.exports) module.exports = { tournamentTarget };  // node tests
+  if (typeof module !== "undefined" && module.exports) module.exports = { tournamentTarget, tableButtons, inkOn };  // node tests
   if (typeof document === "undefined") return;
 
   document.addEventListener("click", (event) => {
@@ -68,5 +100,6 @@
     }, () => { button.textContent = "Select and copy"; });
   });
 
+  loadTables();
   loadTournament();
 })();

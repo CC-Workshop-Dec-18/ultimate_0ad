@@ -304,7 +304,20 @@
     return out;
   }
 
-  const api = { isAdminHostname, keyFromUrl, searchWithoutKey, keyFromHash, hashWithoutKey, arenaHandOver, tournamentState, tournamentButtons, barText, clockText,
+  /** "Teams by table": one tile per team of the plan, its live member count big, empty tables marked. Pure. */
+  function tableTiles(planTeams, people, nations, teamSize) {
+    return (planTeams || []).map((slug) => {
+      const nation = (nations || []).find((n) => n.slug === slug) || {};
+      const count = ((people || {})[slug] || []).length;
+      const size = Number(teamSize) || 0;
+      return { slug, name: nationName(slug, nations), color: nation.color || "#888", count, size,
+               tone: count === 0 ? "empty" : size && count >= size ? "full" : "some" };
+    });
+  }
+
+  const TABLE_CARDS = "/admin/table-cards";
+
+  const api = { tableTiles, TABLE_CARDS, isAdminHostname, keyFromUrl, searchWithoutKey, keyFromHash, hashWithoutKey, arenaHandOver, tournamentState, tournamentButtons, barText, clockText,
                 formBody, totalMinutes, effectiveSpeed, gameEstimate, speedLabel, planSummary, promptCell, botCell, keptBot, startWarnings, planRows, readinessLine, fallbackNote, promptSteps, qrPresets, plural, nationName };
   if (typeof module === "object" && module.exports) module.exports = api;
   if (typeof document === "undefined") return;
@@ -762,6 +775,7 @@
   function fillCreate(slot) {
     if (slot.querySelector(".ai-create")) return;
     slot.innerHTML = `<div class="ai-list-actions">${handOverHtml()}<button type="button" class="btn" data-ai="qr">QR code</button>` +
+      `<a class="btn" href="${TABLE_CARDS}" target="_blank" rel="noopener">Table cards</a>` +
       `<button type="button" class="btn acc ai-create">Create tournament</button></div>`;
   }
 
@@ -772,7 +786,7 @@
     return `<div class="ai-bar">
       <div class="ai-state"><span class="ai-tag">Admin</span><b>${esc(text.stage)}</b>
         <span class="ai-detail">${esc(text.detail)}${text.countdown != null ? ' <b class="ai-count" id="ai-count"></b>' : ""}</span></div>
-      <div class="ai-actions">${buttons.quiet.map((b) => button(b, "btn quiet")).join("")}${buttons.primary ? button(buttons.primary, "btn acc") : ""}</div>
+      <div class="ai-actions">${buttons.quiet.map((b) => button(b, "btn quiet") + (b.action === "qr" ? `<a class="btn quiet" href="${TABLE_CARDS}" target="_blank" rel="noopener" title="Print one table tent per team: scan, type your name, done">Table cards</a>` : "")).join("")}${buttons.primary ? button(buttons.primary, "btn acc") : ""}</div>
       ${buttons.danger ? `<div class="ai-danger">${button(buttons.danger, "ai-textbtn danger")}</div>` : ""}
       ${readinessHtml(id)}
       ${handOverHtml() ? `<div class="ai-handover-row">${handOverHtml()}</div>` : ""}</div>`;
@@ -820,6 +834,19 @@
       <div class="ai-table-wrap"><table class="ai-table"><thead><tr><th>Team</th><th>Players</th><th>Prompt for round ${roundNo}</th><th>Bot</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
   }
 
+  function tablesHtml(id) {
+    const state = tournamentState(maker, id);
+    const plan = maker.plan;
+    if (!plan || plan.id !== id || (state !== "setup" && state !== "running")) return "";
+    const tiles = tableTiles(plan.teams, peopleByTeam(), maker.nations, plan.team_size);
+    const empty = tiles.filter((t) => t.tone === "empty").length;
+    return `<section class="ai-card ai-tables-card"><div class="ai-card-head"><h2>Teams by table</h2>` +
+      `<span class="k">${empty ? `<b class="bad">${plural(empty, "empty table")}</b> · ` : ""}live, from who joined · <a href="${TABLE_CARDS}" target="_blank" rel="noopener">Print table cards</a></span></div>` +
+      `<ol class="ai-tables">${tiles.map((t) => `<li class="ai-table-tile is-${t.tone}" style="--c:${esc(t.color)}">` +
+        `<span class="ai-table-name">${esc(t.name)}</span><span class="ai-table-count">${esc(t.count)}</span>` +
+        `<span class="ai-table-of">${t.tone === "empty" ? "empty table" : t.size ? `of ${esc(t.size)}${t.tone === "full" ? " · full" : ""}` : ""}</span></li>`).join("")}</ol></section>`;
+  }
+
   function roundsHtml() {
     const rounds = (detail && detail.rounds) || [];
     if (!rounds.length) return "";
@@ -863,7 +890,7 @@
     paintCount();
     const dash = dashHost();
     if (!dash) return;
-    const html = lobbyHtml(id) + roundsHtml() || '<section class="ai-card"><p class="k">Nothing to manage here yet.</p></section>';
+    const html = tablesHtml(id) + lobbyHtml(id) + roundsHtml() || '<section class="ai-card"><p class="k">Nothing to manage here yet.</p></section>';
     if (dash._aiHtml !== html && !dash.contains(document.activeElement)) { dash._aiHtml = html; dash.innerHTML = html; }
   }
 

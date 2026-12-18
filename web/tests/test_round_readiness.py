@@ -11,6 +11,7 @@ from web.tests.test_round_reveal import tournament_app  # noqa: F401 - the share
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import team_watcher as tw  # noqa: E402
+from web.tests.test_prompts import join
 
 NOW = rr.epoch_of("2026-12-18T20:10:00+00:00")
 
@@ -57,6 +58,7 @@ def test_the_watcher_reports_and_resends_only_new_requests():
 def test_heartbeat_resend_and_the_admin_view(tournament_app, settings):
     admin = {"X-Team-Key": by_role(settings, "admin").key}
     team = {"X-Team-Key": by_slug(settings, "gaul").key}
+    join(tournament_app, "Ana", "gaul")  # only people on a team may send its prompt
     assert tournament_app.post("/api/prompt", json={"team": "gaul", "name": "Ana", "prompt": "Rush at 5:00."}).status_code == 200
     beat = {"teams": {"gaul": {"agent": "working", "prompt_id": "x", "delivered_at": None, "bogus": "dropped"}, "nowhere": {"agent": "idle"}}}
     for path, body in (("/api/admin/watcher", beat), ("/api/admin/generations/resend", {"team": "gaul"})):

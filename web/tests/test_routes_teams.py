@@ -324,3 +324,13 @@ def test_a_room_of_forty_behind_one_ip_joins_in_the_same_minute():
     for page in ("tsidebar.js", "join.js"):
         script = (root / page).read_text(encoding="utf-8")
         assert "async function postJoin(" in script and "first.status !== 429" in script and "retry_after" in script
+
+
+def test_a_joined_person_sends_their_teams_prompt_and_nobody_else_does(app_client, settings):
+    """Mason, Dec 18: join Rome, then send Rome's prompt under the joined name (any case); others get a 403."""
+    assert join(app_client, "Ana", "rome").status_code == 200
+    assert app_client.post("/api/prompt", json={"team": "rome", "name": "ANA ", "prompt": "Turtle, then towers."}).status_code == 200
+    refused = app_client.post("/api/prompt", json={"team": "gaul", "name": "Ana", "prompt": "Rush."})
+    assert refused.status_code == 403 and "Join Gaul first: https://arena.gameplan-science.com/join?team=gaul" in refused.text
+    assert app_client.post("/api/prompt", json={"team": "gaul", "name": "Ana", "prompt": "Rush."},
+                           headers=admin_headers(settings)).status_code == 200  # the organiser: any team
