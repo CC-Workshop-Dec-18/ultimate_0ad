@@ -493,7 +493,7 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         TOURNAMENT, "Every prompt a team sent in a tournament, round by round",
         "`?team=<slug>`. Newest round first; each round has the team's `result` (place, points, kills, link to the round page) "
         "and every `submission`: who sent it (`name`), when (`sent`, UTC), the `text` (null and `hidden` until that round's match "
-        "ends), whether it `played` (the one its bot came from), and what the engineer made of it (`generation`: status, reason, "
+        "ends), whether it `played` (the one its bot came from), and what the agent made of it (`generation`: status, reason, "
         "sha, build time, cost) with `code_api` once the round is revealed.",
         {200: {"description": "The team's prompts.", "content": {"application/json": {"example": {"tournament_id": "T20261218-140000", "team": "rome", "rounds": [
             {"round": 2, "is_revealed": True, "played_source": "bot",

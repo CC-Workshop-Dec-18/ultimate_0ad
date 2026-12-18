@@ -535,7 +535,7 @@ Per tournament (every tournament, not only the running one; no key; revealed dat
 - `GET /api/tournaments/<id>/rounds/<n>`: one finished round: every team's stats, its prompt and a link to its bot.
 - `GET /api/tournaments/<id>/rounds/<n>/bots/<slug>`: that team's bot files for that round, with their source.
 - `GET /api/tournaments/<id>/prompts?team=<slug>`: every prompt a team sent, by round: who, when (UTC), the text
-  (once the round is revealed), which one played, and what the engineer built (status, time, cost, code).
+  (once the round is revealed), which one played, and what the agent built (status, time, cost, code).
 
 The organiser's full database (`ARENA_DB`, default `data/arena.db`) holds the same per-match rows with the
 upload hashes, for dashboards: `team_match_results` (one row per slot per ended match, migration 005, 006 and

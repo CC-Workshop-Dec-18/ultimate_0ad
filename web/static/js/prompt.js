@@ -33,14 +33,14 @@
 
   const STEP = { queued: "queued", writing: "writing", checking: "testing", ready: "ready", failed: "failed" };
 
-  // Pure: the engineer's progress with times, e.g. "queued 3:16 PM → writing 3:17 PM → testing 3:18 PM → ready 3:19 PM".
+  // Pure: the agent's progress with times, e.g. "queued 3:16 PM → writing 3:17 PM → testing 3:18 PM → ready 3:19 PM".
   function engineerLine(prompt) {
     const steps = prompt.steps || [];
     const waitedMin = (Date.now() - new Date(prompt.time).getTime()) / 60000;
     if (!steps.length) {
       return waitedMin >= 3
-        ? `<div class="eng bad">Engineer: not picked up after ${Math.floor(waitedMin)} minutes. Ask the organiser; your last bot (or the starter) plays until then.</div>`
-        : `<div class="eng">Engineer: waiting to start (usually within a minute)…</div>`;
+        ? `<div class="eng bad">Agent: not picked up after ${Math.floor(waitedMin)} minutes. Ask the organiser; your last bot (or the starter) plays until then.</div>`
+        : `<div class="eng">Agent: waiting to start (usually within a minute)…</div>`;
     }
     const last = steps[steps.length - 1].status;
     const trail = steps.map((st) => `${esc(STEP[st.status] || st.status)} ${when(st.time)}`).join(" → ");
@@ -48,7 +48,7 @@
     const cls = last === "ready" ? "ok" : last === "failed" ? "bad" : "";
     const reason = last === "failed" && (prompt.generation || {}).reason ? `<div class="k">${esc(prompt.generation.reason)} Your last good bot plays.</div>` : "";
     const done = last === "ready" ? " (tested: this bot plays)" : "";
-    return `<div class="eng ${cls}">Engineer: ${trail}${going}${done}</div>${reason}`;
+    return `<div class="eng ${cls}">Agent: ${trail}${going}${done}</div>${reason}`;
   }
 
   // Pure: a played bot in words, never a hash.
@@ -172,7 +172,7 @@
       verdict.className = "up-verdict " + (r.status === 200 ? "ok" : "bad");
       verdict.innerHTML = r.status === 200
         ? `Sent by ${esc(r.body.name || "you")} at ${when(r.body.time)}, for round ${esc(r.body.round)}.` +
-          `<div class="k">Your team's engineer writes the bot from your team's newest prompt for that round (about 2 to 2.5 minutes). Send another to replace it.</div>`
+          `<div class="k">Your team's agent writes the bot from your team's newest prompt for that round (about 2 to 2.5 minutes). Send another to replace it.</div>`
         : esc(errors.join("; ") || "HTTP " + r.status);
       if (r.status !== 200) verdict.scrollIntoView({ block: "nearest", behavior: "smooth" });
       if (r.status === 200) {

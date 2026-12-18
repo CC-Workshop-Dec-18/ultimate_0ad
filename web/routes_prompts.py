@@ -1,4 +1,4 @@
-"""Prompts: participants send a strategy prompt; the team engineers turn it into the team's bot.
+"""Prompts: participants send a strategy prompt; the team agents turn it into the team's bot.
 
     POST /api/prompt                       team, prompt (+ name, tournament: optional) (form or JSON): store it for the next round
     GET  /api/prompts?team=<slug>          a team's prompts and their generations (public, like the team page)
@@ -6,7 +6,7 @@
     GET  /api/admin/prompts                the watcher's view: upcoming round, each team's newest prompt for it
     POST /api/admin/generations            the watcher reports a generation step (waiting/writing/ready/failed)
     GET  /api/admin/generations            the admin page: every team's status and the running cost
-    GET  /api/admin/bot/source?team=<slug> the team's current bot (the engineer starts from it)
+    GET  /api/admin/bot/source?team=<slug> the team's current bot (the agent starts from it)
 
 `/api/submit` with a `prompt` field lands here too (`submit_prompt`).
 """
@@ -78,7 +78,7 @@ def local_clock(iso_time: str) -> str:
 
 
 def round_note(prompt_round_no: int, name: str, sent: str) -> str:
-    return (f"Prompt from {name or 'your team'} at {local_clock(sent)}, for round {prompt_round_no}. Your team's engineer turns your team's "
+    return (f"Prompt from {name or 'your team'} at {local_clock(sent)}, for round {prompt_round_no}. Your team's agent turns your team's "
             f"newest prompt for that round into its bot; send another one to replace it. Everyone sees it, and the code, once that match ends.")
 
 
@@ -297,7 +297,7 @@ def round_prompt_rows(round_no: int, pins: list[dict[str, Any]], prompts: list[P
 
 
 def status_steps(rows: Iterable[Generation], prompt_id: str) -> list[dict[str, str]]:
-    """When the engineer reached each status for one prompt (first time each), oldest first. Pure."""
+    """When the agent reached each status for one prompt (first time each), oldest first. Pure."""
     steps: list[dict[str, str]] = []
     for row in rows:
         if row.prompt_id == prompt_id and (not steps or steps[-1]["status"] != row.status):
