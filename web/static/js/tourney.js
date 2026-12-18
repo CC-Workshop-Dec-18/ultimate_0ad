@@ -74,12 +74,17 @@
   function paintLinks() {
     const rows = (status && status.rounds) || [];
     const base = isAdmin ? "/admin/" + key() + "/rounds/" : "/rounds/";  // round pages are public; /team/<slug>/rounds does not exist
-    const links = rows.filter((r) => r.is_revealed).map((r) =>
-      `<a href="${base}${r.round}">Round ${r.round}${r.winner ? " · " + esc(String(r.winner).charAt(0).toUpperCase() + String(r.winner).slice(1)) + " won" : ""}${r.ended_by === "cap" ? " (time cap)" : ""}</a>`);
+    // Short chips ("Round 6 · Persia won"); how it ended goes in the tooltip so three fit a phone row or two.
+    const links = rows.filter((r) => r.is_revealed).map((r) => {
+      const winner = r.winner ? esc(String(r.winner).charAt(0).toUpperCase() + String(r.winner).slice(1)) + " won" : "";
+      const how = r.ended_by === "cap" ? "at the time cap (score tiebreak)" : r.winner ? "by conquest" : "";
+      return `<a href="${base}${r.round}" title="Round ${r.round}${winner ? ": " + winner : ""} ${how}">Round ${r.round}${winner ? " · " + winner : ""}</a>`;
+    });
     // The newest three, then one link to every round: 20 rounds as rows pushed the controls ~1000 px down.
     const newest = links.reverse().slice(0, NEWEST_REVEALED);
-    const all = links.length > NEWEST_REVEALED ? ` <a href="${isAdmin ? "/admin/" + key() + "/rounds" : "/rounds"}">All ${links.length} rounds →</a>` : "";
-    document.getElementById("tn-links").innerHTML = links.length ? "Revealed: " + newest.join(" ") + all : "";
+    const all = links.length > NEWEST_REVEALED ? `<a class="all" href="${isAdmin ? "/admin/" + key() + "/rounds" : "/rounds"}">All ${links.length} rounds →</a>` : "";
+    // One wrapped row of chips with even gaps (not a line per link).
+    document.getElementById("tn-links").innerHTML = links.length ? `<span class="tn-label">Revealed</span>${newest.join("")}${all}` : "";
     const lane = (status && status.practice_lane) || {};
     const scrimCard = document.getElementById("scrim-card");
     if (scrimCard) scrimCard.hidden = lane.enabled !== true;

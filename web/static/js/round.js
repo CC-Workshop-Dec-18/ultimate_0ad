@@ -30,11 +30,14 @@
   function paintCountdown() {
     if (!tournament) return;
     const left = tournament.review_left_s == null ? null : tournament.review_left_s - (Date.now() - tournamentAt) / 1000;
-    const stage = { match: "Match", review: "Review", finished: "Finished", idle: "Not started" }[tournament.stage || "idle"] || tournament.stage;
-    $("rp-stage").textContent = stage + (tournament.rounds_total ? ` · round ${tournament.round} of ${tournament.rounds_total}` : "");
+    // One short line beside the "Round N" pill: what the tournament is doing now (not the same fact three ways).
+    const of = tournament.rounds_total ? ` of ${tournament.rounds_total}` : "";
+    const here = Number(tournament.round) === roundNo;
+    $("rp-stage").style.display = "none";
     $("rp-count").textContent = tournament.is_paused ? "Paused"
-      : tournament.stage === "review" && left != null ? `Next match in ${clock(left)}` + (tournament.next_match_round ? ` (round ${tournament.next_match_round})` : "")
-      : tournament.stage === "match" ? `Match ${tournament.round} is playing` : "";
+      : tournament.stage === "match" ? (here ? `Playing now${of ? " · " + tournament.round + of : ""}` : `Round ${tournament.round}${of} playing now`)
+      : tournament.stage === "review" && left != null ? `Round ${tournament.next_match_round || Number(tournament.round) + 1}${of} starts in ${clock(left)}`
+      : tournament.stage === "finished" ? "Tournament finished" : "";
   }
 
   function paintRoundNav(rows) {

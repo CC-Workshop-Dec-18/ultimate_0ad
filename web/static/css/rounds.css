@@ -75,8 +75,6 @@ main.round { max-width: 1280px; margin: 0 auto; padding: 14px; display: flex; fl
 /* Tap targets (audit): every link chip, fold and button on the results pages is at least 40px tall. */
 .round-nav a { min-height: 40px; display: inline-flex; align-items: center; box-sizing: border-box; }
 .prompts summary, .bots summary, .rejects summary, .all-stats summary, .timeline-fold summary { min-height: 40px; display: list-item; padding: 9px 0; box-sizing: border-box; }
-.tourney-links a { display: inline-flex; align-items: center; min-height: 40px; }
-.tourney-links { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; }
 .cols-bar { align-items: center; }
 .cols-bar button { min-height: 40px; padding: 0 14px; font-size: 13px; }
 
@@ -89,3 +87,14 @@ main.round { max-width: 1280px; margin: 0 auto; padding: 14px; display: flex; fl
 .prompts .prompt-bot { margin: 6px 0 4px; }
 .prompts .prompt-none { padding: 9px 0; min-height: 40px; box-sizing: border-box; }
 .prompts .prompt-none a { display: inline-flex; align-items: center; min-height: 32px; }
+
+/* "Revealed" rounds (tourney.js, every tournament card): one wrapped row of chips, 6px apart, newest first. */
+#tn-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; }
+#tn-links:empty { display: none; }
+#tn-links .tn-label { font-size: 13px; color: var(--dim); margin-right: 2px; }
+#tn-links a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font-size: 13px; text-decoration: none; color: var(--ink); box-sizing: border-box; }
+#tn-links a:hover, #tn-links a:focus-visible { border-color: var(--acc); }
+#tn-links a.all { color: var(--acc); }
+/* The replay link under a round's stats keeps a full-size tap target. */
+#rp-replay { display: inline-flex; align-items: center; min-height: 40px; }
+.tourney-links { align-items: center; }
