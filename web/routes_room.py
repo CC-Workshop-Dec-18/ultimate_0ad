@@ -14,8 +14,8 @@ from web.keys import lookup
 from web.room_map import RoomMapStore, fit_map, parse_map, room_json
 from web.security import request_key
 
-ROOM_CSS = "/static/css/roommap.css?v=rm5"
-ROOM_JS = "/static/js/roommap.js?v=rm4"
+ROOM_CSS = "/static/css/roommap.css?v=rm6"
+ROOM_JS = "/static/js/roommap.js?v=rm5"
 
 
 def roster_page() -> str:

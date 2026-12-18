@@ -4,8 +4,7 @@
 "Team Persia, back left". The map shows each team's position and name only: never people's names or counts. The map is a grid of 8 table zones under a "SCREEN (front of the room)" bar; row 1 is the
 front, left and right are the audience's. We haven't seen the room's tables yet, so the admin picks the grid (2×4,
 4×2, 3+3+2, or a U around the screen) and drags teams between zones; it is saved per tournament. The default: 2×4
-in team order. Each person sees the same map, small, with their own team marked ('After the break, your team sits together: back left'), on
-/setup's "You're on Persia" box and on their team page.
+in team order. The map shows only on the projector page /admin/roster (Mason, Dec 18: nowhere else).
 
 Pure layouts here; RoomMapStore keeps the saved maps in a small JSON file next to the teams' database."""
 

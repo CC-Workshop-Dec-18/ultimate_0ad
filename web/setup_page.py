@@ -91,7 +91,7 @@ def steps(invite_url: str = "", linear_invite: str = "") -> tuple[Step, ...]:
         Step("join", "Your name: the site puts you on a team",
              "<p>Type your name and press <b>Join</b>. The site puts you on a team: one of those with the fewest people, "
              "so the teams stay even. No picking.</p>",
-             check="✓ A big <b>You're on …</b> box shows your team, where it sits in the room and its Slack channel.",
+             check="✓ A big <b>You're on …</b> box shows your team, with its Slack channel and Linear project.",
              extra_html=('<p class="su-closed" id="su-closed" role="status" hidden>The organiser hasn\'t opened the tournament yet; '
                          'do the other steps. This step unlocks by itself once it opens.</p>'
                          '<form class="su-join" id="su-join" autocomplete="off" novalidate>'
@@ -103,10 +103,8 @@ def steps(invite_url: str = "", linear_invite: str = "") -> tuple[Step, ...]:
                          '<section class="su-onteam" id="su-onteam" hidden aria-live="polite">'
                          '<h3 class="su-onteam-title">You\'re on <span id="su-team-name"></span></h3>'
                          '<p class="su-onteam-who" id="su-onteam-who"></p>'
-                         '<p class="su-where" id="su-where" hidden></p><div class="su-room" id="su-room" hidden></div>'
-                         '<p class="su-stay" id="su-stay" hidden>Stay where you are for now; carry on with the steps below.</p>'
-                         '<ul class="su-links"><li><a id="su-team-page" href="/tournaments">Your team page</a></li>'
-                         '<li>Slack: <a id="su-team-channel" href="#" target="_blank" rel="noopener"></a></li></ul></section>')),
+                         '<ul class="su-links"><li>Slack: <a id="su-team-channel" href="#" target="_blank" rel="noopener"></a></li>'
+                         '<li>Linear: <a id="su-team-linear" href="https://linear.app" target="_blank" rel="noopener"></a></li></ul></section>')),
         Step("slack", "Slack", slack_body(invite_url), check="✓ You can post in your team's channel."),
         Step("linear", "Join Linear (where your team logs its findings)", linear_body(linear_invite),
              check="✓ Linear opens the workshop, and "
