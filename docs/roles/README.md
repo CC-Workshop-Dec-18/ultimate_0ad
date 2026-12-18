@@ -12,7 +12,7 @@ Each person runs their own Claude Code. Give it the file for your role:
 | [Writer](WRITER.md) | the Scout's and Analyst's findings, the team's call | the round's prompt | the prompt box + Linear issue |
 
 Running several agents at once (panes, a lead agent, an orchestrator, a fleet, a swarm)? Each
-**agent architecture** has a ready-made prompt in [../AGENT-ARCHITECTURE.md](../AGENT-ARCHITECTURE.md),
+**agent architecture** has a ready-made prompt in [../agent-architecture/README.md](../agent-architecture/README.md),
 with the herdr commands to run it.
 
 ## Rules for every role's agent
