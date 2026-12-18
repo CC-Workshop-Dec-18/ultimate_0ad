@@ -178,17 +178,26 @@
     } catch (_) { /* the next poll tries again */ }
   }
 
+  /** POST a join; on a 429 wait the server's retry_after (1-30 s, plus up to 1 s so a room does not retry in step) and try once more. */
+  async function postJoin(url, payload, onWait) {
+    const send = () => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    const first = await send();
+    if (first.status !== 429) return first;
+    const reply = await first.clone().json().catch(() => ({}));
+    const seconds = Math.min(30, Math.max(1, Number(reply.retry_after || first.headers.get("Retry-After")) || 5));
+    if (onWait) onWait(seconds);
+    await new Promise((resolve) => setTimeout(resolve, seconds * 1000 + Math.random() * 1000));
+    return send();
+  }
+
   async function send(team) {
     if (isSending || !acceptedName || !chosenTournament) return;
     showError("join-error", "");
     isSending = true;
     el("join-anywhere").disabled = true;
     try {
-      const response = await fetch("/api/tournaments/" + encodeURIComponent(chosenTournament) + "/join", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: acceptedName, team }),
-      });
+      const response = await postJoin("/api/tournaments/" + encodeURIComponent(chosenTournament) + "/join", { name: acceptedName, team },
+        (seconds) => showError("join-error", `Busy: the room is joining at once. Trying again in ${seconds}s…`));
       const reply = await response.json().catch(() => ({ error: "server reply was not JSON" }));
       if (response.ok && reply.ok) reveal(reply);
       else if (response.status === 429) showError("join-error", reply.error || "Too many tries from this network; wait a moment and try again.");
