@@ -125,7 +125,7 @@ def test_typed_short_links_open_setup_at_the_join_step_in_any_case(app_client):
 
 def test_the_home_page_sends_newcomers_to_setup_and_keeps_a_small_team_picker(app_client):
     page = app_client.get("/").text
-    assert 'href="/setup"' in page and "step 7 puts you on a team" in page and "landing.js?v=land4" in page
+    assert 'href="/setup"' in page and "Start with your name: the site puts you on a team." in page and "landing.js?v=land4" in page
     assert page.index("New here? Get your laptop ready") < page.index("Or pick a team yourself") < page.index('id="land-table-row"')
     assert page.index("New here? Get your laptop ready") < page.index('id="land-title"')  # at the top
 

@@ -22,7 +22,10 @@ from web.app_context import TEMPLATES, AppContext
 
 REPO = "https://github.com/CC-Workshop-Dec-18/ultimate_0ad"
 SITE = "https://arena.gameplan-science.com"
-TOP_LINE = "Follow the steps top to bottom. Step 7 puts you on a team."
+SLACK_HOME = "https://ccworkshopdec18.slack.com"
+INTRO = ("Today you'll play 0 A.D., a real-time strategy game, as a team. Your team writes the plan; your team's Claude "
+         "Code agent turns it into the bot that plays. Step 1: type your name. The site puts you on a team at random "
+         "(teams stay even). Then set up your tools.")
 SETUP_PROMPT = ('I\'m on team {team} in the 0 A.D. Arena workshop. Read CLAUDE.md and docs/roles/README.md. Check my setup: that '
                 'you\'re inside the repo, that herdr works (test "$HERDR_ENV" = 1), and that you can reach '
                 f'{SITE}/api/data/schema (User-Agent: arena-client). Then tell me in 5 lines what my team does each round '
@@ -58,35 +61,59 @@ def slack_body(invite_url: str) -> str:
         link = html.escape(invite_url)
         qr = html.escape("/api/qr?format=png&data=" + quote(invite_url, safe=""))  # /api/qr makes it for anyone: the invite is allowed
         return (f'<div class="su-with-qr"><p>Join the workshop Slack: <a href="{link}" target="_blank" rel="noopener">{link}</a>. Then open your team\'s '
-                f'channel, <b class="su-channel">#team-{TEAM_PLACEHOLDER_HTML}</b>.</p>'
+                f'channel, {CHANNEL_LINK_HTML}.</p>'
                 f'<figure class="su-qr"><img src="{qr}" alt="QR code of the Slack invite" width="112" height="112" loading="lazy">'
                 '<figcaption>On your phone? Scan to join Slack.</figcaption></figure></div>')
     return ('<p>Join the workshop Slack (ask the organiser for the invite link), then open your team\'s channel, '
-            f'<b class="su-channel">#team-{TEAM_PLACEHOLDER_HTML}</b>.</p>')
+            f'{CHANNEL_LINK_HTML}.</p>')
 
 
 TEAM_PLACEHOLDER_HTML = '<span class="su-team-slug">&lt;your team&gt;</span>'
+# Your team's channel, linked once step 1 has put you on a team (setup.js sets the href to the channel's own link).
+CHANNEL_LINK_HTML = (f'<a class="su-channel su-channel-link" href="{SLACK_HOME}" target="_blank" rel="noopener">'
+                     f'<b>#team-{TEAM_PLACEHOLDER_HTML}</b></a>')
 
 
 def linear_body(invite_url: str) -> str:
     if invite_url:
         link = html.escape(invite_url)
-        return (f'<p>Join the workshop Linear: <a href="{link}" target="_blank" rel="noopener">{link}</a>. Your team logs its '
-                'findings there, one issue per role per round.</p>')
-    return "<p>Ask the organiser for the Linear invite. Your team logs its findings there, one issue per role per round.</p>"
+        return (f'<p>Join the workshop Linear: <a href="{link}" target="_blank" rel="noopener">{link}</a>. Then open your team\'s '
+                'project. Your team logs its findings there, one issue per role per round.</p>')
+    return ("<p>Ask the organiser for the Linear invite, then open your team's project. Your team logs its findings there, "
+            "one issue per role per round.</p>")
 
 
 def steps(invite_url: str = "", linear_invite: str = "") -> tuple[Step, ...]:
-    """The steps, in slide 1's order: Slack, Linear, GitHub, Claude Code, herdr, the repo; then your name (the site
-    puts you on a team) and a first message in your team's Slack channel. Pure."""
+    """The steps (Mason, Dec 18): your name first (the site puts you on a team), then Slack, Linear, GitHub,
+    Claude Code, herdr, the repo, and last a first message in your team's Slack channel. Once you're on a team,
+    every later step shows your team's own links (setup.js). Pure."""
     return (
+        Step("join", "Your name: the site puts you on a team",
+             "<p>Type your name and press <b>Join</b>. The site puts you on a team: one of those with the fewest people, "
+             "so the teams stay even. No picking.</p>",
+             check="✓ A big <b>You're on …</b> box shows your team, where it sits in the room and its Slack channel.",
+             extra_html=('<p class="su-closed" id="su-closed" role="status" hidden>The organiser hasn\'t opened the tournament yet; '
+                         'do the other steps. This step unlocks by itself once it opens.</p>'
+                         '<form class="su-join" id="su-join" autocomplete="off" novalidate>'
+                         '<label for="su-name">Your name</label>'
+                         '<div class="su-join-row"><input id="su-name" maxlength="24" placeholder="e.g. Ana" spellcheck="false" '
+                         'autocapitalize="words" enterkeyhint="go">'
+                         '<button type="submit" class="acc big-button" id="su-go">Join</button></div>'
+                         '<p class="su-error" id="su-error" role="alert" hidden></p></form>'
+                         '<section class="su-onteam" id="su-onteam" hidden aria-live="polite">'
+                         '<h3 class="su-onteam-title">You\'re on <span id="su-team-name"></span></h3>'
+                         '<p class="su-onteam-who" id="su-onteam-who"></p>'
+                         '<p class="su-where" id="su-where" hidden></p><div class="su-room" id="su-room" hidden></div>'
+                         '<ul class="su-links"><li><a id="su-team-page" href="/tournaments">Your team page</a></li>'
+                         '<li>Slack: <a id="su-team-channel" href="#" target="_blank" rel="noopener"></a></li></ul></section>')),
         Step("slack", "Slack", slack_body(invite_url), check="✓ You can post in your team's channel."),
         Step("linear", "Join Linear (where your team logs its findings)", linear_body(linear_invite),
-             check="✓ Linear opens the workshop. Once the site has put you on a team (step 7), "
-                   '<a class="su-linear-project" href="https://linear.app" target="_blank" rel="noopener">your team\'s project</a> is there.'),
+             check="✓ Linear opens the workshop, and "
+                   '<a class="su-linear-project" href="https://linear.app" target="_blank" rel="noopener">your team\'s project</a> '
+                   "opens (it links straight to it once step 1 has put you on a team)."),
         Step("github", "GitHub",
              '<p>Sign in at <a href="https://github.com" target="_blank" rel="noopener">github.com</a>, or make a free account there. '
-             'Optional if you use the zip in step 6.</p>',
+             'Optional if you use the zip in step 7.</p>',
              check="✓ github.com shows your account picture, top right."),
         Step("claude", "Claude Code",
              "<p>Install it in a terminal (Mac: Terminal; Windows: PowerShell; Linux: your terminal).</p>",
@@ -107,28 +134,10 @@ def steps(invite_url: str = "", linear_invite: str = "") -> tuple[Step, ...]:
              (Command(f"git clone {REPO}"),),
              "<p>Go into that folder, run <code>herdr</code>, then <code>claude</code> in its pane.</p>",
              check="✓ Claude Code is open inside the repo folder (<code>ls</code> or <code>dir</code> lists <code>CLAUDE.md</code>)."),
-        Step("join", "Your name: the site puts you on a team",
-             "<p>Type your name and press <b>Join</b>. The site puts you on a team: one of those with the fewest people, "
-             "so the teams stay even. No picking.</p>",
-             check="✓ A big <b>You're on …</b> box shows your team, where it sits in the room and its Slack channel.",
-             extra_html=('<p class="su-closed" id="su-closed" role="status" hidden>The organiser hasn\'t opened the tournament yet; '
-                         'do the other steps. This step unlocks by itself once it opens.</p>'
-                         '<form class="su-join" id="su-join" autocomplete="off" novalidate>'
-                         '<label for="su-name">Your name</label>'
-                         '<div class="su-join-row"><input id="su-name" maxlength="24" placeholder="e.g. Ana" spellcheck="false" '
-                         'autocapitalize="words" enterkeyhint="go">'
-                         '<button type="submit" class="acc big-button" id="su-go">Join</button></div>'
-                         '<p class="su-error" id="su-error" role="alert" hidden></p></form>'
-                         '<section class="su-onteam" id="su-onteam" hidden aria-live="polite">'
-                         '<h3 class="su-onteam-title">You\'re on <span id="su-team-name"></span></h3>'
-                         '<p class="su-onteam-who" id="su-onteam-who"></p>'
-                         '<p class="su-where" id="su-where" hidden></p><div class="su-room" id="su-room" hidden></div>'
-                         '<ul class="su-links"><li><a id="su-team-page" href="/tournaments">Your team page</a></li>'
-                         '<li>Slack: <a id="su-team-channel" href="#" target="_blank" rel="noopener"></a></li></ul></section>')),
         Step("hello", "Say hi in your team's Slack channel",
              "<p>Open your team's channel and post a first message, so your team knows you're here.</p>",
              check=f'✓ Your message shows in <b class="su-channel">#team-{TEAM_PLACEHOLDER_HTML}</b>.',
-             extra_html=('<p class="su-hello-wait" id="su-hello-wait">Join a team first (the step above): this button opens its channel.</p>'
+             extra_html=('<p class="su-hello-wait" id="su-hello-wait">Join a team first (step 1): this button opens its channel.</p>'
                          '<div class="su-hello" id="su-hello" hidden>'
                          '<p><a class="acc big-button su-slack-button" id="su-slack-open" href="#" target="_blank" rel="noopener">Open #team-…</a></p>'
                          '<div class="su-code"><span class="su-code-label">Suggested message</span><pre><code id="su-hello-text"></code></pre>'
@@ -198,7 +207,7 @@ def setup_markdown(invite_url: str = "", linear_invite: str = "") -> str:
     """The same steps as Markdown (GET /api/setup.md). Pure."""
     all_steps = steps(invite_url, linear_invite)
     lines = [f"# Arena setup: {len(all_steps)} steps", "",
-             f"The page: {SITE}/setup. {TOP_LINE} Joining needs the tournament open (the organiser opens it before the "
+             f"The page: {SITE}/setup. {INTRO} Joining needs the tournament open (the organiser opens it before the "
              "workshop); until then do the other steps.", ""]
     for number, step in enumerate(all_steps, 1):
         lines += [f"## {number}. {step.title}", "", html_to_markdown(step.body), ""]
