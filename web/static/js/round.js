@@ -180,7 +180,7 @@
   }
 
   async function getPrompts(n) {
-    const r = await fetch(`/api/rounds/${n}/prompts`, { cache: "no-store" });
+    const r = await fetch(`/api/rounds/${n}/prompts${tournamentQuery}`, { cache: "no-store" });
     return { status: r.status, body: await r.json().catch(() => ({})) };
   }
 
@@ -218,11 +218,9 @@
       }
       return;
     }
-    // Bots and prompts are kept for the running tournament's rounds only; an earlier tournament shows its match.
-    const other = isOtherTournament();
-    const none = Promise.resolve({ status: 0, body: {} });
+    // Bots and prompts are kept per tournament: always ask for this page's tournament (B6/B7).
     const [view, bots, prompts] = await Promise.all([get(`/api/rounds/${roundNo}${tournamentQuery}`),
-      other ? none : get(`/api/rounds/${roundNo}/bots`), other ? none : getPrompts(roundNo)]);
+      get(`/api/rounds/${roundNo}/bots${tournamentQuery}`), getPrompts(roundNo)]);
     const promptsHtml = prompts.status === 200 ? promptsBlock(prompts.body) : "";
     if (view.status === 409 || view.status === 404 && !view.body.match) {
       shownRound = null;

@@ -260,36 +260,40 @@ def rounds_router(context: AppContext) -> APIRouter:
         return await round_payload(round_no, tournament)
 
     @router.get("/api/rounds/{round_no}/bots")
-    async def api_round_bots(round_no: int):
+    async def api_round_bots(round_no: int, tournament: str = Query("", max_length=64)):
+        """Round n's bots; `?tournament=<id>` (default: the current one) shows that tournament's round n only (B7)."""
         status = tournament_status(director)
-        refused = refusal(round_no, status)
-        if refused is not None:
-            return refused
+        current = tournament_id_of(status)
+        tournament_id = tournament.strip() or current
+        if tournament_id == current:  # an earlier tournament's rounds have all ended
+            refused = refusal(round_no, status)
+            if refused is not None:
+                return refused
 
         def build() -> dict[str, Any]:
-            pins_file = league_root / "rounds" / str(round_no) / "pins.json"
+            pins_file = rv.pins_file(league_root, round_no, tournament_id)
             try:
                 stamp = pins_file.stat().st_mtime_ns
             except OSError:
                 stamp = None
             connection = rv.open_read_only(settings.history_db)
             try:
-                match = rv.round_match(connection, round_no, tournament_id_of(status)) if connection else None
+                match = rv.round_match(connection, round_no, tournament_id) if connection else None
                 people = rv.round_people(connection, match)
             finally:
                 if connection is not None:
                     connection.close()
 
             def read_sources() -> tuple[tuple[rv.PinRecord, ...], dict[str, tuple[rv.SourceFile, ...]]]:
-                pins = rv.read_pins(league_root, round_no)
+                pins = rv.read_pins(league_root, round_no, tournament_id)
                 return pins, {pin.team: rv.read_bot_files(pin, league_root, STARTER_BOT) for pin in pins}
 
-            pins, files = sources.get((round_no, stamp), read_sources)
+            pins, files = sources.get((round_no, tournament_id, str(pins_file), stamp), read_sources)
             pinned = {pin.upload_id for pin in pins if pin.upload_id}
             uploader_of = {row.id: row.uploaded_by for row in context.vault.rows() if row.id in pinned and row.uploaded_by}
             return rv.bots_json(round_no, pins, files, people, nations(), match["id"] if match else None, uploader_of)
 
-        return {**(await asyncio.to_thread(build)), "tournament": status}
+        return {**(await asyncio.to_thread(build)), "tournament": status, "tournament_id": tournament_id}
 
     @router.get("/api/tournaments/{tournament_id}/rounds/{round_no}/replay")
     async def api_tournament_round_replay(request: Request, tournament_id: str, round_no: int):
