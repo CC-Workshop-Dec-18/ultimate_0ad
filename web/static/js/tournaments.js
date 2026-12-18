@@ -502,12 +502,13 @@
     let hasKey = false;
     try { hasKey = !!localStorage.getItem("arena_admin_key"); } catch (_) { /* private mode */ }
     hasKey = hasKey || /[#&]admin_key=/.test(location.hash);  // handed over from the admin host (admininplace.js)
+    hasKey = hasKey || /^admin\./i.test(location.hostname);  // on admin.gameplan-science.com everyone is the admin (no key)
     if (!hasKey && !/[?&]key=/.test(location.search)) return;
     const css = document.createElement("link");
     css.rel = "stylesheet"; css.href = "/static/css/admininplace.css?v=ai5";
     document.head.appendChild(css);
     const script = document.createElement("script");
-    script.src = "/static/js/admininplace.js?v=ai6";
+    script.src = "/static/js/admininplace.js?v=ai7";
     document.body.appendChild(script);
   }
 

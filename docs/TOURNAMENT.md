@@ -10,8 +10,10 @@ Participants only ever use the front page (the leaderboard), `/join` (name, tour
 
 ## 1. The organiser's workflow
 
-**Admin in place (FLOW-2).** The admin uses the same pages as everyone. Open `/admin/<key>` once (or any page
-with `?key=<admin key>`): the browser keeps the key (`localStorage`) and the tournament pages show admin controls
+**Admin in place (FLOW-2).** The admin uses the same pages as everyone. On **admin.gameplan-science.com** whoever
+opens it is the admin: no key, no sign-in (`web/admin_host.py`, env `ARENA_ADMIN_HOSTS`; the hostname is the only
+protection, so put Cloudflare Access in front of it to limit who that is). On the public host a key still works: open `/admin/<key>` once (or any page with
+`?key=<admin key>`); the browser keeps it (`localStorage`). Either way the tournament pages show admin controls
 in place. **Tournaments:** *Create tournament* (top right): a name (required, stored at creation) and every
 setting. **A tournament's page:** in Setup, *Start tournament* (an in-page confirm that warns about teams without
 a ready bot), *Edit* (name and settings), *Join QR*, *Archive*; while it runs, *Pause* / *Resume*, *End review

@@ -60,6 +60,11 @@
     return `${protocol || "https:"}//arena.${host.slice("admin.".length)}${path || "/"}#admin_key=${encodeURIComponent(key)}`;
   }
 
+  /** admin.<domain>: the host where whoever opens it is the admin (the server decides; this only shows the controls). Pure. */
+  function isAdminHostname(hostname) {
+    return /^admin\./i.test(String(hostname || ""));
+  }
+
   /** The search string without key=… (so the key never stays in the URL bar). Pure. */
   function searchWithoutKey(search) {
     const params = new URLSearchParams(search || "");
@@ -209,7 +214,7 @@
     return out;
   }
 
-  const api = { keyFromUrl, searchWithoutKey, keyFromHash, hashWithoutKey, arenaHandOver, tournamentState, tournamentButtons, barText, clockText,
+  const api = { isAdminHostname, keyFromUrl, searchWithoutKey, keyFromHash, hashWithoutKey, arenaHandOver, tournamentState, tournamentButtons, barText, clockText,
                 formBody, totalMinutes, promptCell, botCell, startWarnings, qrPresets, plural, nationName };
   if (typeof module === "object" && module.exports) module.exports = api;
   if (typeof document === "undefined") return;
@@ -232,12 +237,15 @@
     } catch (_) { /* old browser */ }
   }
   let admin = false;
+  // On the admin host the server makes every request the admin's (web/admin_host.py): no key in the browser at all.
+  const onAdminHost = isAdminHostname(location.hostname);
+  const authHeader = () => (store.get() ? { "Authorization": "Bearer " + store.get() } : {});
 
   async function call(method, path, body) {
     const key = store.get();
-    if (!key) return { ok: false, status: 403, error: "no admin key in this browser" };
+    if (!key && !onAdminHost) return { ok: false, status: 403, error: "no admin key in this browser" };
     try {
-      const r = await fetch(path, { method, cache: "no-store", headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
+      const r = await fetch(path, { method, cache: "no-store", headers: { ...authHeader(), "Content-Type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body) });
       const d = await r.json().catch(() => ({}));
       return { ...d, ok: r.ok && d.ok !== false, status: r.status };
@@ -247,7 +255,7 @@
   }
 
   g.ArenaAdmin = { isAdmin: () => admin, call };
-  if (!store.get() || location.pathname.startsWith("/admin/")) return;  // the /admin page only hands the key over
+  if ((!store.get() && !onAdminHost) || location.pathname.startsWith("/admin/")) return;  // the /admin page only hands the key over
 
   // ---- state ---------------------------------------------------------------------------------------
 
@@ -524,7 +532,7 @@
     $("ai-qr-url").textContent = text.replace(/^https?:\/\//, "");
     if (!text.trim()) { $("ai-qr-img").removeAttribute("src"); return; }
     try {
-      const r = await fetch(`/api/qr?format=png&data=${encodeURIComponent(text)}`, { headers: { "Authorization": "Bearer " + store.get() }, cache: "no-store" });
+      const r = await fetch(`/api/qr?format=png&data=${encodeURIComponent(text)}`, { headers: authHeader(), cache: "no-store" });
       if (!r.ok) { $("ai-dialog-error").textContent = (await r.json().catch(() => ({}))).error || "No QR code for that text (too long?)."; return; }
       $("ai-dialog-error").textContent = "";
       if (qrObjectUrl) URL.revokeObjectURL(qrObjectUrl);
@@ -594,7 +602,7 @@
     button.disabled = true;
     say("Making the zip: this takes a few seconds…");
     try {
-      const r = await fetch("/api/admin/tournament/archive.zip", { headers: { "Authorization": "Bearer " + store.get() }, cache: "no-store" });
+      const r = await fetch("/api/admin/tournament/archive.zip", { headers: authHeader(), cache: "no-store" });
       if (!r.ok) { const d = await r.json().catch(() => ({})); say(d.error || "No zip.", "bad"); return; }
       const link = document.createElement("a");
       link.href = URL.createObjectURL(await r.blob());
