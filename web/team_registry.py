@@ -253,15 +253,15 @@ def team_sizes(people: Iterable[Person], teams: Sequence[str]) -> dict[str, int]
 
 
 def team_with_room(sizes: Mapping[str, int], size_max: int,
-                   pick: Callable[[Sequence[str]], str] = random.choice) -> str | None:
+                   pick: Callable[[Sequence[str]], str] | None = None) -> str | None:
     """'Put me anywhere' (how /setup places everyone, Mason, Dec 18): one of the teams with the fewest people,
     picked at random so the teams stay balanced and nobody can steer who lands where; None when every team is
-    full. Pure given `pick` (tests pass `min` for the first in order)."""
+    full. Pure given `pick`; without one, random.choice, looked up at call time so a test can replace it."""
     open_teams = [team for team, size in sizes.items() if size < size_max]
     if not open_teams:
         return None
     fewest = min(sizes[team] for team in open_teams)
-    return pick([team for team in open_teams if sizes[team] == fewest])
+    return (pick or random.choice)([team for team in open_teams if sizes[team] == fewest])
 
 
 def parse_person_name(raw: Any, policy: TeamPolicy = DEFAULT_TEAM_POLICY) -> tuple[str, tuple[str, ...]]:
