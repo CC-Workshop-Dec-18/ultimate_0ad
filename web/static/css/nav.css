@@ -94,6 +94,10 @@ body.hasnav main.spectator { height: calc(100dvh - 64px - var(--tabh)); }
   .nav-brand { flex: 1 0 100%; min-height: 40px; }
   .nav-main { justify-content: flex-start; flex: 1 1 100%; gap: 2px; }
   .nav-main .nav-item { padding: 6px 8px; font-size: 14px; min-height: 44px; }
+  .nav-main { flex-wrap: wrap; }  /* four items since "Setup" (Dec 18): never wider than the phone */
+}
+@media (max-width: 420px) {
+  .nav-main .nav-item { padding: 6px 5px; font-size: 13.5px; }
 }
 
 /* FLOW-2 polish: one centred container on every reading page, the same as /tournaments (tournaments.css .t-main,

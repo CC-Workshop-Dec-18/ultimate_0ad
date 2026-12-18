@@ -91,3 +91,14 @@
   .land { max-width: 1500px; }
   .land-flow li b { font-size: 18px; }
 }
+
+/* "Which table are you at?" (laptops at the workshop): one big coloured button per team, to /join?team=<slug>. */
+.land-tables { margin: 0 0 28px; }
+.land-tables h2 { font-size: clamp(1.8rem, 4vw, 2.6rem); margin: 0 0 4px; color: var(--ink-strong, #fff); text-transform: none; letter-spacing: 0; }
+.land-tables-note { margin: 0 0 14px; color: var(--dim, #9a9aa2); }
+.land-table-row { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.land-table { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 84px; padding: 0 20px;
+  border-radius: 12px; background: var(--c, #888); color: var(--ink, #fff); text-decoration: none; font-weight: 900; font-size: 1.6rem; box-shadow: inset 0 -4px 0 rgba(0,0,0,.2); }
+.land-table:hover, .land-table:focus-visible { filter: brightness(1.12); outline: 3px solid #fff; outline-offset: 2px; }
+.land-table.is-full { opacity: .65; }
+.land-table-full { font-size: .9rem; font-weight: 700; text-transform: uppercase; }

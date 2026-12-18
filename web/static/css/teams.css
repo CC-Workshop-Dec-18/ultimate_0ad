@@ -97,3 +97,10 @@ body.waiting main.team aside { overflow: visible; }
 .tournament-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
 .tournament-head .tag { margin-left: auto; font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); }
 .tournament-head .state-live { color: var(--ink); border-color: var(--acc); }
+
+/* /join?team=<slug> (the table cards' QR codes): one screen, the name only. */
+.seat { border: 2px solid var(--nation, var(--acc)); }
+.seat h1 { font-size: clamp(2rem, 9vw, 3.2rem); margin: .1em 0 .2em; }
+.seat-full { margin: 10px 0; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--nation, var(--line)); background: #141417; }
+.seat-full p { margin: 0 0 8px; }
+.seat-other { margin-top: 14px; }

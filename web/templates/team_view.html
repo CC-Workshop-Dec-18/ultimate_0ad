@@ -8,10 +8,10 @@
   <link rel="stylesheet" href="/static/css/arena.css?v=au3">
   <link rel="stylesheet" href="/static/css/tournaments.css?v=tn6">
   <link rel="stylesheet" href="/static/css/tsidebar.css?v=sb6">
-  <link rel="stylesheet" href="/static/css/teamview.css?v=nb2">
-  <link rel="stylesheet" href="/static/css/nav.css?v=fl3">
-  <link rel="stylesheet" href="/static/css/slack-invite.css?v=si1">
-  <script src="/static/js/nav.js?v=fl3"></script>
+  <link rel="stylesheet" href="/static/css/teamview.css?v=pm1">
+  <link rel="stylesheet" href="/static/css/nav.css?v=fl4">
+  <link rel="stylesheet" href="/static/css/slack-invite.css?v=si2">
+  <script src="/static/js/nav.js?v=fl4"></script>
 </head>
 <body class="tournaments-page team-view">
   <div class="t-layout">
@@ -25,6 +25,9 @@
         <h2 id="strategy-title">Team strategy — <span id="strategy-round">next round</span></h2>
         <p class="k" id="strategy-when"></p>
         <p class="tv-next" id="strategy-next" role="status" aria-live="polite"></p>
+        <div class="tv-name-row"><label for="strategy-name">Your name, as you joined</label>
+          <input id="strategy-name" maxlength="24" autocomplete="off" spellcheck="false" autocapitalize="words" placeholder="e.g. Ana">
+          <p class="k">Only people on this team can send its strategy. Not on it yet? <a id="strategy-join" href="/join">Join this team</a>.</p></div>
         <label class="sr-only" for="strategy-text">Your team's strategy</label>
         <textarea id="strategy-text" spellcheck="true" maxlength="8000"
           placeholder="Say it in plain words. For example: boom the economy for 8 minutes, then mass cavalry and raid their workers. Rebuild if we lose the army."></textarea>
@@ -44,7 +47,7 @@
   <script src="/static/js/livepoll.js?v=lp1"></script>
   <script src="/static/js/tsidebar.js?v=sb7"></script>
   <script src="/static/js/promptwords.js?v=pw1"></script>
-  <script src="/static/js/teamview.js?v=pw1"></script>
+  <script src="/static/js/teamview.js?v=pm1"></script>
   <script src="/static/js/footer.js?v=f52"></script>
 </body>
 </html>

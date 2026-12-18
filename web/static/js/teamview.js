@@ -1,5 +1,5 @@
 /* The team page /tournaments/<id>/team/<slug> (FLOW-2): first the team strategy box for the round it will play
-   (one text box, Send; no name field: the sender is the name /join remembered), then one row per planned round
+   (your name, prefilled from /join: only people on the team may send its prompt; one text box, Send), then one row per planned round
    with two tabs, "Prompt" and "Round stats". The left sidebar (teams, join, leaderboard) is the tournament
    lane's ArenaSidebar (tsidebar.js); without it a small leaderboard stands in. Pure helpers are exported for node tests. */
 (function (root) {
@@ -10,8 +10,10 @@
       ? { tournamentId: decodeURIComponent(parts[1]), team: decodeURIComponent(parts[3]) } : null;
   }
 
-  /** Who sends: the name /join saved for this tournament, else the last name used in this browser, else "". Pure. */
-  function senderName(me, lastName, tournamentId) {
+  /** Who sends: the name /join handed over (#name=), else the name /join saved for this tournament, else the last
+      name used in this browser, else "". Pure. */
+  function senderName(me, lastName, tournamentId, hashName) {
+    if (hashName) return String(hashName);
     if (me && me.name && (!me.tournament_id || me.tournament_id === tournamentId)) return String(me.name);
     return String(lastName || "");
   }
@@ -224,7 +226,9 @@
     const text = el("strategy-text").value;
     const verdict = el("strategy-verdict");
     if (!text.trim()) { verdict.className = "up-verdict bad"; verdict.textContent = "Write your team's strategy first."; return; }
-    const name = senderName(stored("arena_me", {}), localStorage.getItem("arena_name"), tournamentId);
+    const name = el("strategy-name").value.trim().replace(/\s+/g, " ");
+    if (!name) { verdict.className = "up-verdict bad"; verdict.textContent = "Type your name first: the one you joined this team with."; el("strategy-name").focus(); return; }
+    try { localStorage.setItem("arena_name", name); } catch (_) { /* private mode */ }
     el("strategy-send").disabled = true;
     verdict.className = "up-verdict"; verdict.textContent = "Sending…";
     try {
@@ -241,6 +245,13 @@
       } else {
         verdict.className = "up-verdict bad";
         verdict.textContent = (body.errors && body.errors.join(" ")) || body.error || `Not sent (${response.status}). Try again.`;
+        if (body.code === "not_on_team") {  // the name is not on this team: one tap to join it
+          verdict.textContent = verdict.textContent.replace(/\s*Join \S+ first: \S+$/, " ");
+          const link = document.createElement("a");
+          link.href = "/join?team=" + encodeURIComponent(team);
+          link.textContent = "Join this team first →";
+          verdict.appendChild(link);
+        }
       }
     } catch (_) {
       verdict.className = "up-verdict bad"; verdict.textContent = "Not sent: the connection failed. Try again.";
@@ -249,6 +260,12 @@
     }
   }
   el("strategy-send").addEventListener("click", send);
+  (function prefillName() {
+    let hashName = "";
+    try { hashName = decodeURIComponent((location.hash.match(/[#&]name=([^&]*)/) || [])[1] || ""); } catch (_) { /* a bad hash */ }
+    el("strategy-name").value = senderName(stored("arena_me", {}), localStorage.getItem("arena_name"), tournamentId, hashName);
+    el("strategy-join").href = "/join?team=" + encodeURIComponent(team);
+  })();
 
   // ---- rounds: one row each, tabs Prompt / Round stats ----
   const openRounds = new Set();

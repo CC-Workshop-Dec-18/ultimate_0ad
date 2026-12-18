@@ -1,0 +1,69 @@
+/* /setup: big numbered steps, one column, readable on a laptop, a phone and on paper. */
+.su { max-width: 860px; margin: 0 auto; padding: 18px 16px 60px; }
+.su-sit { display: inline-block; margin: 0 0 10px; padding: 8px 14px; border-radius: 8px; background: var(--acc, #D9561F); color: #fff;
+  font-weight: 800; font-size: 18px; }
+.su-top h1 { font-size: clamp(2rem, 5vw, 2.8rem); margin: 0 0 6px; }
+.su-progress { display: inline-block; margin-left: 6px; font-weight: 700; color: var(--ink, #eee); }
+.su-os { display: inline-flex; gap: 4px; margin: 12px 0 4px; padding: 4px; border-radius: 10px; background: #141417; border: 1px solid var(--line, #2E2E34); }
+.su-os button { font: inherit; font-weight: 700; padding: 8px 18px; border: 0; border-radius: 7px; background: transparent; color: var(--dim, #aaa); cursor: pointer; }
+.su-os button[aria-selected="true"] { background: var(--acc, #D9561F); color: #fff; }
+.su-md { margin: 6px 0 0; }
+
+.su-steps { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 14px; }
+.su-step { padding: 16px 18px; }
+.su-step.is-done { border-color: #2f6f45; }
+.su-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.su-n { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--acc, #D9561F);
+  color: #fff; font-weight: 900; font-size: 20px; }
+.su-step.is-done .su-n { background: #2f9e5b; }
+.su-head h2 { flex: 1; margin: 0; font-size: 22px; text-transform: none; letter-spacing: 0; color: var(--ink-strong, #f2f2f2); }
+.su-head h2 .k { font-size: 13px; font-weight: 500; margin-left: 6px; }
+.su-done { flex: none; display: inline-flex; gap: 6px; align-items: center; font-size: 14px; color: var(--dim, #aaa); cursor: pointer; }
+.su-done input { width: 20px; height: 20px; }
+.su-step p { margin: 8px 0; }
+.su-check { color: #6fd38f; font-weight: 600; }
+
+/* Only the chosen computer's commands show (all of them on paper). */
+.su[data-os-pick="mac"] [data-os]:not([data-os~="mac"]),
+.su[data-os-pick="windows"] [data-os]:not([data-os~="windows"]),
+.su[data-os-pick="linux"] [data-os]:not([data-os~="linux"]) { display: none; }
+
+.su-code { position: relative; margin: 10px 0; border: 1px solid var(--line, #2E2E34); border-radius: 8px; background: #0c0c0e; }
+.su-code pre { margin: 0; padding: 12px 88px 12px 14px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; font-size: 15px; }
+.su-code-label { display: block; padding: 6px 14px 0; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim, #999); }
+.su-copy { position: absolute; top: 8px; right: 8px; font: inherit; font-weight: 700; font-size: 14px; padding: 6px 12px; border-radius: 6px;
+  border: 0; background: var(--acc, #D9561F); color: #fff; cursor: pointer; }
+
+.su-join label { display: block; font-weight: 700; margin: 8px 0 4px; }
+.su-join input { width: min(100%, 360px); font: inherit; font-size: 18px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line, #2E2E34);
+  background: #101012; color: inherit; }
+.su-teams { display: grid; gap: 10px; margin: 12px 0; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.su-team { min-height: 60px; border: 3px solid transparent; border-radius: 10px; background: var(--c, #888); color: var(--ink, #fff); font: inherit;
+  font-weight: 900; font-size: 20px; cursor: pointer; }
+.su-team[aria-pressed="true"] { border-color: #fff; outline: 3px solid var(--c, #888); outline-offset: 2px; }
+.su-team:disabled { opacity: .5; cursor: not-allowed; }
+.su-error { color: #ff8b8e; font-weight: 600; }
+#su-go { min-height: 52px; min-width: 200px; font-size: 19px; font-weight: 800; }
+.su-ready { margin-top: 10px; padding: 14px 16px; border-radius: 10px; border: 2px solid var(--c, #2f9e5b); background: #121a14; }
+.su-ready h3 { margin: 0 0 6px; font-size: 24px; text-transform: none; letter-spacing: 0; }
+.su-links { margin: 10px 0; padding-left: 20px; }
+.su-links li { margin: 4px 0; }
+
+@media (max-width: 560px) {
+  .su-head { flex-wrap: wrap; }
+  .su-head h2 { font-size: 19px; }
+  .su-done { margin-left: 54px; }
+  .su-os { display: flex; }
+  .su-os button { flex: 1; padding: 8px 6px; }
+}
+
+@media print {
+  .su { max-width: none; padding: 0; }
+  .su-os, .su-done, .su-copy, .su-md, .su-join, footer, nav { display: none !important; }
+  .su [data-os] { display: block !important; }
+  .su-step { break-inside: avoid; border: 1px solid #999; background: #fff; color: #000; }
+  .su-code { background: #f4f4f4; border-color: #999; }
+  .su-code pre { padding-right: 14px; color: #000; }
+  .su-check { color: #1d6b39; }
+  .su-sit { background: #000; }
+}

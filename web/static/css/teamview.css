@@ -54,3 +54,9 @@
   .team-view .t-layout > .t-main { order: 1; }
   .team-view .t-layout > .t-side { order: 2; padding: 0 max(14px, env(safe-area-inset-right)) 24px max(14px, env(safe-area-inset-left)); }
 }
+
+/* The sender's name (only people on the team may send its prompt), prefilled from /join. */
+.tv-name-row { margin: 0 0 10px; }
+.tv-name-row label { display: block; font-weight: 700; margin-bottom: 4px; }
+.tv-name-row input { width: min(100%, 320px); font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line, #2E2E34); background: #101012; color: inherit; }
+.tv-name-row .k { margin: 4px 0 0; }

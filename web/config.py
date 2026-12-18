@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from web.submissions import DEFAULT_POLICY, SubmitPolicy
-from web.slack_invite import slack_invite_url
+from web.slack_invite import linear_invite_url, slack_invite_url
 
 
 WEB_HOST = os.environ.get("ARENA_WEB_HOST", "127.0.0.1")
@@ -372,6 +372,8 @@ class Settings:
     team_size_max: int = field(default_factory=lambda: int(os.environ.get("ARENA_TEAM_SIZE_MAX", "5")))
     # A Slack invite link (Mason, Dec 17): a "Join our Slack" button on /join and each team view; empty = none.
     slack_invite_url: str = field(default_factory=lambda: slack_invite_url(os.environ))
+    # A Linear invite link (Mason, Dec 18): the /setup step, a "Join our Linear" button on each team view, the table cards.
+    linear_invite_url: str = field(default_factory=lambda: linear_invite_url(os.environ))
     linear_project_format: str = field(default_factory=lambda: os.environ.get("ARENA_LINEAR_PROJECT", "{name}"))
     # Workshop defaults (Mason, Dec 18): 3 rounds of 10-min matches at Max, 5-min reviews, the admin starts each round.
     # Dev and stage runs keep theirs short with the ARENA_* env.

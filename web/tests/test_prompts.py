@@ -56,14 +56,27 @@ def store_of(settings) -> PromptStore:
     return PromptStore(settings.league_dir)
 
 
-def test_anyone_can_send_a_prompt_for_a_team_without_a_key(tournament_app, settings):
+def join(client, name: str, team: str) -> None:
+    """Only people on a team may send its prompt (Mason, Dec 18). This fixture's history seeds an old 'rome' team
+    row, so a real POST /api/join conflicts here: put the person in the registry's list instead (the real join and
+    prompt run end to end in test_routes_teams.py)."""
+    from web.team_registry import Person
+
+    registry = client.app.state.director.registry
+    joined = registry.__dict__.setdefault("_test_people", [])
+    joined.append(Person(len(joined) + 1, name, team, "2026-12-18T15:00:00Z"))
+    registry.people = lambda *args, **kwargs: tuple(joined)
+
+
+def test_anyone_on_the_team_can_send_its_prompt_without_a_key(tournament_app, settings):
+    join(tournament_app, "Ada", "rome")
     reply = tournament_app.post("/api/submit", data={"team": "rome", "name": "Ada", "prompt": ROME_PROMPT})
     assert reply.status_code == 200, reply.text
     body = reply.json()
     assert body["status"] == "accepted" and body["team"] == "rome" and body["queued_for_round"] >= 1
     assert store_of(settings).prompts()[-1].text == ROME_PROMPT
     assert tournament_app.post("/api/prompt", json={"team": "nowhere", "name": "x", "prompt": "y"}).status_code == 400
-    assert tournament_app.post("/api/prompt", json={"team": "rome", "name": "x", "prompt": " "}).status_code == 422
+    assert tournament_app.post("/api/prompt", json={"team": "rome", "name": "Ada", "prompt": " "}).status_code == 422
 
 
 def test_prompts_are_hidden_during_the_match_and_revealed_after(tournament_app, settings):
@@ -110,6 +123,7 @@ def test_the_admin_uploads_as_a_team_and_reads_the_watchers_view(tournament_app,
 
 
 def test_the_confirmation_uses_the_rooms_local_time_and_the_page_remembers_the_name(tournament_app, settings):
+    join(tournament_app, "Ada", "rome")
     reply = tournament_app.post("/api/prompt", json={"team": "rome", "name": "Ada", "prompt": "Turtle."}).json()
     assert "UTC" not in reply["note"] and reply["time"].startswith("20")
     from web.routes_prompts import local_clock
@@ -222,20 +236,20 @@ def test_a_setup_prompt_belongs_to_the_next_tournament_only_and_is_never_built_a
     assert tw.next_step(done, {"id": "c", "round": 1}).action == "start"
 
 
-def test_a_prompt_needs_no_name_and_one_for_another_tournament_is_refused(tournament_app, settings):
-    """FLOW-2: the team page has no name field; the team sends it (the name /join remembered, when there is one)."""
+def test_a_prompt_needs_a_member_name_and_one_for_another_tournament_is_refused(tournament_app, settings):
+    """The team page sends the name /join remembered (prefilled, editable); the server checks it is on the team."""
     from web.routes_prompts import wrong_tournament
 
+    join(tournament_app, "Wren", "rome")
     nameless = tournament_app.post("/api/prompt", json={"team": "rome", "prompt": "Boom, then cavalry."})
-    assert nameless.status_code == 200, nameless.text
-    assert nameless.json()["name"] == "" and store_of(settings).prompts()[-1].name == ""
+    assert nameless.status_code == 403 and "join?team=rome" in nameless.json()["errors"][0]
     named = tournament_app.post("/api/prompt", data={"team": "rome", "prompt": "Turtle.", "name": "Wren"})
-    assert named.status_code == 200 and store_of(settings).prompts()[-1].name == "Wren"  # still kept when given
+    assert named.status_code == 200 and store_of(settings).prompts()[-1].name == "Wren"
     taking = named.json()["tournament_id"]
     if taking:
-        same = tournament_app.post("/api/prompt", json={"team": "rome", "prompt": "Rush.", "tournament": taking})
+        same = tournament_app.post("/api/prompt", json={"team": "rome", "prompt": "Rush.", "name": "Wren", "tournament": taking})
         assert same.status_code == 200, same.text
-    stale = tournament_app.post("/api/prompt", json={"team": "rome", "prompt": "Rush.", "tournament": "T19990101-000000"})
+    stale = tournament_app.post("/api/prompt", json={"team": "rome", "prompt": "Rush.", "name": "Wren", "tournament": "T19990101-000000"})
     assert stale.status_code == 409 and "T19990101-000000" in stale.json()["errors"][0]
     assert "open its team page" in wrong_tournament("T1", "T2") and "not taking prompts" in wrong_tournament("T1", None)
     page = (Path(__file__).resolve().parents[1] / "static" / "js" / "teamview.js").read_text(encoding="utf-8")
@@ -249,3 +263,26 @@ def test_which_rounds_prompt_made_the_bot_that_plays_again():
             2: {"pins": [{"team": "rome", "source": "bot", "upload_id": "u1"}, {"team": "gaul", "source": "bot", "upload_id": "organiser"}]}}
     assert bot_prompt_round(pins[2]["pins"][0], prompts, generations) == 1  # round 2 played the round 1 bot again
     assert bot_prompt_round({"team": "gaul", "source": "starter"}, prompts, generations) is None
+
+
+def test_only_people_on_the_team_may_send_its_prompt(tournament_app, settings):
+    """Mason, Dec 18: the name must be someone who joined THAT team in the current tournament (trimmed, any case)."""
+    from web.routes_prompts import is_team_member, not_member_message, same_name
+
+    join(tournament_app, "Ana B.", "rome")
+    join(tournament_app, "Gus", "gaul")
+    ok = tournament_app.post("/api/prompt", json={"team": "rome", "name": "  ana b. ", "prompt": "Turtle."})
+    assert ok.status_code == 200, ok.text
+    for name in ("Gus", "Nobody", ""):  # on another team, never joined, no name
+        refused = tournament_app.post("/api/prompt", json={"team": "rome", "name": name, "prompt": "Turtle."})
+        assert refused.status_code == 403 and refused.json()["code"] == "not_on_team"
+        assert refused.json()["errors"] == [
+            "Only people on Rome can send Rome's prompt. Join Rome first: https://arena.gameplan-science.com/join?team=rome"]
+    via_submit = tournament_app.post("/api/submit", data={"team": "rome", "name": "Gus", "prompt": "Turtle."})
+    assert via_submit.status_code == 403  # /api/submit's prompt fields: the same rule
+    assert tournament_app.post("/api/submit", data={"team": "gaul", "name": "GUS", "prompt": "Rush."}).status_code == 200
+    # The organiser (admin key, which the admin host adds by itself) may send for any team.
+    assert tournament_app.post("/api/prompt", json={"team": "athens", "name": "Organiser", "prompt": "Test."},
+                               headers=admin_headers(settings)).status_code == 200
+    assert same_name(" Ana  B. ", "ana b.") and not same_name("Ana", "Ana B.")
+    assert not is_team_member("", "rome", []) and "join?team=sparta" in not_member_message("sparta", "Sparta")

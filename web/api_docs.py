@@ -95,7 +95,7 @@ HIDDEN_PREFIXES = (
     "/rounds/",
     "/tournaments/",
 )
-HIDDEN_EXACT = frozenset({"/", "/join", "/join/", "/rounds", "/standings", "/spectate", "/live", "/tournaments", "/about"})
+HIDDEN_EXACT = frozenset({"/", "/join", "/join/", "/rounds", "/standings", "/spectate", "/live", "/tournaments", "/about", "/setup", "/setup/"})
 
 
 # Shown although under a hidden prefix: the list of downloadable data files.
@@ -610,6 +610,13 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "Markdown your agent should read first: the bot contract, the orders, limits and gotchas.",
         {**_text("text/markdown", "AGENTS.md", "# Agent rules: legal Arena bots\n..."), **error_responses(429)},
     ),
+    ("GET", "/api/setup.md"): RouteDoc(
+        PUBLIC, "Get a laptop ready: the /setup steps as Markdown",
+        "No key needed. The same steps as the page `/setup`, in slide 1's order: Slack, Linear, GitHub, Claude Code, "
+        "herdr, the repo, then your name and the team at your table (`/join?team=<slug>`), and the setup prompt to paste "
+        "into Claude Code. Commands for Mac, Linux and Windows.",
+        {**_text("text/markdown", "setup.md", "# Arena setup: 7 steps\n..."), **error_responses(429)},
+    ),
     ("GET", "/bot/starter/strategy.py"): RouteDoc(
         PUBLIC, "A starter bot that works",
         "Copy this, upload it unchanged to check your setup, then improve it.",
@@ -768,8 +775,8 @@ def openapi_builder(app: FastAPI, data_docs: Callable[[], DataDocs] = generated_
 # description and the chevron sat side by side) and keeps the page from scrolling sideways.
 # FLOW-2: the site's one top bar (web/static/js/nav.js renders the same markup on every other page; keep the
 # two in step), styled by the same nav.css. "Docs for agents" is marked as the page you are on.
-NAV_CSS = '<link rel="stylesheet" href="/static/css/nav.css?v=fl3">'
-DOCS_BAR_LINKS = (("/tournaments", "Tournaments", False), ("/docs", "Docs for agents", True), ("/report?from=%2Fdocs", "Report a bug", False))
+NAV_CSS = '<link rel="stylesheet" href="/static/css/nav.css?v=fl4">'
+DOCS_BAR_LINKS = (("/tournaments", "Tournaments", False), ("/setup", "Setup", False), ("/docs", "Docs for agents", True), ("/report?from=%2Fdocs", "Report a bug", False))
 DOCS_TOP_BAR = (
     '<nav id="site-nav" class="site-nav docs-bar" aria-label="Site"><div class="nav-row">'
     '<a class="nav-brand" href="/tournaments">0 A.D. Arena</a><div class="nav-main">'

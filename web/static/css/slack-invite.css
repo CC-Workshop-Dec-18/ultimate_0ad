@@ -5,4 +5,7 @@
 .slack-invite-button:hover, .slack-invite-button:focus-visible { background: #611f69; color: #fff; text-decoration: none; }
 .slack-invite-note { flex: 1 1 220px; min-width: 0; font-size: 14px; color: var(--dim); overflow-wrap: anywhere; }
 .team-view .slack-invite { margin: 10px 0 0; }
+.linear-invite-button { background: #5E6AD2; }
+.linear-invite-button:hover, .linear-invite-button:focus-visible { background: #4b56c0; }
+.team-view .linear-invite { margin: 8px 0 0; }
 @media (max-width: 520px) { .slack-invite-button { width: 100%; justify-content: center; } }
