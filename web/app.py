@@ -188,7 +188,8 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True, report_
     limiter = RateLimiter()
     # Innermost first: the cache sits inside the edge guard, so rate limits and security headers still apply.
     app.add_middleware(StaticCacheHeaders)
-    app.add_middleware(ResponseCache, state_token=lambda: tournament_token(getattr(director, "tournament", None)),
+    app.add_middleware(ResponseCache, state_token=lambda: tournament_token(getattr(director, "tournament", None))
+                       + (getattr(getattr(director, "plans", None), "revision", 0),),  # made, renamed or archived: listed anew
                        is_enabled=os.environ.get("ARENA_RESPONSE_CACHE", "on").strip().lower() not in ("off", "0", "false", "no"))
     # gzip for every other text answer over 1 KB (cached ones and /api/state arrive already compressed; zips are skipped).
     app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)

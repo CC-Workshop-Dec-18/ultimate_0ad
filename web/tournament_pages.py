@@ -400,6 +400,16 @@ def data_stamp(connection: sqlite3.Connection) -> tuple[int, str | None]:
     return (int(row[0] or 0), row[1])
 
 
+def listing_stamp(connection: sqlite3.Connection) -> tuple[Any, ...]:
+    """Changes whenever a match ends, a tournament is archived or one is made or renamed: the cache key for the list
+    and the tournament payloads. A finished tournament's list is cached until this changes, so an archive must show."""
+    names: tuple[tuple[str, str], ...] = ()
+    for table in ("tournaments", "tournament_plans"):
+        if tr.has_table(connection, table) and "name" in tr.present_columns(connection, table):
+            names += tuple((str(row[0]), str(row[1] or "")) for row in connection.execute(f"SELECT id, name FROM {table} ORDER BY id"))
+    return (data_stamp(connection), tuple(sorted(hidden_tournament_ids(connection))), names)
+
+
 def load_round_teams(connection: sqlite3.Connection, match_id: str, all_rows: Sequence[tr.ResultRow]) -> list[dict[str, Any]]:
     """Every team that played one match, with the engine's stats and ours (web.round_reveal's merge), ranked."""
     from web import round_reveal as rv
