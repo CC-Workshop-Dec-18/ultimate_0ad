@@ -30,7 +30,7 @@ flowchart TD
     D --> E{Every team ready?<br/>maker: Bots for round 1 chips,<br/>Team engineers table}
     E -- not yet --> D
     E -- yes, or time's up --> F[Start<br/>Tournament maker → Start tournament]
-    F --> G[Match N<br/>about 5 min, fog on]
+    F --> G[Match N<br/>about 10 min, fog on]
     G --> H[Review N<br/>about 5 min, everything revealed]
     H --> I{Last round?}
     I -- no --> G
@@ -130,7 +130,7 @@ flowchart LR
 
 | Setting | Where | Default |
 |---|---|---|
-| Teams (2–8), rounds, match and review minutes | Admin tab → Tournament maker → New tournament | 8 teams, 6 rounds, 5 + 5 min (then the last plan's) |
+| Teams (2–8), rounds, match and review minutes | Admin tab → Tournament maker → New tournament | 8 teams, 3 rounds, 10 + 5 min (then the last plan's) |
 | Empty slots | the same form | house bot |
 | Team size | the same form | 5 |
 | Prompt cutoff | automatic: 2 min into the review, never later than the review minus the build time | 120 s |

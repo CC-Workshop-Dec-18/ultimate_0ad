@@ -56,7 +56,7 @@ log = logging.getLogger("arena.service")
 STARTER_DIR = Path(os.environ.get("ARENA_STARTER_DIR", str(ROOT / "factions" / "_template")))
 IDLE_DIR = ROOT / "runner" / "idle_bot"
 ENGINE_VERSION = "0.28.0"
-DEFAULT_ROUND_LIMIT_MIN = 5.0  # ARENA_MATCH_MIN: tournament matches are ~5 wall-minutes
+DEFAULT_ROUND_LIMIT_MIN = 10.0  # ARENA_MATCH_MIN: tournament matches are ~10 wall-minutes
 
 
 # --- pure helpers -----------------------------------------------------------

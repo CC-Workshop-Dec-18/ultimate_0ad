@@ -56,7 +56,7 @@ TAG_DESCRIPTIONS: dict[str, str] = {
         "in the match after it."
     ),
     TOURNAMENT: (
-        "The tournament of rounds. Each round is a **match** (about 5 minutes, all 8 nations, fog on) "
+        "The tournament of rounds. Each round is a **match** (about 10 minutes, about an hour of game time, all 8 nations, fog on) "
         "then a **review** (about 5 minutes) in which **everything** about that match is revealed to every "
         "team: each team's stats, the timeline, a map of the armies and fights, every team's rejected "
         "orders, the replay, and the **source of every bot** that played (`GET /api/rounds/{round_no}/bots`). "

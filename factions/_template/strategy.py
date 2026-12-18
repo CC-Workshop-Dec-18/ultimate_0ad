@@ -28,7 +28,7 @@ MEMORY_KEY = "starter"
 
 @dataclass(frozen=True)
 class StarterPolicy:
-    # Tournament matches are 5 wall minutes, about 30 game minutes: attack early enough to win one.
+    # Tournament matches are 10 wall minutes, about 60 game minutes: attack early enough to win one.
     fight_at_military: int = 16  # start the attack once the army is this big...
     fight_after_game_s: float = 360.0  # ...or after 6 game minutes, whatever the army size
     train_batch: int = 3  # units per train order

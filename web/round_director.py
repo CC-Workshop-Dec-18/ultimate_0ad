@@ -296,7 +296,7 @@ class RoundDirector:
                                      phase="live" if tournament.stage == "match" else "open")
             return tournament
         except (OSError, ValueError, TypeError, AttributeError):
-            return tf.Tournament(rounds_total=int(getattr(self.settings, "tournament_rounds", 6) or 6),
+            return tf.Tournament(rounds_total=int(getattr(self.settings, "tournament_rounds", 3) or 3),
                                  review_s=float(getattr(self.settings, "review_s", 300.0)))
 
     def save_tournament(self) -> None:
@@ -344,7 +344,7 @@ class RoundDirector:
 
     def match_limit_min(self) -> float:
         plan = self.current_plan()
-        return float(plan.match_min) if plan is not None else float(getattr(self.settings, "match_min", 5.0))
+        return float(plan.match_min) if plan is not None else float(getattr(self.settings, "match_min", 10.0))
 
     def new_tournament(self, raw: dict[str, Any]) -> Reply:
         """Set up the next tournament from the form: only in Setup or Finished. Teams, team size and empty
@@ -412,7 +412,7 @@ class RoundDirector:
         out["name"] = plan.name if plan is not None else ""
         out["next_round_mode"] = plan.next_round if plan is not None else "auto"
         out["match_id"] = status.get("match_id") or status.get("match")
-        out["match_min"] = plan.match_min if plan is not None else float(getattr(self.settings, "match_min", 5.0))
+        out["match_min"] = plan.match_min if plan is not None else float(getattr(self.settings, "match_min", 10.0))
         out["match_speed"] = float(getattr(self.settings, "match_speed", 16.0))
         out["rounds_planned"] = plan.rounds if plan is not None else int(getattr(self.settings, "tournament_rounds", 0) or 0)
         out["runner_match_limit_min"] = status.get("match_limit_min")
@@ -438,7 +438,7 @@ class RoundDirector:
             rounds_total = plan.rounds if plan is not None else int(self.settings.tournament_rounds)
             review_s = plan.review_s if plan is not None else float(self.settings.review_s)
             self.state = replace(self.state, phase="open", round_no=1, countdown_deadline=None)
-        limit = plan.match_min if plan is not None else float(getattr(self.settings, "match_min", 5.0))  # env-only start: the env's cap
+        limit = plan.match_min if plan is not None else float(getattr(self.settings, "match_min", 10.0))  # env-only start: the env's cap
         reply = self.client.call("POST", "/tournament", {"id": tournament_id, "match_limit_min": limit})
         for path, body in (("/config", {"auto_next_s": 0}), ("/speed", {"speed": float(self.settings.match_speed)})):
             if not reply.ok:
