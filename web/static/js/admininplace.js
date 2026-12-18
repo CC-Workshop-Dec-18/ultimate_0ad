@@ -142,7 +142,8 @@
     const mode = values.mode || "all";
     if (mode === "name") return { body: { name } };
     const nextRound = values.next_round === "manual" ? "manual" : "auto";
-    if (mode === "running") return { body: { name, next_round: nextRound } };
+    const gameSpeed = GAME_SPEEDS.includes(Number(values.game_speed)) ? Number(values.game_speed) : MAX_GAME_SPEED;
+    if (mode === "running") return { body: { name, next_round: nextRound, game_speed: gameSpeed } };
     const teams = values.teams || [];
     const most = l.max_teams || 8;
     if (teams.length < (l.min_teams || 2) || teams.length > most) return { error: `Pick ${l.min_teams || 2} to ${most} teams.` };
@@ -152,7 +153,7 @@
       ["review_min", "Review minutes", l.min_review_min || 0.5, l.max_review_min || 60, false],
       ["team_size", "Team size", 1, l.max_team_size || 20, true],
     ];
-    const body = { name, teams: teams.slice(), next_round: nextRound };
+    const body = { name, teams: teams.slice(), next_round: nextRound, game_speed: gameSpeed };
     for (const [field, label, low, high, whole] of fields) {
       const raw = values[field], n = Number(raw);
       if (raw === "" || raw == null || !Number.isFinite(n) || n < low || n > high) return { error: `${label} must be ${low} to ${high}.` };
@@ -160,6 +161,40 @@
       body[field] = n;
     }
     return { body };
+  }
+
+  const GAME_SPEEDS = [1, 2, 4, 8, 16];  // 16 = Max: as fast as the engine holds
+  const MAX_GAME_SPEED = 16;
+  // Measured (Dec 18): at Max the engine holds about 11x with 2 teams, 9x with 3 and 6x with 8.
+  const MEASURED_MAX_SPEED = [[2, 11], [3, 9], [8, 6]];
+
+  function speedLabel(speed) {
+    return Number(speed) >= MAX_GAME_SPEED ? "Max" : `${Number(speed)}x`;
+  }
+
+  /** The speed the engine actually runs with this many teams: the chosen one, capped by what was measured. Pure. */
+  function effectiveSpeed(speed, teamCount) {
+    const n = Math.max(2, Math.min(8, Number(teamCount) || 8));
+    let measured = MEASURED_MAX_SPEED[MEASURED_MAX_SPEED.length - 1][1];
+    for (let i = 0; i + 1 < MEASURED_MAX_SPEED.length; i += 1) {
+      const [lowTeams, lowSpeed] = MEASURED_MAX_SPEED[i], [highTeams, highSpeed] = MEASURED_MAX_SPEED[i + 1];
+      if (n >= lowTeams && n <= highTeams) { measured = lowSpeed + (highSpeed - lowSpeed) * (n - lowTeams) / (highTeams - lowTeams); break; }
+    }
+    return Math.min(Number(speed) || MAX_GAME_SPEED, measured);
+  }
+
+  /** The admin summary of a plan: '3 rounds · 10-min matches at Max (≈ 60 game-min with 8 teams at Max) · 5-min reviews · you start each round'. Pure. */
+  function planSummary(plan) {
+    const speed = plan.game_speed || MAX_GAME_SPEED;
+    return `${plural(plan.rounds, "round")} · ${plan.match_min}-min matches at ${speedLabel(speed)} (${gameEstimate(plan.match_min, speed, (plan.teams || []).length)}) · ` +
+      `${plan.review_min}-min reviews · ${plan.next_round === "manual" ? "you start each round" : "rounds start by themselves"}`;
+  }
+
+  /** '≈ 60 game-min with 8 teams at Max' (one match). Pure. */
+  function gameEstimate(matchMin, speed, teamCount) {
+    const minutes = Math.round(Number(matchMin) * effectiveSpeed(speed, teamCount));
+    if (!(minutes > 0)) return "";
+    return `≈ ${minutes} game-min with ${plural(Number(teamCount) || 0, "team")} at ${speedLabel(speed)}`;
   }
 
   function totalMinutes(rounds, matchMin, reviewMin) {
@@ -270,7 +305,7 @@
   }
 
   const api = { isAdminHostname, keyFromUrl, searchWithoutKey, keyFromHash, hashWithoutKey, arenaHandOver, tournamentState, tournamentButtons, barText, clockText,
-                formBody, totalMinutes, promptCell, botCell, keptBot, startWarnings, planRows, readinessLine, fallbackNote, promptSteps, qrPresets, plural, nationName };
+                formBody, totalMinutes, effectiveSpeed, gameEstimate, speedLabel, planSummary, promptCell, botCell, keptBot, startWarnings, planRows, readinessLine, fallbackNote, promptSteps, qrPresets, plural, nationName };
   if (typeof module === "object" && module.exports) module.exports = api;
   if (typeof document === "undefined") return;
 
@@ -461,6 +496,9 @@
     const number = (id, label, value, min, max, step, mode2) =>
       `<label class="ai-field"><span>${label}</span><input id="${id}" type="number" min="${min}" max="${max}" step="${step}" inputmode="${mode2}" value="${esc(value)}"></label>`;
     const manual = values.next_round === "manual";
+    const speedNow = GAME_SPEEDS.includes(Number(values.game_speed)) ? Number(values.game_speed) : MAX_GAME_SPEED;
+    const speedField = `<label class="ai-field"><span>Game speed</span><select id="ai-speed">${GAME_SPEEDS.map((v) =>
+      `<option value="${v}"${v === speedNow ? " selected" : ""}>${speedLabel(v)}</option>`).join("")}</select></label>`;
     return `<div class="ai-form">
       <label class="ai-field"><span>Name</span><input id="ai-name" type="text" maxlength="${l.max_name_chars || 80}" required
         placeholder="Our First Tournament" autocomplete="off" value="${esc(values.name || "")}"></label>
@@ -471,6 +509,7 @@
       <section class="ai-section ai-numbers">
         ${number("ai-rounds", "Rounds", values.rounds, 1, l.max_rounds || 30, 1, "numeric")}
         ${number("ai-match", "Match min", values.match_min, 1, l.max_match_min || 60, 0.5, "decimal")}
+        ${speedField}
         ${number("ai-review", "Review min", values.review_min, 0.5, l.max_review_min || 60, 0.5, "decimal")}
         ${number("ai-size", "Team size max", values.team_size, 1, l.max_team_size || 20, 1, "numeric")}
       </section>` : ""}
@@ -479,7 +518,8 @@
           <label><input type="radio" name="ai-next" value="auto"${manual ? "" : " checked"}><span>Automatically after the review</span></label>
           <label><input type="radio" name="ai-next" value="manual"${manual ? " checked" : ""}><span>When I start it</span></label>
         </div></section>` : ""}
-      ${mode === "running" ? '<p class="k">Teams, rounds and minutes are fixed once the tournament has started.</p>' : ""}
+      ${mode === "running" ? `<section class="ai-section ai-numbers">${speedField}</section>
+        <p class="k">Teams, rounds and minutes are fixed once the tournament has started; the game speed applies from the next match.</p>` : ""}
       ${mode === "name" ? '<p class="k">A finished tournament keeps its settings: only the name can change.</p>' : ""}
       <p class="ai-total" id="ai-total"></p></div>`;
   }
@@ -491,6 +531,7 @@
       teams: Array.from(dialog.querySelectorAll("#ai-nations input:checked")).map((input) => input.value),
       rounds: value("ai-rounds"), match_min: value("ai-match"), review_min: value("ai-review"), team_size: value("ai-size"),
       next_round: (dialog.querySelector('input[name="ai-next"]:checked') || {}).value,
+      game_speed: value("ai-speed"),
     };
   }
 
@@ -499,13 +540,15 @@
     const v = formValues("all");
     $("ai-team-count").textContent = `${v.teams.length} picked`;
     const total = totalMinutes(v.rounds, v.match_min, v.review_min);
-    $("ai-total").textContent = total ? `About ${total} minutes in all: ${plural(Number(v.rounds), "match")} and a review after each but the last.` : "";
+    const game = gameEstimate(v.match_min, v.game_speed, v.teams.length);
+    $("ai-total").textContent = total ? `Each match ${game || "–"}. About ${total} minutes in all: ${plural(Number(v.rounds), "match")} and a review after each but the last.` : "";
   }
 
   function createDefaults() {
     const d = (maker && maker.defaults) || {};
-    return { name: "", teams: ((maker && maker.nations) || []).map((n) => n.slug), rounds: 5, match_min: d.match_min || 5,
-             review_min: d.review_min || 5, team_size: 5, next_round: "auto" };
+    const nations = ((maker && maker.nations) || []).map((n) => n.slug);
+    return { name: "", teams: d.teams && d.teams.length ? d.teams : nations, rounds: d.rounds || 3, match_min: d.match_min || 10,
+             review_min: d.review_min || 5, team_size: d.team_size || 5, next_round: d.next_round || "manual", game_speed: d.game_speed || MAX_GAME_SPEED };
   }
 
   async function openCreate() {
@@ -621,7 +664,8 @@
   function startTournament() {
     const plan = maker.plan;
     openDialog("Start the tournament?", `<p><b>${esc(plan.name || "The tournament")}</b>: ${plural(plan.teams.length, "team")}, ${plural(plan.rounds, "round")} of ` +
-      `${esc(plan.match_min)} min + ${esc(plan.review_min)} min review. Round 1 starts now.</p>${warningsHtml(1)}`, "Start tournament", async () => {
+      `${esc(plan.match_min)} min at ${esc(speedLabel(plan.game_speed || MAX_GAME_SPEED))} (${esc(gameEstimate(plan.match_min, plan.game_speed || MAX_GAME_SPEED, plan.teams.length))}) + ` +
+      `${esc(plan.review_min)} min review. Round 1 starts now.</p>${warningsHtml(1)}`, "Start tournament", async () => {
       const error = await action("/api/admin/tournament/start", "Round 1 is starting.");
       if (!error) setTimeout(() => location.reload(), 600);
       return error;
@@ -772,6 +816,7 @@
         `<td data-label="Bot"><span class="${bot.tone}">${esc(bot.label)}</span>${row.agent === "missing" && !row.stuck ? '<span class="dim ai-agent">Agent offline</span>' : ""}${resend}</td></tr>`;
     }).join("");
     return `<section class="ai-card"><div class="ai-card-head"><h2>Lobby</h2><span class="k">${plural(joined, "player")} · ${ready} of ${plural(plan.teams.length, "team")} with a ready bot for round ${roundNo}</span></div>
+      <p class="k ai-plan-line">${esc(planSummary(plan))}</p>
       <div class="ai-table-wrap"><table class="ai-table"><thead><tr><th>Team</th><th>Players</th><th>Prompt for round ${roundNo}</th><th>Bot</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
   }
 
