@@ -120,7 +120,9 @@ body.is-admin.ai-has-dash #t-main { display: none !important; }
 @media (max-width: 420px) { .ai-seg.full > label { white-space: normal; } }
 
 /* Numbers: a row of four, 2 × 2 on a phone; narrow, right-aligned. */
-.ai-numbers { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.ai-numbers { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.ai-numbers select { max-width: 120px; }
+.ai-plan-line { margin: -4px 0 12px; font-size: 13px; }
 @media (max-width: 560px) { .ai-numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .ai-numbers input[type=number] { text-align: right; max-width: 120px; font-variant-numeric: tabular-nums; }
 

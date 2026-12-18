@@ -402,6 +402,18 @@ class RoundDirector:
                             f"{self._last_runner_status.get('match_limit_min', '?')} min): restart the runner with this version")
         return reply
 
+    def game_speed(self) -> float:
+        """The current plan's game speed, else the env's (ARENA_MATCH_SPEED; 16 = Max)."""
+        plan = self.current_plan() if getattr(self, "plans", None) is not None else None
+        return float(plan.game_speed) if plan is not None else float(getattr(self.settings, "match_speed", 16.0))
+
+    def send_speed_to_runner(self) -> Reply:
+        speed = self.game_speed()
+        reply = self.client.call("POST", "/speed", {"speed": speed})
+        if not reply.ok:
+            self.log_action("tournament-speed", False, f"the runner did not take game speed {speed:g}: {self.failure_text('speed', reply)}")
+        return reply
+
     def tournament_json(self) -> dict[str, Any]:
         with self._lock:
             out = tf.to_json(self.tournament, self.clock())
@@ -413,7 +425,7 @@ class RoundDirector:
         out["next_round_mode"] = plan.next_round if plan is not None else "auto"
         out["match_id"] = status.get("match_id") or status.get("match")
         out["match_min"] = plan.match_min if plan is not None else float(getattr(self.settings, "match_min", 10.0))
-        out["match_speed"] = float(getattr(self.settings, "match_speed", 16.0))
+        out["match_speed"] = self.game_speed()
         out["rounds_planned"] = plan.rounds if plan is not None else int(getattr(self.settings, "tournament_rounds", 0) or 0)
         out["runner_match_limit_min"] = status.get("match_limit_min")
         # The match's time cap left, for the admin countdown (approximate: a pause during the match is not taken off).
@@ -440,10 +452,8 @@ class RoundDirector:
             self.state = replace(self.state, phase="open", round_no=1, countdown_deadline=None)
         limit = plan.match_min if plan is not None else float(getattr(self.settings, "match_min", 10.0))  # env-only start: the env's cap
         reply = self.client.call("POST", "/tournament", {"id": tournament_id, "match_limit_min": limit})
-        for path, body in (("/config", {"auto_next_s": 0}), ("/speed", {"speed": float(self.settings.match_speed)})):
-            if not reply.ok:
-                break
-            reply = self.client.call("POST", path, body)
+        if reply.ok:
+            reply = self.client.call("POST", "/config", {"auto_next_s": 0})
         if not reply.ok:
             self.log_action("tournament-start", False, self.failure_text("start", reply))
             return reply
@@ -462,6 +472,7 @@ class RoundDirector:
             self.state = replace(self.state, round_no=round_no, auto_next_s=0.0)
             self.set_tournament(tf.match_began(self.tournament, round_no, self.clock()))
         self.send_tournament_to_runner(self.tournament.id)  # every match: the runner may have restarted; carries the time cap
+        self.send_speed_to_runner()  # every match too: a web or runner restart between rounds lost it (T20261218-133939 round 2 ran at 1x)
         reply = self.start_round("tournament")
         if not reply.ok:
             with self._lock:  # back to review with no time left: the next tick retries

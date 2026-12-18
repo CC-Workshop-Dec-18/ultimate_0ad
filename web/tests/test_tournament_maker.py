@@ -193,7 +193,9 @@ def test_the_plan_survives_a_restart(make_client, settings):
     made = client.post("/api/admin/tournament/new", headers=admin(settings), json=FORM).json()
     restarted, _ = make_client()
     maker = restarted.get("/api/admin/tournament/maker", headers=admin(settings)).json()
-    assert maker["plan"]["id"] == made["plan"]["id"] and maker["defaults"]["rounds"] == 2 and maker["tournament"]["rounds_total"] == 2
+    assert maker["plan"]["id"] == made["plan"]["id"] and maker["tournament"]["rounds_total"] == 2
+    # the Create form: the last plan's teams, the workshop's times (settings), never the last plan's
+    assert maker["defaults"]["teams"] == made["plan"]["teams"] and maker["defaults"]["rounds"] == settings.tournament_rounds
 
 
 def test_an_old_runner_that_ignores_the_cap_is_flagged(make_client, settings):
@@ -485,3 +487,38 @@ def test_the_last_tournaments_people_never_block_the_next_ones_teams(make_client
     made = client.post("/api/admin/tournament/new", headers=head, json={**FORM, "name": "Next", "team_size": 2}).json()
     assert made["ok"], made
     assert all(team["people"] == [] for team in client.get("/api/admin/teams", headers=head).json()["teams"])
+
+
+def test_the_game_speed_is_sent_at_every_match_start(make_client, settings):
+    """T20261218-133939: the web was redeployed between rounds and round 2 ran at about 1x (296 game-s in 5 min):
+    nothing set the speed again. Now every match start sends the plan's speed, and it may change while it runs."""
+    runner = RecordingRunner()
+    client, app = make_client(runner)
+    head = admin(settings)
+    tid = client.post("/api/admin/tournament/new", headers=head, json={**FORM, "rounds": 3, "next_round": "manual", "game_speed": 8}).json()["plan"]["id"]
+    assert client.post("/api/admin/tournament/start", headers=head).json()["ok"]
+    speeds = lambda: [body.get("speed") for _, path, body in runner.calls if path == "/speed"]  # noqa: E731
+    assert speeds() == [8.0] and client.get("/api/admin/tournament", headers=head).json()["tournament"]["match_speed"] == 8.0
+    director = app.state.director
+    director.set_tournament(tf.match_ended(director.tournament, director.clock()))
+    # Max from the next match, set while it runs
+    assert client.patch(f"/api/admin/tournaments/{tid}", headers=head, json={"game_speed": "max"}).json()["plan"]["game_speed"] == 16.0
+    assert client.post("/api/admin/tournament/next", headers=head).json()["ok"]  # 'Start round 2'
+    assert speeds() == [8.0, 16.0]
+    assert client.patch(f"/api/admin/tournaments/{tid}", headers=head, json={"game_speed": 3}).status_code == 400
+
+
+def test_the_game_speed_choices_and_the_workshop_defaults(monkeypatch):
+    assert tp.parse_plan(FORM, NATIONS, "T1", "x").game_speed == 16.0  # Max unless chosen
+    assert [tp.parse_game_speed(v) for v in (1, "2", "4x", 8.0, "Max", 16)] == [1.0, 2.0, 4.0, 8.0, 16.0, 16.0]
+    assert isinstance(tp.parse_game_speed(3), tp.PlanRefusal) and isinstance(tp.parse_game_speed("fast"), tp.PlanRefusal)
+    for name in ("ARENA_ROUNDS", "ARENA_MATCH_MIN", "ARENA_REVIEW_MIN", "ARENA_NEXT_ROUND", "ARENA_MATCH_SPEED"):
+        monkeypatch.delenv(name, raising=False)
+    from web.config import Settings
+    workshop = Settings()
+    defaults = tp.default_plan_fields(NATIONS, 8, workshop.tournament_rounds, workshop.match_min, workshop.review_s, "starter", 5,
+                                      workshop.next_round, workshop.match_speed)
+    assert {k: defaults[k] for k in ("rounds", "match_min", "review_min", "next_round", "game_speed")} == \
+        {"rounds": 3, "match_min": 10.0, "review_min": 5.0, "next_round": "manual", "game_speed": 16.0}
+    monkeypatch.setenv("ARENA_MATCH_MIN", "2")  # dev and stage runs stay short
+    assert Settings().match_min == 2.0
