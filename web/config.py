@@ -364,7 +364,7 @@ class Settings:
     round_teams: tuple[str, ...] = field(default_factory=lambda: tuple(x.strip() for x in os.environ.get("ARENA_ROUND_TEAMS", "").split(",") if x.strip()))
     round_countdown_s: float = field(default_factory=lambda: float(os.environ.get("ARENA_ROUND_COUNTDOWN", "15")))
     round_auto_next_s: float = field(default_factory=lambda: float(os.environ.get("ARENA_AUTO_NEXT", "10")))
-    # Tournament of rounds (Mason, Dec 18): ARENA_ROUNDS matches of ~ARENA_MATCH_MIN wall minutes, each
+    # Tournament of rounds (Mason, Dec 18): ARENA_ROUNDS (3) matches of ~ARENA_MATCH_MIN (10) wall minutes, each
     # followed by ARENA_REVIEW_MIN minutes of review where everything about it is revealed. 0 rounds = off.
     # Pre-named teams (Mason, Dec 17): the first ARENA_TEAM_COUNT of rome athens sparta gaul carthage persia
     # maurya britain play; people join one by one, at most ARENA_TEAM_SIZE_MAX per team.
@@ -373,9 +373,9 @@ class Settings:
     # A Slack invite link (Mason, Dec 17): a "Join our Slack" button on /join and each team view; empty = none.
     slack_invite_url: str = field(default_factory=lambda: slack_invite_url(os.environ))
     linear_project_format: str = field(default_factory=lambda: os.environ.get("ARENA_LINEAR_PROJECT", "{name}"))
-    tournament_rounds: int = field(default_factory=lambda: int(os.environ.get("ARENA_ROUNDS", "6")))
+    tournament_rounds: int = field(default_factory=lambda: int(os.environ.get("ARENA_ROUNDS", "3")))
     review_s: float = field(default_factory=lambda: 60.0 * float(os.environ.get("ARENA_REVIEW_MIN", "5")))
-    match_min: float = field(default_factory=lambda: float(os.environ.get("ARENA_MATCH_MIN", "5")))
+    match_min: float = field(default_factory=lambda: float(os.environ.get("ARENA_MATCH_MIN", "10")))
     match_speed: float = field(default_factory=lambda: float(os.environ.get("ARENA_MATCH_SPEED", "16")))
     # /ws: at most this many snapshots a second per client, newest wins (web/store.py). The engine
     # publishes in bursts of up to ~16 a second at 16x; every one sent to every browser costs CPU and wifi.

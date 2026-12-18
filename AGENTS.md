@@ -10,10 +10,10 @@ Each team's bot is **`strategy.py`** (the general carries out the strategy; it u
 
 ---
 
-## Workshop pace: a tournament of rounds (5-min match, 5-min review)
+## Workshop pace: a tournament of rounds (10-min match, 5-min review)
 
-- **Rounds** (default **6**). Each round: one **match** of all 8 teams on the projector, about **5 wall-minutes** at the fastest speed the engine holds (≈35–40 game-minutes: a real war), then a **review** of **5 minutes**. The next match starts by itself when the review ends.
-- **A match ends** at a `conquest_units` win or at the 5-minute cap. At the cap a **score tiebreak** decides (still standing, then score/population, then kills); it is recorded as a cap. Fog applies to your bot and your team view during the match.
+- **Rounds** (default **3**). Each round: one **match** of all 8 teams on the projector, about **10 wall-minutes** at the fastest speed the engine holds (≈60 game-minutes with 8 teams: a real war), then a **review** of **5 minutes**. The next match starts by itself when the review ends.
+- **A match ends** at a `conquest_units` win or at the 10-minute cap. At the cap a **score tiebreak** decides (still standing, then score/population, then kills); it is recorded as a cap. Fog applies to your bot and your team view during the match.
 - **Everything is revealed after each match:** every team's bot **source** for that round (`GET /api/rounds/<n>/bots`, page `/rounds/<n>`), the full map view with the timeline and fights, every team's stats, the replay zip and every team's rejects. Read your rivals' code during review, then improve yours.
 - **Ship a bot: send a prompt.** Describe your strategy in plain words in the **prompt box** on your team page `/team/<slug>`, or `curl -F team=<slug> -F name=<you> -F prompt=@strategy.md https://arena.gameplan-science.com/api/submit`. Your team's **engineer** (a Claude Code session, one per team, that knows everything in this file) turns your team's newest prompt into `strategy.py`, follows it faithfully (a bad plan too: it is your plan), tests it offline, and it plays the next match. The team page shows *your prompt for round N*, its status (writing, ready, failed) and, once that match ends, the code it became. If the engineer's bot fails the checks twice, your last good bot plays and the reason shows on the team page.
 - **Prompts go in the next match.** The answer says **`queued for round N`**. Prompts sent during a match, or in the first 2 minutes of a review, are for the next match; later ones for the one after (writing and testing a bot takes the engineer about 2–2.5 minutes). The **last** prompt your team sends for a round wins.

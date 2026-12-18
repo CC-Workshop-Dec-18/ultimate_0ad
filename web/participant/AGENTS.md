@@ -14,7 +14,7 @@ You don't write or upload Python, and there are no keys or PINs.
 
   (`curl -F team=rome -F name=Ada -F prompt=@strategy.md {{ARENA_URL}}/api/submit` does the same.)
 - **The last prompt your team sends for a round wins.** Anyone on the team can send one; it replaces the earlier one.
-- **Timing.** A tournament round is a match (about 5 minutes on the clock), then a review of a few minutes; your
+- **Timing.** A tournament round is a match (about 10 minutes on the clock), then a review of 5 minutes; your
   team page counts both down. Prompts sent during a match, or in the first **2 minutes** of the review, are for
   the **next match** (on a short review, until about 2.5 minutes before the match, so your agent can finish);
   prompts sent later wait for the match after. The prompt box says which round a prompt is for.
@@ -66,9 +66,9 @@ The objective is **conquest**: a team wins when every enemy has **no military
 units** and **no civic centres** left. Wipe their army, then destroy their
 capitals. The last team standing wins.
 
-The workshop is a **tournament of rounds** (usually 6). Each round is one **match**
-of all teams on the projector, about 5 wall-minutes at full engine speed (roughly
-half an hour of game time), then a **review** of 5 minutes. At the 5-minute cap a
+The workshop is a **tournament of rounds** (usually 3). Each round is one **match**
+of all teams on the projector, about 10 wall-minutes at full engine speed (roughly
+an hour of game time), then a **review** of 5 minutes. At the 10-minute cap a
 score tiebreak decides (still standing, then score/population, then kills). When a
 match ends **everything is revealed**: every team's bot source, the full map and
 timeline, every team's stats and rejects, the replay. Your newest accepted upload

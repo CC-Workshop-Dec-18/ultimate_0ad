@@ -24,7 +24,7 @@ class Tournament:
     id: str | None = None
     stage: Stage = "idle"
     round: int = 0  # round of the current (or last) match
-    rounds_total: int = 6
+    rounds_total: int = 3
     review_s: float = 300.0
     review_deadline: float | None = None  # clock time the review ends (None while paused)
     paused_left_s: float | None = None  # review time left when paused in review
@@ -146,7 +146,7 @@ def from_disk(raw: dict[str, Any], now: float, wall_now: float) -> Tournament:
     ends = raw.get("review_ends_wall")
     return Tournament(
         id=raw.get("id"), stage=raw.get("stage") or "idle", round=int(raw.get("round") or 0),
-        rounds_total=int(raw.get("rounds_total") or 6), review_s=float(raw.get("review_s") or 300.0),
+        rounds_total=int(raw.get("rounds_total") or 3), review_s=float(raw.get("review_s") or 300.0),
         is_paused=bool(raw.get("is_paused")), revealed_through=int(raw.get("revealed_through") or 0),
         review_deadline=None if ends is None else now + max(0.0, float(ends) - wall_now),
         paused_left_s=None if raw.get("paused_left_s") is None else float(raw["paused_left_s"]),

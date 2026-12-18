@@ -262,9 +262,9 @@
     const count = (maker.nations || []).length;
     $m("mk-firsts").innerHTML = [2, 4, 6, 8].filter((n) => n <= count).map((n) => `<button type="button" class="mk-first" data-first="${n}">${n}</button>`).join("");
     const limits = maker.limits || {};
-    $m("mk-rounds").value = defaults.rounds ?? 6;
+    $m("mk-rounds").value = defaults.rounds ?? 3;
     $m("mk-rounds").max = limits.max_rounds || 30;
-    $m("mk-match").value = defaults.match_min ?? 5;
+    $m("mk-match").value = defaults.match_min ?? 10;
     $m("mk-match").max = limits.max_match_min || 60;
     $m("mk-review").value = defaults.review_min ?? 5;
     $m("mk-review").max = limits.max_review_min || 60;
