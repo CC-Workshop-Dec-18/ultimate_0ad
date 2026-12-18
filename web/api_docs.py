@@ -158,7 +158,7 @@ STATE_EXAMPLE = {
 }
 
 TOURNAMENT_EXAMPLE = {
-    "id": "T-1218", "stage": "review", "round": 2, "rounds_total": 6, "review_left_s": 212.0, "is_paused": False,
+    "id": "T-1218", "stage": "review", "round": 2, "rounds_total": 3, "review_left_s": 212.0, "is_paused": False,
     "revealed_through": 2, "next_match_round": 3, "match_id": "R2-M1",
 }
 NOT_REVEALED = {
@@ -477,7 +477,7 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "the page `href`. `current` is the running tournament's id. Cached for 5 seconds.",
         {200: {"description": "The tournaments.", "content": {"application/json": {"example": {"current": "T20261218-140000", "tournaments": [
             {"id": "T20261218-140000", "name": "Tournament", "state": "live", "started_at": "2026-12-18T14:00:00Z", "ended_at": None,
-             "rounds_played": 3, "rounds_planned": 6, "teams": 8, "leader": "persia", "leader_name": "Persia", "leader_color": "#CCBB44",
+             "rounds_played": 3, "rounds_planned": 3, "teams": 8, "leader": "persia", "leader_name": "Persia", "leader_color": "#CCBB44",
              "href": "/tournaments/T20261218-140000"}]}}}}},
     ),
     ("GET", "/api/tournaments/{tournament_id}"): RouteDoc(
