@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-from arena.public_db import PUBLIC_TABLES
+from arena.public_db import ALL_PUBLIC_TABLES
 from arena.public_sql import QueryLimits, open_readonly, run_query, to_csv
 
 _DUCK_TYPES = {"INTEGER": "BIGINT", "REAL": "DOUBLE", "TEXT": "VARCHAR"}
@@ -13,7 +13,7 @@ _DUCK_TYPES = {"INTEGER": "BIGINT", "REAL": "DOUBLE", "TEXT": "VARCHAR"}
 
 def is_public_table(name: str) -> bool:
     """True only for the allow-listed public table names."""
-    return name in PUBLIC_TABLES
+    return name in ALL_PUBLIC_TABLES
 
 
 def table_csv(public_db: str | Path, table: str) -> str:

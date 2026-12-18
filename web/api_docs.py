@@ -98,8 +98,12 @@ HIDDEN_PREFIXES = (
 HIDDEN_EXACT = frozenset({"/", "/join", "/join/", "/rounds", "/standings", "/spectate", "/live", "/tournaments", "/about"})
 
 
+# Shown although under a hidden prefix: the list of downloadable data files.
+SHOWN_EXACT = frozenset({"/data/index.json"})
+
+
 def is_hidden_path(path: str) -> bool:
-    return path in HIDDEN_EXACT or path.startswith(HIDDEN_PREFIXES)
+    return path not in SHOWN_EXACT and (path in HIDDEN_EXACT or path.startswith(HIDDEN_PREFIXES))
 
 
 # ---- route docs ----------------------------------------------------------------
@@ -355,13 +359,29 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         documented(models.RevisionResponse, "Revision.", 429, 503, example={"revision": 17}),
     ),
     ("GET", "/api/data/export/{name}"): RouteDoc(
-        DATA_SQL, "Download a whole table (.csv or .parquet)",
-        "`name` is `<table>.csv` or `<table>.parquet`, e.g. `team_series.parquet`. Load it in DuckDB or pandas "
-        "(recipe in `docs/DATA.md`).",
+        DATA_SQL, "Download the whole database, or a whole table (.csv or .parquet)",
+        "`name` is `arena_public.db` (every table in one SQLite file, the revealed `prompts` and `bots` included: "
+        "query it locally with `sqlite3` or DuckDB), or `<table>.csv` / `<table>.parquet`, e.g. `prompts.parquet`. "
+        "The same files are at the short URLs `/data/<name>` (list: `GET /data/index.json`). Each is built once per "
+        "revision; the `ETag` names the revision (send `If-None-Match` for a 304), `HEAD` and byte ranges work, so "
+        "DuckDB can read a URL directly: `SELECT * FROM '$ARENA_URL/data/prompts.parquet'`.",
         {
-            200: {"description": "The table.", "content": {"text/csv": {"schema": {"type": "string"}}, "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}},
+            200: {"description": "The file.", "content": {
+                "application/vnd.sqlite3": {"schema": {"type": "string", "format": "binary"}},
+                "text/csv": {"schema": {"type": "string"}},
+                "application/vnd.apache.parquet": {"schema": {"type": "string", "format": "binary"}}}},
             **error_responses(404, 429, 503),
         },
+    ),
+    ("GET", "/data/index.json"): RouteDoc(
+        DATA_SQL, "List the downloadable data files",
+        "Every file of the current revision: `arena_public.db` and each table as `.csv` and `.parquet`, with its short "
+        "URL (`/data/<name>`) and size in bytes. Finished, revealed rounds only, so Cloudflare may cache them "
+        "(`public, max-age=60, stale-while-revalidate=600`). The same list as a page: `/data/`.",
+        documented(models.DataFilesResponse, "The files.", 503,
+                   example={"revision": 17, "cache": "public, max-age=60, stale-while-revalidate=600",
+                            "files": [{"name": "arena_public.db", "url": "/data/arena_public.db", "bytes": 2867200},
+                                      {"name": "prompts.parquet", "url": "/data/prompts.parquet", "bytes": 2301}]}),
     ),
     # ---- History
     ("GET", "/api/history/matches"): RouteDoc(
@@ -626,7 +646,7 @@ def documented_models() -> tuple[type[BaseModel], ...]:
         models.ErrorResponse, models.RateLimitedResponse, models.RejectedUpload, models.TeamStateDoc,
         models.RejectsResponse, models.LogsResponse, models.WhoAmI, models.UploadResult, models.SubmissionsResponse,
         models.BotResponse, models.OrdersRequest, models.OrdersAccepted, models.OrdersRejected, models.SqlResult,
-        models.SchemaResponse, models.RevisionResponse, models.MatchesResponse, models.MatchResponse,
+        models.SchemaResponse, models.RevisionResponse, models.DataFile, models.DataFilesResponse, models.MatchesResponse, models.MatchResponse,
         models.TeamHistoryResponse, models.TournamentTotalsResponse, models.BriefingResponse, models.TournamentResponse,
         models.ReplaysResponse, models.HealthResponse,
     )

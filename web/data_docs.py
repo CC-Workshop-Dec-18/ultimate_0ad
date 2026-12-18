@@ -58,10 +58,20 @@ class ExampleQuery:
 VISIBILITY = (
     "Everyone (no key needed) sees **every row**. The database holds "
     "**ended matches only**: a live match never appears, so there is no fog to apply here "
-    "and nothing about a game in progress can leak. Bot code, prompts and upload hashes are "
-    "never in it (bots appear as `version` numbers). Live, fogged data (your units, rejected "
-    "orders) is on `/api/state` and `/api/errors` instead."
+    "and nothing about a game in progress can leak. The `prompts` and `bots` tables hold the prompts and the "
+    "bot code of **revealed rounds only** (rounds whose match has ended): never the next round's prompts or the "
+    "bot of the match in play. Live, fogged data (your units, rejected orders) is on `/api/state` and "
+    "`/api/errors` instead."
 )
+
+ANALYST_QUICK_START = """```bash
+export ARENA_URL=https://arena.gameplan-science.com
+curl -sS -o arena.db "$ARENA_URL/data/arena_public.db"      # every table, one SQLite file (re-download when /api/data/revision changes)
+sqlite3 arena.db "SELECT team, author, sent_at, played, text FROM prompts WHERE round = 3 ORDER BY team, sent_at"   # every team's round-3 prompts
+sqlite3 arena.db "SELECT round, slot, infantry_killed FROM team_match_results_public WHERE kind = 'live' ORDER BY round, infantry_killed DESC"   # infantry kills per round
+duckdb -c "SELECT round, team, origin, length(source) FROM '$ARENA_URL/data/bots.parquet' ORDER BY round, team"   # DuckDB reads the URL itself
+```
+Every file, with its size: `/data/` (or `/data/index.json`). Each is built once per revision and cached."""
 
 _MATCH_ID = ColumnDoc("Match id, joins `matches_public.match_id`.")
 _TOURNAMENT_ID = ColumnDoc("Tournament id, joins `tournaments_public.id`. Empty for scrims.")
@@ -98,6 +108,37 @@ _MAIN_METRICS = {
     "infantry_killed": ColumnDoc("Enemy infantry this team killed (main metric 1): citizen and champion infantry and infantry heroes, not cavalry, siege or ships. A kill counts for the killer's team, whatever made it: units, towers or a civic centre's arrows (so a team that holds its civic centre against an attack can top this)." + _MEASURED, "units"),
     "civilians_killed": ColumnDoc("Enemy civilians this team killed: women, traders, any unit that is not infantry, cavalry, siege or a ship (main metric 2)." + _MEASURED, "units"),
     "civic_centres_destroyed": ColumnDoc("Enemy civic centres this team destroyed or captured (main metric 3). A civic centre a defeated team hands to Gaia counts for nobody." + _MEASURED, "buildings"),
+}
+
+_REVEAL_TABLE_DOCS = {
+    "prompts": TableDoc(
+        "Every prompt a team sent for a **revealed** round (its match has ended), oldest first. A round's prompts appear "
+        "when its match ends; prompts for the round being played are never here.",
+        {
+            "prompt_id": ColumnDoc("Prompt id."),
+            "tournament_id": _TOURNAMENT_ID,
+            "round": ColumnDoc("The round the prompt was for."),
+            "team": ColumnDoc("Team slug (`rome`, `gaul`, ...)."),
+            "author": ColumnDoc("Who sent it (the name they gave)."),
+            "sent_at": ColumnDoc("When it was sent.", "UTC, ISO 8601"),
+            "text": ColumnDoc("The prompt."),
+            "played": ColumnDoc("1 if this prompt became the team's bot in that round, else 0 (a later prompt won, or it was not built in time)."),
+        },
+    ),
+    "bots": TableDoc(
+        "The bot each team played in a **revealed** round: one row per team per round whose match has ended "
+        "(rounds of the current tournament; older tournaments' bots are on their git branches).",
+        {
+            "tournament_id": _TOURNAMENT_ID,
+            "round": ColumnDoc("Round number."),
+            "team": ColumnDoc("Team slug."),
+            "sha": ColumnDoc("SHA-256 of the uploaded bot (empty for the starter bot)."),
+            "origin": ColumnDoc("`prompt` (built from one of the team's prompts), `upload` (an organiser upload), `starter` (the house bot) or `idle`."),
+            "file": ColumnDoc("The bot's main file: `strategy.py` (`general.py` in older uploads)."),
+            "source": ColumnDoc("That file's text (empty when longer than 100 KB or unreadable)."),
+            "bytes": ColumnDoc("That file's size.", "bytes"),
+        },
+    ),
 }
 
 TABLE_DOCS: Mapping[str, TableDoc] = {
@@ -354,6 +395,7 @@ TABLE_DOCS: Mapping[str, TableDoc] = {
             "nations": ColumnDoc("Nations played, comma separated, in order of first play."),
         },
     ),
+    **_REVEAL_TABLE_DOCS,
 }
 
 # Replace 'gaul' with your own team's slug (the one in /team/<slug>).
@@ -531,8 +573,9 @@ Nothing is ever deleted.
 
 
 def read_schema(database_path: Path) -> tuple[TableSchema, ...]:
-    """Tables and columns (with SQL types) of a real public database, in PUBLIC_TABLES order."""
-    from arena.public_db import PUBLIC_TABLES
+    """Tables and columns (with SQL types) of a real public database, in ALL_PUBLIC_TABLES order (the revealed
+    prompts and bots last, when the file has them)."""
+    from arena.public_db import ALL_PUBLIC_TABLES
 
     connection = sqlite3.connect(f"file:{database_path}?mode=ro", uri=True)
     try:
@@ -544,7 +587,8 @@ def read_schema(database_path: Path) -> tuple[TableSchema, ...]:
                     for row in connection.execute(f"PRAGMA table_info({table})")
                 ),
             )
-            for table in PUBLIC_TABLES
+            for table in ALL_PUBLIC_TABLES
+            if connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()
         )
     finally:
         connection.close()
@@ -559,9 +603,17 @@ def build_empty_public_db(work_dir: Path) -> Path:
     connection = connect(history_path)
     try:
         migrate(connection)
-        return public_db.build_public_db(connection, work_dir / "arena_public.db").path
+        path = public_db.build_public_db(connection, work_dir / "arena_public.db").path
     finally:
         connection.close()
+    output = sqlite3.connect(path)  # the web's copy adds the revealed prompts and bots (web/public_reveals.py)
+    try:
+        for table in public_db.REVEAL_TABLES:
+            output.execute(f"CREATE TABLE {table} ({public_db.REVEAL_DDL[table]})")
+        output.commit()
+    finally:
+        output.close()
+    return path
 
 
 def current_schema() -> tuple[TableSchema, ...]:
@@ -621,6 +673,10 @@ def render_data_markdown(schema: Sequence[TableSchema], docs: Mapping[str, Table
 Ask questions about finished games with read-only SQL. Same data in
 the interactive API docs at `/docs` (section **Data & SQL**). No key needed.
 
+## Analyst quick start
+
+{ANALYST_QUICK_START}
+
 ## How to query
 
 ```bash
@@ -632,7 +688,8 @@ curl -sS -H 'Content-Type: application/json' \\
 
 - `POST /api/data/sql` with `{{"sql": "...", "format": "json"|"csv"}}`, or `GET /api/data/query?q=...`.
 - `GET /api/data/schema` lists tables, columns and row counts; `GET /api/data/revision` changes when new results land.
-- `GET /api/data/export/<table>.parquet` or `.csv` downloads a whole table.
+- `GET /data/arena_public.db` downloads the whole database (one SQLite file); `GET /data/<table>.parquet` or
+  `.csv` one table (also at `/api/data/export/<name>`). `/data/` lists every file with its size.
 - The database is **SQLite**. One `SELECT` (or `WITH ... SELECT`) per request; no `ATTACH`, `PRAGMA` or writes.
   3 s time limit, 50,000 rows, 30 queries per minute per key, one query at a time.
 
