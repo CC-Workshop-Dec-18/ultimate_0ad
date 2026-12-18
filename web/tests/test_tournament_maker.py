@@ -194,8 +194,8 @@ def test_the_plan_survives_a_restart(make_client, settings):
     restarted, _ = make_client()
     maker = restarted.get("/api/admin/tournament/maker", headers=admin(settings)).json()
     assert maker["plan"]["id"] == made["plan"]["id"] and maker["tournament"]["rounds_total"] == 2
-    # the Create form: the last plan's teams, the workshop's times (settings), never the last plan's
-    assert maker["defaults"]["teams"] == made["plan"]["teams"] and maker["defaults"]["rounds"] == settings.tournament_rounds
+    # the Create form remembers nothing from the last plan: the workshop's times (settings)
+    assert maker["defaults"]["rounds"] == settings.tournament_rounds
 
 
 def test_an_old_runner_that_ignores_the_cap_is_flagged(make_client, settings):
@@ -516,9 +516,23 @@ def test_the_game_speed_choices_and_the_workshop_defaults(monkeypatch):
         monkeypatch.delenv(name, raising=False)
     from web.config import Settings
     workshop = Settings()
-    defaults = tp.default_plan_fields(NATIONS, 8, workshop.tournament_rounds, workshop.match_min, workshop.review_s, "starter", 5,
+    defaults = tp.default_plan_fields(NATIONS, workshop.tournament_rounds, workshop.match_min, workshop.review_s, "starter", 5,
                                       workshop.next_round, workshop.match_speed)
     assert {k: defaults[k] for k in ("rounds", "match_min", "review_min", "next_round", "game_speed")} == \
         {"rounds": 3, "match_min": 10.0, "review_min": 5.0, "next_round": "manual", "game_speed": 16.0}
     monkeypatch.setenv("ARENA_MATCH_MIN", "2")  # dev and stage runs stay short
     assert Settings().match_min == 2.0
+
+
+def test_the_create_form_starts_with_every_team_after_a_smaller_tournament(make_client, settings):
+    """Dress rehearsal: a 3-team 'Walkthrough' made the next Create form default to those 3 teams, so Gaul and the rest
+    could not join. The form starts with all 8 teams, every time, and keeps nothing else from the last tournament."""
+    client, _ = make_client()
+    head = admin(settings)
+    walkthrough = {**FORM, "name": "Walkthrough", "teams": ["rome", "athens", "sparta"], "team_size": 2, "rounds": 1}
+    assert client.post("/api/admin/tournament/new", headers=head, json=walkthrough).json()["ok"]
+    for fresh in (client, make_client()[0]):  # the same server, and after a restart
+        defaults = fresh.get("/api/admin/tournament/maker", headers=head).json()["defaults"]
+        assert defaults["teams"] == list(NATIONS)
+        assert defaults["name"] == "" and defaults["team_size"] == settings.team_size_max
+        assert defaults["rounds"] == settings.tournament_rounds

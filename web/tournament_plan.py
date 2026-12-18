@@ -195,13 +195,14 @@ def parse_game_speed(raw: Any) -> float | PlanRefusal:
     return speed
 
 
-def default_plan_fields(nation_order: Sequence[str], team_count: int, rounds: int, match_min: float, review_s: float,
+def default_plan_fields(nation_order: Sequence[str], rounds: int, match_min: float, review_s: float,
                         empty_slots: str, team_size: int, next_round: str = "manual", game_speed: float = MAX_GAME_SPEED) -> dict[str, Any]:
-    """The Create form's starting values, from the settings (workshop defaults; ARENA_* env for dev and stage). Pure."""
+    """The Create form's starting values: every nation, and the settings' times (workshop defaults; ARENA_* env for dev
+    and stage). Nothing comes from an earlier tournament: a 3-team rehearsal must not make the next one 3 teams. Pure."""
     return {
         "name": "", "next_round": next_round if next_round in NEXT_ROUND_CHOICES else "manual",
         "game_speed": game_speed if game_speed in GAME_SPEED_CHOICES else MAX_GAME_SPEED,
-        "teams": list(nation_order[: max(2, min(len(nation_order), team_count))]),
+        "teams": list(nation_order),
         "rounds": rounds, "match_min": match_min, "review_min": round(review_s / 60.0, 2),
         "empty_slots": empty_slots if empty_slots in EMPTY_SLOT_CHOICES else "starter", "team_size": team_size,
     }
