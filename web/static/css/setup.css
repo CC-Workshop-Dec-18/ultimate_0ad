@@ -1,7 +1,11 @@
 /* /setup: big numbered steps, one column, readable on a laptop, a phone and on paper. */
 .su { max-width: 860px; margin: 0 auto; padding: 18px 16px 60px; }
-.su-sit { display: inline-block; margin: 0 0 10px; padding: 8px 14px; border-radius: 8px; background: var(--acc, #D9561F); color: #fff;
-  font-weight: 800; font-size: 18px; }
+/* The intro (Mason, Dec 18): what today is, in three short lines; reads on a phone. */
+.su-intro { margin: 4px 0 14px; padding: 12px 16px; border-radius: 10px; border-left: 5px solid var(--acc, #D9561F); background: #18181b;
+  font-size: 18px; line-height: 1.45; }
+.su-intro p { margin: 0 0 6px; }
+.su-intro p:last-child { margin-bottom: 0; }
+.su-intro b { color: #fff; }
 .su-top h1 { font-size: clamp(2rem, 5vw, 2.8rem); margin: 0 0 6px; }
 .su-progress { display: inline-block; margin-left: 6px; font-weight: 700; color: var(--ink, #eee); }
 .su-os { display: inline-flex; gap: 4px; margin: 12px 0 4px; padding: 4px; border-radius: 10px; background: #141417; border: 1px solid var(--line, #2E2E34); }
@@ -58,6 +62,7 @@
 .su-with-qr > p { flex: 1; min-width: 0; margin-top: 0; }
 .su-qr { flex: none; margin: 0; width: 120px; text-align: center; font-size: 12px; color: var(--dim, #A1A1A8); }
 .su-qr img { display: block; width: 112px; height: 112px; margin: 0 auto 4px; border-radius: 6px; background: #fff; padding: 4px; image-rendering: pixelated; }
+.su-channel-link { text-decoration: underline; }
 .su-hello-wait { color: var(--dim, #A1A1A8); font-style: italic; }
 .su-ready { margin-top: 16px; padding: 16px 18px; border-radius: 12px; border: 2px solid var(--c, #2f9e5b); background: #121a14; }
 .su-ready h2 { margin: 0 0 6px; font-size: 26px; }
@@ -80,5 +85,6 @@
   .su-code { background: #f4f4f4; border-color: #999; }
   .su-code pre { padding-right: 14px; color: #000; }
   .su-check { color: #1d6b39; }
-  .su-sit { background: #000; }
+  .su-intro { background: #fff; color: #000; border-left-color: #000; }
+  .su-intro b { color: #000; }
 }
