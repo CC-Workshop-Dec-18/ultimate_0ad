@@ -1,5 +1,7 @@
 # Agent rules: legal Arena bots
 
+**Where everything is** (each team's page, Slack channel and Linear project; the API, data and docs): [docs/LINKS.md](docs/LINKS.md).
+
 Each team's bot is **`strategy.py`** (the general carries out the strategy; it used to be `general.py`, and an old `general.py` still loads), built from the team's prompt (sent on the team page `/team/<slug>`; see [factions/README.md](factions/README.md)); a merged PR into **`factions/<slug>/`** is the optional/retro path. Runner calls `act(view)` **every 2 game-seconds** in **bubblewrap**: **150 ms**/tick, **no network**, stdlib + `arena` (+ `numpy`). Contracts: [docs/SPEC.md](docs/SPEC.md) §4, [docs/python-style.md](docs/python-style.md). CI: pass **`check`** ([`.github/workflows/check.yml`](.github/workflows/check.yml); locally `uv sync`, then `uv run bash ops/repos/run-check.sh`) — don’t touch `ops/repos/` in bot PRs.
 
 ---

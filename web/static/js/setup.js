@@ -22,8 +22,8 @@ const ArenaSetup = {
     return "mac";
   },
   /** The setup prompt with the team's name in it. Pure. */
-  promptFor(template, teamName) {
-    return String(template || "").split("<your team>").join(teamName || "<your team>");
+  promptFor(template, teamName, name) {
+    return String(template || "").split("<your team>").join(teamName || "<your team>").split("<your name>").join(name || "<your name>");
   },
   /** The team ?team=<slug> names, if it is one of `slugs`; "" otherwise. Pure. */
   /** Dark text on a light team colour, white on a dark one (as on the home page and the table cards). Pure. */
@@ -165,7 +165,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup
     el("su-ready").hidden = false;
     el("su-ready").style.setProperty("--c", color);
     el("su-ready-team").textContent = `· ${me.name}, ${team.name} ✓`;
-    el("su-prompt").textContent = ArenaSetup.promptFor(promptTemplate, team.name);
+    el("su-prompt").textContent = ArenaSetup.promptFor(promptTemplate, team.name, me.name);
     el("su-ready-team-page").href = teamPage(me, team);
     showTeamWords(team);
     const tick = document.querySelector('[data-done="join"]');

@@ -72,7 +72,7 @@ def test_the_markdown_has_the_same_steps_for_agents(app_client):
         assert f"## {number}. {step.title}" in text
     for command in COMMANDS:
         assert command in text
-    assert SETUP_PROMPT.format(team="<your team>") in text and "<b>" not in text and "<a " not in text
+    assert SETUP_PROMPT.format(team="<your team>", name="<your name>") in text and "<b>" not in text and "<a " not in text
     assert setup_markdown(linear_invite="https://linear.app/x/join/y").count("https://linear.app/x/join/y") >= 1
 
 

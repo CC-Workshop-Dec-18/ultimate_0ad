@@ -1,5 +1,9 @@
 # Working on an Arena team
 
+**Read ME.md first:** it says who you're helping and their team. If it's missing, ask once ("What's
+your name and team?") and write it: copy [ME.example.md](ME.example.md) to ME.md (gitignored) and fill
+in that team's row from [docs/LINKS.md](docs/LINKS.md), where every link is.
+
 @AGENTS.md
 
 ## You are helping one person on a team
