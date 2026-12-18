@@ -97,7 +97,7 @@ def test_prompts_are_hidden_during_the_match_and_revealed_after(tournament_app, 
 def test_the_admin_uploads_as_a_team_and_reads_the_watchers_view(tournament_app, settings):
     admin = {"X-Team-Key": by_role(settings, "admin").key}
     reply = tournament_app.post("/api/submit", headers=admin, data={"team": "gaul", "name": "Engineer"},
-                                files={"bot": ("general.py", b"def act(view):\n    return []\n", "text/x-python")})
+                                files={"bot": ("strategy.py", b"def act(view):\n    return []\n", "text/x-python")})
     assert reply.status_code == 200 and reply.json()["status"] == "accepted", reply.text
     assert tournament_app.get("/api/admin/bot/source?team=gaul", headers=admin).text.startswith("def act")
     watcher = tournament_app.get("/api/admin/prompts", headers=admin).json()
@@ -123,7 +123,7 @@ def test_the_confirmation_uses_the_rooms_local_time_and_the_page_remembers_the_n
 def test_the_served_rules_tell_one_story_prompts():
     rules = (Path(__file__).resolve().parents[1] / "participant" / "AGENTS.md").read_text()
     assert "details coming" not in rules and "/api/prompt" in rules and "2 to 2.5 minutes" in rules and "first **2 minutes**" in rules
-    assert "Improve general.py" not in rules
+    assert "Improve strategy.py" not in rules
 
 
 def test_the_served_rules_fill_the_copy_paste_block_from_the_link(tournament_app):

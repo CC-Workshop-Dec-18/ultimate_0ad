@@ -131,7 +131,7 @@ UPLOAD_BODY = {
     "required": True,
     "description": (
         "A multipart form with **`team`** (the slug), **`name`** (who is uploading) and a file field **`bot`** "
-        "(`general.py` or a `.zip` with `general.py` at the top); or the raw `general.py` text as the whole body "
+        "(`strategy.py` or a `.zip` with `strategy.py` at the top); or the raw `strategy.py` text as the whole body "
         "with `?team=` and `?name=`."
     ),
     "content": {
@@ -139,7 +139,7 @@ UPLOAD_BODY = {
             "schema": {"type": "object", "required": ["team", "bot"], "properties": {
                 "team": {"type": "string", "description": "Team slug, e.g. `rome`."},
                 "name": {"type": "string", "description": "Who is uploading, e.g. `Ada` (shown on the team page and the reveal)."},
-                "bot": {"type": "string", "format": "binary", "description": "general.py or a .zip"}}},
+                "bot": {"type": "string", "format": "binary", "description": "strategy.py or a .zip"}}},
         },
         "text/x-python": {"schema": {"type": "string"}, "example": "import arena\n\ndef act(view):\n    return []\n"},
     },
@@ -266,12 +266,12 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "becomes the team's newest bot. No lock-in or confirm step: each **match** pins every team's last accepted bot "
         "when it starts, so an upload during a match or a review plays in the **next match** (`queued_for_round`; `note` "
         "says it in words). After that match, every team can read the code.\n\n"
-        "```bash\ncurl -H \"Authorization: Bearer $ADMIN_KEY\" -F team=rome -F name=Ada -F bot=@general.py https://arena.gameplan-science.com/api/submit\n```\n\n"
+        "```bash\ncurl -H \"Authorization: Bearer $ADMIN_KEY\" -F team=rome -F name=Ada -F bot=@strategy.py https://arena.gameplan-science.com/api/submit\n```\n\n"
         "**200** accepted, **400** no or unknown `team`, **403** not the admin key, **413** too large (1 MB for "
-        "`general.py`, 2 MB for a zip), **422** stored but rejected (read `errors`: `general.py:<line>: ...`), "
+        "`strategy.py`, 2 MB for a zip), **422** stored but rejected (read `errors`: `strategy.py:<line>: ...`), "
         "**429** more than 6 uploads a minute for the team.",
         {
-            **models.ok(models.UploadResult, "Accepted.", {"id": "u7", "hash": "3f2a9c…", "status": "accepted", "errors": [], "files": ["general.py"], "team": "rome", "uploaded_by": "Ada", "queued_for_round": 3,
+            **models.ok(models.UploadResult, "Accepted.", {"id": "u7", "hash": "3f2a9c…", "status": "accepted", "errors": [], "files": ["strategy.py"], "team": "rome", "uploaded_by": "Ada", "queued_for_round": 3,
                                                              "note": "Submitted by Ada at 12:41. This is your team's bot for round 3 unless someone on your team submits again before it starts."}),
             **error_responses(400, 403, 413, 422, 429),
         },
@@ -286,10 +286,10 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         takes_team=True,
     ),
     ("GET", "/api/bot/source"): RouteDoc(
-        BOT_UPLOAD, "Download a team's newest bot's general.py",
+        BOT_UPLOAD, "Download a team's newest bot's strategy.py",
         "The source of a team's (`?team=<slug>`) newest accepted bot, as text, once a revealed round played it "
         "(**409** until then: sources are revealed after each match on `/api/rounds/<n>/bots`). **404** before its first accepted upload.",
-        {**_text("text/x-python", "general.py", "import arena\n\ndef act(view):\n    ..."), **error_responses(400, 404, 409, 429)},
+        {**_text("text/x-python", "strategy.py", "import arena\n\ndef act(view):\n    ..."), **error_responses(400, 404, 409, 429)},
         takes_team=True,
     ),
     ("GET", "/api/submissions"): RouteDoc(
@@ -391,13 +391,13 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
     ),
     ("GET", "/api/rounds/{round_no}/bots"): RouteDoc(
         TOURNAMENT, "The source of every bot that played a finished round",
-        "For each nation: the team (name, members), nation and civ, the upload hash, `general.py` and any other files. "
+        "For each nation: the team (name, members), nation and civ, the upload hash, `strategy.py` and any other files. "
         "Only the bots pinned for that round: an upload made later plays the next match. **409** until the match has ended.",
         models.ok(models.RoundBotsResponse, "The bots.", {
             "round": 1, "match_id": "R1-M1", "tournament": TOURNAMENT_EXAMPLE,
             "bots": [{"slot": "rome", "nation": "Rome", "civ": "rome", "color": "#c0392b", "team": {"id": 4, "name": "Rome", "members": ["Ana", "Bo"]},
-                      "source": "bot", "sha": "3f2a…", "upload_id": "20261218T150201Z-3f2a…", "general_py": "import arena\n...",
-                      "files": [{"path": "general.py", "bytes": 2048, "text": "import arena\n...", "note": ""}]}],
+                      "source": "bot", "sha": "3f2a…", "upload_id": "20261218T150201Z-3f2a…", "strategy_py": "import arena\n...", "general_py": "import arena\n...",
+                      "files": [{"path": "strategy.py", "bytes": 2048, "text": "import arena\n...", "note": ""}]}],
         }) | NOT_REVEALED | error_responses(429),
     ),
     ("GET", "/api/tournament/standings"): RouteDoc(
@@ -462,14 +462,14 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "Markdown your agent should read first: the bot contract, the orders, limits and gotchas.",
         {**_text("text/markdown", "AGENTS.md", "# Agent rules: legal Arena bots\n..."), **error_responses(429)},
     ),
-    ("GET", "/bot/starter/general.py"): RouteDoc(
+    ("GET", "/bot/starter/strategy.py"): RouteDoc(
         PUBLIC, "A starter bot that works",
         "Copy this, upload it unchanged to check your setup, then improve it.",
-        {**_text("text/x-python", "general.py", "import arena\n..."), **error_responses(429)},
+        {**_text("text/x-python", "strategy.py", "import arena\n..."), **error_responses(429)},
     ),
     ("GET", "/bot/submit.py"): RouteDoc(
         PUBLIC, "The upload helper script",
-        "Organiser tool: `TEAM=rome NAME=Ada ARENA_ADMIN_KEY=... python3 submit.py general.py` uploads a file and prints the result.",
+        "Organiser tool: `TEAM=rome NAME=Ada ARENA_ADMIN_KEY=... python3 submit.py strategy.py` uploads a file and prints the result.",
         {**_text("text/x-python", "submit.py", "#!/usr/bin/env python3\n..."), **error_responses(429)},
     ),
 }

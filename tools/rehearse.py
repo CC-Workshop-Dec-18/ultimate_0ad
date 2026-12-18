@@ -35,6 +35,25 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from runner.headless import engine_env  # noqa: E402
 BOT_SOURCES = ("_template", "starter_economy", "starter_rush", "starter_turtle")
+# The bot file was general.py before it became strategy.py. Athens uploads under the old name; Carthage's
+# stored upload is renamed back to general.py on disk, like an upload kept from before the rename.
+LEGACY_UPLOAD_TEAM, LEGACY_ARCHIVE_TEAM = "athens", "carthage"
+
+
+def loaded_marker(slug: str) -> str:
+    return f"rehearsal: {slug} bot is playing"
+
+
+def with_loaded_marker(source: bytes, slug: str) -> bytes:
+    """Wrap act() so the bot logs a line once a game-minute: proof that this file (not the starter) plays."""
+    return source + (
+        "\n\n_rehearsal_act = act\n\n\ndef act(view):\n"
+        "    minute = int(view.t // 60)\n"
+        "    if view.memory.get('rehearsal_minute') != minute:\n"
+        "        view.memory['rehearsal_minute'] = minute\n"
+        f"        view.log({loaded_marker(slug)!r})\n"
+        "    return _rehearsal_act(view)\n"
+    ).encode()
 LOS_SLACK_M = 150.0  # generous: no R28 unit or building sees further than ~100 m
 
 
@@ -99,12 +118,12 @@ def http_json(method: str, url: str, **kwargs: Any) -> tuple[int, Any]:
         return status, {"raw": raw[:300].decode(errors="replace")}
 
 
-def upload_bot(web: str, admin_key: str, team: str, source: bytes, name: str = "Rehearsal") -> tuple[int, Any]:
+def upload_bot(web: str, admin_key: str, team: str, source: bytes, name: str = "Rehearsal", filename: str = "strategy.py") -> tuple[int, Any]:
     """A file upload for `team`, as the organiser: participants send prompts, so a file takes the admin key."""
     boundary = uuid.uuid4().hex
     fields = "".join(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"\r\n\r\n{value}\r\n" for field, value in (("team", team), ("name", name)))
     body = (
-        f"{fields}--{boundary}\r\nContent-Disposition: form-data; name=\"bot\"; filename=\"general.py\"\r\n"
+        f"{fields}--{boundary}\r\nContent-Disposition: form-data; name=\"bot\"; filename=\"{filename}\"\r\n"
         f"Content-Type: text/x-python\r\n\r\n"
     ).encode() + source + f"\r\n--{boundary}--\r\n".encode()
     return http_json("POST", f"{web}/api/submit", key=admin_key, data=body, content_type=f"multipart/form-data; boundary={boundary}")
@@ -330,8 +349,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--match-min", type=float, default=3.0, help="match time cap in wall minutes")
     parser.add_argument("--review-min", type=float, default=1.0, help="review between matches in wall minutes")
     parser.add_argument("--keep-data", action="store_true", help="do not wipe the previous rehearsal's data")
+    parser.add_argument("--engine-letter", default=Ports.engine_letter, help="engine port 6000 + letter (U = 6020)")
+    parser.add_argument("--practice-letter", default=Ports.practice_letter)
+    parser.add_argument("--publish-port", type=int, default=Ports.publish)
+    parser.add_argument("--admin-port", type=int, default=Ports.admin)
+    parser.add_argument("--web-port", type=int, default=Ports.web)
     args = parser.parse_args(argv)
-    ports = Ports()
+    ports = Ports(args.engine_letter.upper(), args.practice_letter.upper(), args.publish_port, args.admin_port, args.web_port)
     report = Report()
     base = Path(args.dir)
     home = base / "home"
@@ -394,12 +418,23 @@ def main(argv: list[str] | None = None) -> int:
         uploaded_source: dict[str, bytes] = {}
         upload_results = {}
         for index, slug in enumerate(sorted(team_keys)):
-            source = (ROOT / "factions" / BOT_SOURCES[index % len(BOT_SOURCES)] / "general.py").read_bytes()
+            source = (ROOT / "factions" / BOT_SOURCES[index % len(BOT_SOURCES)] / "strategy.py").read_bytes()
             source += f"\n# rehearsal bot for {slug}, round 1\n".encode()
+            if slug in (LEGACY_UPLOAD_TEAM, LEGACY_ARCHIVE_TEAM):
+                source = with_loaded_marker(source, slug)
             uploaded_source[slug] = source
-            status, reply = upload_bot(web, admin_key, slug, source, name=f"Uploader {index}")
-            upload_results[slug] = (status, (reply or {}).get("status"), (reply or {}).get("queued_for_round"))
-        report.record("2a eight uploads accepted, queued for round 1", all(s == 200 and v == "accepted" and q == 1 for s, v, q in upload_results.values()), json.dumps(upload_results))
+            filename = "general.py" if slug == LEGACY_UPLOAD_TEAM else "strategy.py"
+            status, reply = upload_bot(web, admin_key, slug, source, name=f"Uploader {index}", filename=filename)
+            upload_results[slug] = (status, (reply or {}).get("status"), (reply or {}).get("queued_for_round"), (reply or {}).get("files"))
+            if slug == LEGACY_ARCHIVE_TEAM and status == 200:
+                stored = Path(env["ARENA_LEAGUE_DIR"]) / "submissions" / slug / str(reply.get("id")) / "bot"
+                stored.chmod(0o755)
+                (stored / "strategy.py").rename(stored / "general.py")
+                stored.chmod(0o555)
+        report.record("2a eight uploads accepted, queued for round 1, stored as strategy.py (Athens sent general.py)",
+                      all(s == 200 and v == "accepted" and q == 1 and f == ["strategy.py"] for s, v, q, f in upload_results.values()), json.dumps(upload_results))
+        archived = sorted(p.name for p in (Path(env["ARENA_LEAGUE_DIR"]) / "submissions" / LEGACY_ARCHIVE_TEAM).glob("*/bot/*"))
+        report.record("2c Carthage's stored upload holds only an old general.py", archived == ["general.py"], f"files={archived}")
         hidden_status, _ = http_json("GET", f"{web}/api/rounds/1/bots", key=team_keys["rome"])
         status, start_reply = http_json("POST", f"{web}/api/admin/tournament/start", key=admin_key)
         time.sleep(8)
@@ -514,6 +549,11 @@ def main(argv: list[str] | None = None) -> int:
         report.record("3f per-team stats for every match (trained, gathered, points, kills)",
                       bool(stats) and stats[0] == 8 * args.rounds and stats[1] == stats[0] and stats[2] == stats[0] and stats[3] == stats[0] and stats[5] == args.rounds,
                       f"(rows, with trained, with gathered, with points, kills, rounds)={tuple(stats or ())}")
+        with sqlite3.connect(env["ARENA_DB"]) as history:
+            marker_rows = {slug: history.execute("SELECT COUNT(*) FROM events WHERE text LIKE ?", (f"%{loaded_marker(slug)}%",)).fetchone()[0]
+                           for slug in (LEGACY_UPLOAD_TEAM, LEGACY_ARCHIVE_TEAM)}
+        report.record("3g the bot sent as general.py and the archived general.py both played (their log lines are in the match)",
+                      all(count > 0 for count in marker_rows.values()), f"log lines={marker_rows}")
         report.record("3d train rejects are explained (no silent no-ops)", True, f"{sum(c for _, c in reject_rows)} train rejects: {[t for t, _ in reject_rows][:3]}")
 
         # 5. round 2 pinned the upload made during match 1

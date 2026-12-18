@@ -2,7 +2,7 @@
 
 **You send a prompt; your team's engineer writes the bot.** A prompt is your team's strategy in
 plain words. Each team has an engineer, a Claude Code session the organiser runs, which turns your
-team's newest prompt into the team's bot (`general.py`), tests it and plays it in the next match.
+team's newest prompt into the team's bot (`strategy.py`), tests it and plays it in the next match.
 You don't write or upload Python, and there are no keys or PINs.
 
 - **Send a prompt** from the prompt box on your team page `{{ARENA_URL}}/team/<slug>`, or:
@@ -28,7 +28,7 @@ You don't write or upload Python, and there are no keys or PINs.
 - Your team: each person joins at `{{ARENA_URL}}/join` with their name and picks a nation-team with room (Rome, Athens, ...) or "put me anywhere", and lands on the public team page `{{ARENA_URL}}/team/<slug>`. Everyone on a team shares the team page, Slack channel `#team-<slug>` and Linear project.
 - Live map: `{{ARENA_URL}}/live`. Your team's slug is one of `rome athens sparta gaul carthage persia maurya britain`.
 
-Starter bot your engineer builds on: `{{ARENA_URL}}/bot/starter/general.py`. Everything below **How you win** is the reference your engineer works from: the bot contract, what a
+Starter bot your engineer builds on: `{{ARENA_URL}}/bot/starter/strategy.py`. Everything below **How you win** is the reference your engineer works from: the bot contract, what a
 bot sees and the orders it can give. You don't need it to play, but a prompt in its terms ("keep 10 women on
 berries", "attack-move the army to their civic centre at game minute 12") gets you exactly the bot you mean.
 
@@ -54,7 +54,7 @@ We play by sending prompts: our team's engineer (another Claude Code session) tu
    curl -sS $ARENA_URL/api/rounds                # which rounds are revealed
    curl -sS $ARENA_URL/api/rounds/<n>            # results, timeline, fights, rejects
    curl -sS $ARENA_URL/api/rounds/<n>/prompts    # every team's prompt
-   curl -sS $ARENA_URL/api/rounds/<n>/bots       # every team's general.py
+   curl -sS $ARENA_URL/api/rounds/<n>/bots       # every team's strategy.py
    Learn from the winners, improve our prompt, and send it in the first 2 minutes of the review.
 ```
 
@@ -94,7 +94,7 @@ def act(view: View) -> list[Order]:
     return orders
 ```
 
-- The runner calls `act(view)` on every decision tick. It must exist at the top level of `general.py`.
+- The runner calls `act(view)` on every decision tick. It must exist at the top level of `strategy.py`.
 - **150 ms** per call. A slow or crashing tick is skipped (no orders that tick); **3 in a row** and the bot is benched for **30 s** (your units sit idle).
 - **No network, no files.** Imports allowed: the Python standard library, `arena`, `numpy`.
 - At most **50 orders** per tick and **200 unit ids** per order. Only your own units.
@@ -181,20 +181,20 @@ def act(view: View) -> list[Order]:
 ## How the engineer's bot gets in (reference)
 
 Your team's engineer uploads the bot it wrote from your prompt for you: you never upload a file. Uploading a
-`general.py` or zip directly needs the organiser's admin key. The rest of this section is what the engineer and
+`strategy.py` or zip directly needs the organiser's admin key. The rest of this section is what the engineer and
 the organiser see.
 
 ### The verdict
 
 ```json
-{"id": "20261218T093000123456Z-<sha256>", "hash": "<sha256>", "status": "accepted", "errors": [], "files": ["general.py"]}
+{"id": "20261218T093000123456Z-<sha256>", "hash": "<sha256>", "status": "accepted", "errors": [], "files": ["strategy.py"]}
 ```
 
 | HTTP | Meaning | What to do |
 |---|---|---|
 | 200 `accepted` | This is now your team's newest bot; it plays from the next match (`queued_for_round`). Uploads are open at any time, also during a match. | Nothing. Watch your team page. |
 | 422 `rejected` | Your file failed a check. `errors` says which line and why. Your previous bot stays live. | Fix each error, submit again. |
-| 413 | File too large (limit 1 MB for `general.py`, 2 MB for a zip). | Make it smaller. |
+| 413 | File too large (limit 1 MB for `strategy.py`, 2 MB for a zip). | Make it smaller. |
 | 429 | Too many uploads (6 per minute per team). | Wait `Retry-After` seconds. |
 | 403 | File upload without the admin key. | Send a prompt instead. |
 
@@ -212,7 +212,7 @@ Reads need no key. Bots play only by upload: there are no live orders (`POST /ap
 
 ```bash
 curl -sS "$ARENA_URL/api/bot?team=rome"          # live version + last uploads
-curl -sS "$ARENA_URL/api/bot/source?team=rome"   # its general.py, once a revealed round played it (409 before)
+curl -sS "$ARENA_URL/api/bot/source?team=rome"   # its strategy.py, once a revealed round played it (409 before)
 ```
 
 At the start of each match the server locks in each team's newest accepted

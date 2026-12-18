@@ -124,7 +124,7 @@ def test_no_participant_doc_asks_for_a_team_key():
 
 def test_the_api_docs_show_the_admin_file_upload():
     body = text(ROOT / "web" / "api_docs.py").replace('\\"', '"')
-    assert 'curl -H "Authorization: Bearer $ADMIN_KEY" -F team=rome -F name=Ada -F bot=@general.py' in body
+    assert 'curl -H "Authorization: Bearer $ADMIN_KEY" -F team=rome -F name=Ada -F bot=@strategy.py' in body
 
 
 # ---- 2. real Slack and Linear names, as links --------------------------------------------------

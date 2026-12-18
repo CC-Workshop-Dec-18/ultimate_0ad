@@ -4,7 +4,7 @@ Participants never need this page. It is how the platform turns a team's prompt 
 
 ## How team bots get to the runner
 
-Prompts: `POST /api/submit` (or `/api/prompt`) with `team`, `name`, `prompt` stores them in `league/prompts/`. One Claude Code session per team (`python tools/team_agents.py up`, herdr tab "teams", Sonnet, locked to its folder: it may write only `general.py` and run only the offline tester) writes the bot; `tools/team_watcher.py --once` (every minute: `arena-team-watcher.timer`, or cron `* * * * * cd <repo> && python tools/team_watcher.py --once`) hands each new prompt to its session, checks the result in bubblewrap and uploads it with the admin key. Status and cost per team: `GET /api/admin/generations` (admin page).
+Prompts: `POST /api/submit` (or `/api/prompt`) with `team`, `name`, `prompt` stores them in `league/prompts/`. One Claude Code session per team (`python tools/team_agents.py up`, herdr tab "teams", Sonnet, locked to its folder: it may write only `strategy.py` and run only the offline tester) writes the bot; `tools/team_watcher.py --once` (every minute: `arena-team-watcher.timer`, or cron `* * * * * cd <repo> && python tools/team_watcher.py --once`) hands each new prompt to its session, checks the result in bubblewrap and uploads it with the admin key. Status and cost per team: `GET /api/admin/generations` (admin page).
 
 The **main workshop path** is the team's prompt, turned into a bot and stored by `POST /api/submit` (`team=<slug>`, `name=<who>`; a direct file upload needs the admin key) into `league/active/<team>/`.
 

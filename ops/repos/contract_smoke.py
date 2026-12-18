@@ -124,7 +124,7 @@ def find_bot_file(bot_dir: Path) -> Path:
 
 def load_act(bot_dir: Path):
     bot_file = find_bot_file(bot_dir)
-    spec = importlib.util.spec_from_file_location("arena_bot_general", bot_file)
+    spec = importlib.util.spec_from_file_location("arena_bot_strategy", bot_file)
     if spec is None or spec.loader is None:
         raise SystemExit(f"cannot load {bot_file}")
     module = importlib.util.module_from_spec(spec)

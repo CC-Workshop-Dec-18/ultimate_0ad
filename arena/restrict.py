@@ -2,7 +2,7 @@
 
 Bubblewrap is the real sandbox. This module is the subprocess fallback (and a
 second line of defense under bwrap): it blocks network modules, subprocesses,
-and ``os.system`` so a hostile ``general.py`` cannot reach the network even
+and ``os.system`` so a hostile ``strategy.py`` cannot reach the network even
 when bwrap is missing in CI.
 """
 

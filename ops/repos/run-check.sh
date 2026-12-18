@@ -5,7 +5,7 @@
 #   1. Always prove this harness: testdata good accepted, bad rejected.
 #   2. If Makefile exists (WS0): make test
 #   3. Else if tests/test_contract.py exists (WS3): pytest that file
-#   4. Else smoke factions/*/general.py when present (skip if none)
+#   4. Else smoke factions/*/strategy.py (or an old general.py) when present (skip if none)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -43,11 +43,11 @@ else
   shopt -s nullglob
   factions=(factions/*/strategy.py factions/*/general.py)
   if ((${#factions[@]})); then
-    for general in "${factions[@]}"; do
-      "$PYTHON" "$ROOT/ops/repos/contract_smoke.py" --bot "$(dirname "$general")"
+    for bot_file in "${factions[@]}"; do
+      "$PYTHON" "$ROOT/ops/repos/contract_smoke.py" --bot "$(dirname "$bot_file")"
     done
   else
-    echo "No factions/*/general.py; harness self-test is the check"
+    echo "No factions/*/strategy.py; harness self-test is the check"
   fi
 fi
 

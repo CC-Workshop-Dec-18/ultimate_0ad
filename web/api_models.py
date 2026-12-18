@@ -42,7 +42,7 @@ TAG_DESCRIPTIONS: dict[str, str] = {
         "live map (nothing in a match is secret: uploads only count from the next match). Read-only."
     ),
     BOT_UPLOAD: (
-        "Upload `general.py` (or a .zip) for your team with `team=<slug>` and your `name`; no key. Anyone on "
+        "Upload `strategy.py` (or a .zip) for your team with `team=<slug>` and your `name`; no key. Anyone on "
         "a team may upload for it. There is no lock-in or confirm step: the **last** accepted upload before "
         "a match starts is the one that plays (`queued_for_round`); an upload during a match or a review plays "
         "in the match after it."
@@ -73,7 +73,7 @@ The Arena API for the Claude Code 0 A.D. workshop. Your team's agent can use eve
 `carthage`, `persia`, `maurya`, `britain`) to read one team, and send `team` and `name` with an
 upload. Only the organiser's admin routes (not listed here) need a key.
 
-**Start here:** `GET /bot/AGENTS.md` (the rules for your agent), `GET /bot/starter/general.py`
+**Start here:** `GET /bot/AGENTS.md` (the rules for your agent), `GET /bot/starter/strategy.py`
 (a bot that works), `POST /api/submit` (upload it), `GET /api/state` (watch it play).
 
 **Limits.** Each address has a request budget (a whole room can share one). Over budget you get
@@ -108,7 +108,7 @@ _ERRORS: dict[int, tuple[str, type[BaseModel], dict[str, Any]]] = {
     409: ("Conflict with the match state (your team is not in this match).", ErrorResponse, {"error": "team gaul is not in the current match"}),
     410: ("Gone: live orders are off; bots play only by upload.", ErrorResponse, {"error": "live orders are off: bots play only by upload (POST /api/submit)"}),
     413: ("Request body too large.", ErrorResponse, {"error": "request body too large (cap 65536 bytes)"}),
-    422: ("The upload was stored but did not pass the checks.", RejectedUpload, {"id": "u7", "hash": "3f2a…", "status": "rejected", "errors": ["general.py: no act(view) function"]}),
+    422: ("The upload was stored but did not pass the checks.", RejectedUpload, {"id": "u7", "hash": "3f2a…", "status": "rejected", "errors": ["strategy.py: no act(view) function"]}),
     429: ("Too many requests from your address (or uploads for your team). Wait `Retry-After` seconds.", RateLimitedResponse, {"error": "rate limit: try again in 2s", "retry_after": 2}),
     503: ("Not ready yet (no match running, or no data until a game ends).", ErrorResponse, {"error": "no snapshot yet"}),
 }
@@ -372,7 +372,7 @@ class SubmissionRow(BaseModel):
     files: list[str] = Field(description="Files in the upload.")
     status: str = Field(description="`accepted` or `rejected`.")
     errors: list[str] = Field(description="Why it was rejected.")
-    entry: str = Field(description="Entry file the runner loads (`general.py`).")
+    entry: str = Field(description="Entry file the runner loads (`strategy.py`).")
     uploaded_by: str = Field(description="Who uploaded it (empty if no name was sent).")
 
 
@@ -386,7 +386,7 @@ class BotVersion(BaseModel):
     hash: str = Field(description="Its content hash.")
     time: float = Field(description="When it was uploaded.", json_schema_extra={"unit": "unix seconds"})
     files: list[str] = Field(description="Its files.")
-    entry: str = Field(description="Entry file (`general.py`).")
+    entry: str = Field(description="Entry file (`strategy.py`).")
     uploaded_by: str = Field(description="Who uploaded it.")
 
 
@@ -558,7 +558,7 @@ class RoundViewResponse(BaseModel):
 
 
 class RevealedFile(BaseModel):
-    path: str = Field(description="Path inside the bot (general.py first).")
+    path: str = Field(description="Path inside the bot (strategy.py first).")
     bytes: int = Field(description="File size.", json_schema_extra={"unit": "bytes"})
     text: str | None = Field(description="The file's text (null if binary or too big).")
     note: str = Field(description="Why the text is not shown, if it is not.")
@@ -573,7 +573,8 @@ class RevealedBot(BaseModel):
     source: Literal["bot", "starter", "idle"] = Field(description="`bot`: an upload; `starter`: the house starter bot; `idle`: the slot sat out.")
     sha: str | None = Field(description="Upload hash (sha256) of the pinned bot.")
     upload_id: str | None = Field(description="Upload id.")
-    general_py: str | None = Field(description="The source of general.py.")
+    strategy_py: str | None = Field(description="The source of strategy.py (an old upload's general.py).")
+    general_py: str | None = Field(description="The same source as `strategy_py`, under the bot file's old name; kept for clients that read it.")
     files: list[RevealedFile] = Field(description="Every file of the bot.")
 
 

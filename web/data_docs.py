@@ -478,7 +478,7 @@ about it opens to every key, forever: these JSON routes (any team, spectator or 
 - `GET /api/rounds/<n>`: the omniscient post-match view: each team's stats, the timeline, army positions
   over time and the fights (where units fell), every team's rejected orders, and the replay link.
 - `GET /api/rounds/<n>/bots`: the source of every bot pinned for round n (team name, members, nation, civ,
-  upload hash, `general.py` and any other files). Uploads made later play the next match, not this one.
+  upload hash, `strategy.py` and any other files). Uploads made later play the next match, not this one.
 - `GET /api/tournament/standings`: the cumulative standings (same numbers as `tournament_standings`).
 
 The organiser's full database (`ARENA_DB`, default `data/arena.db`) holds the same per-match rows with the

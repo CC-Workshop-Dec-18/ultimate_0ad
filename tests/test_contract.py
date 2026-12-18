@@ -103,8 +103,8 @@ def sample_state(**overrides):
 
 
 def load_act(slug: str):
-    path = ROOT / "factions" / slug / "general.py"
-    spec = importlib.util.spec_from_file_location(f"{slug}_general", path)
+    path = ROOT / "factions" / slug / "strategy.py"
+    spec = importlib.util.spec_from_file_location(f"{slug}_strategy", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -113,7 +113,7 @@ def load_act(slug: str):
 
 def write_bot(folder: Path, source: str) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / "general.py"
+    path = folder / "strategy.py"
     path.write_text(source.strip() + "\n", encoding="utf-8")
     return folder
 

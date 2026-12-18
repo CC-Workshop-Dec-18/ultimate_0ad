@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from arena.bot_file import resolve_bot_file
 from runner.config import MatchConfig, TeamConfig
 from runner.starters import BotFn, get_builtin
 
@@ -125,10 +126,10 @@ class SubprocessSandbox(Sandbox):
 
     kind = "subprocess"
 
-    def __init__(self, proc: subprocess.Popen[bytes], sha: str, general: Path):
+    def __init__(self, proc: subprocess.Popen[bytes], sha: str, strategy: Path):
         self.proc = proc
         self.sha = sha
-        self.general = general
+        self.strategy = strategy
         self._lock = threading.Lock()
 
     def act(self, view: dict[str, Any], budget_ms: int = 150) -> ActResult:
@@ -214,19 +215,17 @@ def _repo_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
-def _faction_general(team: TeamConfig, root: Path | None = None) -> Path | None:
+def _faction_strategy(team: TeamConfig, root: Path | None = None) -> Path | None:
+    """The team's strategy.py (or an old general.py): its faction_dir (file or folder), else factions/<slug>/."""
     root = root or _repo_root()
     candidates = []
     if team.faction_dir:
         candidates.append(Path(team.faction_dir))
-    candidates.append(root / "factions" / team.slug / "general.py")
+    candidates.append(root / "factions" / team.slug)
     for path in candidates:
-        if not path.is_absolute():
-            path = root / path
-        if path.is_dir():
-            path = path / "general.py"
-        if path.is_file():
-            return path
+        found = resolve_bot_file(path if path.is_absolute() else root / path)
+        if found is not None:
+            return found
     return None
 
 
@@ -243,13 +242,13 @@ def open_sandbox(
     if builtin_override is not None:
         return InProcessSandbox(builtin_override, sha or "inject")
 
-    general = _faction_general(team)
-    if general is not None:
-        resolved_sha = sha or _file_sha(general)
+    strategy = _faction_strategy(team)
+    if strategy is not None:
+        resolved_sha = sha or _file_sha(strategy)
         if prefer_subprocess:
-            proc = _spawn_worker(general)
-            return SubprocessSandbox(proc, resolved_sha, general)
-        fn = _load_act(general)
+            proc = _spawn_worker(strategy)
+            return SubprocessSandbox(proc, resolved_sha, strategy)
+        fn = _load_act(strategy)
         return InProcessSandbox(fn, resolved_sha)
 
     fn = get_builtin(team.bot) or get_builtin("idle")
@@ -257,14 +256,14 @@ def open_sandbox(
     return InProcessSandbox(fn, sha or f"builtin:{team.bot}")
 
 
-def _spawn_worker(general: Path) -> subprocess.Popen[bytes]:
+def _spawn_worker(strategy: Path) -> subprocess.Popen[bytes]:
     root = _repo_root()
     env = os.environ.copy()
     env["PYTHONPATH"] = os.pathsep.join(
         [str(root), env.get("PYTHONPATH", "")]
     ).rstrip(os.pathsep)
     return subprocess.Popen(
-        [sys.executable, "-m", "runner.worker", str(general)],
+        [sys.executable, "-m", "runner.worker", str(strategy)],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
@@ -279,17 +278,17 @@ def _file_sha(path: Path) -> str:
     return hashlib.sha1(path.read_bytes()).hexdigest()[:12]
 
 
-def _load_act(general: Path) -> BotFn:
+def _load_act(strategy: Path) -> BotFn:
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location(f"faction_{general.parent.name}", general)
+    spec = importlib.util.spec_from_file_location(f"faction_{strategy.parent.name}", strategy)
     if spec is None or spec.loader is None:
-        raise ImportError(f"cannot load {general}")
+        raise ImportError(f"cannot load {strategy}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     act = getattr(module, "act", None)
     if not callable(act):
-        raise ImportError(f"{general} has no act()")
+        raise ImportError(f"{strategy} has no act()")
     return act  # type: ignore[return-value]
 
 
@@ -337,11 +336,11 @@ def maybe_ws3_open(
     except ImportError:
         return open_sandbox(team, config, **kwargs)
 
-    general = _faction_general(team)
-    if general is None:
+    strategy = _faction_strategy(team)
+    if strategy is None:
         return open_sandbox(team, config, **kwargs)
     inner = BotSandbox(
-        general.parent,
+        strategy.parent,
         player_id=team.player_id,
         budget_ms=int(getattr(config, "bot_budget_ms", 150) if config else 150),
         crash_limit=int(getattr(config, "crash_limit", 3) if config else 3),

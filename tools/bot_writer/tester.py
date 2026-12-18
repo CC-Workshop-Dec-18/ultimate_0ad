@@ -1,6 +1,6 @@
-"""Offline bot tester: run general.py on recorded game states and check every order. No network.
+"""Offline bot tester: run strategy.py on recorded game states and check every order. No network.
 
-    python3 tester.py              # tests ./general.py
+    python3 tester.py              # tests ./strategy.py (or an old ./general.py)
     python3 tester.py other.py
 
 It plays the recorded states in states/ (real fogged team views from a headless match: Rome,
@@ -75,7 +75,7 @@ def cases(states: list[dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
 
 
 def load_bot(path: Path) -> Any:
-    spec = importlib.util.spec_from_file_location("general", path)
+    spec = importlib.util.spec_from_file_location("strategy", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -199,7 +199,8 @@ def main(argv: list[str]) -> int:
     if any(name.startswith(SECRET_PREFIXES) for name in os.environ):
         clean = {k: v for k, v in os.environ.items() if not k.startswith(SECRET_PREFIXES)}
         os.execve(sys.executable, [sys.executable, "-I", str(Path(__file__).resolve()), *argv[1:]], clean)
-    bot_path = Path(argv[1] if len(argv) > 1 else "general.py").resolve()
+    default = next((name for name in ("strategy.py", "general.py") if Path(name).is_file()), "strategy.py")
+    bot_path = Path(argv[1] if len(argv) > 1 else default).resolve()
     if not bot_path.is_file():
         print(f"FAIL: {bot_path.name} not found")
         return 1

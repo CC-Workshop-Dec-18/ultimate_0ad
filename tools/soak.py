@@ -396,7 +396,7 @@ def as_json(raw: bytes) -> Any:
 def multipart_bot(source: bytes) -> tuple[bytes, str]:
     boundary = uuid.uuid4().hex
     body = (
-        f"--{boundary}\r\nContent-Disposition: form-data; name=\"bot\"; filename=\"general.py\"\r\n"
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"bot\"; filename=\"strategy.py\"\r\n"
         "Content-Type: text/x-python\r\n\r\n"
     ).encode() + source + f"\r\n--{boundary}--\r\n".encode()
     return body, f"multipart/form-data; boundary={boundary}"
@@ -552,7 +552,7 @@ def projector(recorder: Recorder, stop: threading.Event, web: str, key: str, pol
 
 
 def upload_once(recorder: Recorder, web: str, team: str, key: str, client_ip: str, count: int) -> Upload:
-    source = (ROOT / "factions" / BOT_SOURCES[count % len(BOT_SOURCES)] / "general.py").read_bytes()
+    source = (ROOT / "factions" / BOT_SOURCES[count % len(BOT_SOURCES)] / "strategy.py").read_bytes()
     body, content_type = multipart_bot(source + f"\n# soak {team} upload {count} {uuid.uuid4().hex}\n".encode())
     with recorder.lock:
         stage = recorder.stage

@@ -1,7 +1,7 @@
 """Bot upload rules: frozen dataclasses, pure functions. No disk, no clock, no globals.
 
 `validate_bot_zip` turns upload bytes into a `Verdict`; `validate_bot_py` does the
-same for a single pasted or uploaded `general.py` by wrapping it in a one-file zip
+same for a single pasted or uploaded `strategy.py` by wrapping it in a one-file zip
 (`wrap_bot_py`), so both paths share every check. `rate_decision` turns a
 team's recent attempt times into allow/deny. The disk side lives in
 `web.submit_store`.
@@ -18,12 +18,13 @@ import zipfile
 from dataclasses import dataclass
 from typing import Any, Iterable, Literal, Mapping
 
+from arena.bot_file import BOT_FILE, BOT_FILES
 from arena.restrict import is_blocked_module
 
 Status = Literal["accepted", "rejected"]
 
-# The runner loads general.py (PR #3/#4); the workshop template calls it strategy.py.
-RUNNER_ENTRY = "general.py"
+# The runner loads strategy.py; an old general.py is still accepted and stored as strategy.py.
+RUNNER_ENTRY = BOT_FILE
 
 
 @dataclass(frozen=True)
@@ -34,7 +35,7 @@ class SubmitPolicy:
     max_files: int = 64
     max_path_len: int = 120
     extensions: frozenset[str] = frozenset({".py", ".md", ".json", ".toml", ".txt"})
-    entries: tuple[str, ...] = ("general.py", "strategy.py")
+    entries: tuple[str, ...] = BOT_FILES
     rate_max: int = 6
     rate_window_s: float = 60.0
 
@@ -131,7 +132,7 @@ def path_problem(name: str, policy: SubmitPolicy = DEFAULT_POLICY) -> str | None
 
 
 def stripped_root(paths: tuple[str, ...], entries: tuple[str, ...]) -> tuple[str, ...]:
-    """A zipped folder (`bot/general.py`) is accepted: drop one shared top folder
+    """A zipped folder (`bot/strategy.py`) is accepted: drop one shared top folder
     unless an entry file already sits at the root."""
     if not paths or any(p in entries for p in paths):
         return paths
@@ -242,7 +243,7 @@ def validate_bot_zip(raw: bytes, policy: SubmitPolicy = DEFAULT_POLICY) -> Verdi
     problems = source_problems(tuple(files), entry, policy)
     if problems:
         return Verdict(False, problems, tuple(files), entry)
-    return Verdict(True, (), with_runner_entry(tuple(files), entry), entry)
+    return Verdict(True, (), with_runner_entry(tuple(files), entry), RUNNER_ENTRY)
 
 
 def source_problems(files: tuple[BotFile, ...], entry: str | None, policy: SubmitPolicy) -> tuple[str, ...]:
@@ -297,7 +298,7 @@ BOT_PY_STAMP = (1980, 1, 1, 0, 0, 0)
 
 
 def wrap_bot_py(source: bytes, name: str = RUNNER_ENTRY) -> bytes:
-    """A one-file zip holding `source` as general.py. Deterministic: same source, same bytes, same hash."""
+    """A one-file zip holding `source` as strategy.py. Deterministic: same source, same bytes, same hash."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         member = zipfile.ZipInfo(name, date_time=BOT_PY_STAMP)
@@ -308,11 +309,11 @@ def wrap_bot_py(source: bytes, name: str = RUNNER_ENTRY) -> bytes:
 
 
 def validate_bot_py(source: bytes, policy: SubmitPolicy = DEFAULT_POLICY) -> Verdict:
-    """A single general.py (paste, file field or raw body). Same checks as a zip holding just that file."""
+    """A single strategy.py (paste, file field or raw body). Same checks as a zip holding just that file."""
     if not source.strip():
-        return Verdict(False, ("empty upload: send the text of your general.py",))
+        return Verdict(False, ("empty upload: send the text of your strategy.py",))
     if len(source) > policy.max_file_bytes:
-        return Verdict(False, (f"general.py too large ({len(source)} > {policy.max_file_bytes} bytes)",))
+        return Verdict(False, (f"{RUNNER_ENTRY} too large ({len(source)} > {policy.max_file_bytes} bytes)",))
     return validate_bot_zip(wrap_bot_py(source), policy)
 
 
@@ -320,16 +321,16 @@ ZIP_MAGIC = (b"PK\x03\x04", b"PK\x05\x06")
 
 
 def looks_like_zip(raw: bytes, filename: str | None = None) -> bool:
-    """Zip by magic bytes or a .zip name; anything else is treated as a single general.py."""
+    """Zip by magic bytes or a .zip name; anything else is treated as a single strategy.py."""
     return raw.startswith(ZIP_MAGIC) or (filename or "").lower().endswith(".zip")
 
 
 def with_runner_entry(files: tuple[BotFile, ...], entry: str | None) -> tuple[BotFile, ...]:
-    """The runner loads general.py; give a strategy.py bot that name too."""
+    """The bot is stored as strategy.py: an old general.py entry is renamed (a general.py beside a strategy.py stays)."""
     if entry is None or entry == RUNNER_ENTRY or any(f.path == RUNNER_ENTRY for f in files):
         return files
-    source = next(f for f in files if f.path == entry)
-    return tuple(sorted((*files, BotFile(RUNNER_ENTRY, source.data)), key=lambda f: f.path))
+    renamed = (BotFile(RUNNER_ENTRY, f.data) if f.path == entry else f for f in files)
+    return tuple(sorted(renamed, key=lambda f: f.path))
 
 
 def submission_to_json(row: Submission) -> dict[str, Any]:

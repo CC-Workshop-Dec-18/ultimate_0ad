@@ -1,6 +1,6 @@
 ---
 name: arena-team-bot
-description: Write or fix a legal Arena 0 A.D. team bot (general.py or HTTP agent). Use when the user works in factions/, asks about /api/state, /api/orders, sandbox limits, or workshop gotchas.
+description: Write or fix a legal Arena 0 A.D. team bot (strategy.py or HTTP agent). Use when the user works in factions/, asks about /api/state, /api/orders, sandbox limits, or workshop gotchas.
 ---
 
 # Arena team bot
@@ -17,12 +17,12 @@ Matches run **`conquest_units`**: eliminate every enemy’s **military units** a
 
 ## Match bot checklist
 
-- Implement `act(view: arena.View) -> list[arena.Order]` in `factions/<slug>/general.py`.
+- Implement `act(view: arena.View) -> list[arena.Order]` in `factions/<slug>/strategy.py`.
 - Only order **own** unit/building ids from `view.units()` / `view.buildings()`.
 - Strategy state: pure functions + `view.memory` (or frozen dataclass serialized to memory).
 - ≤ 50 orders per tick; allowed command types per SPEC §4.3.
 - Strategy should pursue **conquest_units** (destroy enemy army + civic centres).
-- Participants ship by **prompt**: the team page `/team/<slug>` or `POST /api/prompt` (team, name, prompt); the team's engineer writes `general.py` from it (`factions/README.md`). No team keys.
+- Participants ship by **prompt**: the team page `/team/<slug>` or `POST /api/prompt` (team, name, prompt); the team's engineer writes `strategy.py` from it (`factions/README.md`). No team keys.
 
 ## Choosing resource nodes
 

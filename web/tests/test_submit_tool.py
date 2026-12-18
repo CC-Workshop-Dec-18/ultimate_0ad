@@ -49,7 +49,7 @@ def admin_key(settings: Settings) -> str:
 
 
 def test_submit_tool_accept_and_reject(server, settings, tmp_path, monkeypatch, capsys):
-    good = tmp_path / "general.py"
+    good = tmp_path / "strategy.py"
     good.write_text("def act(view):\n    return []\n")
     bad = tmp_path / "broken.py"
     bad.write_text("def act(view)\n    return []\n")
@@ -62,11 +62,11 @@ def test_submit_tool_accept_and_reject(server, settings, tmp_path, monkeypatch, 
     assert "ACCEPTED" in out and "Submitted by Ada" in out
     assert tool.main(["submit.py", str(bad)]) == 1
     out = capsys.readouterr().out
-    assert "REJECTED" in out and "general.py:1:" in out
+    assert "REJECTED" in out and "strategy.py:1:" in out
 
 
 def test_submit_tool_takes_team_and_name_flags(server, settings, tmp_path, monkeypatch, capsys):
-    good = tmp_path / "general.py"
+    good = tmp_path / "strategy.py"
     good.write_text("def act(view):\n    return [] # flags\n")
     monkeypatch.setenv("ARENA_URL", server)
     monkeypatch.delenv("TEAM", raising=False)
@@ -77,7 +77,7 @@ def test_submit_tool_takes_team_and_name_flags(server, settings, tmp_path, monke
 
 
 def test_submit_tool_without_the_admin_key_is_refused(server, tmp_path, monkeypatch, capsys):
-    good = tmp_path / "general.py"
+    good = tmp_path / "strategy.py"
     good.write_text("def act(view):\n    return []\n")
     monkeypatch.setenv("ARENA_URL", server)
     monkeypatch.setenv("TEAM", "sparta")
@@ -92,7 +92,7 @@ def test_submit_tool_usage(monkeypatch, tmp_path):
         monkeypatch.delenv(variable, raising=False)
     monkeypatch.setenv("ARENA_URL", "http://127.0.0.1:9")
     assert tool.main(["submit.py"]) == 2
-    good = tmp_path / "general.py"
+    good = tmp_path / "strategy.py"
     good.write_text("def act(view):\n    return []\n")
     assert tool.main(["submit.py", str(good)]) == 2
     monkeypatch.setenv("TEAM", "rome")

@@ -43,9 +43,9 @@ def test_a_pinned_path_outside_the_vault_is_never_read(tmp_path):
     league = tmp_path / "league"
     league.mkdir()
     outside = rv.PinRecord("rome", "aa", str(tmp_path / "elsewhere"), "bot")
-    assert rv.bot_directory(outside, league, tmp_path / "starter" / "general.py") is None
+    assert rv.bot_directory(outside, league, tmp_path / "starter" / "strategy.py") is None
     sneaky = rv.PinRecord("rome", "aa", str(league / ".." / "elsewhere"), "bot")
-    assert rv.bot_directory(sneaky, league, tmp_path / "starter" / "general.py") is None
+    assert rv.bot_directory(sneaky, league, tmp_path / "starter" / "strategy.py") is None
     assert rv.bot_directory(rv.PinRecord("rome", "", "", "idle"), league, tmp_path / "g.py") is None
 
 
@@ -53,13 +53,13 @@ def test_big_and_binary_files_are_listed_without_text(tmp_path):
     league = tmp_path / "league"
     bot = league / "submissions" / "rome" / "u1" / "bot"
     bot.mkdir(parents=True)
-    (bot / "general.py").write_text("def act(view):\n    return []\n")
+    (bot / "strategy.py").write_text("def act(view):\n    return []\n")
     (bot / "helper.py").write_text("X = 1\n")
     (bot / "blob.bin").write_bytes(b"\xff\xfe\x00")
     (bot / "big.py").write_text("#" * 300)
     files = rv.read_bot_files(rv.PinRecord("rome", "aa", str(bot), "bot"), league, tmp_path / "g.py", rv.RevealPolicy(max_file_bytes=200))
     by_path = {source_file.path: source_file for source_file in files}
-    assert files[0].path == "general.py" and "def act" in files[0].text
+    assert files[0].path == "strategy.py" and "def act" in files[0].text
     assert by_path["blob.bin"].text is None and "binary" in by_path["blob.bin"].note
     assert by_path["big.py"].text is None and by_path["helper.py"].text == "X = 1\n"
 
@@ -123,7 +123,7 @@ def test_an_older_director_reads_as_an_idle_tournament():
 
 # ---- through the app ---------------------------------------------------------------------------
 
-GENERAL_PY = "import arena\n\ndef act(view):\n    return []  # red wolves secret plan\n"
+STRATEGY_PY = "import arena\n\ndef act(view):\n    return []  # red wolves secret plan\n"
 LATER_PY = "def act(view):\n    return []  # uploaded during the review\n"
 
 
@@ -206,10 +206,10 @@ def tournament_app(settings, tmp_path):
     vault_root = app.state.vault.dirs.root
     bot_dir = vault_root / "submissions" / "rome" / "u1" / "bot"
     bot_dir.mkdir(parents=True)
-    (bot_dir / "general.py").write_text(GENERAL_PY)
+    (bot_dir / "strategy.py").write_text(STRATEGY_PY)
     later_dir = vault_root / "submissions" / "rome" / "u2" / "bot"
     later_dir.mkdir(parents=True)
-    (later_dir / "general.py").write_text(LATER_PY)
+    (later_dir / "strategy.py").write_text(LATER_PY)
     for round_no, path in ((1, bot_dir), (2, later_dir)):
         (vault_root / "rounds" / str(round_no)).mkdir(parents=True)
         pins = {"round": round_no, "pins": [
@@ -256,9 +256,9 @@ def test_after_the_match_every_team_sees_every_bot_pinned_for_that_round(tournam
     reply = tournament_app.get("/api/rounds/1/bots", headers=team_headers(settings, "gaul"))
     assert reply.status_code == 200
     bots = {bot["slot"]: bot for bot in reply.json()["bots"]}
-    assert bots["rome"]["general_py"] == GENERAL_PY and bots["rome"]["team"] == {"id": 1, "name": "Red Wolves", "members": ["Ana", "Bo"]}
+    assert bots["rome"]["strategy_py"] == STRATEGY_PY and bots["rome"]["team"] == {"id": 1, "name": "Red Wolves", "members": ["Ana", "Bo"]}
     assert bots["rome"]["sha"] == "ab12" and bots["rome"]["nation"] == "Rome"
-    assert bots["gaul"]["source"] == "starter" and "def act" in bots["gaul"]["general_py"]
+    assert bots["gaul"]["source"] == "starter" and "def act" in bots["gaul"]["strategy_py"]
     assert bots["sparta"]["source"] == "idle" and bots["sparta"]["files"] == []
     assert "uploaded during the review" not in reply.text
     assert "ccworkshop_" not in reply.text
@@ -422,3 +422,17 @@ def test_reveal_page_says_what_played_and_the_map_once():
         assert caption in js
     assert "Same map every round" in js and "No prompt for this round." in js
     assert "its engineer wrote the bot from this prompt" not in js and "starter bot (no upload yet)" not in js
+
+
+def test_an_archived_general_py_bot_is_revealed_as_strategy_py_under_both_field_names(tmp_path):
+    """Old tournaments' uploads hold general.py: the reveal reads it first and sends it as strategy_py (and general_py)."""
+    league = tmp_path / "league"
+    bot = league / "submissions" / "rome" / "u1" / "bot"
+    bot.mkdir(parents=True)
+    (bot / "helper.py").write_text("X = 1\n")
+    (bot / "general.py").write_text("def act(view):\n    return []  # old name\n")
+    pin = rv.PinRecord("rome", "aa", str(bot), "bot", upload_id="u1")
+    files = rv.read_bot_files(pin, league, tmp_path / "starter.py")
+    assert files[0].path == "general.py"
+    revealed = rv.bots_json(1, (pin,), {"rome": files}, {}, {}, "R1-M1", {})["bots"][0]
+    assert "old name" in revealed["strategy_py"] and revealed["general_py"] == revealed["strategy_py"]

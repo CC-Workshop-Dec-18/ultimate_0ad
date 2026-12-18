@@ -3,6 +3,7 @@ and the offline tester (tools/bot_writer/tester.py). No herdr, no model, no netw
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -21,11 +22,11 @@ PROMPT = {"id": "P2", "team": "rome", "name": "Ada", "round": 3, "text": "Rush w
 # ---- the session's lockdown ---------------------------------------------------------------------
 
 
-def test_a_session_may_write_only_general_py_and_run_only_the_tester():
+def test_a_session_may_write_only_strategy_py_and_run_only_the_tester():
     permissions = ta.settings_json()["permissions"]
     writes = [rule for rule in permissions["allow"] if rule.startswith(("Edit(", "Write("))]
-    assert writes == ["Edit(./general.py)", "Write(./general.py)"]
-    assert [rule for rule in permissions["allow"] if rule.startswith("Bash(")] == ["Bash(python3 tester.py)", "Bash(python3 tester.py general.py)"]
+    assert writes == ["Edit(./strategy.py)", "Write(./strategy.py)"]
+    assert [rule for rule in permissions["allow"] if rule.startswith("Bash(")] == ["Bash(python3 tester.py)", "Bash(python3 tester.py strategy.py)"]
     assert {"WebFetch", "WebSearch", "Agent"} <= set(permissions["deny"]) and permissions["defaultMode"] == "dontAsk"
     assert ta.settings_json()["sandbox"]["network"]["allowedDomains"] == []
     args = ta.claude_args()
@@ -91,13 +92,13 @@ def test_messages_carry_the_prompt_and_the_errors():
 
 
 def run_tester(tmp_path: Path, source: str) -> subprocess.CompletedProcess:
-    bot = tmp_path / "general.py"
+    bot = tmp_path / "strategy.py"
     bot.write_text(source)
     return subprocess.run([sys.executable, str(ROOT / "tools" / "bot_writer" / "tester.py"), str(bot)], capture_output=True, text=True, timeout=120, cwd=ROOT)
 
 
 def test_the_tester_passes_the_starter_and_names_a_bad_unit_kind(tmp_path):
-    starter = run_tester(tmp_path, (ROOT / "factions" / "_template" / "general.py").read_text())
+    starter = run_tester(tmp_path, (ROOT / "factions" / "_template" / "strategy.py").read_text())
     assert starter.returncode == 0 and "PASS" in starter.stdout, starter.stdout + starter.stderr
     bad = run_tester(tmp_path, "import arena\n\ndef act(view):\n    cc = view.capital()\n"
                                "    return [arena.orders.train(cc.id, 'dragon', 1)] if cc else []\n")
@@ -126,3 +127,28 @@ def test_a_finished_round_sends_compact_and_logs_it(monkeypatch, tmp_path):
     assert tw.still_compacting("rome", state, tmp_path)  # the next prompt waits
     monkeypatch.setattr(tw, "agent_status", lambda team: "done")
     assert not tw.still_compacting("rome", state, tmp_path) and "/compact done" in notes.read_text()
+
+
+def test_a_team_folder_from_before_the_rename_keeps_its_bot_as_strategy_py(tmp_path):
+    folder = ta.team_folder("rome", tmp_path)
+    folder.path.mkdir(parents=True)
+    (folder.path / "general.py").write_text("# this round's bot\n")
+    (folder.path / "previous_general.py").write_text("# last round's bot\n")
+    (folder.path / "reference").mkdir()
+    (folder.path / "reference" / "template_general.py").write_text("# old copy\n")
+    ta.prepare(folder, "0")
+    assert (folder.path / "strategy.py").read_text() == "# this round's bot\n"
+    assert (folder.path / "previous_strategy.py").read_text() == "# last round's bot\n"
+    assert not (folder.path / "general.py").exists() and not (folder.path / "reference" / "template_general.py").exists()
+    assert (folder.path / "reference" / "template_strategy.py").is_file()
+    assert "strategy.py" in (folder.path / ".claude" / "skills" / "arena-bot-writer" / "SKILL.md").read_text()
+
+
+def test_the_tester_still_finds_an_old_general_py(tmp_path):
+    kit = tmp_path / "kit"
+    shutil.copytree(ROOT / "tools" / "bot_writer" / "states", kit / "states")
+    shutil.copytree(ROOT / "arena", kit / "arena", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copyfile(ROOT / "tools" / "bot_writer" / "tester.py", kit / "tester.py")
+    shutil.copyfile(ROOT / "factions" / "_template" / "strategy.py", kit / "general.py")
+    done = subprocess.run([sys.executable, "-I", "tester.py"], cwd=kit, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0 and "PASS" in done.stdout, done.stdout + done.stderr

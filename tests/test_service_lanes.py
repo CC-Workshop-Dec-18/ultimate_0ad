@@ -29,7 +29,7 @@ def test_team_names_replace_nation_names_and_carry_the_team_id():
 def test_a_slot_that_sits_out_plays_the_idle_bot():
     config = load_match(str(ROOT / "match" / "two.json"))
     teams = teams_for_pins(config, (match_control.Pin("sparta", "", "", "starter"), match_control.Pin("gaul", "", "", "idle")))
-    assert Path(teams[1].faction_dir) == IDLE_DIR and (IDLE_DIR / "general.py").is_file()
+    assert Path(teams[1].faction_dir) == IDLE_DIR and (IDLE_DIR / "strategy.py").is_file()
 
 
 def test_only_the_pinned_teams_play_as_players_one_to_n():
