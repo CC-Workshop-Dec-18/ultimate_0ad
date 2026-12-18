@@ -230,3 +230,11 @@ def test_the_header_names_the_round_being_played():
     assert words({"state": "live", "stage": "review", "current_round": 1, "rounds_played": 1, "rounds_planned": 2}) == "Round 1 of 2 · review"
     assert words({"state": "finished", "rounds_played": 8, "rounds_planned": 20}) == "Round 8 of 20"
     assert words({"state": "setup", "rounds_played": 0, "rounds_planned": 6}) == "Not started · 6 rounds"
+
+
+def test_no_prompt_is_taken_for_a_round_after_the_last():
+    from web.routes_prompts import is_past_last_round
+
+    assert is_past_last_round("review", 3, 2) and is_past_last_round("finished", 1, 2)
+    assert not is_past_last_round("review", 2, 2) and not is_past_last_round("match", 2, 2)
+    assert not is_past_last_round("idle", 1, 0)
