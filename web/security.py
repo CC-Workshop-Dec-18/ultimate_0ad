@@ -171,13 +171,17 @@ DEFAULT_LIMITS: Mapping[str, BucketLimit] = {
     "public": BucketLimit(tokens_per_s=5.0, burst_tokens=120.0),
     # /join, per client IP: a room of ~40 people behind one address polls GET /api/join every 5 s
     # while they pick a team (POST /api/join has its own tighter bucket in web/routes_teams.py).
-    "join": BucketLimit(tokens_per_s=12.0, burst_tokens=200.0),
+    "join": BucketLimit(tokens_per_s=30.0, burst_tokens=400.0),
     # /api/public/ (the /standings and /spectate pages), per client IP: a room on one address polls every 5 s.
-    "spectate": BucketLimit(tokens_per_s=12.0, burst_tokens=200.0),
+    "spectate": BucketLimit(tokens_per_s=60.0, burst_tokens=800.0),
     # No key (every team page, /live, history, data), per client IP: ~40 people behind one address.
-    ANONYMOUS_CLASS: BucketLimit(tokens_per_s=20.0, burst_tokens=300.0),
+    # Load test (tools/loadtest.py --same-ip, Dec 17): 120 clients on one address make ~110 requests a second
+    # and ~700 at once after a reveal; at 20/s with 300 saved, a third were refused. The public reads are now
+    # answered from the shared cache (web/response_cache.py), so a whole room costs little.
+    ANONYMOUS_CLASS: BucketLimit(tokens_per_s=200.0, burst_tokens=1500.0),
     # Replay zips (up to 64 MB each, built on request), per client IP whatever key is sent.
-    "replay": BucketLimit(tokens_per_s=0.2, burst_tokens=20.0),
+    # Zips are built once and kept in memory (web/replays.py), so a room may fetch the round's replay at once.
+    "replay": BucketLimit(tokens_per_s=0.5, burst_tokens=60.0),
 }
 
 

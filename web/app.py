@@ -20,6 +20,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 
 from web.api_docs import install_api_docs
 from web.bug_reports import ReportSender, ReportStore, linear_config_from_env
@@ -33,6 +34,7 @@ from web.ingest import ingest_loop
 from web.keys import install_redaction
 from web.orders import sink_from_env
 from web.replays import replays_router
+from web.response_cache import ResponseCache, StaticCacheHeaders
 from web.round_director import RoundDirector, RunnerClient
 from web.routes_admin import admin_router
 from web.routes_bot import bot_router
@@ -73,6 +75,16 @@ def roster_nations() -> tuple[Nation, ...]:
     rank = {slug: index for index, slug in enumerate(TEAM_ORDER)}
     ordered = sorted(TEAM_DEFS, key=lambda team_def: rank.get(team_def.slug, len(TEAM_ORDER)))
     return tuple(Nation(team_def.slug, team_def.name, team_def.civ, team_def.color) for team_def in ordered)
+
+
+def tournament_token(tournament: Any) -> tuple:
+    """Pure: what changes every public answer at once (a match starts or ends, a round is revealed, the review
+    is paused, resumed or extended). The response cache keys on it; stage is second (`ResponseCache` reads it)."""
+    if tournament is None:
+        return ()
+    return (getattr(tournament, "id", None), getattr(tournament, "stage", ""), getattr(tournament, "round", 0),
+            getattr(tournament, "revealed_through", 0), getattr(tournament, "rounds_total", 0),
+            getattr(tournament, "is_paused", False), getattr(tournament, "review_deadline", None))
 
 
 def wants_page(path: str, accept: str) -> bool:
@@ -157,6 +169,12 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True, report_
     app = FastAPI(title="Arena API", version="2026.12", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.add_exception_handler(404, not_found)
     limiter = RateLimiter()
+    # Innermost first: the cache sits inside the edge guard, so rate limits and security headers still apply.
+    app.add_middleware(StaticCacheHeaders)
+    app.add_middleware(ResponseCache, state_token=lambda: tournament_token(getattr(director, "tournament", None)),
+                       is_enabled=os.environ.get("ARENA_RESPONSE_CACHE", "on").strip().lower() not in ("off", "0", "false", "no"))
+    # gzip for every other text answer over 1 KB (cached ones and /api/state arrive already compressed; zips are skipped).
+    app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
     app.add_middleware(EdgeGuard, settings=settings, limiter=limiter)
     app.state.limiter = limiter
     app.state.order_sink = sink_from_env()
