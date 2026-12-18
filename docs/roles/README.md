@@ -11,6 +11,10 @@ Each person runs their own Claude Code. Give it the file for your role:
 | [Analyst](ANALYST.md) | the numbers: Parquet, SQL, stats | findings with the query behind each | your team's Slack channel + Linear issue |
 | [Writer](WRITER.md) | the Scout's and Analyst's findings, the team's call | the round's prompt | the prompt box + Linear issue |
 
+Running several agents at once (panes, a lead agent, an orchestrator, a fleet, a swarm)? Each
+**agent architecture** has a ready-made prompt in [../AGENT-ARCHITECTURE.md](../AGENT-ARCHITECTURE.md),
+with the herdr commands to run it.
+
 ## Rules for every role's agent
 
 1. **Your team decides; you help them see.** Gather, check and summarise. The strategy is the
