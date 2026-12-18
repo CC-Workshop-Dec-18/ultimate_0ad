@@ -24,7 +24,7 @@ import sqlite3
 import threading
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import replace, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -186,6 +186,16 @@ def joinable_tournaments(plans: Sequence[Tournament], older: Sequence[Tournament
         return open_plans
     current = current_tournament(plans, older)
     return (current,) if current is not None and current.is_joinable else ()
+
+
+def close_superseded(older: Sequence[Tournament]) -> tuple[Tournament, ...]:
+    """Pure: a history tournament with no end recorded counts as finished once a newer one exists (its row can
+    stay 'running' when a tournament was never ended); only the newest may still be playing."""
+    newest_first = sorted(older, key=lambda t: (t.created_at, t.id), reverse=True)
+    closed = [newest_first[0]] if newest_first else []
+    for newer, tournament in zip(newest_first, newest_first[1:]):
+        closed.append(tournament if tournament.finished_at else replace(tournament, finished_at=newer.created_at or newer.id))
+    return tuple(closed)
 
 
 def in_tournament(people: Iterable["Person"], tournament_id: str) -> tuple["Person", ...]:
@@ -523,7 +533,7 @@ class TeamRegistry:
         older = tuple(Tournament(str(row["id"]), str(row["created_at"] or ""), started_at=row["started_at"],
                                  finished_at=row["ended_at"] or (row["created_at"] if row["status"] == "ended" else None))
                       for row in older_rows)
-        return plans, older
+        return plans, close_superseded(older)
 
     def tournaments(self) -> tuple[Tournament, ...]:
         plans, older = self._tournament_rows()

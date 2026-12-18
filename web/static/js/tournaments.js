@@ -79,8 +79,18 @@
   const swatch = (color) => `<i class="sw" style="background:${esc(color || "#888")}"></i>`;
   const badge = (state) => `<span class="t-state ${esc(state)}">${esc(STATE[state] || state)}</span>`;
 
-  async function getJson(url) {
-    const response = await fetch(url);
+  // Every request gives up after 12 s: a page never waits forever on a stuck server.
+  async function getJson(url, timeoutMs = 12000) {
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : 0;
+    let response;
+    try {
+      response = await fetch(url, controller ? { signal: controller.signal } : undefined);
+    } catch (error) {
+      throw new Error(error && error.name === "AbortError" ? "the server took too long" : "the server could not be reached");
+    } finally {
+      clearTimeout(timer);
+    }
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
       throw new Error(body.error || `HTTP ${response.status}`);
@@ -129,13 +139,13 @@
       return `<div class="lb-row ${medal}" role="row" style="--c:${esc(r.color || "#888")}">` +
         `<span class="lb-rank" role="cell">${played ? r.rank : ""}</span>` +
         `<span class="lb-team" role="cell"><a href="${esc(r.team_href)}">${esc(r.name)}</a>` +
-        `<span class="lb-killline"><span>Infantry ${num(r.infantry_killed)}</span> <span>Civilians ${num(r.civilians_killed)}</span> <span>Civic centres ${num(r.civic_centres_destroyed)}</span></span>` +
+        `<span class="lb-killline"><span>Infantry ${num(r.infantry_killed || 0)}</span> <span>Civilians ${num(r.civilians_killed || 0)}</span> <span>Civic centres ${num(r.civic_centres_destroyed || 0)}</span></span>` +
         `<span class="lb-pips">${placementPips(r.placements || [])}</span></span>` +
         `<span class="lb-num lb-won" role="cell" data-label="Rounds won"><b>${num(r.rounds_won)}</b></span>` +
         `<span class="lb-num" role="cell" data-label="Points">${num(r.points)}</span>` +
-        `<span class="lb-num lb-kill" role="cell" data-label="Infantry">${num(r.infantry_killed)}</span>` +
-        `<span class="lb-num lb-kill" role="cell" data-label="Civilians">${num(r.civilians_killed)}</span>` +
-        `<span class="lb-num lb-kill" role="cell" data-label="Civic centres">${num(r.civic_centres_destroyed)}</span></div>`;
+        `<span class="lb-num lb-kill" role="cell" data-label="Infantry">${num(r.infantry_killed || 0)}</span>` +
+        `<span class="lb-num lb-kill" role="cell" data-label="Civilians">${num(r.civilians_killed || 0)}</span>` +
+        `<span class="lb-num lb-kill" role="cell" data-label="Civic centres">${num(r.civic_centres_destroyed || 0)}</span></div>`;
     }).join("");
     return `<div class="lb" role="table" aria-label="Leaderboard">${head}${body}</div>`;
   }
@@ -326,7 +336,8 @@
         }
         return state;
       } catch (error) {
-        if (shownRounds < 0) main.innerHTML = `<p class="crumb"><a href="/tournaments">Tournaments</a> ›</p><p class="bad-note">Could not load this tournament: ${esc(error.message)}.</p>`;
+        if (shownRounds < 0) main.innerHTML = isFront ? frontEmpty(`The leaderboard could not load (${esc(error.message)}).`)
+          : `<p class="crumb"><a href="/tournaments">Tournaments</a> ›</p><p class="bad-note">Could not load this tournament: ${esc(error.message)}. <a href="">Try again</a>.</p>`;
         return "";
       }
     };
@@ -422,17 +433,21 @@
     if (state !== "finished") setInterval(refresh, 10000);
   }
 
+  /** The front page with nothing to show (no tournament, or the server failed): never a bare "Loading…". */
+  function frontEmpty(problem) {
+    return `<section class="t-hero"><div class="t-hero-row"><div><h1 class="t-title">Arena</h1>` +
+      `<p class="t-sub">${problem ? `${problem} <a href="">Try again</a> or ` : "No tournament yet. "}join now: your team's page opens as soon as the organiser starts one.</p></div>` +
+      `<div class="t-ctas"><a class="k" href="/about">How it works</a><a class="btn acc t-cta" href="/join">Join</a></div></div></section>` +
+      `<p class="k"><a href="/tournaments">Every tournament →</a></p>`;
+  }
+
   async function frontPage(main) {
     try {
       const chosen = frontTournament(await getJson("/api/tournaments"));
-      if (!chosen) {
-        main.innerHTML = `<section class="t-hero"><h1 class="t-title">Arena</h1><p class="t-sub">No tournament yet. Join now: your team's page opens as soon as the organiser starts one.</p>` +
-          `<p><a class="btn acc t-cta" href="/join">Join</a></p></section>`;
-        return;
-      }
-      tournamentPage(main, chosen.id, true);
+      if (!chosen) { main.innerHTML = frontEmpty(""); return; }
+      await tournamentPage(main, chosen.id, true);
     } catch (error) {
-      main.innerHTML = `<p class="bad-note">Could not load the leaderboard: ${esc(error.message)}. <a href="">Try again</a>.</p>`;
+      main.innerHTML = frontEmpty(`The leaderboard could not load (${esc(error.message)}).`);
     }
   }
 
