@@ -152,21 +152,36 @@ _DIPLOMACY_STATUSES = frozenset({"ally", "neutral", "enemy"})
 _TRIBUTE_RESOURCES = frozenset({"food", "wood", "stone", "metal"})
 
 
+def _diplomacy_target(order: Mapping[str, Any]) -> Any:
+    """The other player: `player` (engine shape), `player_id` (SDK), or an old-style numeric `to`."""
+    for key in ("player", "player_id", "to"):
+        value = order.get(key)
+        if value is not None and str(value) not in _DIPLOMACY_STATUSES:
+            return value
+    return None
+
+
+def _diplomacy_stance(order: Mapping[str, Any]) -> str:
+    """The stance: `to` in the engine shape (`{"player": 3, "to": "ally"}`), else `status`."""
+    to = order.get("to")
+    return str(to) if str(to) in _DIPLOMACY_STATUSES else str(order.get("status") or "")
+
+
 def _diplomacy_problem(
     order: Mapping[str, Any], cmd_type: str, player_id: int | None, players: set[int] | None
 ) -> str:
     """Target must be another player in this match; status/amounts must be sane."""
-    target = order.get("player", order.get("player_id", order.get("to")))
+    target = _diplomacy_target(order)
     try:
         target_id = int(target)  # type: ignore[arg-type]
     except (TypeError, ValueError):
-        return f"{cmd_type} needs a target player id"
+        return f"{cmd_type} needs a target player id (see view.players)"
     if player_id is not None and target_id == player_id:
         return f"{cmd_type} target is yourself"
     if players is not None and target_id not in players:
-        return f"{cmd_type} target player {target_id} is not in this match"
+        return f"{cmd_type} target player {target_id} is not in this match (players: {', '.join(str(p) for p in sorted(players))})"
     if cmd_type == "diplomacy":
-        if str(order.get("status") or "") not in _DIPLOMACY_STATUSES:
+        if _diplomacy_stance(order) not in _DIPLOMACY_STATUSES:
             return "diplomacy status must be ally, neutral or enemy"
         return ""
     amounts = order.get("amounts", order.get("resources"))
@@ -175,9 +190,22 @@ def _diplomacy_problem(
     for k, v in amounts.items():
         if k not in _TRIBUTE_RESOURCES:
             return f"tribute resource {k!r} is not food/wood/stone/metal"
-        if not isinstance(v, (int, float)) or v < 0:
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
             return f"tribute amount for {k} must be a non-negative number"
+        if not float(v).is_integer():
+            return f"tribute amount for {k} must be a whole number (got {v})"
+    if not any(float(v) > 0 for v in amounts.values()):
+        return "tribute sends nothing (every amount is 0)"
     return ""
+
+
+def engine_diplomacy_command(order: Mapping[str, Any], cmd_type: str) -> dict[str, Any]:
+    """The exact command 0 A.D. reads (Commands.js): diplomacy `{player, to}`, tribute `{player, amounts}`. Pure."""
+    target = int(_diplomacy_target(order))  # type: ignore[arg-type]
+    if cmd_type == "diplomacy":
+        return {"type": "diplomacy", "player": target, "to": _diplomacy_stance(order)}
+    amounts = order.get("amounts", order.get("resources")) or {}
+    return {"type": "tribute", "player": target, "amounts": {str(k): int(v) for k, v in amounts.items() if float(v) > 0}}
 
 
 def _to_dict(order: Any) -> dict[str, Any]:
@@ -268,6 +296,11 @@ def _validate_one(
             chosen_template = chosen_template or choice.template
 
     allowed_keys = _TYPE_KEYS.get(cmd_type, frozenset({"type"}))
+    if cmd_type in {"diplomacy", "tribute"}:
+        cleaned = engine_diplomacy_command(order, cmd_type)
+        if player_id is not None:
+            cleaned["source"] = player_id
+        return True, "", cleaned
     cleaned = {k: v for k, v in order.items() if k in allowed_keys}
     if chosen_template:
         cleaned["template"] = chosen_template

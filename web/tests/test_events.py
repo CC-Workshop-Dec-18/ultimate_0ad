@@ -124,7 +124,7 @@ def test_gather_coalesces_and_diplomacy_and_victory():
         diplomacy={"2": "ally"},
     )
     book = with_snapshot(book, _snap([a3, b], t=3))
-    assert any(e.kind == "diplomacy" and "ally" in e.text for e in book.events)
+    assert any(e.kind == "diplomacy" and e.text == "Sparta allied with Gaul" for e in book.events)
     won = _team(2, "gaul", "Gaul", [_unit(10)], state="won")
     book = with_snapshot(book, _snap([a3, won], t=4, feed=[{"t": 4, "kind": "victory", "text": "Gaul wins", "team": "gaul"}]))
     assert any(e.kind == "victory" for e in book.events)

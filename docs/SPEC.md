@@ -30,7 +30,9 @@ view.enemies(cls=None)     # visible only; .fogged when last-seen
 view.resources_near(kind, point, radius)
 view.nodes(kind=None)      # explored resource nodes: id, kind, x, z, amount (last seen), seen_t, visible
 view.nearest(kind, point)  # also in_radius(kind, point, r), richest(kind, point=None, radius=None)
-view.diplomacy             # {player_id: "ally"|"neutral"|"enemy"}
+view.diplomacy             # {player_id: "ally"|"neutral"|"enemy"}  (your stance; one-way)
+view.players               # {player_id: PlayerInfo(team, name, civ, stance, toward_me, state)}
+view.player_id("persia")   # -> int | None; view.stance_toward_me(id), view.allies(), view.mutual_allies()
 view.stats
 view.log(msg)
 view.memory
@@ -44,7 +46,7 @@ Order helpers: `arena.orders.walk`, `attack_move`, `gather`, `train`, `build`, `
 
 - Entities must be owned by the bot’s player.
 - Allowed types: `walk`, `attack-walk`, `attack` (visible targets), `gather`, `train`, `construct`, `stance`, `formation`, `diplomacy`, `tribute`, `stop`, `garrison`, `ungarrison`.
-  - `diplomacy`/`tribute` target must be another player in the match. An invalid order is rejected on its own (rejects feed); valid orders in the same tick still run. Only crashes/timeouts count toward benching.
+  - `diplomacy`/`tribute` target must be another player in the match (and not defeated); no `diplomacy` during the ceasefire; tribute in whole numbers up to what the sender holds. Teams are unlocked with last man standing (allies never share a win). An invalid order is rejected on its own (rejects feed); valid orders in the same tick still run. Only crashes/timeouts count toward benching.
 - ≤ 50 orders/tick, ≤ 200 entities/order.
 - **`/evaluate` is runner-only** — never exposed to bots or HTTP clients.
 

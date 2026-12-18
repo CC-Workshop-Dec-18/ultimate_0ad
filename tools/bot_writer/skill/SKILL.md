@@ -48,7 +48,10 @@ def act(view: arena.View) -> list[arena.Order]:
 - Read: `view.t` (game seconds), `view.me` (`civ`, `pop`, `pop_limit`, `resources`), `view.units(cls)`,
   `view.buildings(cls)`, `view.capital()`, `view.idle_workers()`, `view.enemies(cls)` (fogged),
   `view.nodes(kind)`, `view.nearest(kind, point)`, `view.in_radius(kind, point, r)`,
-  `view.richest(kind, point, radius)`, `view.diplomacy` (player id → ally/neutral/enemy), `view.log(text)`.
+  `view.richest(kind, point, radius)`, `view.diplomacy` (player id → your stance: ally/neutral/enemy), `view.log(text)`.
+- Diplomacy: `view.player_id("persia")` → id (never hard-code ids), `view.players[id]` (`.team`, `.name`, `.stance`,
+  `.toward_me`, `.state`), `view.stance_toward_me(id)`, `view.mutual_allies()`. Stances are one-way (units fight unless
+  both say ally); no changes in the 2:00 ceasefire; tribute in whole numbers, up to what you hold; allies never share a win.
 - Orders (always these helpers, never hand-made dicts):
   `arena.orders.gather(workers, node)`, `train(building, kind, count)`, `build(workers, kind, x, z)`,
   `attack_move(units, x, z)`, `walk(units, x, z)`, `stance(units, "aggressive"|"defensive"|...)`,

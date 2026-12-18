@@ -127,15 +127,16 @@ def _add_name(order: Order, command: dict[str, Any], civ: str | None) -> None:
 
 
 def _add_diplomacy(order: Order, command: dict[str, Any], civ: str | None) -> None:
+    # 0 A.D. Commands.js reads `cmd.player` (the other player) and `cmd.to` (the stance).
     command.pop("entities", None)
-    command["to"] = int(order.player_id)
-    command["status"] = order.status
+    command["player"] = int(order.player_id)
+    command["to"] = order.status
 
 
 def _add_tribute(order: Order, command: dict[str, Any], civ: str | None) -> None:
     command.pop("entities", None)
     command["player"] = int(order.player_id)
-    command["amounts"] = dict(order.amounts or {})
+    command["amounts"] = {resource: whole_amount(amount) for resource, amount in (order.amounts or {}).items()}
 
 
 # Order type -> how its fields map onto the engine command. Types not listed
@@ -228,12 +229,18 @@ def diplomacy(player_id: int, status: str) -> Order:
     return Order(type="diplomacy", player_id=int(player_id), status=status)
 
 
+def whole_amount(amount: Any) -> int | float:
+    """The engine takes whole tribute amounts only: ``100.0`` -> ``100``; ``2.5`` stays (and is rejected with a reason)."""
+    number = float(amount)
+    return int(number) if number.is_integer() else number
+
+
 def tribute(player_id: int, amounts: dict[str, float]) -> Order:
-    """Send resources (``{"food": 100}``) to another player."""
+    """Send resources (``{"food": 100}``, whole numbers) to another player. Works with anyone still in the match."""
     return Order(
         type="tribute",
         player_id=int(player_id),
-        amounts={str(resource): float(amount) for resource, amount in amounts.items()},
+        amounts={str(resource): whole_amount(amount) for resource, amount in amounts.items()},
     )
 
 

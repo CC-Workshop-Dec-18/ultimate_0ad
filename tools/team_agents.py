@@ -164,6 +164,11 @@ def api_reference() -> str:
         doc = (inspect.getdoc(member) or "").split("\n\n")[0].replace("\n", " ")
         signature = str(inspect.signature(member)) if callable(member) else ""
         lines.append(f"- `view.{name}{signature}`: {doc}")
+    from arena.view import PlayerInfo
+
+    lines += ["", "## Other players: `view.players[id]` (an `arena.PlayerInfo`)", "",
+              "- " + ", ".join(f"`.{f}`" for f in PlayerInfo.__dataclass_fields__) + ", `.mutual_ally`, `.is_in`",
+              "- " + " ".join((inspect.getdoc(PlayerInfo) or "").split("\n\n")[-1].split())]
     catalog = json.loads((ROOT / "arena" / "catalog.json").read_text())
     lines += ["", "## Kinds (arena/catalog.json)", "",
               "- units: " + ", ".join(f"`{k}`" for k in catalog.get("units") or {}),
