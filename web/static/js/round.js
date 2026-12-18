@@ -176,7 +176,7 @@
       return `<details open><summary><b>${name}</b><span class="secondary">${sent}</span></summary><div class="prompt-text">${esc(p.prompt)}</div>
         <p class="k prompt-bot">${bot}</p></details>`;
     }).join("");
-    return `<div class="card prompts"><h2>Round ${roundNo}: the prompts</h2><p class="k">What each team asked its engineer to build this round, and the bot it became.</p>${rows}</div>`;
+    return `<div class="card prompts"><h2>Round ${roundNo}: the prompts</h2><p class="k">What each team asked its agent to build this round, and the bot it became.</p>${rows}</div>`;
   }
 
   async function getPrompts(n) {

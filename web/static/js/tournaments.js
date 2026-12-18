@@ -508,7 +508,7 @@
     css.rel = "stylesheet"; css.href = "/static/css/admininplace.css?v=ai5";
     document.head.appendChild(css);
     const script = document.createElement("script");
-    script.src = "/static/js/admininplace.js?v=ai7";
+    script.src = "/static/js/admininplace.js?v=ai8";
     document.body.appendChild(script);
   }
 

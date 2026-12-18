@@ -1,11 +1,11 @@
-"""Team prompts and what the team engineers made of them. Append-only, like uploads.
+"""Team prompts and what the team agents made of them. Append-only, like uploads.
 
     <league>/prompts/manifest.jsonl     one row per prompt: id, team, name, tournament_id, round, time, text, sha
     <league>/prompts/generations.jsonl  one row per status change of a prompt's generation (the newest row wins)
 
 Participants send only prompts (POST /api/submit with team, name, prompt). Each prompt is for one
 round of one tournament: the round whose match starts next, or the one after once the review's
-prompt cutoff has passed. The team's newest prompt for a round is the one its engineer (a Claude
+prompt cutoff has passed. The team's newest prompt for a round is the one its agent (a Claude
 Code session, tools/team_agents.py) turns into strategy.py; tools/team_watcher.py uploads the result
 with the admin key and reports each step here.
 """
@@ -67,12 +67,12 @@ def prompt_problem(text: str) -> str | None:
     return None
 
 
-GENERATE_S = 160.0  # an engineer writes and tests a bot in about 2.5 minutes; a little slack
+GENERATE_S = 160.0  # an agent writes and tests a bot in about 2.5 minutes; a little slack
 
 
 def effective_cutoff(review_s: float, cutoff_s: float, generate_s: float = GENERATE_S) -> float:
     """How far into the review a prompt still makes the next match: the configured cutoff, but never so late
-    that the engineer can't finish before the review ends (a 3-minute review leaves 20 s, not 2 minutes). Pure."""
+    that the agent can't finish before the review ends (a 3-minute review leaves 20 s, not 2 minutes). Pure."""
     return max(0.0, min(cutoff_s, review_s - generate_s))
 
 

@@ -338,7 +338,7 @@ def tournaments_router(context: AppContext) -> APIRouter:
     @router.get("/api/tournaments/{tournament_id}/prompts")
     async def api_tournament_prompts(tournament_id: str, team: str = Query(..., max_length=40), if_none_match: str | None = Header(None)):
         """Every prompt a team sent in a tournament, by round: who, when, what (once the round is revealed),
-        which one played, what the engineer built (status, time, cost) and how the round went."""
+        which one played, what the agent built (status, time, cost) and how the round went."""
         if not is_tournament_id(tournament_id) or team not in known_slugs:
             return error_json("no such tournament or team", 404)
         status = tournament_status(director)

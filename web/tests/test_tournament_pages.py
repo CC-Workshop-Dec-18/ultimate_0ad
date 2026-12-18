@@ -334,7 +334,7 @@ def test_the_tournament_pages_carry_the_sidebar_and_the_admin_slots(tournament_a
     assert 'data-admin-slot="tournament-actions"' in page and "admininplace.js" not in page  # loaded only with an admin key
     listing = tournament_app.get("/tournaments").text
     assert 'data-admin-slot="tournaments-actions"' in listing
-    assert "/static/js/admininplace.js?v=ai7" in (JS / "tournaments.js").read_text()
+    assert "/static/js/admininplace.js?v=ai8" in (JS / "tournaments.js").read_text()
     sidebar = (Path(__file__).resolve().parents[1] / "static" / "js" / "tsidebar.js").read_text()
     assert 'data-admin-slot="person-actions"' in sidebar and "arena:rendered" in sidebar
 

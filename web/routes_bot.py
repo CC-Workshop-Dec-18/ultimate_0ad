@@ -291,7 +291,7 @@ def bot_router(context: AppContext) -> APIRouter:
     @router.post("/api/submit")
     async def api_submit(request: Request):
         header_key = (request.headers.get("x-team-key") or "").strip() or bearer(request.headers.get("authorization"))
-        # A prompt (team, name, prompt) needs no key: it goes to the team's engineer (web/routes_prompts.py).
+        # A prompt (team, name, prompt) needs no key: it goes to the team's agent (web/routes_prompts.py).
         admin = lookup(settings, header_key)
         fields = await prompt_fields(request)
         if fields is not None and "prompt" in fields and (admin is None or admin.role != "admin"):
