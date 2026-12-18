@@ -9,7 +9,7 @@
    POST /api/tournaments/<id>/join {name, team}; remembers you in localStorage arena_me
    ({name, tournament_id, team}, CONTRACT.md). Pure helpers are exported for node tests. */
 (function (root) {
-  const TEAMS_EVERY_MS = 5000, BOARD_EVERY_MS = 15000;
+  const TEAMS_EVERY_MS = 5000, BOARD_EVERY_MS = 15000, FINISHED_EVERY_MS = 30000;
 
   /** The people who joined, over every team. Pure. */
   function joinedCount(teams) {
@@ -84,6 +84,8 @@
   }
 
   async function getJson(url) {
+    // livepoll.js (ETag + If-None-Match: unchanged data is a 304) when the page loads it.
+    if (root.ArenaLive) return (await root.ArenaLive.getJson(url)).data;
     const controller = typeof AbortController === "function" ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), 12000) : 0;
     try {
@@ -154,8 +156,10 @@
     }
     async function refreshState() {
       try {
-        const data = await getJson("/api/public/tournament");
-        status = data.tournament || null; statusAt = Date.now();
+        // A 304 hands back the last body: its countdowns are as old as that answer, so the clock keeps its time.
+        const { data, changed } = root.ArenaLive ? await root.ArenaLive.getJson("/api/public/tournament")
+          : { data: await getJson("/api/public/tournament"), changed: true };
+        if (changed || !status) { status = data.tournament || null; statusAt = Date.now(); }
         if (status && status.id === tournamentId && status.stage !== "finished") state = state === "finished" ? "" : state;
       } catch (_) { /* keep the last state */ }
       paintState();
@@ -286,10 +290,19 @@
 
     const refresh = () => Promise.all([refreshState(), refreshTeams(), refreshBoard()]);
     refresh();
-    setInterval(() => { if (!document.hidden && state !== "finished") refreshState(); }, TEAMS_EVERY_MS);
     setInterval(() => { if (!document.hidden && status && status.id === tournamentId) paintState(); }, 1000);
-    setInterval(() => { if (!document.hidden && state !== "finished") refreshTeams(); }, TEAMS_EVERY_MS);
-    setInterval(() => { if (!document.hidden && state !== "finished") refreshBoard(); }, BOARD_EVERY_MS);
+    // Live without a refresh: every 5 s while the tab is visible (30 s once finished: a rename or a late fix
+    // still shows), and at once when the tab comes back.
+    if (root.ArenaLive) {
+      const poll = root.ArenaLive.every(TEAMS_EVERY_MS, async () => {
+        await refresh();
+        poll.setEvery(state === "finished" ? FINISHED_EVERY_MS : TEAMS_EVERY_MS);
+      });
+    } else {
+      setInterval(() => { if (!document.hidden && state !== "finished") refreshState(); }, TEAMS_EVERY_MS);
+      setInterval(() => { if (!document.hidden && state !== "finished") refreshTeams(); }, TEAMS_EVERY_MS);
+      setInterval(() => { if (!document.hidden && state !== "finished") refreshBoard(); }, BOARD_EVERY_MS);
+    }
     return { refresh };
   }
 
