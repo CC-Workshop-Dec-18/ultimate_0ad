@@ -162,6 +162,7 @@ def tmaker_router(context: AppContext) -> APIRouter:
             "nations": nations, "limits": tp.DEFAULT_LIMITS.__dict__, "workflow": tp.workflow_json(state),
             "people": state.people, "teams_with_people": state.teams_with_people, "teams_prompted": state.teams_prompted,
             "teams_ready": state.teams_ready, "git": git, "is_publishing": bool(round_publish.publish_command()),
+            "slack_invite_url": getattr(settings, "slack_invite_url", "") or "",
         }
 
     @router.get("/api/admin/tournament/maker", include_in_schema=False)

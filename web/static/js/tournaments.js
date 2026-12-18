@@ -504,10 +504,10 @@
     hasKey = hasKey || /[#&]admin_key=/.test(location.hash);  // handed over from the admin host (admininplace.js)
     if (!hasKey && !/[?&]key=/.test(location.search)) return;
     const css = document.createElement("link");
-    css.rel = "stylesheet"; css.href = "/static/css/admininplace.css?v=ai3";
+    css.rel = "stylesheet"; css.href = "/static/css/admininplace.css?v=ai4";
     document.head.appendChild(css);
     const script = document.createElement("script");
-    script.src = "/static/js/admininplace.js?v=ai3";
+    script.src = "/static/js/admininplace.js?v=ai4";
     document.body.appendChild(script);
   }
 
