@@ -40,6 +40,13 @@ const ArenaSetup = {
   progressText(done, total) {
     return `${done} of ${total} done`;
   },
+  /** A team button: "1 · Rome" (people count off 1 to 8; number N sits at table N). The number from the server,
+      else the button's place in the count-off order. Pure. */
+  teamLabel(team, slugs) {
+    const name = (team && (team.name || team.nation)) || "";
+    const number = (team && team.number) || (slugs || []).indexOf(team && team.slug) + 1;
+    return number > 0 ? `${number} · ${name}` : name;
+  },
 };
 if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup;
 
@@ -108,7 +115,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup
       button.style.setProperty("--ink", ArenaSetup.inkOn(team.color || "#888"));
       button.setAttribute("aria-pressed", String(button.dataset.team === chosen));
       button.disabled = !!team.is_full && button.dataset.team !== chosen;
-      button.textContent = team.name + (team.is_full ? " (full)" : "");
+      button.textContent = ArenaSetup.teamLabel(team, slugs) + (team.is_full ? " (full)" : "");
     });
   }
 
@@ -147,7 +154,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup
     if (isSending) return;
     const name = el("su-name").value.trim().replace(/\s+/g, " ");
     if (!name) { showError("Type your name first."); el("su-name").focus(); return; }
-    if (!chosen) { showError("Click your table's colour."); return; }
+    if (!chosen) { showError("Click your number from the count-off."); return; }
     if (!tournamentId) { showError("No tournament is open to join yet. The organiser opens one soon: the other steps don't need it."); return; }
     isSending = true; el("su-go").disabled = true; showError("");
     try {
@@ -160,7 +167,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup
         ready(me, reply.team);
       } else {
         if (reply.teams) { teams = reply.teams; paintTeams(); }
-        showError(reply.code === "team_full" ? `${teamOf(chosen).name} is full. Ask your table, or pick the team at the table next to you.`
+        showError(reply.code === "team_full" ? `${teamOf(chosen).name} is full. Ask the organiser which team to join instead.`
           : reply.error || "Could not join. Try again.");
       }
     } catch (_) {
