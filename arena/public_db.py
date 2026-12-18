@@ -4,6 +4,8 @@ The file is rebuilt from the main database after each ingest and swapped in with
 atomic rename. It contains no code, prompts, strategy text, bot hashes, orders,
 rejects, events, snapshots, replays or queue state, so a query layer bug cannot leak
 them: they are simply not in the file. Live (in-progress) matches are not in it.
+The web serves a copy of it with two more tables, `prompts` and `bots`, for revealed
+rounds only (`REVEAL_TABLES`, filled by web/public_reveals.py).
 
 Teams of people (`workshop_teams`, migration 005) are published by name and members with their
 records split by kind (`live` main game vs `scrimmage` practice lane). Bot versions appear as
@@ -51,6 +53,22 @@ PUBLIC_TABLES = (
     "team_version_records",
     "tournament_standings",
 )
+
+# Revealed rounds' prompts and bots. The runner's build leaves them out (it has no prompts or bot files);
+# the web adds them to the copy it serves (web/public_reveals.py), for rounds whose match is in
+# matches_public (ended, so revealed) only.
+REVEAL_TABLES = ("prompts", "bots")
+REVEAL_DDL = {
+    "prompts": (
+        "prompt_id TEXT PRIMARY KEY, tournament_id TEXT NOT NULL, round INTEGER NOT NULL, team TEXT NOT NULL, "
+        "author TEXT, sent_at TEXT, text TEXT, played INTEGER NOT NULL"
+    ),
+    "bots": (
+        "tournament_id TEXT NOT NULL, round INTEGER NOT NULL, team TEXT NOT NULL, sha TEXT, origin TEXT, "
+        "file TEXT, source TEXT, bytes INTEGER, PRIMARY KEY (tournament_id, round, team)"
+    ),
+}
+ALL_PUBLIC_TABLES = PUBLIC_TABLES + REVEAL_TABLES
 
 # Migration 006 statistics, in team_match_results_public and (summed) tournament_standings.
 _STAT_DDL = (
@@ -405,14 +423,24 @@ def _insert_team_tables(output: sqlite3.Connection, connection: sqlite3.Connecti
 
 
 def public_columns() -> dict[str, tuple[str, ...]]:
-    """Column names per public table, for allow-lists and docs."""
+    """Column names per table of the runner's file (no prompts or code), for allow-lists and docs."""
+    return _columns(PUBLIC_TABLES)
+
+
+def served_columns() -> dict[str, tuple[str, ...]]:
+    """Column names per table of the copy the web serves: the runner's tables plus the revealed prompts and bots."""
+    return _columns(ALL_PUBLIC_TABLES)
+
+
+def _columns(tables: Sequence[str]) -> dict[str, tuple[str, ...]]:
     scratch = sqlite3.connect(":memory:")
     try:
-        for table in PUBLIC_TABLES:
-            scratch.execute(f"CREATE TABLE {table} ({_DDL[table]})")
+        definitions = {**_DDL, **REVEAL_DDL}
+        for table in tables:
+            scratch.execute(f"CREATE TABLE {table} ({definitions[table]})")
         return {
             table: tuple(info[1] for info in scratch.execute(f"PRAGMA table_info({table})"))
-            for table in PUBLIC_TABLES
+            for table in tables
         }
     finally:
         scratch.close()

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from arena.public_db import PUBLIC_TABLES, public_columns
+from arena.public_db import ALL_PUBLIC_TABLES, PUBLIC_TABLES, served_columns
 
 DENIED_FUNCTIONS = frozenset(
     {"load_extension", "readfile", "writefile", "edit", "fts3_tokenizer", "randomblob", "zeroblob"}
@@ -142,20 +142,25 @@ def schema(path: str | Path) -> dict[str, Any]:
     """Table and column names, row counts and the public revision."""
     connection = open_readonly(path)
     try:
-        counts = {
-            table: connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-            for table in PUBLIC_TABLES
-        }
+        counts = {}
+        for table in ALL_PUBLIC_TABLES:
+            try:
+                counts[table] = connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            except sqlite3.OperationalError:
+                if table in PUBLIC_TABLES:
+                    raise
+                # the runner's own file has no prompts/bots; the web's copy does
+        tables = [table for table in ALL_PUBLIC_TABLES if table in counts]
         meta = dict(connection.execute("SELECT name, value FROM meta").fetchall())
     finally:
         connection.close()
-    columns = public_columns()
+    columns = served_columns()
     return {
         "revision": int(meta.get("public_revision", 0)),
         "built_at": meta.get("built_at"),
         "tables": [
             {"name": table, "columns": list(columns[table]), "rows": counts[table]}
-            for table in PUBLIC_TABLES
+            for table in tables
         ],
     }
 
