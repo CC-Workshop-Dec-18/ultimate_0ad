@@ -171,7 +171,9 @@ def test_set_up_join_start_finish_archive_clear_and_set_up_again(make_client, se
     assert rome_after.id != rome_before.id  # the next group's Rome is a new team: its stats never mix with the last
 
     again = client.post("/api/admin/tournament/new", headers=head, json={**FORM, "teams": ["rome", "athens", "sparta"]}).json()
-    assert again["ok"] and again["plan"]["id"] != made["plan"]["id"] and again["maker"]["workflow"]["current"] == "join"
+    # Membership belongs to a tournament (FLOW.md): Ana joined the finished one, so the new tournament starts empty.
+    assert again["ok"] and again["plan"]["id"] != made["plan"]["id"] and again["maker"]["workflow"]["current"] == "doors"
+    assert client.post("/api/join", json={"name": "Ana", "team": "athens"}).status_code == 200  # the same name joins the next one
 
 
 def test_a_new_tournament_refuses_to_strand_people_or_shrink_a_full_team(make_client, settings):

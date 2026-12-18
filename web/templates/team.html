@@ -7,7 +7,7 @@
   <link rel="icon" href="/favicon.ico" type="image/svg+xml">
   <link rel="stylesheet" href="/static/css/arena.css?v=au3">
   <link rel="stylesheet" href="/static/css/upload.css?v=au4">
-  <link rel="stylesheet" href="/static/css/teams.css?v=join1">
+  <link rel="stylesheet" href="/static/css/teams.css?v=join2">
   <link rel="stylesheet" href="/static/css/rounds.css?v=au3">
   <link rel="stylesheet" href="/static/css/nav.css?v=au2">
   <script src="/static/js/nav.js?v=au2"></script>
@@ -68,6 +68,16 @@
         <div class="up-verdict" id="pr-verdict" aria-live="polite"></div>
         <ul class="up-hist" id="pr-hist" aria-label="Your team's prompts"></ul>
       </div>
+      <div class="card game-info" id="game-info">
+        <h2>Game info</h2>
+        <ul class="api-list">
+          <li><a href="/api/game/catalog" target="_blank" rel="noopener"><code>/api/game/catalog</code></a> what each civ trains and builds</li>
+          <li><a href="/api/game/stats" data-civ-link target="_blank" rel="noopener"><code>/api/game/stats</code></a> costs, health, attack, speed</li>
+          <li><a href="/api/public/rounds/1" target="_blank" rel="noopener"><code>/api/public/rounds/&lt;n&gt;</code></a> a played round's map and fights</li>
+          <li><a href="/api/state" data-team-link target="_blank" rel="noopener"><code>/api/state</code></a> your fogged view in a match</li>
+        </ul>
+        <p class="k">Have your agent read the API (<a href="/docs" target="_blank" rel="noopener">/docs</a>) and take it from there.</p>
+      </div>
       <div class="card team-card" id="team-card">
         <h2>Your team <span class="nation" id="team-nation"></span></h2>
         <div id="team-who"><p class="k note">Loading…</p></div>
@@ -125,7 +135,7 @@
   <script src="/static/js/team.js?v=au2"></script>
   <script src="/static/js/prompt.js?v=au4"></script>
   <script src="/static/js/upload.js?v=u4"></script>
-  <script src="/static/js/teamcard.js?v=au2"></script>
+  <script src="/static/js/teamcard.js?v=join1"></script>
   <script src="/static/js/tourney.js?v=au4"></script>
   <script src="/static/js/teamwait.js?v=au4"></script>
   <script src="/static/js/footer.js?v=f51"></script>

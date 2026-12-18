@@ -19,11 +19,11 @@ Everything happens at **<https://arena.gameplan-science.com>**. Every page is pu
 
 | Doc | What's in it |
 |---|---|
-| [How the game works](docs/GAME.md) | Rounds, the match and the review, how you win, how the standings rank |
+| [How the game works](docs/GAME.md) | Rounds, the match and the review, how you win, how the standings rank, where the game's numbers are (the API) |
 | [Writing your prompt](docs/PROMPTS.md) | Sending a prompt, what a good one looks like, what not to do |
 | [Working as a team](docs/TEAMWORK.md) | Slack for the conversation, Linear for the plan, roles, your team's links |
 | [The site and its APIs](docs/SITE.md) | Every page on arena.gameplan-science.com, the APIs, the data and the notebook |
-| [About 0 A.D.](docs/ZERO_AD.md) | The game, the version we play, the manual, and the tools we use |
+| [About 0 A.D.](docs/ZERO_AD.md) | The game, the version we play, the API for its numbers, and the tools we use |
 | [How a bot works](AGENTS.md) | The rules your engineer follows: the bot contract, orders, gotchas |
 | [Contributing](CONTRIBUTING.md) | Issues and pull requests are welcome; only the organiser merges |
 | [For organisers](docs/ORGANISERS.md) | How prompts become bots, the runbook, CI |

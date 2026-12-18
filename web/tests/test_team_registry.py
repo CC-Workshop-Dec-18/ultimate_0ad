@@ -237,3 +237,34 @@ def test_a_name_is_checked_before_any_team_is_picked():
 def test_the_initial_hint_never_suggests_a_taken_or_too_long_name():
     assert reg.initial_suggestion("Ana", (person(1, "Ana A.", "rome"),)) == "Ana B."
     assert reg.initial_suggestion("x" * 24, ()) == ""
+
+
+def test_the_current_tournament_is_the_newest_open_plan_else_the_newest_plan_else_an_older_one():
+    T = reg.Tournament
+    plans = (T("T1", "2026-12-18T09:00:00Z", finished_at="x"), T("T2", "2026-12-18T10:00:00Z"), T("T3", "2026-12-18T11:00:00Z", finished_at="y"))
+    assert reg.current_tournament(plans).id == "T2" and [t.id for t in reg.joinable_tournaments(plans)] == ["T2"]
+    finished = (T("T1", "a", finished_at="x"), T("T3", "b", finished_at="y"))
+    assert reg.current_tournament(finished).id == "T3" and reg.joinable_tournaments(finished) == ()
+    older = (T("H1", "2026-12-17T00:00:00Z"),)
+    assert reg.current_tournament((), older).id == "H1" and [t.id for t in reg.joinable_tournaments((), older)] == ["H1"]
+    assert reg.current_tournament(()) is None and reg.joinable_tournaments(()) == ()
+    assert T("x", started_at="s").state == "live" and T("x").state == "setup" and T("x", finished_at="f").state == "finished"
+    assert reg.plan_teams('["gaul", "rome", "nope"]', SLOTS) == ("rome", "gaul") and reg.plan_teams("bad", SLOTS) == ()
+
+
+def test_a_database_from_before_people_per_tournament_is_migrated_on_first_read(tmp_path):
+    from arena.db import connect, migrate
+    path = tmp_path / "arena.db"
+    connection = connect(path)
+    migrate(connection)
+    connection.execute("INSERT INTO tournament_plans (id, created_at, teams_json, rounds, match_min, review_min, empty_slots, team_size) "
+                       "VALUES ('T1', '2026-12-18T10:00:00Z', '[\"rome\"]', 6, 5, 5, 'starter', 5)")
+    connection.execute("INSERT INTO workshop_people (name, name_folded, team_slug, tournament_id) VALUES ('Ana', 'ana', 'rome', 'T1')")
+    connection.execute("DELETE FROM schema_migrations WHERE id = '011_people_per_tournament.sql'")
+    connection.execute("DROP INDEX workshop_people_name")
+    connection.execute("DROP INDEX workshop_people_team")
+    connection.execute("ALTER TABLE workshop_people DROP COLUMN tournament_id")
+    connection.commit()
+    connection.close()
+    registry = TeamRegistry(path, NATIONS)
+    assert [p.name for p in registry.people()] == ["Ana"] and registry.people()[0].tournament_id == "T1"

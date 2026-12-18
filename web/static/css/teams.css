@@ -72,9 +72,9 @@ body.waiting main.team aside { overflow: visible; }
 .team-links a { display: inline-block; min-height: 40px; line-height: 40px; padding: 0 4px; }
 .reveal-prompt summary::before { content: "\25B8"; margin-right: 6px; }
 .reveal-prompt[open] summary::before { content: "\25BE"; }
-/* /join in two steps: the step marker, the name hint, "joining as … change name". */
-.join-steps { display: flex; gap: 6px; margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--dim); }
-.join-steps span { flex: 1; padding: 6px 8px; border-radius: 6px; border-bottom: 3px solid var(--line); }
+/* /join in three steps: the step marker, the name hint, "joining as … change name", the tournament cards. */
+.join-steps { display: flex; gap: 6px; margin: 0 0 10px; padding: 0; list-style: none; font-size: 13px; font-weight: 600; color: var(--dim); }
+.join-steps li { flex: 1; padding: 6px 4px; border-bottom: 3px solid var(--line); white-space: nowrap; }
 .join-steps .is-on { color: var(--ink); border-bottom-color: var(--acc); }
 .join-hint { margin: 6px 0 0; font-size: 14px; }
 .join-form input#join-name { min-height: 48px; font-size: 18px; }
@@ -84,3 +84,16 @@ body.waiting main.team aside { overflow: visible; }
 .join-back a { display: inline-block; min-height: 32px; line-height: 32px; }
 #join-anywhere .k { font-weight: 400; font-size: 14px; color: inherit; opacity: .9; }
 .join-form .big-button { width: 100%; flex: none; }
+/* Team page "Game info": one endpoint per line, what it returns beside it. */
+.game-info .api-list { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 6px; font-size: 14px; color: var(--dim); }
+.game-info .api-list a { color: var(--ink); text-decoration: none; display: inline-block; min-height: 28px; line-height: 28px; margin-right: 6px; }
+.game-info .api-list code { font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.game-info p.k { margin: 0; }
+.tournament-picker { display: grid; gap: 8px; margin: 12px 0 0; }
+.tournament-choice { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 12px; min-height: 64px; width: 100%;
+  border: 1px solid var(--line); border-radius: 8px; background: #101012; color: var(--ink); cursor: pointer; font: inherit; }
+.tournament-choice.is-on { border-color: var(--acc); box-shadow: inset 0 0 0 1px var(--acc); }
+.tournament-choice .k { font-size: 14px; }
+.tournament-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.tournament-head .tag { margin-left: auto; font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); }
+.tournament-head .state-live { color: var(--ink); border-color: var(--acc); }

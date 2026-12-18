@@ -6,16 +6,16 @@
   <title>Join · Arena</title>
   <link rel="icon" href="/favicon.ico" type="image/svg+xml">
   <link rel="stylesheet" href="/static/css/arena.css?v=au3">
-  <link rel="stylesheet" href="/static/css/teams.css?v=join1">
+  <link rel="stylesheet" href="/static/css/teams.css?v=join2">
   <link rel="stylesheet" href="/static/css/nav.css?v=au2">
   <script src="/static/js/nav.js?v=au2"></script>
 </head>
 <body>
   <main class="join">
     <section class="card join-form" id="name-step" aria-labelledby="name-title">
-      <p class="join-steps" aria-hidden="true"><span class="is-on">1 · Your name</span><span>2 · Your team</span></p>
+      <ol class="join-steps" aria-label="Steps"><li class="is-on" aria-current="step">1 · Name</li><li>2 · Tournament</li><li>3 · Team</li></ol>
       <h1 id="name-title">Join the Arena</h1>
-      <p class="lede">First your name, then your team. Everyone on a team builds one bot together. No keys or PINs.</p>
+      <p class="lede">Your name, then the tournament, then your team. Everyone on a team builds one bot together. No keys or PINs.</p>
       <p class="join-back" id="join-again" hidden></p>
       <form id="name-form" autocomplete="off" novalidate>
         <label for="join-name">Your name</label>
@@ -23,14 +23,23 @@
           autocapitalize="words" enterkeyhint="next" aria-describedby="name-hint name-error">
         <p class="k join-hint" id="name-hint">First name or handle, up to 24 characters, no email. Two people called Ana? Add a last initial: <b>Ana B.</b></p>
         <div class="join-error" id="name-error" role="alert" aria-live="polite" hidden></div>
-        <button type="submit" class="acc big-button" id="name-next">Next: pick your team →</button>
+        <button type="submit" class="acc big-button" id="name-next">Next: pick the tournament →</button>
       </form>
     </section>
 
+    <section class="card join-form" id="tournament-step" aria-labelledby="tournament-title" hidden>
+      <ol class="join-steps" aria-label="Steps"><li>1 · Name</li><li class="is-on" aria-current="step">2 · Tournament</li><li>3 · Team</li></ol>
+      <h1 id="tournament-title">Pick the tournament</h1>
+      <p class="join-who">Joining as <b class="join-as"></b> <button type="button" class="linkish" data-back="1">Change name</button></p>
+      <div class="tournament-picker" id="tournament-picker" role="radiogroup" aria-label="Tournaments"><p class="k">Loading tournaments…</p></div>
+      <div class="join-error" id="tournament-error" role="alert" hidden></div>
+      <button type="button" class="acc big-button" id="tournament-next" disabled>Next: pick your team →</button>
+    </section>
+
     <section class="card join-form" id="team-step" aria-labelledby="team-title" hidden>
-      <p class="join-steps" aria-hidden="true"><span>1 · Your name</span><span class="is-on">2 · Your team</span></p>
+      <ol class="join-steps" aria-label="Steps"><li>1 · Name</li><li>2 · Tournament</li><li class="is-on" aria-current="step">3 · Team</li></ol>
       <h1 id="team-title">Pick your team</h1>
-      <p class="join-who">Joining as <b id="join-as"></b> <button type="button" class="linkish" id="change-name">Change name</button></p>
+      <p class="join-who">Joining <b id="join-in"></b> as <b class="join-as"></b> <button type="button" class="linkish" data-back="2">Back</button></p>
       <button type="button" class="acc big-button" id="join-anywhere">Put me anywhere <span class="k">(the smallest team)</span></button>
       <div class="join-label">Or choose one <span class="k" id="join-room"></span></div>
       <div class="team-picker" id="team-picker" role="group" aria-label="Teams"><p class="k">Loading teams…</p></div>
@@ -41,7 +50,7 @@
       <p class="reveal-kicker">Welcome to your team</p>
       <h1 class="reveal-nation"><span class="reveal-chip" aria-hidden="true"></span><span id="reveal-nation">You are …</span></h1>
       <p class="reveal-team" id="reveal-team"></p>
-      <a class="btn acc big-button reveal-go" id="reveal-page" href="#">Go to your team page → write your strategy</a>
+      <a class="btn acc big-button reveal-go" id="reveal-page" href="#">Go to your team → write your strategy</a>
       <ul class="reveal-links">
         <li>Slack channel <a id="reveal-slack" href="#" target="_blank" rel="noopener"></a></li>
         <li>Linear project <a id="reveal-linear" href="#" target="_blank" rel="noopener"></a></li>
@@ -55,11 +64,11 @@
     </section>
 
     <section class="card" id="full" hidden>
-      <h1>Every team is full</h1>
-      <p>Ask the organiser: they can make room or move someone.</p>
+      <h1 id="full-title">Every team is full</h1>
+      <p id="full-note">Ask the organiser: they can make room or move someone.</p>
     </section>
   </main>
-  <script src="/static/js/join.js?v=join1"></script>
+  <script src="/static/js/join.js?v=join2"></script>
   <script src="/static/js/footer.js?v=f51"></script>
 </body>
 </html>

@@ -13,7 +13,16 @@
 | [/bot/AGENTS.md](https://arena.gameplan-science.com/bot/AGENTS.md) | The rules your engineer follows |
 | [/bot/starter/general.py](https://arena.gameplan-science.com/bot/starter/general.py) | The starter bot every engineer builds on |
 
-## APIs (no key needed)
+## Game info: ask the API
+
+- [`GET /api/game/catalog`](https://arena.gameplan-science.com/api/game/catalog): each civ's units and buildings, and what each building trains from which phase
+- [`GET /api/game/stats?civ=rome&kind=spearman`](https://arena.gameplan-science.com/api/game/stats?civ=rome&kind=spearman): cost, health, armour, attack, speed and gather rates of every unit and building
+- [`GET /api/public/rounds/1`](https://arena.gameplan-science.com/api/public/rounds/1): a played round: the map, its size, start positions, armies and fights over time
+- [`GET /api/state?team=rome`](https://arena.gameplan-science.com/api/state?team=rome): during a match, your team's fogged view (resources, units, what you see)
+
+Have your agent read the API ([/docs](https://arena.gameplan-science.com/docs)) and take it from there.
+
+## More APIs (no key needed)
 
 ```bash
 export ARENA_URL=https://arena.gameplan-science.com

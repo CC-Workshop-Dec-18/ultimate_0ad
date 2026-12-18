@@ -24,10 +24,18 @@ DATA_SQL = "Data & SQL"
 HISTORY = "History"
 TOURNAMENT = "Tournament"
 PUBLIC = "Public"
+GAME_DATA = "Game data"
 
-PUBLIC_TAGS: tuple[str, ...] = (TEAMS, TEAM_VIEW, BOT_UPLOAD, TOURNAMENT, ORDERS, DATA_SQL, HISTORY, PUBLIC)
+PUBLIC_TAGS: tuple[str, ...] = (GAME_DATA, TEAMS, TEAM_VIEW, BOT_UPLOAD, TOURNAMENT, ORDERS, DATA_SQL, HISTORY, PUBLIC)
 
 TAG_DESCRIPTIONS: dict[str, str] = {
+    GAME_DATA: (
+        "The game's numbers, straight from the 0.28.0 templates: no summaries to go stale. "
+        "`GET /api/game/catalog`: every civ, the unit and building kinds it has, and what each building trains "
+        "from which phase. `GET /api/game/stats?civ=rome&kind=spearman`: cost, population, build time, health, "
+        "armour, attack, speed, vision and gather rates per kind and civ. The map and start positions of a "
+        "played round: `GET /api/public/rounds/{round_no}`. Have your agent read this page and take it from there."
+    ),
     TEAMS: (
         "The teams are **nations** (Rome, Athens, Sparta, ...): the organiser sets how many play. Each person "
         "joins on `/join` with their name and picks a team that still has room (or lets the game put them on "
@@ -75,6 +83,10 @@ upload. Only the organiser's admin routes (not listed here) need a key.
 
 **Start here:** `GET /bot/AGENTS.md` (the rules for your agent), `GET /bot/starter/general.py`
 (a bot that works), `POST /api/submit` (upload it), `GET /api/state` (watch it play).
+
+**Game data:** `GET /api/game/catalog` (what each civ trains), `GET /api/game/stats` (costs, health,
+attack, speed of every unit and building), `GET /api/public/rounds/{round_no}` (a played round's map). Have
+your agent read this page and take it from there.
 
 **Limits.** Each address has a request budget (a whole room can share one). Over budget you get
 **429** with a `Retry-After` header in seconds: wait that long and try again. Uploads: 6 per
@@ -215,10 +227,13 @@ class JoinTeam(BaseModel):
     """A team as /join shows it: who is on it and whether it has room."""
 
     slug: str = Field(description="Team slug: its page `/team/<slug>`, `?team=<slug>` and Slack channel (`carthage`).")
-    nation: str = Field(description="Display name (`Carthage`).")
+    name: str = Field("", description="Display name (`Carthage`).")
+    nation: str = Field(description="Display name (`Carthage`), the older field name.")
     civ: str = Field(description="0 A.D. civ code (`cart`).")
     color: str = Field(description="Nation colour on the map.")
-    people: list[str] = Field(description="Names of the people on it, in join order.")
+    members: list[str] = Field(default_factory=list, description="Names of the people on it, in join order.")
+    people: list[str] = Field(description="Same as `members` (the older field name).")
+    room: int = Field(0, description="Places left (`size_max - size`, at least 0).")
     size: int = Field(description="How many people are on it.")
     size_max: int = Field(description="Most people a team can have (`ARENA_TEAM_SIZE_MAX`, default 5).")
     is_full: bool = Field(description="True when `size` reached `size_max`: pick another team.")
@@ -235,19 +250,22 @@ class JoinPerson(BaseModel):
     joined_at: str = Field(description="When you joined.", json_schema_extra={"unit": "ISO 8601 UTC"})
     moved_at: str | None = Field(description="When the organiser last moved you; null if never.")
     removed: bool = Field(description="True if the organiser removed you.")
+    tournament_id: str = Field("", description="The tournament you joined (empty before any tournament existed).")
 
 
 class JoinRequest(BaseModel):
     name: str = Field(description="Your first name or handle: up to 24 characters, letters, digits, spaces and . ' - ( ) (a leading @ is fine). No emails. Unique among people.")
     team: str = Field("anywhere", description="Slug of a team with room (`rome`, `athens`, ...), or `anywhere`: the team with the fewest people.")
+    tournament: str | None = Field(None, description="On `POST /api/join`: the tournament id to join (default: the current one).")
 
 
 class JoinResult(BaseModel):
     ok: bool = Field(description="True: you joined.")
+    tournament_id: str = Field("", description="The tournament you joined.")
     person: JoinPerson = Field(description="You.")
     team: JoinTeam = Field(description="Your team, with you on it.")
     nation: str = Field(description="Your team's nation (`Carthage`).")
-    team_page: str = Field(description="Path of your team's public page (`/team/<slug>`).")
+    team_page: str = Field(description="Path of your team's page in that tournament (`/tournaments/<id>/team/<slug>`).")
     team_url: str = Field(description="Full URL of your team page.")
     slack_channel: str = Field(description="Your team's Slack channel (`#team-carthage`).")
     linear_project: str = Field(description="Your team's Linear project name.")
@@ -258,7 +276,7 @@ class JoinResult(BaseModel):
 
 class JoinRefusal(BaseModel):
     ok: bool = Field(description="Always false.")
-    code: Literal["invalid", "unknown_team", "name_taken", "team_full", "all_full", "rate_limited"] = Field(description="Why.")
+    code: Literal["invalid", "unknown_team", "name_taken", "team_full", "all_full", "rate_limited", "unknown_tournament", "closed", "conflict"] = Field(description="Why.")
     error: str = Field(description="The first problem, in plain words.")
     problems: list[str] = Field(default_factory=list, description="Every problem.")
     teams: list[JoinTeam] | None = Field(None, description="On `team_full`, `all_full` and `unknown_team`: the teams now, so you can pick again.")
@@ -274,7 +292,21 @@ class NameCheckReply(BaseModel):
     suggestion: str | None = Field(None, description="On `name_taken`: a free example with a last initial, e.g. `Ana B.`.")
 
 
+class JoinTournament(BaseModel):
+    id: str = Field(description="Tournament id (`T20261218-101500`).")
+    state: Literal["setup", "live", "finished"] = Field(description="Not started, playing, or over.")
+    is_joinable: bool = Field(description="True until it finishes.")
+    created_at: str | None = Field(None, description="When the organiser made it.", json_schema_extra={"unit": "ISO 8601 UTC"})
+    started_at: str | None = Field(None, description="When its first match started.")
+    rounds: int | None = Field(None, description="Rounds planned.")
+    team_count: int = Field(description="Teams that play.")
+    people: int = Field(description="People who joined it.")
+    open_teams: int = Field(description="Teams with room.")
+
+
 class JoinStatus(BaseModel):
+    tournament_id: str = Field("", description="The tournament `teams` belong to (`?tournament=`, default: the current one).")
+    tournaments: list[JoinTournament] = Field(default_factory=list, description="Tournaments you can join (setup or live), newest first.")
     team_count: int = Field(description="How many teams play (`ARENA_TEAM_COUNT`, default 8: the first N of rome athens sparta gaul carthage persia maurya britain).")
     size_max: int = Field(description="Most people per team.")
     is_all_full: bool = Field(description="True when every team is full.")
