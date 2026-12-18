@@ -45,6 +45,18 @@
     return (data.current && all.find((t) => t.id === data.current)) || all[0] || null;
   }
 
+  /** "Round 1 of 2 · match playing" while it runs; "Round 8 of 20" (rounds played) once over. Pure. */
+  function roundsWords(summary) {
+    const s = summary || {};
+    const of = s.rounds_planned ? ` of ${s.rounds_planned}` : "";
+    if (s.state === "live" && s.current_round) {
+      const doing = s.stage === "match" ? " · match playing" : s.stage === "review" ? " · review" : "";
+      return `Round ${s.current_round}${of}${doing}`;
+    }
+    if (s.state === "setup") return `Not started${s.rounds_planned ? ` · ${s.rounds_planned} rounds` : ""}`;
+    return s.rounds_planned ? `Round ${s.rounds_played || 0}${of}` : `${s.rounds_played || 0} rounds`;
+  }
+
   /** "1st", "2nd", "3rd", "4th" … Pure. */
   function ordinal(n) {
     const v = Number(n);
@@ -53,7 +65,7 @@
     return v + (tens >= 11 && tens <= 13 ? "th" : unit === 1 ? "st" : unit === 2 ? "nd" : unit === 3 ? "rd" : "th");
   }
 
-  const api = { clock, wallLength, roundLine, tournamentIdOf, teamOf, frontTournament, ordinal };
+  const api = { clock, wallLength, roundLine, roundsWords, tournamentIdOf, teamOf, frontTournament, ordinal };
   if (typeof module === "object" && module.exports) { module.exports = api; return; }
   if (typeof document === "undefined") return;
 
@@ -79,7 +91,7 @@
   // ---- /tournaments -----------------------------------------------------------------------------
 
   function tournamentCard(t) {
-    const rounds = t.rounds_planned ? `${t.rounds_played} of ${t.rounds_planned} rounds` : `${t.rounds_played} round${t.rounds_played === 1 ? "" : "s"}`;
+    const rounds = t.state === "finished" ? (t.rounds_planned ? `${t.rounds_played} of ${t.rounds_planned} rounds` : `${t.rounds_played} round${t.rounds_played === 1 ? "" : "s"}`) : roundsWords(t);
     const lead = t.leader_name ? `${swatch(t.leader_color)}<b>${esc(t.leader_name)}</b> ${t.state === "finished" ? "won" : "leads"}` : `<span class="k">No round played yet</span>`;
     return `<a class="t-card ${esc(t.state)}" href="${esc(t.href)}">` +
       `<div class="t-card-top">${badge(t.state)}<span class="k">${esc(when(t.started_at))}</span></div>` +
@@ -260,7 +272,7 @@
 
   function hero(data, isFront) {
     const s = data.summary || {};
-    const rounds = s.rounds_planned ? `Round ${s.rounds_played} of ${s.rounds_planned}` : `${s.rounds_played || 0} rounds`;
+    const rounds = roundsWords(s);
     const lead = s.leader_name ? ` · ${swatch(s.leader_color)}<b>${esc(s.leader_name)}</b> ${s.state === "finished" ? "won" : "leads"}` : "";
     const live = s.state === "live" ? ` <a class="btn" href="/live">Watch it live →</a>` : "";
     const crumb = isFront ? `<p class="crumb"><a href="/tournaments">All tournaments</a> ›</p>` : `<p class="crumb"><a href="/tournaments">Tournaments</a> ›</p>`;
@@ -385,8 +397,10 @@
         const [data, prompts] = await Promise.all([getJson(`/api/tournaments/${encodeURIComponent(id)}`),
           getJson(`/api/tournaments/${encodeURIComponent(id)}/prompts?team=${encodeURIComponent(team)}`)]);
         const s = data.summary || {};
+        const wasOpen = root.arenaPromptOpen === true;
         root.arenaPromptOpen = !!data.is_current && s.state !== "finished";
         document.getElementById("upload").hidden = !root.arenaPromptOpen;
+        if (root.arenaPromptOpen && !wasOpen) root.dispatchEvent(new Event("arena-prompt-open"));
         hero.innerHTML = teamHero(data, team);
         const key = JSON.stringify(prompts) + Object.keys(sentHere(team)).length;
         if (key !== shown) {  // repaint only on change: an open code fold stays open

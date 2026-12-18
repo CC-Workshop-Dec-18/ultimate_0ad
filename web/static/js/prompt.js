@@ -89,6 +89,21 @@
     shownCodeFor = prompt.id;
   }
 
+  const clock = (seconds) => { const v = Math.max(0, Math.round(seconds)); return Math.floor(v / 60) + ":" + String(v % 60).padStart(2, "0"); };
+
+  // Pure: which round a prompt sent now plays in, and its cutoff, in words.
+  function cutoffWords(d) {
+    const next = d.next_prompt_round;
+    if (!next) return "";
+    if (d.stage === "match") return `Sent now, it plays in round ${next} (the next match). Last call: ${clock(d.cutoff_s || 0)} into the review after this match.`;
+    if (d.stage === "review" && d.review_left_s != null) {
+      const cutoffLeft = d.review_left_s - ((d.review_s || 0) - (d.cutoff_s || 0));
+      return cutoffLeft > 0 ? `Sent now, it plays in round ${next} (the next match). Cutoff in ${clock(cutoffLeft)}.`
+        : `Sent now, it plays in round ${next}: the cutoff for the next match has passed.`;
+    }
+    return `Sent now, it plays in round ${next}.`;
+  }
+
   let editing = false;
   function showForm(open) {
     editing = open;
@@ -118,7 +133,7 @@
       if (t != null) return `<pre class="prompt-text">${esc(t)}</pre>`;
       return `<div class="dim-note">The text is hidden until match ${esc(p.round)} ends, from everyone (anyone can open this page). ${esc(p.name || "Whoever sent it")} can share it on your team's Slack.</div>`;
     };
-    el("pr-round").textContent = `a prompt sent now is for round ${d.next_prompt_round}`;
+    el("pr-round").textContent = cutoffWords(d);
     el("pr-played").innerHTML = roundNote(d);
     window.arenaPlayedNow = (d.played || [])[0] && d.stage === "match" ? playedWords(d.played[0]) : "";
     el("pr-current").innerHTML = current
@@ -163,6 +178,8 @@
     if (!text.value && current && textOf(current) != null) text.value = textOf(current);
     text.focus();
   });
+  // The tournament team view opens the box once it knows the tournament runs: fill it right away.
+  window.addEventListener("arena-prompt-open", () => { refresh(); });
   refresh();
   setInterval(refresh, 5000);
 })();

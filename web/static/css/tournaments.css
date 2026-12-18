@@ -201,3 +201,6 @@
 @media (min-width: 900px) { .tc-grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .rd, .rd-body, .rs-team, .rs-team-body, .rs-bot, .rs-file, .rs-code { min-width: 0; max-width: 100%; }
 .rs-code pre, .rs-file pre { max-width: 100%; }
+/* the prompt box's round + cutoff line: a sentence, hidden until it has words */
+.team-view #pr-round { display: block; white-space: normal; line-height: 1.4; padding: 6px 10px; }
+.team-view #pr-round:empty, .team-view .up-status:has(#pr-round:empty) { display: none; }

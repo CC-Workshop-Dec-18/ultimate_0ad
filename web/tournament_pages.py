@@ -69,6 +69,8 @@ class TournamentSummary:
     leader_name: str | None
     leader_color: str | None
     href: str
+    current_round: int | None = None  # the round being played or reviewed (the running tournament only)
+    stage: str | None = None  # the director's stage for the running tournament: idle, match, review
 
 
 def tournament_href(tournament_id: str) -> str:
@@ -114,6 +116,8 @@ def tournament_summaries(
                 teams=len(played) or len(rows), leader=leader.slot if leader else None, leader_name=leader.name if leader else None,
                 leader_color=roster_color(leader.slot, None, *(() if colors is None else (colors,))) if leader else None,
                 href=tournament_href(fact.id),
+                current_round=int(current.get("round") or 0) or None if state != "finished" else None,
+                stage=str(current.get("stage") or "") or None if state != "finished" else None,
             )
         )
     return sorted(summaries, key=lambda summary: (summary.state != "finished", summary.started_at or "", summary.id), reverse=True)

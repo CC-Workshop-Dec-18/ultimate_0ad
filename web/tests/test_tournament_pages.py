@@ -213,3 +213,20 @@ def test_page_helpers_read_paths_and_pick_the_front_tournament():
     assert run_node("tournaments.js", "[m.ordinal(1), m.ordinal(2), m.ordinal(3), m.ordinal(11), m.ordinal(22)]") == ["1st", "2nd", "3rd", "11th", "22nd"]
     assert run_node("tournaments.js", 'm.roundLine({winner_name: "Rome", how: "Conquest", duration_s: 2376, started_at: "2026-12-18T10:00:00Z", ended_at: "2026-12-18T10:06:02Z"})') == {
         "winner": "Rome won", "how": "Conquest", "game": "39:36 game time", "wall": "6:02"}
+
+
+def test_the_running_tournament_says_which_round_is_playing():
+    facts = [tp.TournamentFacts("T1", "", None, "2026-12-18T10:00:00Z", None, 2, 0, None)]
+    playing = tp.tournament_summaries(facts, {}, {"id": "T1", "stage": "match", "round": 1, "rounds_total": 2})[0]
+    assert playing.current_round == 1 and playing.stage == "match" and playing.rounds_planned == 2
+    over = tp.tournament_summaries(facts, {}, {"id": "OTHER", "stage": "match", "round": 3})[0]
+    assert over.current_round is None and over.stage is None
+
+
+@needs_node
+def test_the_header_names_the_round_being_played():
+    words = lambda summary: run_node("tournaments.js", f"m.roundsWords({json.dumps(summary)})")
+    assert words({"state": "live", "stage": "match", "current_round": 1, "rounds_played": 0, "rounds_planned": 2}) == "Round 1 of 2 · match playing"
+    assert words({"state": "live", "stage": "review", "current_round": 1, "rounds_played": 1, "rounds_planned": 2}) == "Round 1 of 2 · review"
+    assert words({"state": "finished", "rounds_played": 8, "rounds_planned": 20}) == "Round 8 of 20"
+    assert words({"state": "setup", "rounds_played": 0, "rounds_planned": 6}) == "Not started · 6 rounds"
