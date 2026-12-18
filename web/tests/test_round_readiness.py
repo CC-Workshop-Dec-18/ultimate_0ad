@@ -72,3 +72,18 @@ def test_heartbeat_resend_and_the_admin_view(tournament_app, settings):
     assert tournament_app.post("/api/admin/watcher", headers=admin, json=beat).json()["resends"] == {"gaul": asked["asked"]}
     done = {"teams": {"gaul": {"agent": "working", "resend_seen": asked["asked"]}}}
     assert tournament_app.post("/api/admin/watcher", headers=admin, json=done).json()["resends"] == {}
+
+
+def test_a_team_keeps_its_newest_ready_bot_from_an_earlier_round_of_this_tournament():
+    from web.prompt_store import Generation, Prompt, belongs_to
+
+    def prompt(pid, tournament):
+        return Prompt(pid, "rome", "Ana", tournament, 1, "2026-12-18T20:00:00", "x", "s")
+
+    def gen(pid, team, rnd, status="ready"):
+        return Generation(pid, team, rnd, status, "2026-12-18T20:01:00")
+
+    prompts = [prompt("A", "T20261218-190000"), prompt("B", "T20261218-190000"), prompt("C", "T20261218-190000"), prompt("OLD", "T20261217-190000")]
+    gens = [gen("A", "rome", 1), gen("B", "gaul", 1, "failed"), gen("C", "athens", 2), gen("OLD", "sparta", 1)]
+    assert rr.kept_rounds(prompts, gens, "T20261218-190000", 2, belongs_to) == {"rome": 1}  # athens' round 2 is the upcoming one
+    assert rr.kept_rounds(prompts, gens, "T20261218-190000", 3, belongs_to) == {"rome": 1, "athens": 2}

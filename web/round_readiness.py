@@ -76,6 +76,18 @@ def readiness(rows: Sequence[Mapping[str, Any]], watcher: Mapping[str, Any] | No
     return {"teams": out, "summary": summary}
 
 
+def kept_rounds(prompts: Sequence[Any], generations: Sequence[Any], tournament_id: str | None, upcoming: int, belongs) -> dict[str, int]:
+    """Each team's newest round, before `upcoming`, of this tournament with a ready bot: the bot it keeps playing
+    when it has no new ready one (none: the starter bot). `belongs(prompt, tournament_id, prompts)` is
+    web.prompt_store.belongs_to. Pure."""
+    ours = {prompt.id for prompt in prompts if belongs(prompt, tournament_id, prompts)}
+    kept: dict[str, int] = {}
+    for generation in generations:
+        if generation.status == "ready" and generation.prompt_id in ours and generation.round < upcoming:
+            kept[generation.team] = max(kept.get(generation.team, 0), int(generation.round))
+    return kept
+
+
 def acked_resends(resends: Mapping[str, str], beat_teams: Mapping[str, Any]) -> dict[str, str]:
     """The resend requests the watcher has not handled yet (it reports the newest it handled as resend_seen). Pure."""
     return {team: asked for team, asked in resends.items() if str((beat_teams.get(team) or {}).get("resend_seen") or "") < asked}
