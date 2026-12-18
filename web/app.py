@@ -35,6 +35,7 @@ from web.orders import sink_from_env
 from web.replays import replays_router
 from web.round_director import RoundDirector, RunnerClient
 from web.routes_admin import admin_router
+from web.routes_game import game_router
 from web.routes_bot import bot_router
 from web.routes_prompts import prompts_router
 from web.routes_tmaker import tmaker_router
@@ -183,6 +184,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True, report_
     app.include_router(admin_router(context))
     app.include_router(prompts_router(context))
     app.include_router(bot_router(context))
+    app.include_router(game_router(context))
     app.include_router(report_router(context, report_sender))
     install_api_docs(app)
     return app

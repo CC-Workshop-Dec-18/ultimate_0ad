@@ -23,14 +23,18 @@ from web.app_context import AppContext, error_json, page
 from web.config import KeyRecord
 from web.keys import lookup
 from web.routes_bot import PARTICIPANT_RULES, public_origin
+from web.routes_pages import has_tournament_team_view, tournament_team_path
 from web.scrimmage_feed import DEFAULT_GAMES_SHOWN, MAX_GAMES_SHOWN, game_to_json, load_scrimmage_games
 from web.security import Bucket, BucketLimit, client_ip, next_bucket, request_key, request_viewer, retry_after_header_s
 from web.team_registry import (
     EMPTY_SLOT_MODES,
+    Tournament,
+    NameCheck,
     PersonJoinDecision,
     RegistryError,
     TeamRegistry,
     WorkshopTeam,
+    check_person_name,
     join_prompt,
     person_to_json,
     team_links,
@@ -42,39 +46,62 @@ log = logging.getLogger("arena.web")
 # /join is keyless, so it has its own per-IP budget. A whole room can share one IP: the burst
 # covers every group joining at once plus typos.
 JOIN_LIMIT = BucketLimit(tokens_per_s=0.2, burst_tokens=30.0)
+# Step 1's name check saves nothing and is cheap: a looser budget of its own, so a room behind one IP that checks
+# names never uses up the join budget it needs a moment later.
+NAME_CHECK_LIMIT = BucketLimit(tokens_per_s=2.0, burst_tokens=80.0)
+NO_STORE = {"Cache-Control": "private, no-store"}
 ADMIN_PERSON_ACTIONS = ("move", "remove")
 JOIN_STATUS_HTTP = {"invalid": 400, "unknown_team": 400, "name_taken": 409, "team_full": 409, "all_full": 409}
 
 
-def teams_json(registry: TeamRegistry, linear_format: str) -> list[dict[str, Any]]:
-    """Every playing team with the people on it, its size and whether it has room. No keys."""
+def teams_json(registry: TeamRegistry, linear_format: str, tournament_id: str | None = None) -> list[dict[str, Any]]:
+    """Every playing team of a tournament (default: the current one) with the people on it, its size and
+    whether it has room. No keys. `name`, `members` and `room` are the CONTRACT.md names; `nation`,
+    `people`, `size`, `is_full` the older ones (kept: agents read them)."""
+    wanted = registry.current_tournament_id() if tournament_id is None else tournament_id
     nations = registry.nations_by_slug
-    people = registry.people()
-    size_max = registry.size_max()
+    people = registry.people(tournament_id=wanted)
+    size_max = registry.size_max(wanted)
     out = []
-    for slug in registry.playing_teams():
+    for slug in registry.playing_teams(wanted):
         nation = nations[slug]
         names = [person.name for person in people if person.team == slug]
         out.append({
-            "slug": slug, "nation": nation.name, "civ": nation.civ, "color": nation.color,
-            "people": names, "size": len(names), "size_max": size_max,
-            "is_full": len(names) >= size_max, **team_links(slug, nation.name, linear_format),
+            "slug": slug, "name": nation.name, "nation": nation.name, "civ": nation.civ, "color": nation.color,
+            "members": names, "people": names, "size": len(names), "size_max": size_max,
+            "room": max(0, size_max - len(names)), "is_full": len(names) >= size_max,
+            **team_links(slug, nation.name, linear_format),
         })
     return out
 
 
-def join_status_json(registry: TeamRegistry, linear_format: str) -> dict[str, Any]:
-    """Public: the teams, who is on each and which still have room. No keys."""
-    teams = teams_json(registry, linear_format)
+def tournament_choice_json(tournament: Tournament, teams: list[dict[str, Any]]) -> dict[str, Any]:
+    """Join step 2: one tournament you can join, with its teams' room."""
     return {
+        "id": tournament.id, "state": tournament.state, "is_joinable": tournament.is_joinable,
+        "created_at": tournament.created_at or None, "started_at": tournament.started_at,
+        "rounds": tournament.rounds, "team_count": len(teams),
+        "people": sum(team["size"] for team in teams), "open_teams": sum(not team["is_full"] for team in teams),
+    }
+
+
+def join_status_json(registry: TeamRegistry, linear_format: str, tournament_id: str | None = None) -> dict[str, Any]:
+    """Public: the tournaments you can join, and one tournament's teams (default: the current one), who is on
+    each and which still have room. No keys."""
+    wanted = registry.current_tournament_id() if tournament_id is None else tournament_id
+    teams = teams_json(registry, linear_format, wanted)
+    joinable = registry.joinable_tournaments()
+    return {
+        "tournament_id": wanted,
+        "tournaments": [tournament_choice_json(t, teams if t.id == wanted else teams_json(registry, linear_format, t.id)) for t in joinable],
         "team_count": len(teams),
-        "size_max": registry.size_max(),
+        "size_max": registry.size_max(wanted),
         "is_all_full": all(team["is_full"] for team in teams),
         "teams": teams,
     }
 
 
-def join_refusal_json(decision: PersonJoinDecision, registry: TeamRegistry, linear_format: str) -> dict[str, Any]:
+def join_refusal_json(decision: PersonJoinDecision, registry: TeamRegistry, linear_format: str, tournament_id: str | None = None) -> dict[str, Any]:
     out: dict[str, Any] = {
         "ok": False,
         "code": decision.outcome,
@@ -82,8 +109,17 @@ def join_refusal_json(decision: PersonJoinDecision, registry: TeamRegistry, line
         "problems": list(decision.problems),
     }
     if decision.outcome in ("team_full", "all_full", "unknown_team"):
-        out["teams"] = teams_json(registry, linear_format)
+        out["teams"] = teams_json(registry, linear_format, tournament_id)
     return out
+
+
+def name_check_json(checked: NameCheck) -> dict[str, Any]:
+    """Step 1 of /join, as JSON: whether the name can join, why not, and a free example with a last initial."""
+    return {
+        "ok": checked.is_ok, "code": checked.outcome, "name": checked.name,
+        "error": checked.problems[0] if checked.problems else None, "problems": list(checked.problems),
+        "team": checked.team, "suggestion": checked.suggestion or None,
+    }
 
 
 def admin_team_json(team: WorkshopTeam, registry: TeamRegistry) -> dict[str, Any]:
@@ -118,15 +154,20 @@ def teams_router(context: AppContext) -> APIRouter:
         key_record = lookup(settings, key)
         return key_record is not None and key_record.role == "admin"
 
-    def spend_join_token(request: Request) -> float:
+    name_check_buckets: dict[str, Bucket] = {}
+
+    def spend_token(request: Request, buckets: dict[str, Bucket], limit: BucketLimit) -> float:
         """0 when allowed, else seconds to wait."""
         address = client_ip(request.scope)
         with join_buckets_lock:
-            if len(join_buckets) > 10_000:
-                join_buckets.clear()
-            decision = next_bucket(join_buckets.get(address), time.monotonic(), JOIN_LIMIT)
-            join_buckets[address] = decision.bucket
+            if len(buckets) > 10_000:
+                buckets.clear()
+            decision = next_bucket(buckets.get(address), time.monotonic(), limit)
+            buckets[address] = decision.bucket
         return 0.0 if decision.is_allowed else decision.retry_after_s
+
+    def spend_join_token(request: Request) -> float:
+        return spend_token(request, join_buckets, JOIN_LIMIT)
 
     # ---- public join ----------------------------------------------------------------
 
@@ -136,11 +177,46 @@ def teams_router(context: AppContext) -> APIRouter:
         return page("join.html")
 
     @router.get("/api/join")
-    async def api_join_status():
-        return await asyncio.to_thread(join_status_json, registry, settings.linear_project_format)
+    async def api_join_status(tournament: str | None = Query(None, max_length=80)):
+        return JSONResponse(await asyncio.to_thread(join_status_json, registry, settings.linear_project_format, tournament or None), headers=NO_STORE)
+
+    @router.get("/api/tournaments/{tournament_id}/teams")
+    async def api_tournament_teams(tournament_id: str):
+        """CONTRACT.md: a tournament's teams, their members and room, Slack and Linear."""
+        found = await asyncio.to_thread(registry.tournament, tournament_id)
+        if found is None:
+            return error_json(f"no tournament {tournament_id[:80]!r}", 404, ok=False)
+        teams = await asyncio.to_thread(teams_json, registry, settings.linear_project_format, tournament_id)
+        return JSONResponse({"tournament_id": tournament_id, "state": found.state, "is_joinable": found.is_joinable, "teams": teams},
+                            headers=NO_STORE)
+
+    @router.post("/api/tournaments/{tournament_id}/join")
+    async def api_tournament_join(tournament_id: str, request: Request):
+        """CONTRACT.md: join a team in this tournament: {"name": "Ana", "team": "rome" or "anywhere"}."""
+        return await join_route(request, tournament_id)
+
+    @router.get("/api/join/name")
+    async def api_join_name(request: Request, name: str = Query("", max_length=200), tournament: str | None = Query(None, max_length=80)):
+        """Step 1 of /join: the name rules and the duplicate check, before any team is picked. Saves nothing."""
+        retry_after_s = spend_token(request, name_check_buckets, NAME_CHECK_LIMIT)
+        if retry_after_s:
+            seconds = retry_after_header_s(retry_after_s)
+            return JSONResponse({"ok": False, "code": "rate_limited", "error": f"too many tries; wait {seconds}s", "retry_after": seconds},
+                                status_code=429, headers={"Retry-After": str(seconds), **NO_STORE})
+        try:
+            checked = await asyncio.to_thread(lambda: check_person_name(name, registry.people(tournament_id=tournament or None), registry.policy))
+        except sqlite3.Error:
+            log.exception("name check failed")
+            return JSONResponse({"ok": False, "code": "unavailable", "error": "could not check names just now; try again"},
+                                status_code=503, headers=NO_STORE)
+        return JSONResponse(name_check_json(checked), headers=NO_STORE)
 
     @router.post("/api/join")
     async def api_join(request: Request):
+        return await join_route(request, None)
+
+    async def join_route(request: Request, path_tournament: str | None):
+        """POST /api/join (tournament in the body, else the current one) and POST /api/tournaments/<id>/join."""
         retry_after_s = spend_join_token(request)
         if retry_after_s:
             seconds = retry_after_header_s(retry_after_s)
@@ -152,24 +228,36 @@ def teams_router(context: AppContext) -> APIRouter:
             return error_json('body must be JSON: {"name": "...", "team": "rome" or "anywhere"}', 400, ok=False, code="invalid")
         if not isinstance(body, dict):
             return error_json('body must be a JSON object', 400, ok=False, code="invalid")
+        asked = path_tournament or (str(body["tournament"]).strip() if body.get("tournament") else None)
+        if asked is not None:
+            found = await asyncio.to_thread(registry.tournament, asked)
+            if found is None:
+                return error_json(f"no tournament {asked[:80]!r}", 404, ok=False, code="unknown_tournament")
+            if not found.is_joinable:
+                return error_json(f"tournament {asked} has finished; pick one that is open on /join", 409, ok=False, code="closed")
         try:
-            decision, person = await asyncio.to_thread(registry.join_person, body.get("name"), body.get("team"))
+            tournament_id = asked if asked is not None else await asyncio.to_thread(registry.current_tournament_id)
+            decision, person = await asyncio.to_thread(registry.join_person, body.get("name"), body.get("team"), tournament_id)
         except RegistryError as refusal:
             return error_json(str(refusal), refusal.http_status, ok=False, code="conflict")
         if person is None:
-            return JSONResponse(join_refusal_json(decision, registry, settings.linear_project_format),
-                                status_code=JOIN_STATUS_HTTP.get(decision.outcome, 409))
+            refusal = await asyncio.to_thread(join_refusal_json, decision, registry, settings.linear_project_format, tournament_id)
+            return JSONResponse(refusal, status_code=JOIN_STATUS_HTTP.get(decision.outcome, 409))
         origin = public_origin(request)
-        rules_text = PARTICIPANT_RULES.read_text() if PARTICIPANT_RULES.is_file() else ""
-        team = next(t for t in teams_json(registry, settings.linear_project_format) if t["slug"] == person.team)
-        log.info("person id %s joined %s", person.id, person.team)
+        rules_text = await asyncio.to_thread(lambda: PARTICIPANT_RULES.read_text() if PARTICIPANT_RULES.is_file() else "")
+        teams = await asyncio.to_thread(teams_json, registry, settings.linear_project_format, tournament_id)
+        team = next(t for t in teams if t["slug"] == person.team)
+        page_path = tournament_team_path(tournament_id, person.team) if tournament_id and has_tournament_team_view(request.app.routes) \
+            else f"/team/{person.team}"
+        log.info("person id %s joined %s in %s", person.id, person.team, tournament_id or "(no tournament)")
         return {
             "ok": True,
             "person": person_to_json(person),
+            "tournament_id": tournament_id,
             "team": team,
             "nation": team["nation"],
-            "team_page": f"/team/{person.team}",
-            "team_url": f"{origin}/team/{person.team}",
+            "team_page": page_path,
+            "team_url": f"{origin}{page_path}",
             "slack_channel": team["slack_channel"],
             "slack_url": team["slack_url"],
             "linear_project": team["linear_project"],

@@ -6,6 +6,11 @@
   // The team is the slug in /team/<slug> (read here too, so an old cached common.js cannot leave "Loading…").
   const pathSlug = (location.pathname.match(/^\/team\/([a-z]+)/) || [])[1] || "";
   const key = () => g.ARENA_KEY || pathSlug;
+  // Game info card: the stats and state links narrowed to this team (?civ= takes a team slug).
+  if (pathSlug) {
+    document.querySelectorAll("[data-civ-link]").forEach((a) => { a.href = "/api/game/stats?civ=" + pathSlug; });
+    document.querySelectorAll("[data-team-link]").forEach((a) => { a.href = "/api/state?team=" + pathSlug; });
+  }
   const fmtT = (s) => (s == null ? "—" : Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0"));
   if (!el("team-card")) return;
 

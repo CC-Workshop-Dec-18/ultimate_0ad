@@ -26,7 +26,7 @@ from starlette.responses import HTMLResponse
 
 from web import api_models as models
 from web.prompt_docs import prompt_route_docs
-from web.api_models import BOT_UPLOAD, DATA_SQL, HISTORY, ORDERS, PUBLIC, TEAM_VIEW, TEAMS, TOURNAMENT, documented, error_responses
+from web.api_models import BOT_UPLOAD, DATA_SQL, GAME_DATA, HISTORY, ORDERS, PUBLIC, TEAM_VIEW, TEAMS, TOURNAMENT, documented, error_responses
 
 DOCS_PATH = "/docs"
 REDOC_PATH = "/redoc"
@@ -195,6 +195,32 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "whether it is full, its Slack channel and Linear project. `/join` polls this so "
         "full teams grey out live.",
         models.ok(models.JoinStatus, "The teams.", {"team_count": 8, "size_max": 5, "is_all_full": False, "teams": [JOIN_TEAM_EXAMPLE]}),
+    ),
+    ("GET", "/api/tournaments/{tournament_id}/teams"): RouteDoc(
+        TEAMS, "A tournament's teams, who is on each, and their room",
+        "No key needed. People join a team **in a tournament** (the same name can join the next one). Each team: "
+        "`slug`, `name`, `color`, `members`, `room` (places left), `size_max`, `is_full`, its Slack channel and Linear "
+        "project. **404** for an unknown tournament. `GET /api/join` lists the tournaments you can join.",
+        models.ok(dict, "The teams.", {"tournament_id": "T20261218-101500", "state": "setup", "is_joinable": True,
+                                       "teams": [{**JOIN_TEAM_EXAMPLE, "name": "Carthage", "members": ["Ana", "Bo", "@chen"], "room": 2}]}),
+    ),
+    ("POST", "/api/tournaments/{tournament_id}/join"): RouteDoc(
+        TEAMS, "Join a team in a tournament",
+        "Send `{\"name\": \"Ana\", \"team\": \"rome\"}` (or `\"anywhere\"` for the team with the fewest people). "
+        "The name must be free in **this** tournament. The answer has your team page `/tournaments/<id>/team/<slug>`, "
+        "its Slack channel and Linear project. **404** unknown tournament, **409** `closed` once it has finished.",
+        {**models.ok(models.JoinResult, "You joined.", {**JOIN_EXAMPLE, "tournament_id": "T20261218-101500",
+                                                         "team_page": "/tournaments/T20261218-101500/team/carthage"}), **JOIN_REFUSALS},
+        request_body=_json_body(models.JoinRequest, {"name": "@chen", "team": "anywhere"}, "Your name and a team slug, or `anywhere`."),
+    ),
+    ("GET", "/api/join/name"): RouteDoc(
+        TEAMS, "Check a name before picking a team",
+        "Step 1 of `/join`: send `?name=` and learn whether it can join, with the same rules as `POST /api/join` "
+        "(at most 24 characters, no email, letters, digits, spaces and . ' - ( ); not already on a team). "
+        "Nothing is saved. A taken name comes back with a free example that adds a last initial.",
+        models.ok(models.NameCheckReply, "Whether the name can join.",
+                  {"ok": False, "code": "name_taken", "name": "Ana", "error": "Someone called Ana is already on Carthage. Add your last initial, like Ana B.",
+                   "problems": ["Someone called Ana is already on Carthage. Add your last initial, like Ana B."], "team": "carthage", "suggestion": "Ana B."}),
     ),
     ("POST", "/api/join"): RouteDoc(
         TEAMS, "Join a team",
@@ -495,6 +521,31 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         HISTORY, "Download a replay (.zip)",
         "`name` is `<match_id>.zip`. Unzip into your 0 A.D. replays folder. **409** while the match is still running.",
         {200: {"description": "Replay zip.", "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}}, **error_responses(404, 409, 413, 429)},
+    ),
+    # ---- Game data
+    ("GET", "/api/game/catalog"): RouteDoc(
+        GAME_DATA, "What each civ trains and builds",
+        "Every civ code (`rome`, `athen`, `spart`, `gaul`, `cart`, `pers`, `maur`, `brit`, ...), each unit kind "
+        "(`worker`, `spearman`, `cavalry`, ...) and building kind (`house`, `barracks`, ...) with the 0.28.0 template "
+        "it means for that civ, the kinds a civ cannot train (`untrainable`) and what each building trains and from "
+        "which phase (`trainers`). Fixed for the workshop: cache it.",
+        models.ok(dict, "The catalog.", {"source": "R28 0.28.0 public.zip", "civs": ["athen", "brit", "cart"],
+                                         "units": {"spearman": {"rome": "units/rome/infantry_spearman_b"}},
+                                         "structures": {"barracks": {"rome": "structures/rome/barracks"}},
+                                         "untrainable": {"spearman": ["iber", "rome"]}, "trainers": {}}),
+    ),
+    ("GET", "/api/game/stats"): RouteDoc(
+        GAME_DATA, "Costs, health, attack and speed of every unit and building",
+        "Base numbers (rank b, before technologies) from the 0.28.0 templates, by kind then civ. Narrow it with "
+        "`?civ=` (a civ code like `athen`, or a team slug like `athens`) and `?kind=` (`spearman`, `house`, ...). "
+        "Fields: `cost` (food, wood, stone, metal), `population`, `build_time_s`, `health`, `armour` (resistance "
+        "levels: each takes about 10% off that damage type), `attack` (`melee`/`ranged`: `damage`, `range_m`, "
+        "`repeat_s`), `speed_m_s`, `vision_m`, `gather_per_s` (e.g. `food.fruit`), `population_bonus` (houses, "
+        "civic centres) and `garrison`. **400** on an unknown civ or kind, with the valid ones.",
+        models.ok(dict, "Stats.", {"source": "R28 0.28.0 public.zip", "units": {"spearman": {"rome": {
+            "template": "units/rome/infantry_spearman_b", "cost": {"food": 50, "wood": 50}, "population": 1, "build_time_s": 10,
+            "health": 100, "armour": {"hack": 5, "pierce": 5, "crush": 15}, "speed_m_s": 9.5,
+            "attack": {"melee": {"damage": {"hack": 4.5, "pierce": 4}, "range_m": 4, "repeat_s": 1.0}}}}}, "structures": {}}),
     ),
     # ---- Public
     ("GET", "/api/health"): RouteDoc(

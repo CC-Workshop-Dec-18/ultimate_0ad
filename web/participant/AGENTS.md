@@ -142,6 +142,8 @@ Unit kinds for `train`: `worker`, `civilian`, `spearman`, `swordsman`,
 `cavalry_swordsman`, `cavalry_javelineer`. Structures for `build`: `house`,
 `barracks`, `farmstead`, `field`, `storehouse`, `blacksmith`, `temple`,
 `market`, `tower`, `fortress`.
+What each civ can train, and every kind's cost, health, attack and speed: `GET {{ARENA_URL}}/api/game/catalog`
+and `GET {{ARENA_URL}}/api/game/stats?civ=<team>&kind=<kind>`.
 
 Use `attack_move` to advance an army: a plain attack on a target you cannot see does nothing.
 

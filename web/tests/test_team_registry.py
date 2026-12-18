@@ -63,7 +63,7 @@ def test_a_team_outside_the_team_count_is_unknown():
 def test_a_name_already_on_a_team_is_refused_look_alikes_included():
     people = [person(1, "Ana", "rome")]
     refused = reg.decide_person_join("ANA", "athens", people, ("rome", "athens"), 5)
-    assert refused.outcome == "name_taken" and "rome" in refused.problems[0]
+    assert refused.outcome == "name_taken" and "rome" in refused.problems[0].lower()
     assert reg.decide_person_join("Аna", "athens", people, ("rome", "athens"), 5).outcome == "name_taken"  # Cyrillic А
 
 
@@ -219,3 +219,52 @@ def test_a_name_may_carry_parentheses():
     assert reg.parse_person_name("Mason (browser agent)") == ("Mason (browser agent)", ())
     assert reg.parse_person_name("(x)")[1]  # still starts with a letter or digit
     assert reg.parse_person_name("<b>(x)</b>")[1]
+
+
+def test_a_name_is_checked_before_any_team_is_picked():
+    """Mason, Dec 17: /join step 1 is only the name; the same rules as joining, nothing saved."""
+    people = (person(1, "Ana", "rome"), person(2, "Ana A.", "athens"), person(3, "Bo", "gaul", removed_at="2026-12-18T15:01:00Z"))
+    assert reg.check_person_name("  Cy  ", people).is_ok
+    assert reg.check_person_name("Bo", people).is_ok  # removed people free their name
+    assert reg.check_person_name("ana@x.org", people).outcome == "invalid"
+    assert reg.check_person_name("", people).outcome == "invalid"
+    taken = reg.check_person_name("ana", people)
+    assert taken.outcome == "name_taken" and taken.team == "rome"
+    assert taken.suggestion == "ana B." and "ana B." in taken.problems[0]
+    assert "Rome" in taken.problems[0] and "last initial" in taken.problems[0]
+
+
+def test_the_initial_hint_never_suggests_a_taken_or_too_long_name():
+    assert reg.initial_suggestion("Ana", (person(1, "Ana A.", "rome"),)) == "Ana B."
+    assert reg.initial_suggestion("x" * 24, ()) == ""
+
+
+def test_the_current_tournament_is_the_newest_open_plan_else_the_newest_plan_else_an_older_one():
+    T = reg.Tournament
+    plans = (T("T1", "2026-12-18T09:00:00Z", finished_at="x"), T("T2", "2026-12-18T10:00:00Z"), T("T3", "2026-12-18T11:00:00Z", finished_at="y"))
+    assert reg.current_tournament(plans).id == "T2" and [t.id for t in reg.joinable_tournaments(plans)] == ["T2"]
+    finished = (T("T1", "a", finished_at="x"), T("T3", "b", finished_at="y"))
+    assert reg.current_tournament(finished).id == "T3" and reg.joinable_tournaments(finished) == ()
+    older = (T("H1", "2026-12-17T00:00:00Z"),)
+    assert reg.current_tournament((), older).id == "H1" and [t.id for t in reg.joinable_tournaments((), older)] == ["H1"]
+    assert reg.current_tournament(()) is None and reg.joinable_tournaments(()) == ()
+    assert T("x", started_at="s").state == "live" and T("x").state == "setup" and T("x", finished_at="f").state == "finished"
+    assert reg.plan_teams('["gaul", "rome", "nope"]', SLOTS) == ("rome", "gaul") and reg.plan_teams("bad", SLOTS) == ()
+
+
+def test_a_database_from_before_people_per_tournament_is_migrated_on_first_read(tmp_path):
+    from arena.db import connect, migrate
+    path = tmp_path / "arena.db"
+    connection = connect(path)
+    migrate(connection)
+    connection.execute("INSERT INTO tournament_plans (id, created_at, teams_json, rounds, match_min, review_min, empty_slots, team_size) "
+                       "VALUES ('T1', '2026-12-18T10:00:00Z', '[\"rome\"]', 6, 5, 5, 'starter', 5)")
+    connection.execute("INSERT INTO workshop_people (name, name_folded, team_slug, tournament_id) VALUES ('Ana', 'ana', 'rome', 'T1')")
+    connection.execute("DELETE FROM schema_migrations WHERE id = '011_people_per_tournament.sql'")
+    connection.execute("DROP INDEX workshop_people_name")
+    connection.execute("DROP INDEX workshop_people_team")
+    connection.execute("ALTER TABLE workshop_people DROP COLUMN tournament_id")
+    connection.commit()
+    connection.close()
+    registry = TeamRegistry(path, NATIONS)
+    assert [p.name for p in registry.people()] == ["Ana"] and registry.people()[0].tournament_id == "T1"
