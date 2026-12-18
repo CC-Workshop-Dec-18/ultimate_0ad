@@ -60,6 +60,19 @@
 .su-with-qr > p { flex: 1; min-width: 0; margin-top: 0; }
 .su-qr { flex: none; margin: 0; width: 120px; text-align: center; font-size: 12px; color: var(--dim, #A1A1A8); }
 .su-qr img { display: block; width: 112px; height: 112px; margin: 0 auto 4px; border-radius: 6px; background: #fff; padding: 4px; image-rendering: pixelated; }
+.su-same { margin: 10px 0; padding: 12px 14px; border-radius: 10px; border: 2px solid #e6b325; background: #2a2410; }
+.su-same p { margin: 0 0 10px; font-size: 18px; font-weight: 700; }
+.su-same-buttons { display: flex; gap: 10px; flex-wrap: wrap; }
+.su-same-buttons button { font: inherit; font-weight: 700; padding: 10px 16px; border-radius: 8px; border: 1px solid var(--line, #444); background: #1c1c1e; color: inherit; cursor: pointer; }
+.su-same-buttons button.acc { background: var(--acc, #D9561F); border-color: transparent; color: #fff; }
+.su-find-row { margin: 10px 0 0; font-size: 14px; }
+.su-linkish { font: inherit; background: none; border: 0; padding: 0; color: var(--acc, #ff8a4c); text-decoration: underline; cursor: pointer; }
+.su-find { margin-top: 8px; display: grid; gap: 8px; }
+.su-find[hidden], .su-same[hidden], .su-find-row[hidden] { display: none; }
+.su-find-team { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 8px; border-left: 6px solid var(--c, #888); background: #18181b; }
+.su-find-team b { margin-right: 6px; }
+.su-find-team button { font: inherit; font-size: 14px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--c, #888); background: transparent; color: inherit; cursor: pointer; }
+.su-find-team button:hover, .su-find-team button:focus-visible { background: var(--c, #888); color: var(--ink, #fff); }
 .su-channel-link { text-decoration: underline; }
 .su-hello-wait { color: var(--dim, #A1A1A8); font-style: italic; }
 .su-ready { margin-top: 16px; padding: 16px 18px; border-radius: 12px; border: 2px solid var(--c, #2f9e5b); background: #121a14; }

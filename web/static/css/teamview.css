@@ -60,3 +60,6 @@
 .tv-name-row label { display: block; font-weight: 700; margin-bottom: 4px; }
 .tv-name-row input { width: min(100%, 320px); font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line, #2E2E34); background: #101012; color: inherit; }
 .tv-name-row .k { margin: 4px 0 0; }
+
+/* "You joined as Ana" (this browser joined this team). */
+.tv-joined-as { margin: 8px 0 0; font-weight: 700; }

@@ -125,7 +125,7 @@ def test_long_invite_links_wrap_inside_the_steps_on_a_phone():
     css = (WEB / "static" / "css" / "setup.css").read_text()
     assert re.search(r"\.su-step \{[^}]*min-width: 0", css)
     assert re.search(r"\.su-step a,[^{]*\{[^}]*overflow-wrap: anywhere", css)
-    assert "setup.css?v=su9" in (WEB / "templates" / "setup.html").read_text()
+    assert "setup.css?v=su10" in (WEB / "templates" / "setup.html").read_text()
 
 
 def test_the_slack_step_has_a_small_qr_of_the_invite_for_phones():
