@@ -257,9 +257,19 @@ def test_never_the_browsers_fullscreen_by_itself():
 
 @needs_node
 def test_a_finished_tournament_shows_one_finished_pill_and_no_empty_clock():
-    assert run('fv.liveHeader("finished", 0)') == {"pill": "Finished", "badge": False, "clock": None}
-    assert run('fv.liveHeader("finished", 312)') == {"pill": "Finished", "badge": False, "clock": "5:12"}
-    assert run('fv.liveHeader("match", 65)') == {"pill": "Live · open to everyone", "badge": True, "clock": "1:05"}
+    assert run('fv.liveHeader("finished", 0, "live")') == {"pill": "Finished", "tone": "finished", "badge": False, "clock": None}
+    assert run('fv.liveHeader("finished", 312, "ended")')["clock"] == "5:12"
+
+
+@needs_node
+@pytest.mark.parametrize(("stage", "connection", "pill", "badge"), [
+    ("match", "live", "Live", False), ("match", "reconnecting", "Live", True),
+    ("review", "ended", "Review", False), ("review", "offline", "Review", True),
+    ("finished", "stale", "Finished", False), (None, "stale", "Live", True), (None, "live", "Live", False),
+])
+def test_the_one_pill_says_the_stage_and_the_badge_only_says_trouble(stage, connection, pill, badge):
+    head = run(f"fv.liveHeader({json.dumps(stage)}, 65, {json.dumps(connection)})")
+    assert (head["pill"], head["badge"]) == (pill, badge)
 
 
 def test_live_has_one_pill_and_empty_panels_say_when_they_fill():
@@ -326,3 +336,19 @@ def test_no_rank_numbers_before_any_round_ends():
 def test_the_team_page_asks_for_a_briefing_only_after_a_reveal():
     source = (WEB / "static" / "js" / "teambrief.js").read_text()
     assert source.index("/api/public/tournament") < source.index("/api/history/briefing") and "revealed_through" in source
+
+
+@needs_node
+def test_the_projector_embeds_the_round_without_the_site_chrome():
+    spectate = WEB / "static" / "js" / "spectate.js"
+    url, css = run("[fv.embedUrl(3), fv.EMBED_CSS]", spectate)
+    assert url == "/rounds/3?embed=1"
+    for chrome in (".site-nav", ".site-foot", "body > header", ".round-nav"):
+        assert chrome in css
+    page = (WEB / "templates" / "spectate.html").read_text()
+    assert 'id="sp-phone"' in page and 'href="/live"' in page  # phones get pointed at /live
+
+
+def test_spectate_swatches_take_colours_from_the_revealed_round_too():
+    source = (WEB / "static" / "js" / "spectate.js").read_text()
+    assert "remember(round.teams)" in source and "remember(d.teams)" in source
