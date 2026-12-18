@@ -53,7 +53,7 @@
     if (t.is_paused) { count.textContent = ""; note.innerHTML = "<span class='paused'>paused</span>"; }
     else if (stage === "review" && left != null) {
       count.textContent = clock(left);
-      note.textContent = t.next_match_round ? `until match ${t.next_match_round}. Uploads now play in that match.` : "until the next match";
+      note.textContent = t.next_match_round ? `until match ${t.next_match_round}.` : "until the next match";
     } else if (stage === "match") { count.textContent = ""; note.textContent = "Fog is on. Everything is revealed when the match ends."; }
     else { count.textContent = ""; note.textContent = stage === "finished" ? "final standings of the last tournament below; the next one starts when the organiser starts it" : ""; }
     if (document.body.classList.contains("spectator")) document.body.classList.toggle("in-review", stage === "review");

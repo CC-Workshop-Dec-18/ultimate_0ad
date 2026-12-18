@@ -124,3 +124,31 @@ def test_the_served_rules_tell_one_story_prompts():
     rules = (Path(__file__).resolve().parents[1] / "participant" / "AGENTS.md").read_text()
     assert "details coming" not in rules and "/api/prompt" in rules and "2 to 2.5 minutes" in rules and "first **2 minutes**" in rules
     assert "Improve general.py" not in rules
+
+
+def test_the_served_rules_fill_the_copy_paste_block_from_the_link(tournament_app):
+    plain = tournament_app.get("/bot/AGENTS.md").text
+    assert "{{" not in plain and "Our team is <your-team>; I am <your name>." in plain
+    filled = tournament_app.get("/bot/AGENTS.md", params={"team": "rome", "name": "Ada"}).text
+    assert "Our team is rome; I am Ada." in filled
+    odd = tournament_app.get("/bot/AGENTS.md", params={"team": "atlantis", "name": "<script>"}).text
+    assert "Our team is <your-team>; I am <your name>." in odd
+
+
+def test_the_team_page_speaks_of_prompts_not_uploads():
+    static = Path(__file__).resolve().parents[1] / "static" / "js"
+    for name in ("teamwait.js", "tourney.js", "teamcard.js"):
+        text = (static / name).read_text()
+        assert "upload your next bot" not in text and "Uploads now play" not in text and "until you upload" not in text, name
+    page = (Path(__file__).resolve().parents[1] / "templates" / "team.html").read_text()
+    assert 'class="card briefing" id="brief"' in page  # the briefing stays up in the review
+
+
+def test_a_short_review_closes_prompts_early_enough_for_the_engineer_to_finish():
+    from web.prompt_store import effective_cutoff, prompt_round
+
+    assert effective_cutoff(300, 120) == 120  # the workshop: 5-minute review, 2 minutes
+    assert effective_cutoff(180, 120) == 20  # a 3-minute review: 20 s, or the bot would miss the match
+    assert effective_cutoff(100, 120) == 0
+    assert prompt_round(False, 2, "review", 150, 180, 120) == 3  # 30 s into a 3-minute review: the match after
+    assert prompt_round(False, 2, "review", 170, 180, 120) == 2
