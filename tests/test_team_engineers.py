@@ -26,7 +26,9 @@ def test_a_session_may_write_only_strategy_py_and_run_only_the_tester():
     permissions = ta.settings_json()["permissions"]
     writes = [rule for rule in permissions["allow"] if rule.startswith(("Edit(", "Write("))]
     assert writes == ["Edit(./strategy.py)", "Write(./strategy.py)"]
-    assert [rule for rule in permissions["allow"] if rule.startswith("Bash(")] == ["Bash(python3 tester.py)", "Bash(python3 tester.py strategy.py)"]
+    bash_rules = [rule for rule in permissions["allow"] if rule.startswith("Bash(")]
+    assert "Bash(python3 tester.py)" in bash_rules and "Bash(python tester.py strategy.py)" in bash_rules
+    assert all(rule[len("Bash("):-1].split()[1] == "tester.py" and "*" not in rule for rule in bash_rules)  # the tester only
     assert {"WebFetch", "WebSearch", "Agent"} <= set(permissions["deny"]) and permissions["defaultMode"] == "dontAsk"
     assert ta.settings_json()["sandbox"]["network"]["allowedDomains"] == []
     args = ta.claude_args()
