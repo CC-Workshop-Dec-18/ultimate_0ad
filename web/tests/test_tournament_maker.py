@@ -235,3 +235,44 @@ def test_git_rounds_name_each_rounds_branch_and_tag():
     assert rows == [{"round": 1, "branch": "tournament/T1/round-1", "tag": "T1-round-1", "is_published": True},
                     {"round": 2, "branch": "tournament/T1/round-2", "tag": "T1-round-2", "is_published": False}]
     assert git_rounds("T1", 2, False, set()) == [] and json.dumps(rows)
+
+
+def test_replacing_a_plan_nobody_played_keeps_its_id_so_joined_people_stay_in_it(make_client, settings):
+    client, _ = make_client()
+    head = admin(settings)
+    made = client.post("/api/admin/tournament/new", headers=head, json=FORM).json()["plan"]
+    client.post("/api/join", json={"name": "Ana", "team": "rome"})
+    replaced = client.post("/api/admin/tournament/new", headers=head, json={**FORM, "rounds": 4, "teams": ["rome", "gaul", "persia"]}).json()
+    assert replaced["ok"] and replaced["plan"]["id"] == made["id"] and replaced["plan"]["created_at"] == made["created_at"]
+    assert replaced["plan"]["rounds"] == 4 and replaced["plan"]["teams"] == ["rome", "gaul", "persia"]
+    assert replaced["maker"]["people"] == 1
+
+
+def test_clear_teams_takes_a_tournament_and_refuses_an_unknown_one(make_client, settings):
+    client, _ = make_client()
+    head = admin(settings)
+    made = client.post("/api/admin/tournament/new", headers=head, json=FORM).json()["plan"]
+    client.post("/api/join", json={"name": "Ana", "team": "rome"})
+    assert client.post("/api/admin/teams/clear?tournament=T19990101-000000", headers=head).status_code == 404
+    cleared = client.post(f"/api/admin/teams/clear?tournament={made['id']}", headers=head).json()
+    assert cleared["ok"] and cleared["removed"] == 1 and cleared["tournament"] == made["id"]
+
+
+def test_clear_people_passes_the_tournament_to_a_registry_that_keeps_membership_per_tournament():
+    from web.routes_tmaker import clear_people
+
+    class PerTournament:
+        def __init__(self):
+            self.asked = []
+
+        def clear_people(self, tournament_id=None):
+            self.asked.append(tournament_id)
+            return 3
+
+    class Older:
+        def clear_people(self):
+            return 2
+
+    registry = PerTournament()
+    assert clear_people(registry, "T1") == 3 and registry.asked == ["T1"]
+    assert clear_people(Older(), "T1") == 2

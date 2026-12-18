@@ -347,8 +347,15 @@ class RoundDirector:
                 self.log_action("tournament-new", False, reply.error or "")
                 return reply
             moment = datetime.now(timezone.utc)
-            plan = tp.parse_plan(raw, registry.slot_order, tp.unique_tournament_id(tp.new_tournament_id(moment), plans.get),
-                                 moment.strftime("%Y-%m-%dT%H:%M:%SZ"))
+            # Replacing a plan nobody has played yet keeps its id and time: the people who joined it stay in it
+            # (membership is per tournament) and its uploads still count. After a played one, a new id.
+            previous = self.current_plan() if self.tournament.stage == "idle" else None
+            if previous is not None and not previous.started_at:
+                tournament_id, created_at = previous.id, previous.created_at
+            else:
+                tournament_id = tp.unique_tournament_id(tp.new_tournament_id(moment), plans.get)
+                created_at = moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+            plan = tp.parse_plan(raw, registry.slot_order, tournament_id, created_at)
             if isinstance(plan, tp.PlanRefusal):
                 return Reply(False, plan.http_status, {}, plan.error)
             largest = max(registry.sizes().values(), default=0)

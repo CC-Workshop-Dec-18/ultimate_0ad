@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="/static/css/nav.css?v=au2">
   <script src="/static/js/nav.js?v=tn1"></script>
   <link rel="stylesheet" href="/static/css/fullview.css?v=au3">
-  <link rel="stylesheet" href="/static/css/admin.css?v=au1">
+  <link rel="stylesheet" href="/static/css/admin.css?v=admin1">
 </head>
 <body>
   <header>
@@ -22,6 +22,14 @@
   </header>
   <main class="admin">
     <div style="display:flex;flex-direction:column;gap:12px;min-height:0">
+      <div id="errbar" class="errbar" role="alert" hidden></div>
+      <section class="card maker" id="maker" aria-label="Tournament maker"></section>
+      <div class="card tourney" id="tourney"></div>
+      <div class="card" id="eng-card">
+        <h2>Team engineers <span class="secondary" id="eng-round"></span> <span class="secondary" id="eng-cost"></span></h2>
+        <div style="overflow:auto"><table class="records"><thead><tr><th>Team</th><th>Status</th><th>Prompt by</th><th>Bot</th><th>Time</th><th>Cost</th><th>Why</th></tr></thead>
+          <tbody id="eng-rows"><tr><td colspan="7" class="k">loading…</td></tr></tbody></table></div>
+      </div>
       <div class="mapwrap admin-map">
         <canvas class="map" id="map" aria-label="Full map of every team. Scroll to zoom, drag to pan, F for full view."></canvas>
         <div class="map-tools" aria-label="Map zoom">
@@ -30,8 +38,6 @@
           <button type="button" data-zoom="fit" title="Whole mainland">⛶</button>
         </div>
       </div>
-      <div id="errbar" class="errbar" role="alert" hidden></div>
-      <div class="card tourney" id="tourney"></div>
       <div class="card" id="round-card">
         <h2><span id="rd-title">Round</span> <span id="rd-no">—</span> · <span id="rd-phase">—</span></h2>
         <div id="rd-banner" class="rd-banner"></div>
@@ -76,35 +82,9 @@
           <button data-scrim="resume">Resume practice lane</button>
         </div>
       </div>
-      <div class="card" id="eng-card">
-        <h2>Team engineers <span class="secondary" id="eng-round"></span> <span class="secondary" id="eng-cost"></span></h2>
-        <div style="overflow:auto"><table class="records"><thead><tr><th>Team</th><th>Status</th><th>Prompt by</th><th>Bot</th><th>Time</th><th>Cost</th><th>Why</th></tr></thead>
-          <tbody id="eng-rows"><tr><td colspan="7" class="k">loading…</td></tr></tbody></table></div>
-      </div>
       <div class="card" id="teams-card">
         <h2>Teams <span class="secondary" id="tm-count"></span></h2>
-        <form id="tm-team-count" class="btnrow cfg" style="align-items:center">
-          <label>Teams playing:
-            <select id="tm-team-count-select"></select>
-          </label>
-          <button type="submit" id="tm-team-count-save">Set</button>
-          <span class="k" id="tm-team-count-note"></span>
-        </form>
-        <form id="tm-team-size" class="btnrow cfg" style="align-items:center">
-          <label>People per team:
-            <input id="tm-team-size-input" type="number" min="1" max="20" style="width:4em">
-          </label>
-          <button type="submit">Set</button>
-        </form>
-        <form id="tm-empty" class="btnrow cfg" style="align-items:center">
-          <label>Team with nobody on it:
-            <select id="tm-empty-mode">
-              <option value="starter">house starter bot fills it</option>
-              <option value="sit_out">sits out the match</option>
-            </select>
-          </label>
-          <button type="submit">Save</button>
-        </form>
+        <p class="k">Which teams play, people per team and what happens to an empty team are set with <b>New tournament</b> in the Tournament maker above.</p>
         <div style="overflow:auto;margin-top:8px">
           <table class="admin-teams">
             <thead><tr><th>Team</th><th>People</th><th>Size</th><th>Slack · Linear</th><th>Page</th></tr></thead>
@@ -154,8 +134,9 @@
   <script src="/static/js/fullview.js?v=replay3"></script>
   <script src="/static/js/admin.js?v=au3"></script>
   <script src="/static/js/tourney.js?v=au4"></script>
-  <script src="/static/js/adminteams.js?v=au1"></script>
-  <script src="/static/js/adminengineers.js?v=au1"></script>
+  <script src="/static/js/adminteams.js?v=admin1"></script>
+  <script src="/static/js/adminmaker.js?v=admin3"></script>
+  <script src="/static/js/adminengineers.js?v=admin2"></script>
   <script src="/static/js/adminreports.js?v=f51"></script>
   <script src="/static/js/footer.js?v=f51"></script>
 </body>

@@ -23,7 +23,10 @@
       if (!r.ok) return;
       d = await r.json();
     } catch (_) { return; }  // next poll
-    const html = (d.teams || []).map(row).join("") || `<tr><td colspan="7" class="k">no teams</td></tr>`;
+    document.dispatchEvent(new CustomEvent("arena:generations", { detail: d }));  // the tournament maker's "bots ready" chips
+    // Only the teams of the tournament the maker set up (adminmaker.js shares them); every team before any plan.
+    const playing = g.ArenaPlanTeams && g.ArenaPlanTeams.length ? new Set(g.ArenaPlanTeams) : null;
+    const html = (d.teams || []).filter((t) => !playing || playing.has(t.team)).map(row).join("") || `<tr><td colspan="7" class="k">no teams</td></tr>`;
     if (html !== painted) { el("eng-rows").innerHTML = html; painted = html; }  // repaint only on change (no flicker)
     el("eng-round").textContent = `round ${d.round}`;
     const prompts = d.generations || 0;
