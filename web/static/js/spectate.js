@@ -42,8 +42,8 @@
     const color = Object.fromEntries(playing.map((team) => [team.name, team.color]));
     const ranked = anyMatchPlayed(rows);
     $("sp-table").innerHTML = rows.length
-      ? "<tr><th>#</th><th>Team</th><th class='num'>Infantry kills</th><th class='num'>Civilian kills</th><th class='num'>CCs destroyed</th>" +
-        "<th class='num'>Rounds won</th><th class='num'>Points</th></tr>" +
+      ? "<tr><th>#</th><th>Team</th>" + [["Infantry kills", "Inf"], ["Civilian kills", "Civ"], ["CCs destroyed", "CC"], ["Rounds won", "Won"], ["Points", "Pts"]]
+        .map(([long, short]) => `<th class='num' title='${long}'><span class='long'>${long}</span><span class='short'>${short}</span></th>`).join("") + "</tr>" +
         rows.map((row) => `<tr><td>${ranked ? row.rank : ""}</td><td class="team"><span class="sw" style="background:${esc(color[row.name] || "#888")}"></span>${esc(row.name)}</td>` +
           `<td class="num"><b>${count(row.infantry_killed)}</b></td><td class="num"><b>${count(row.civilians_killed)}</b></td>` +
           `<td class="num"><b>${count(row.civic_centres_destroyed)}</b></td><td class="num"><b>${count(row.rounds_won)}</b></td>` +

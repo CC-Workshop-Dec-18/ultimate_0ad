@@ -175,7 +175,7 @@
     }
     const civic = civicOf(snap.buildings);
     if (!civic) return out;
-    const meColor = (snap.scoreboard || []).find((s) => !s.hidden)?.color || "#D9561F";
+    const meColor = (snap.scoreboard || []).find((s) => !s.hidden)?.color || "#888";
     const force = snap.force || {};
     out.push({
       player: snap.me && snap.me.player,
@@ -312,7 +312,7 @@
     cx.fillRect(x, y + 1, bar, th - 2);
     let cursor = x + bar + padX;
     const mid = y + th / 2;
-    cx.fillStyle = badge.color || "#D9561F";
+    cx.fillStyle = badge.color || "#888";
     cx.beginPath();
     cx.arc(cursor + icon / 2, mid, icon / 2, 0, Math.PI * 2);
     cx.fill();
@@ -348,11 +348,13 @@
     // Above the chip first; then higher or lower; then beside the team's own chip (left or right),
     // so a crowded corner never loses a name.
     const own = taken.find((t) => t.chip && t.player === badge.player);
-    const spots = [0, th + 4, -(th + 4), 2 * (th + 4)].map((lift) => [sx, top - 4 - lift]);
+    const lifted = (lift) => [sx, top - 4 - lift];
+    const spots = [lifted(0)];
     if (own) {
       const side = own.w / 2 + tw / 2 + 4;
       spots.push([own.x + side, own.y + th / 2], [own.x - side, own.y + th / 2]);
     }
+    spots.push(lifted(th + 4), lifted(-(th + 4)), lifted(2 * (th + 4)));
     let pos = null;
     for (const [px, py] of spots) {
       const p = g.clampLabel(px, py, tw, th, canvasW, canvasH, narrow ? 6 : 8);
@@ -598,7 +600,7 @@
     const tools = wrap.querySelector(".map-tools");
     if (tools) {
       const b = tools.getBoundingClientRect();
-      if (b.width && b.height && b.top - box.top < box.height / 2) out.right = Math.max(0, box.right - b.left) * 0.6;
+      if (b.width && b.height) out.right = Math.max(0, box.right - b.left + 4);  // top (desktop) or bottom (phone)
     }
     return out;
   }
@@ -929,7 +931,7 @@
         }
       }
     } else {
-      const meColor = (snap.scoreboard || []).find((s) => !s.hidden)?.color || "#D9561F";
+      const meColor = (snap.scoreboard || []).find((s) => !s.hidden)?.color || "#888";
       const mePlayer = snap.me ? snap.me.player : null;
       for (const b of snap.buildings || []) bits.push({ x: b.x, z: b.z, role: g.roleOf(b.kind, b.cls), color: meColor, fogged: false, kind: b.kind, player: mePlayer });
       for (const u of snap.units || []) {
