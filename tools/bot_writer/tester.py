@@ -9,7 +9,8 @@ two harder cases made from them: the army wiped out, and the civic centre gone. 
 upload check and the runner check: the file passes the upload rules (imports, act(view)), act()
 never raises, answers within 150 ms, returns at most 50 orders of at most 200 of your own entity
 ids, every train kind exists for that civ, every gather target is a node the team has explored,
-and the memory stays JSON. Exit 0 and "PASS sha256 <hash of the file>" when all is well, else 1 and one line per problem.
+and the memory stays JSON. First it checks the SDK's game data (arena.cost, arena.can_afford,
+arena.soldier_kind on arena/game_stats.json and arena/catalog.json) for each recorded civ. Exit 0 and "PASS sha256 <hash of the file>" when all is well, else 1 and one line per problem.
 """
 
 from __future__ import annotations
@@ -153,8 +154,32 @@ def with_starts(state: dict[str, Any], map_size_m: float = 1024.0) -> dict[str, 
     return {**state, "starts": starts}
 
 
+def game_data_problems(view: View) -> list[str]:
+    """The SDK's game data (arena/game_stats.json, arena/catalog.json) works for this civ: the helpers a
+    bot should use instead of its own constants."""
+    civ = view.me.civ
+    problems = []
+    try:
+        soldier = arena.soldier_kind(civ)
+        if not resolves(resolve_unit, civ, soldier) or not resolves(resolve_unit, civ, arena.WORKER_KIND):
+            problems.append(f"game data: {civ} cannot train {soldier!r} or {arena.WORKER_KIND!r}")
+        for kind in (arena.WORKER_KIND, soldier, *arena.BUILDING_KINDS):
+            if not arena.cost(kind, civ):
+                problems.append(f"game data: no cost for {kind!r} ({civ})")
+        arena.can_afford(view, "barracks")
+        if arena.house_room(civ) <= 0:
+            problems.append(f"game data: no house room for {civ}")
+    except Exception as exc:  # noqa: BLE001
+        problems.append(f"game data: {type(exc).__name__}: {exc} (arena/game_stats.json or arena/catalog.json missing?)")
+    return problems
+
+
 def run(bot_path: Path, states_dir: Path) -> list[str]:
     problems = [f"upload check: {p}" for p in upload_problems(bot_path)]
+    if problems:
+        return problems
+    for civ_view in {View.from_state(state).me.civ: View.from_state(state) for state in load_states(states_dir)}.values():
+        problems += game_data_problems(civ_view)
     if problems:
         return problems
     try:

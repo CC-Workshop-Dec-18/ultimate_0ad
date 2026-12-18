@@ -152,3 +152,28 @@ def test_the_tester_still_finds_an_old_general_py(tmp_path):
     shutil.copyfile(ROOT / "factions" / "_template" / "strategy.py", kit / "general.py")
     done = subprocess.run([sys.executable, "-I", "tester.py"], cwd=kit, capture_output=True, text=True, timeout=120)
     assert done.returncode == 0 and "PASS" in done.stdout, done.stdout + done.stderr
+
+
+def test_a_team_folder_has_the_game_data_read_only_and_its_tester_passes(tmp_path):
+    folder = ta.team_folder("gaul", tmp_path)
+    ta.prepare(folder, "0")
+    for name in ("game_stats.json", "catalog.json", "costs.py"):
+        path = folder.path / "arena" / name
+        assert path.is_file() and not path.stat().st_mode & 0o222, name
+    claude_md = (folder.path / "CLAUDE.md").read_text()
+    skill = (folder.path / ".claude" / "skills" / "arena-bot-writer" / "SKILL.md").read_text()
+    for text in (claude_md, skill):
+        assert "arena/game_stats.json" in text and "arena.soldier_kind(view.me.civ)" in text
+    assert "## Game data" in (folder.path / "reference" / "api.md").read_text()
+    done = subprocess.run([sys.executable, "-I", "tester.py"], cwd=folder.path, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0 and "PASS" in done.stdout, done.stdout + done.stderr
+
+
+def test_the_tester_reports_missing_game_data(tmp_path):
+    kit = tmp_path / "kit"
+    shutil.copytree(ROOT / "tools" / "bot_writer" / "states", kit / "states")
+    shutil.copytree(ROOT / "arena", kit / "arena", ignore=shutil.ignore_patterns("__pycache__", "game_stats.json"))
+    shutil.copyfile(ROOT / "tools" / "bot_writer" / "tester.py", kit / "tester.py")
+    shutil.copyfile(ROOT / "factions" / "_template" / "strategy.py", kit / "strategy.py")
+    done = subprocess.run([sys.executable, "-I", "tester.py"], cwd=kit, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 1 and "game data:" in done.stdout, done.stdout + done.stderr

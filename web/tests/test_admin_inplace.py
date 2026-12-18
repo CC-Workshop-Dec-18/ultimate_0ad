@@ -104,3 +104,18 @@ def test_tournaments_js_loads_the_admin_controls_from_a_handed_over_fragment():
 def test_the_admin_host_needs_no_key_in_the_browser():
     assert run_node("['admin.gameplan-science.com', 'Admin.localhost', 'arena.gameplan-science.com', '127.0.0.1'].map(m.isAdminHostname)") == [True, True, False, False]
     assert "/^admin\\./i.test(location.hostname)" in (Path(__file__).resolve().parents[1] / "static" / "js" / "tournaments.js").read_text()
+
+
+@needs_node
+def test_the_readiness_line_the_fallback_note_and_each_teams_steps():
+    rows = "[{team:'rome', prompt_id:'p', status:'ready', agent_online:true}, {team:'gaul', prompt_id:'q', status:'writing', agent_online:true}, {team:'sparta', status:'waiting', agent_online:false}]"
+    assert run_node(f"m.readinessLine({rows}, true)") == "Prompts 2/3 · Bots ready 1/3 · Agents online 2/3"
+    assert run_node(f"m.readinessLine({rows}, false)") == "Prompts 2/3 · Bots ready 1/3 · Agents: the team watcher is not running"
+    assert run_node(f"m.fallbackNote({rows}, 1)") == "2 teams will play the starter bot"
+    assert run_node(f"m.fallbackNote({rows}.slice(0, 1), 1)") == ""
+    assert run_node("m.planRows(['rome', 'athens'], [{team: 'rome', status: 'ready'}, {team: 'gaul'}]).map(r => r.team + ':' + r.status).join(',')") == "rome:ready,athens:waiting"
+    steps = run_node("m.promptSteps({prompt_id: 'p', sent: 's', by: 'Ana', delivered_at: 'd', picked_at: 'k', status: 'writing', stuck: true, "
+                     "stuck_reason: 'still writing after 4 min'}, (t) => t.toUpperCase()).map(s => s.tone + ':' + s.label)")
+    assert steps == ["good:Sent S by Ana", "good:Agent picked it up K", "bad:Stuck: still writing after 4 min"]
+    assert run_node("m.promptSteps({prompt_id: 'p', sent: 's', status: 'queued'}).map(s => s.label)") == ["Sent s", "Not delivered to the agent yet"]
+    assert run_node("m.promptSteps(null)[0].label") == "No prompt yet"

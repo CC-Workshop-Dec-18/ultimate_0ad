@@ -36,6 +36,12 @@ tournament tests the team's decisions, not yours. These rules come before anythi
 6. **Don't change anything outside `strategy.py`**, and don't talk to anyone but the orchestrator's watcher
    (your one-line `DONE <hash>` / `FAILED <reason>` reply).
 
+## Game data
+
+Costs, unit kinds and words come from the arena SDK; never redeclare them (`arena.cost`, `arena.can_afford`,
+`arena.soldier_kind`, `arena.WORKER_KIND`, `arena.UNIT_WORDS`, `arena.house_room`, `arena.building_costs`).
+Using them is not extra help: they are the game's numbers, not a strategy.
+
 ## When in doubt
 
 Ask yourself: "Is this in their prompt, or is it the starter's default?" If it's neither, take it out.

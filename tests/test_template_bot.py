@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import arena  # noqa: E402
 from arena import View, validate_orders  # noqa: E402
 
 TEMPLATE_PATH = ROOT / "factions" / "_template" / "strategy.py"
@@ -163,7 +164,7 @@ def test_boom_phase_gathers_and_trains_without_attacking():
     assert {order.target for order in gathers} == {900, 901}
     assert sorted(i for order in gathers for i in order.entities) == [11, 12]
     trains = [order for order in orders if order.type == "train"]
-    assert {order.unit_kind for order in trains} == {template.WORKER_KIND, "spearman"}
+    assert {order.unit_kind for order in trains} == {arena.WORKER_KIND, "spearman"}
     assert state.assigned_worker_ids == (11, 12)
 
 
@@ -358,7 +359,7 @@ def test_keeps_training_workers_during_the_war():
     view = fake_view(game_s=700.0, military=army(30), enemies=[enemy(5000, 300, 300)])
     state, orders = template.decide(view, template.StarterState(is_fighting=True), POLICY)
     assert state.is_fighting
-    assert {order.unit_kind for order in orders if order.type == "train"} == {template.WORKER_KIND, "spearman"}
+    assert {order.unit_kind for order in orders if order.type == "train"} == {arena.WORKER_KIND, "spearman"}
 
 
 def test_workers_are_trained_as_a_kind_every_civ_can_train():
@@ -366,15 +367,15 @@ def test_workers_are_trained_as_a_kind_every_civ_can_train():
     from arena.catalog import load_catalog, resolve_unit
 
     for civ in load_catalog()["civs"]:
-        assert resolve_unit(civ, template.WORKER_KIND) == f"units/{civ}/support_civilian"
+        assert resolve_unit(civ, arena.WORKER_KIND) == f"units/{civ}/support_civilian"
 
 
 def test_each_civ_trains_a_soldier_it_can_train_from_the_start():
-    assert template.soldier_kind("athen") == "spearman"
-    assert template.soldier_kind("rome") == "javelineer"  # rome's spearman needs town phase
+    assert arena.soldier_kind("athen") == "spearman"
+    assert arena.soldier_kind("rome") == "javelineer"  # rome's spearman needs town phase
     view = fake_view(civ="rome", resources={"food": 2000, "wood": 2000})
     _, orders = template.train_orders(view, template.StarterState(), dict(view.me.resources), POLICY)
-    assert [order.unit_kind for order in orders if order.unit_kind != template.WORKER_KIND] == ["javelineer"]
+    assert [order.unit_kind for order in orders if order.unit_kind != arena.WORKER_KIND] == ["javelineer"]
 
 
 # ---- farming ------------------------------------------------------------------------------

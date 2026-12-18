@@ -62,6 +62,26 @@ def act(view: arena.View) -> list[arena.Order]:
   `garrison(units, building)`, `ungarrison(building)`, `retreat(units)`, `stop(units)`,
   `diplomacy(player_id, "ally"|"neutral"|"enemy")`, `tribute(player_id, {"food": 100})`.
 - See `reference/api.md` for every helper and the kinds in `arena/catalog.json`.
+- Costs, unit kinds and words come from the arena SDK; never redeclare them. `arena.cost(kind, civ)`,
+  `arena.can_afford(view, kind, count, budget=...)`, `arena.soldier_kind(civ)`, `arena.WORKER_KIND`, `arena.UNIT_WORDS`,
+  `arena.house_room(civ)`, `arena.building_costs(civ)` (house, barracks, field, farmstead, storehouse, tower).
+
+## Game data (read it, never redeclare it)
+
+The folder's `arena/` has the game's numbers, generated from the 0.28.0 templates:
+`arena/game_stats.json` (cost, health, attack, armour, speed, gather rates per civ and kind) and
+`arena/catalog.json` (which building trains what, from which phase). Read them through the SDK:
+`arena.cost(kind, civ)`, `arena.can_afford(view, kind, count, budget=...)`, `arena.soldier_kind(civ)`,
+`arena.house_room(civ)`, `arena.building_costs(civ)`, `arena.WORKER_KIND`, `arena.UNIT_WORDS`.
+
+```python
+cc = view.capital()
+if arena.can_afford(view, "barracks"):
+    orders.append(arena.orders.build(builder_ids, "barracks", cc.x + 30, cc.z))
+soldier = arena.soldier_kind(view.me.civ)  # "javelineer" for rome and iber, else "spearman"
+if arena.can_afford(view, soldier, 5):
+    orders.append(arena.orders.train(cc.id, soldier, 5))
+```
 
 ## Gotchas (each one has lost a match)
 
@@ -69,10 +89,10 @@ def act(view: arena.View) -> list[arena.Order]:
   `"javelineer"`, `"cavalry"`, `build(w, "house", x, z)`, `"barracks"`, `"field"`, `"tower"`.
   Never write `units/rome/...`. In R28 the civic centre trains `"civilian"`, not `"worker"`
   (the engine silently ignores `"worker"`). Rome and Iberians need town phase for the spearman: train
-  `"javelineer"` for them (the template's `SOLDIER_KIND_BY_CIV`).
+  `"javelineer"` for them: `arena.soldier_kind(view.me.civ)` gives the right one.
 - **Workers can't hunt.** Send them to `berry` nodes and fields; only cavalry hunt `game`.
 - **Houses or you stall:** population stops at the house limit. Build a house when `pop_limit - pop`
-  is small. A barracks needs 200 wood + 100 stone. A field is endless food for 5 workers.
+  is small. Prices differ by civ (Gauls' houses: 75 wood for +5): use `arena.cost("barracks", view.me.civ)`. A field is endless food for 5 workers.
 - **Keep the economy running in war.** Keep gathering and training during fights, and **rebuild
   after a wipe** (no military: back to training). A bot that stops training loses its last units.
 - **Fog:** you only see enemies near your units. Remember enemy buildings in `view.memory` and march
