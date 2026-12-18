@@ -6,7 +6,7 @@
 
 For each round it reads the round's pins (<league>/rounds/<N>/pins.json, frozen when the match
 started) and copies each team's pinned upload (the unpacked folder, entry strategy.py) to
-factions/<slug>/, with the team's prompt beside it as factions/<slug>/PROMPT.md when an engineer
+factions/<slug>/, with the team's prompt beside it as factions/<slug>/PROMPT.md when a team's agent
 wrote the bot from one. Each round gets its own branch, `tournament/<tournament_id>/round-<N>`,
 based on the previous round's branch (round 1 on --base, origin/main), so a round's branch holds
 every team's bot as it was in that match and its history shows how the bots changed. It works in its
@@ -77,7 +77,7 @@ class FileText:
 
 @dataclass(frozen=True)
 class TeamPrompt:
-    """The prompt an engineer turned into a team's pinned upload."""
+    """The prompt a team's agent turned into a team's pinned upload."""
 
     team: str
     name: str
@@ -176,7 +176,7 @@ def prompts_by_upload_id(prompt_rows: Iterable[Mapping[str, Any]], generation_ro
 def prompt_markdown(prompt: TeamPrompt, round_no: int) -> str:
     by = f" from {prompt.name}" if prompt.name else ""
     return (f"# {prompt.team}: the prompt behind round {round_no}'s bot\n\n"
-            f"Sent{by} at {prompt.time}. The team's engineer (a Claude Code session) turned it into strategy.py.\n\n"
+            f"Sent{by} at {prompt.time}. The team's agent (a Claude Code session) turned it into strategy.py.\n\n"
             f"---\n\n{prompt.text.strip()}\n")
 
 

@@ -1,6 +1,6 @@
 # Sending your prompt (participants)
 
-Your team's bot is written by your team's **engineer**, a Claude Code session, from your team's **prompt**. Send it
+Your team's bot is written by your team's **agent**, a Claude Code session, from your team's **prompt**. Send it
 from the prompt box on your team page `/team/<slug>`, or:
 
 ```bash
@@ -14,13 +14,13 @@ curl -F team=rome -F name=Ada -F prompt=@strategy.md "$ARENA_URL/api/submit"    
 
 - No key, no Python. At most 8000 characters. The **last** prompt your team sends for a round wins.
 - A prompt sent during a match or in the first 2 minutes of the review is for the next match (later: the one after).
-  The engineer takes about 2–2.5 minutes to write and test the bot.
-- The engineer follows your prompt faithfully, starts from your previous bot and last round's reveal, and tests the bot
+  The agent takes about 2–2.5 minutes to write and test the bot.
+- The agent follows your prompt faithfully, starts from your previous bot and last round's reveal, and tests the bot
   offline. If it fails the checks twice, your last good bot plays and the team page says why.
 - `GET /api/prompts?team=rome`: your prompts and their status (`queued`, `writing`, `ready`, `failed`). A prompt's
   text and code are public once its match ends (`GET /api/rounds/<n>/prompts`, `/rounds/<n>`), hidden before.
 
-Rules the engineer follows: `$ARENA_URL/bot/AGENTS.md`; the bot it starts from: `$ARENA_URL/bot/starter/strategy.py`.
+Rules the agent follows: `$ARENA_URL/bot/AGENTS.md`; the bot it starts from: `$ARENA_URL/bot/starter/strategy.py`.
 
 # Uploading a bot file (organiser)
 

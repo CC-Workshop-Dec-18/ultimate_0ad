@@ -22,7 +22,7 @@ Matches run **`conquest_units`**: eliminate every enemy’s **military units** a
 - Strategy state: pure functions + `view.memory` (or frozen dataclass serialized to memory).
 - ≤ 50 orders per tick; allowed command types per SPEC §4.3.
 - Strategy should pursue **conquest_units** (destroy enemy army + civic centres).
-- Participants ship by **prompt**: the team page `/team/<slug>` or `POST /api/prompt` (team, name, prompt); the team's engineer writes `strategy.py` from it (`factions/README.md`). No team keys.
+- Participants ship by **prompt**: the team page `/team/<slug>` or `POST /api/prompt` (team, name, prompt); the team's agent writes `strategy.py` from it (`factions/README.md`). No team keys.
 
 ## Choosing resource nodes
 
