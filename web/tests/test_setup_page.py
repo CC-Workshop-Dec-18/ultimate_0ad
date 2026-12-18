@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from web.setup_page import EXTERNAL_HOSTS, SETUP_PROMPT, external_links, setup_html, setup_markdown, steps
+from web.setup_page import EXTERNAL_HOSTS, SETUP_PROMPT, TEMPLATES, external_links, setup_html, setup_markdown, steps
 from web.slack_invite import fill_slack_invite, linear_invite_url
 from web.tests.test_routes_teams import app_client  # noqa: F401 - the shared fixture
 
@@ -125,7 +125,7 @@ def test_long_invite_links_wrap_inside_the_steps_on_a_phone():
     css = (WEB / "static" / "css" / "setup.css").read_text()
     assert re.search(r"\.su-step \{[^}]*min-width: 0", css)
     assert re.search(r"\.su-step a,[^{]*\{[^}]*overflow-wrap: anywhere", css)
-    assert "setup.css?v=su7" in (WEB / "templates" / "setup.html").read_text()
+    assert "setup.css?v=su9" in (WEB / "templates" / "setup.html").read_text()
 
 
 def test_the_slack_step_has_a_small_qr_of_the_invite_for_phones():
@@ -141,3 +141,12 @@ def test_the_slack_step_has_a_small_qr_of_the_invite_for_phones():
     assert src.startswith("/api/qr?format=png&") and parse_qs(split(src).query)["data"] == [invite]
     assert is_public_qr_data(invite, "arena.gameplan-science.com", invite)  # anyone gets the picture
     assert "Scan to join Slack" not in setup_markdown(invite) and 'class="su-qr"' not in setup_html((WEB / "templates" / "setup.html").read_text())
+
+
+def test_the_box_after_join_says_only_the_team_welcome_and_two_links():
+    """Mason, Dec 18 (final): 'You're on Sparta', 'Welcome, <name>.', its Slack channel and Linear project; nothing else."""
+    text = setup_html((TEMPLATES / "setup.html").read_text())
+    box = text[text.index('id="su-onteam"'):text.index("</section>", text.index('id="su-onteam"'))]
+    assert 'id="su-team-name"' in box and 'id="su-onteam-who"' in box and 'id="su-team-channel"' in box and 'id="su-team-linear"' in box
+    assert "su-where" not in box and "su-room" not in box and "su-team-page" not in box and box.count("<li>") == 2
+    assert "`Welcome, ${me.name}.`" in (WEB / "static" / "js" / "setup.js").read_text()

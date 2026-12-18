@@ -114,7 +114,7 @@ def test_only_the_admin_saves_the_map_and_it_sticks_to_the_tournament(app_client
 def test_the_roster_page_is_for_the_admin_only(app_client, settings):
     assert app_client.get("/admin/roster").status_code == 404
     page = app_client.get("/admin/roster", headers=admin_headers(settings))
-    assert page.status_code == 200 and "roommap.js?v=rm4" in page.text and 'id="rm-layout"' in page.text
+    assert page.status_code == 200 and "roommap.js?v=rm5" in page.text and 'id="rm-layout"' in page.text
     assert "nav.js" not in page.text  # projector: no site chrome
     assert app_client.get("/admin/roster", headers={"Host": "admin.gameplan-science.com"}).status_code == 200
 
@@ -148,23 +148,11 @@ def test_the_map_draws_the_screen_the_zones_and_marks_your_team():
     assert run_node("m.swapSeats(['rome', 'athens', ''], 0, 2)", js) == ["", "athens", "rome"]
 
 
-def test_the_small_map_fits_a_phone():
-    """Mason, Dec 18 (iPhone): no corner labels in the small map, each team name on one line, sized to its zone."""
-    css = (Path(__file__).resolve().parents[1] / "static" / "css" / "roommap.css").read_text()
-    small = css[css.index("/* Small:"):css.index("/* Big:")]
-    assert ".rm-map.is-small .rm-corner { display: none; }" in small
-    assert "container-type: inline-size" in small and "white-space: nowrap" in small and "cqw" in small
-
-
-def test_where_says_after_the_break():
-    """Mason, Dec 18: joining only collects names; teams sit together after the break."""
-    import shutil
-    if shutil.which("node") is None:
-        return
-    script = Path(__file__).resolve().parents[1] / "static" / "js" / "roommap.js"
-    code = f"const m = require({json.dumps(str(script))}); console.log(JSON.stringify([m.whereText('back right'), m.whereText('back right', true)]));"
-    out = subprocess.run(["node", "-e", code], check=True, capture_output=True, text=True).stdout
-    assert json.loads(out) == ["After the break, your team sits together: back right.", "After the break: back right"]
+def test_the_room_map_shows_only_on_the_projector_page():
+    """Mason, Dec 18 (final): no small map, no 'After the break' or 'Stay where you are' line on /setup or the team page."""
     from web.setup_page import TEMPLATES, setup_html
-    assert "Stay where you are for now; carry on with the steps below." in setup_html((TEMPLATES / "setup.html").read_text())
-    assert "Your table" not in script.read_text()
+    setup = setup_html((TEMPLATES / "setup.html").read_text())
+    team_view = (WEB / "templates" / "team_view.html").read_text()
+    for page in (setup, team_view, (WEB / "static" / "js" / "setup.js").read_text(), (WEB / "static" / "js" / "teamview.js").read_text()):
+        assert "roommap" not in page and "ArenaRoom" not in page and "After the break" not in page and "Stay where you are" not in page
+    assert "showSmall" not in (WEB / "static" / "js" / "roommap.js").read_text()

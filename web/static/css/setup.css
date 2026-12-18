@@ -54,15 +54,12 @@
 .su-onteam-title { margin: 0; font-size: clamp(30px, 7vw, 52px); line-height: 1.05; font-weight: 900; text-transform: none; letter-spacing: -0.01em; }
 .su-onteam-who { margin: 4px 0 10px; font-size: 18px; font-weight: 600; }
 .su-onteam a { color: inherit; font-weight: 700; }
-.su-where { margin: 8px 0 6px; font-size: 20px; font-weight: 800; }
-.su-room { margin: 0 0 8px; padding: 8px; border-radius: 10px; background: #1c1c1e; }
 /* Step 8: the Slack button. */
 .su-slack-button { display: inline-block; text-decoration: none; padding: 14px 22px; border-radius: 10px; font-size: 19px; font-weight: 800; background: var(--c, #4A154B); color: var(--ink, #fff); }
 .su-with-qr { display: flex; gap: 16px; align-items: flex-start; }
 .su-with-qr > p { flex: 1; min-width: 0; margin-top: 0; }
 .su-qr { flex: none; margin: 0; width: 120px; text-align: center; font-size: 12px; color: var(--dim, #A1A1A8); }
 .su-qr img { display: block; width: 112px; height: 112px; margin: 0 auto 4px; border-radius: 6px; background: #fff; padding: 4px; image-rendering: pixelated; }
-.su-stay { margin: 8px 0 0; font-weight: 700; }
 .su-channel-link { text-decoration: underline; }
 .su-hello-wait { color: var(--dim, #A1A1A8); font-style: italic; }
 .su-ready { margin-top: 16px; padding: 16px 18px; border-radius: 12px; border: 2px solid var(--c, #2f9e5b); background: #121a14; }
