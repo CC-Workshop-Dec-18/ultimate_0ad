@@ -40,30 +40,10 @@ const ArenaRoom = {
       `<div class="rm-grid" style="--rows:${(room && room.rows) || 2};--columns:${(room && room.columns) || 4}">${zones}</div></div>`;
   },
 };
-/** Where the team sits after the break, in words (Mason: joining only collects names; nobody moves before the break).
-    Pure. */
-ArenaRoom.whereText = function whereText(where, short) {
-  return short ? `After the break: ${where}` : `After the break, your team sits together: ${where}.`;
-};
 if (typeof module !== "undefined" && module.exports) module.exports = ArenaRoom;
 if (typeof window !== "undefined") window.ArenaRoom = ArenaRoom;  // teamview.js reads it as root.ArenaRoom
 
 if (typeof document !== "undefined") {
-  /** /setup's box and the team page: the small map with your team marked, and where it sits after the break. Fails soft. */
-  ArenaRoom.showSmall = async function showSmall(mapNode, labelNode, slug, tournamentId, short) {
-    if (!mapNode || !slug) return false;
-    try {
-      const response = await fetch("/api/room" + (tournamentId ? "?tournament=" + encodeURIComponent(tournamentId) : ""), { cache: "no-store" });
-      if (!response.ok) return false;
-      const room = await response.json();
-      const where = ArenaRoom.zoneOf(room, slug);
-      if (!where) return false;
-      mapNode.innerHTML = ArenaRoom.mapHtml(room, { mine: slug });
-      mapNode.hidden = false;
-      if (labelNode) { labelNode.textContent = ArenaRoom.whereText(where, short); labelNode.hidden = false; }
-      return true;
-    } catch (_) { return false; /* fail soft: the rest of the page still works */ }
-  };
 
   /** /admin/roster: the projector page. Live every 3 s; the grid picker and drag-to-swap save for this tournament. */
   ArenaRoom.startRoster = function startRoster() {
