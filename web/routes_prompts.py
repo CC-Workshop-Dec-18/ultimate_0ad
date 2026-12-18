@@ -101,6 +101,10 @@ def prompts_router(context: AppContext) -> APIRouter:
         record = lookup(settings, key)
         return record is not None and record.role == "admin"
 
+    def is_manual_start_now() -> bool:
+        """Does the organiser start the next round by hand (the review has no end time)?"""
+        return bool(getattr(director, "is_manual_next_round", lambda: False)())
+
     def tournament_now() -> tuple[str | None, str | None, int, float | None, float]:
         """(tournament id, stage, round the next prompt is for, review time left, review length)."""
         tournament = getattr(director, "tournament", None)
@@ -108,7 +112,7 @@ def prompts_router(context: AppContext) -> APIRouter:
         stage = getattr(tournament, "stage", None)
         left = tf.review_left(tournament, clock()) if tournament is not None else None
         review_s = float(getattr(tournament, "review_s", 0.0) or 0.0)
-        round_no = prompt_round(bool(director.locked), int(director.state.round_no), stage, left, review_s, PROMPT_CUTOFF_S)
+        round_no = prompt_round(bool(director.locked), int(director.state.round_no), stage, left, review_s, PROMPT_CUTOFF_S, is_manual_start_now())
         # Running, or set up with the tournament maker (idle with its id): round 1 prompts sent during
         # Setup belong to that tournament, never to the last group's.
         is_set_up = tournament is not None and getattr(tournament, "stage", None) == "idle" and getattr(tournament, "id", None)
@@ -193,7 +197,7 @@ def prompts_router(context: AppContext) -> APIRouter:
         pins = team_pins(vault.dirs.root, tournament_id, team) if tournament_id else {}
         played = [played_in_round(n, pins[n], team_prompts, all_generations) for n in sorted(pins, reverse=True)[:20]]
         return {"team": team, "stage": stage, "next_prompt_round": round_no, "upcoming_round": upcoming_round(),
-                "review_left_s": review_left_s, "review_s": review_s, "cutoff_s": effective_cutoff(review_s, PROMPT_CUTOFF_S),
+                "review_left_s": review_left_s, "review_s": review_s, "cutoff_s": effective_cutoff(review_s, PROMPT_CUTOFF_S), "manual_start": is_manual_start_now(),
                 "rounds_total": int(getattr(getattr(director, "tournament", None), "rounds_total", 0) or 0) or None,
                 "current": row(mine) if mine else None, "prompts": [row(p) for p in prompts], "played": played}
 
@@ -237,7 +241,7 @@ def prompts_router(context: AppContext) -> APIRouter:
         upcoming = upcoming_round()
         newest = newest_by_team(store.prompts(), upcoming, tournament_id)
         return {"tournament_id": tournament_id, "stage": stage, "upcoming_round": upcoming, "next_prompt_round": next_prompt_round,
-                "review_left_s": left, "cutoff_s": effective_cutoff(review_s, PROMPT_CUTOFF_S), "revealed_through": int(director.revealed_through()),
+                "review_left_s": left, "cutoff_s": effective_cutoff(review_s, PROMPT_CUTOFF_S), "manual_start": is_manual_start_now(), "revealed_through": int(director.revealed_through()),
                 "teams": team_slugs(), "prompts": {team: prompt_to_json(p) for team, p in newest.items()}}
 
     @router.post("/api/admin/generations")

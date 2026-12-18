@@ -76,14 +76,17 @@ def effective_cutoff(review_s: float, cutoff_s: float, generate_s: float = GENER
     return max(0.0, min(cutoff_s, review_s - generate_s))
 
 
-def prompt_round(is_locked: bool, round_no: int, stage: str | None, review_left_s: float | None, review_s: float, cutoff_s: float) -> int:
+def prompt_round(is_locked: bool, round_no: int, stage: str | None, review_left_s: float | None, review_s: float, cutoff_s: float,
+                 is_manual_start: bool = False) -> int:
     """The round a prompt sent now is for.
 
-    During a match (`is_locked`) the next one; before it, this one. In a review, prompts close
-    `cutoff_s` into it: after that they wait for the round after the next match.
+    During a match (`is_locked`) the next one; before it, this one. In a timed review, prompts close
+    `cutoff_s` into it: after that they wait for the round after the next match. When the organiser
+    starts the next round by hand (`is_manual_start`), the review has no end time, so a prompt sent
+    in it always goes to the next match.
     """
     upcoming = round_no + 1 if is_locked else round_no
-    if stage == "review" and review_left_s is not None and review_s - review_left_s >= effective_cutoff(review_s, cutoff_s):
+    if stage == "review" and not is_manual_start and review_left_s is not None and review_s - review_left_s >= effective_cutoff(review_s, cutoff_s):
         return upcoming + 1
     return upcoming
 
