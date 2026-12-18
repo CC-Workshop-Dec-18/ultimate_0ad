@@ -471,3 +471,17 @@ def replace_review(tournament, deadline):
     from dataclasses import replace
 
     return replace(tournament, review_deadline=deadline)
+
+
+def test_the_last_tournaments_people_never_block_the_next_ones_teams(make_client, settings):
+    client, _ = make_client(RecordingRunner())
+    head = admin(settings)
+    client.post("/api/admin/tournament/new", headers=head, json={**FORM, "teams": ["rome", "gaul", "sparta"]})
+    for name, team in (("Ana", "sparta"), ("Ben", "sparta"), ("Cy", "sparta")):
+        assert client.post("/api/join", json={"name": name, "team": team}).status_code == 200
+    assert client.post("/api/admin/tournament/start", headers=head).json()["ok"]
+    assert client.post("/api/admin/tournament/end", headers=head).json()["ok"]
+    # the next group: Sparta does not play and the team size is 2, though 3 people were on Sparta last time
+    made = client.post("/api/admin/tournament/new", headers=head, json={**FORM, "name": "Next", "team_size": 2}).json()
+    assert made["ok"], made
+    assert all(team["people"] == [] for team in client.get("/api/admin/teams", headers=head).json()["teams"])

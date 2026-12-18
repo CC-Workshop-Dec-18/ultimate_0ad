@@ -680,7 +680,7 @@
         : '<span class="k">nobody yet</span>';
       return `<tr><th scope="row"><span class="ai-dot" style="--c:${esc(nation.color || "#888")}"></span>${esc(nationName(slug, maker.nations))}` +
         `<span class="k ai-size">${members.length}/${esc(plan.team_size)}</span></th><td class="ai-players">${names}</td>` +
-        `<td class="${prompt.tone}">${esc(prompt.label)}</td><td class="${bot.tone}">${esc(bot.label)}</td></tr>`;
+        `<td class="${prompt.tone}" data-label="Prompt">${esc(prompt.label)}</td><td class="${bot.tone}" data-label="Bot">${esc(bot.label)}</td></tr>`;
     }).join("");
     return `<section class="ai-card"><div class="ai-card-head"><h2>Lobby</h2><span class="k">${plural(joined, "player")} · ${ready} of ${plural(plan.teams.length, "team")} with a ready bot for round ${roundNo}</span></div>
       <div class="ai-table-wrap"><table class="ai-table"><thead><tr><th>Team</th><th>Players</th><th>Prompt for round ${roundNo}</th><th>Bot</th></tr></thead><tbody>${body}</tbody></table></div></section>`;

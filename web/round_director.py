@@ -354,7 +354,8 @@ class RoundDirector:
             # Replacing a plan nobody has played yet keeps its id and time: the people who joined it stay in it
             # (membership is per tournament) and its uploads still count. After a played one, a new id.
             previous = self.current_plan() if self.tournament.stage == "idle" else None
-            if previous is not None and not previous.started_at and not previous.finished_at and not previous.hidden_at:
+            is_same = previous is not None and not previous.started_at and not previous.finished_at and not previous.hidden_at
+            if is_same:
                 tournament_id, created_at = previous.id, previous.created_at
             else:
                 tournament_id = tp.unique_tournament_id(tp.new_tournament_id(moment), plans.get)
@@ -362,6 +363,10 @@ class RoundDirector:
             plan = tp.parse_plan(raw, registry.slot_order, tournament_id, created_at)
             if isinstance(plan, tp.PlanRefusal):
                 return Reply(False, plan.http_status, {}, plan.error)
+            if not is_same:
+                # A new tournament: save it first, so it is the registry's current one (people belong to a tournament:
+                # the last one's people stay with it and never block the new one's teams).
+                plans.save(plan)
             largest = max(registry.sizes().values(), default=0)
             if largest > plan.team_size:
                 return Reply(False, 409, {}, f"a team already has {largest} people: pick a team size of at least {largest}, or clear the teams")
@@ -370,6 +375,8 @@ class RoundDirector:
                 registry.set_team_size_max(plan.team_size)
                 registry.set_empty_slot_mode(plan.empty_slots)
             except Exception as exc:  # RegistryError carries the reason
+                if not is_same:
+                    plans.hide(plan.id)  # never left behind as an open tournament
                 return Reply(False, int(getattr(exc, "http_status", 409)), {}, str(exc))
             plans.save(plan)
             self.state = replace(self.state, phase="open", round_no=1, countdown_deadline=None)
