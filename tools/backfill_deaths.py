@@ -3,9 +3,11 @@
     python tools/backfill_deaths.py data/arena.db            # every ended match
     python tools/backfill_deaths.py data/arena.db R1-M1 R2-M1
 
-Only kill and loss columns that are 0 or empty change: `team_match_results` (with the main metrics:
+Only kill and loss columns the engine did not count change: `team_match_results` (with the main metrics:
 infantry and civilians killed, civic centres destroyed) and the Past matches kills series and totals
-(`history_series`, `history_results`). A real engine count and every other column are left alone. Safe to run twice, and while
+(`history_series`, `history_results`). In a match where the engine's counters worked (some team has a
+kill or a loss), only empty columns are filled: an engine 0 is a team that killed nothing and stays 0.
+Where they read 0 for every team (the Dec 17 rehearsals), 0s are filled too. Every other column is left alone. Safe to run twice, and while
 the web app runs (one short write per match). The standings view follows at once.
 """
 

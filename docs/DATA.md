@@ -254,9 +254,9 @@ One row per nation slot per ended match (main and scrimmage), tied to the team o
 | `stone_spent` | INTEGER | resource units | Stone spent. Empty when not measured (games from before the tournament statistics). |
 | `metal_spent` | INTEGER | resource units | Metal spent. Empty when not measured (games from before the tournament statistics). |
 | `peak_population` | INTEGER | units | Highest population reached. Empty when not measured (games from before the tournament statistics). |
-| `infantry_killed` | INTEGER | units | Enemy infantry killed (main metric 1). Empty when not measured (games from before the tournament statistics). |
-| `civilians_killed` | INTEGER | units | Enemy civilians killed: women, traders, any unit that is not infantry, cavalry, siege or a ship (main metric 2). Empty when not measured (games from before the tournament statistics). |
-| `civic_centres_destroyed` | INTEGER | buildings | Enemy civic centres destroyed (main metric 3). A civic centre a defeated team hands to Gaia counts for nobody. Empty when not measured (games from before the tournament statistics). |
+| `infantry_killed` | INTEGER | units | Enemy infantry this team killed (main metric 1): citizen and champion infantry and infantry heroes, not cavalry, siege or ships. A kill counts for the killer's team, whatever made it: units, towers or a civic centre's arrows (so a team that holds its civic centre against an attack can top this). Empty when not measured (games from before the tournament statistics). |
+| `civilians_killed` | INTEGER | units | Enemy civilians this team killed: women, traders, any unit that is not infantry, cavalry, siege or a ship (main metric 2). Empty when not measured (games from before the tournament statistics). |
+| `civic_centres_destroyed` | INTEGER | buildings | Enemy civic centres this team destroyed or captured (main metric 3). A civic centre a defeated team hands to Gaia counts for nobody. Empty when not measured (games from before the tournament statistics). |
 
 ### `team_records`
 
@@ -307,9 +307,9 @@ Cumulative standings of each tournament of rounds, one row per team (nation slot
 | `team_id` | INTEGER | — | The team of people on this nation now (`workshop_teams_public.team_id`); empty if nobody joined it. |
 | `name` | TEXT | — | The nation (`Rome`, `Gaul`, ...). |
 | `members` | TEXT | — | The people on the team now, comma separated (empty if nobody joined it). |
-| `infantry_killed` | INTEGER | units | Summed over the matches: enemy infantry killed (main metric 1). Empty when not measured (games from before the tournament statistics). |
-| `civilians_killed` | INTEGER | units | Summed over the matches: enemy civilians killed: women, traders, any unit that is not infantry, cavalry, siege or a ship (main metric 2). Empty when not measured (games from before the tournament statistics). |
-| `civic_centres_destroyed` | INTEGER | buildings | Summed over the matches: enemy civic centres destroyed (main metric 3). A civic centre a defeated team hands to Gaia counts for nobody. Empty when not measured (games from before the tournament statistics). |
+| `infantry_killed` | INTEGER | units | Summed over the matches: enemy infantry this team killed (main metric 1): citizen and champion infantry and infantry heroes, not cavalry, siege or ships. A kill counts for the killer's team, whatever made it: units, towers or a civic centre's arrows (so a team that holds its civic centre against an attack can top this). Empty when not measured (games from before the tournament statistics). |
+| `civilians_killed` | INTEGER | units | Summed over the matches: enemy civilians this team killed: women, traders, any unit that is not infantry, cavalry, siege or a ship (main metric 2). Empty when not measured (games from before the tournament statistics). |
+| `civic_centres_destroyed` | INTEGER | buildings | Summed over the matches: enemy civic centres this team destroyed or captured (main metric 3). A civic centre a defeated team hands to Gaia counts for nobody. Empty when not measured (games from before the tournament statistics). |
 | `rounds_won` | INTEGER | games | Rounds won (main metric 4). |
 | `matches` | INTEGER | games | Matches played in this tournament. |
 | `wins` | INTEGER | games | Games won. |
@@ -507,8 +507,8 @@ SELECT s.tournament_id, s.slot, s.infantry_killed, s.civilians_killed, s.civic_c
        s.rounds_won, s.points
 FROM tournament_standings AS s
 WHERE s.kind = 'live'
-ORDER BY s.tournament_id, s.infantry_killed DESC, s.civilians_killed DESC,
-         s.civic_centres_destroyed DESC, s.rounds_won DESC, s.points DESC;
+ORDER BY s.tournament_id, s.rounds_won DESC, s.points DESC, s.infantry_killed DESC,
+         s.civilians_killed DESC, s.civic_centres_destroyed DESC;
 ```
 
 Teams and people in the full database (migration 007; not in the public database, which shows names only):
