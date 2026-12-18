@@ -133,7 +133,7 @@ def tournaments_router(context: AppContext) -> APIRouter:
             key = (tournament_id, stamp, through if is_current else None, state, live_bucket(state == "finished"))
 
             def build() -> dict[str, Any] | None:
-                facts = [fact for fact in tp.load_tournament_facts(connection) if fact.id == tournament_id]
+                facts = [fact for fact in tp.load_tournament_facts(connection, include_hidden=True) if fact.id == tournament_id]
                 if not facts and not is_current:
                     return None
                 fact = facts[0] if facts else tp.TournamentFacts(tournament_id, "", None, None, None, None, 0, None)

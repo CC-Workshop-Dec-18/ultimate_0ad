@@ -125,6 +125,9 @@ def to_json(tournament: Tournament, now: float) -> dict[str, Any]:
         "is_paused": tournament.is_paused,
         "revealed_through": tournament.revealed_through,
         "next_match_round": next_round(tournament) if tournament.stage == "review" else (1 if tournament.stage == "idle" else None),
+        # Seconds since this match started (for a countdown against match_min); None outside a match or after a restart.
+        "match_elapsed_s": round(max(0.0, now - tournament.match_started_at), 1)
+        if tournament.stage == "match" and tournament.match_started_at is not None else None,
     }
 
 

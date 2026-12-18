@@ -765,19 +765,16 @@ def openapi_builder(app: FastAPI, data_docs: Callable[[], DataDocs] = generated_
 # A plain top bar on the Swagger and ReDoc pages: back to the site, 44 px tap targets, and a phone-width
 # viewport. DOCS_PHONE_CSS stacks Swagger's section headers on a phone (the title, a 180 px column of
 # description and the chevron sat side by side) and keeps the page from scrolling sideways.
-DOCS_LINK_STYLE = ("color:#A1A1A8;display:inline-flex;align-items:center;min-height:44px;padding:0 8px;"
-                   "border-radius:8px;text-decoration:none")
-DOCS_BAR_LINKS = (("/", "Home"), ("/join", "Join"), ("/live", "Live"), ("/standings", "Standings"), ("/rounds", "Rounds"),
-                  ("/report?from=%2Fdocs", "Report a bug"))
+# FLOW-2: the site's one top bar (web/static/js/nav.js renders the same markup on every other page; keep the
+# two in step), styled by the same nav.css. "Docs for agents" is marked as the page you are on.
+NAV_CSS = '<link rel="stylesheet" href="/static/css/nav.css?v=fl2">'
+DOCS_BAR_LINKS = (("/tournaments", "Tournaments", False), ("/docs", "Docs for agents", True), ("/report?from=%2Fdocs", "Report a bug", False))
 DOCS_TOP_BAR = (
-    '<nav class="docs-bar" aria-label="Site" style="position:sticky;top:0;z-index:30;display:flex;flex-wrap:wrap;gap:0 4px;'
-    'align-items:center;padding:4px 8px;background:#121214;border-bottom:1px solid #2E2E34;'
-    'font:600 15px/1.2 Inter,ui-sans-serif,system-ui,sans-serif">'
-    '<a href="/" style="color:#F4F4F5;font-weight:800;font-size:17px;display:inline-flex;align-items:center;min-height:44px;'
-    'padding:0 6px;text-decoration:none">Arena</a>'
-    + "".join(f'<a href="{href}" style="{DOCS_LINK_STYLE}">{label}</a>' for href, label in DOCS_BAR_LINKS)
-    + f'<a href="/docs" aria-current="page" style="{DOCS_LINK_STYLE};color:#F4F4F5;background:#1E1E22;'
-    'box-shadow:inset 0 -2px 0 #D9561F">API docs</a></nav>'
+    '<nav id="site-nav" class="site-nav docs-bar" aria-label="Site"><div class="nav-row">'
+    '<a class="nav-brand" href="/tournaments">0 A.D. Arena</a><div class="nav-main">'
+    + "".join(f'<a class="nav-item{" on" if on else ""}" href="{href}"{" aria-current=\"page\"" if on else ""}>{label}</a>'
+              for href, label, on in DOCS_BAR_LINKS)
+    + "</div></div></nav>"
 )
 DOCS_PHONE_CSS = """<style>
 html, body { overflow-x: hidden; }
@@ -804,7 +801,7 @@ VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">
 def with_top_bar(html: str) -> str:
     """Pure: the docs page with the viewport meta in <head> and the site's top bar first in <body>."""
     html = html.replace("<head>", "<head>\n" + VIEWPORT, 1)
-    html = html.replace("</head>", DOCS_PHONE_CSS + "\n</head>", 1)
+    html = html.replace("</head>", NAV_CSS + "\n" + DOCS_PHONE_CSS + "\n</head>", 1)
     return html.replace("<body>", "<body>\n" + DOCS_TOP_BAR, 1)
 
 
@@ -819,7 +816,7 @@ def docs_router() -> APIRouter:
     async def swagger_ui() -> HTMLResponse:
         page = get_swagger_ui_html(
             openapi_url=OPENAPI_PATH,
-            title="API docs · Arena",
+            title="Docs for agents · Arena",
             swagger_js_url=SWAGGER_JS_URL,
             swagger_css_url=SWAGGER_CSS_URL,
             swagger_favicon_url="/favicon.ico",
@@ -829,7 +826,7 @@ def docs_router() -> APIRouter:
 
     @router.get(REDOC_PATH, include_in_schema=False)
     async def redoc() -> HTMLResponse:
-        page = get_redoc_html(openapi_url=OPENAPI_PATH, title="API docs · Arena", redoc_js_url=REDOC_JS_URL, redoc_favicon_url="/favicon.ico", with_google_fonts=False)
+        page = get_redoc_html(openapi_url=OPENAPI_PATH, title="Docs for agents · Arena", redoc_js_url=REDOC_JS_URL, redoc_favicon_url="/favicon.ico", with_google_fonts=False)
         return docs_page(page)
 
     return router

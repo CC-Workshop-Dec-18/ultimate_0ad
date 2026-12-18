@@ -310,9 +310,20 @@ def prompt_entry(prompt: Any | None, played: str) -> dict[str, Any] | None:
 # ---- I/O: the history database, read-only ------------------------------------------------------------
 
 
-def load_tournament_facts(connection: sqlite3.Connection) -> list[TournamentFacts]:
-    """Every tournament the database knows: the tournaments table, the saved plans and the matches."""
+def hidden_tournament_ids(connection: sqlite3.Connection) -> set[str]:
+    """Tournaments the admin archived (hidden_at set, migration 013, in either table): they leave /tournaments."""
+    hidden: set[str] = set()
+    for table in ("tournaments", "tournament_plans"):
+        if tr.has_table(connection, table) and "hidden_at" in tr.present_columns(connection, table):
+            hidden.update(str(row[0]) for row in connection.execute(f"SELECT id FROM {table} WHERE hidden_at IS NOT NULL"))
+    return hidden
+
+
+def load_tournament_facts(connection: sqlite3.Connection, include_hidden: bool = False) -> list[TournamentFacts]:
+    """Every tournament the database knows: the tournaments table, the saved plans and the matches.
+    Archived (hidden) ones are left out unless asked for: a direct link to one still opens."""
     found: dict[str, dict[str, Any]] = {}
+    hidden = set() if include_hidden else hidden_tournament_ids(connection)
 
     def note(tournament_id: str | None, **values: Any) -> None:
         if not tournament_id:
@@ -328,8 +339,9 @@ def load_tournament_facts(connection: sqlite3.Connection) -> list[TournamentFact
     if tr.has_table(connection, "tournament_plans"):
         columns = tr.present_columns(connection, "tournament_plans")
         finished = "finished_at" if "finished_at" in columns else "NULL"
-        for row in connection.execute(f"SELECT id, created_at, started_at, {finished}, rounds FROM tournament_plans"):
-            note(row[0], created_at=row[1], started_at=row[2], ended_at=row[3], rounds_planned=row[4])
+        plan_name = "name" if "name" in columns else "NULL"  # the admin lane's tournament name, set at creation
+        for row in connection.execute(f"SELECT id, created_at, started_at, {finished}, rounds, {plan_name} FROM tournament_plans"):
+            note(row[0], created_at=row[1], started_at=row[2], ended_at=row[3], rounds_planned=row[4], name=row[5] or None)
     played: dict[str, tuple[int, str | None, str | None]] = {}
     if tr.has_table(connection, "matches") and "tournament_id" in tr.present_columns(connection, "matches"):
         for row in connection.execute(
@@ -346,6 +358,7 @@ def load_tournament_facts(connection: sqlite3.Connection) -> list[TournamentFact
             rounds_played=played.get(tournament_id, (0, None, None))[0], last_match_ended_at=played.get(tournament_id, (0, None, None))[2],
         )
         for tournament_id, entry in found.items()
+        if tournament_id not in hidden
     ]
 
 

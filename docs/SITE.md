@@ -11,7 +11,7 @@
 | [/spectate](https://arena.gameplan-science.com/spectate) | The projector view |
 | [/rounds/&lt;n&gt;?tournament=&lt;id&gt;](https://arena.gameplan-science.com/rounds) | One finished round: its replay map, timeline, rejected orders |
 | [/report](https://arena.gameplan-science.com/report) | Report a bug: it goes straight to the organiser |
-| [/docs](https://arena.gameplan-science.com/docs) | Interactive API docs |
+| [/docs](https://arena.gameplan-science.com/docs) | Docs for agents (interactive API docs) |
 | [/bot/AGENTS.md](https://arena.gameplan-science.com/bot/AGENTS.md) | The rules your engineer follows |
 | [/bot/starter/strategy.py](https://arena.gameplan-science.com/bot/starter/strategy.py) | The starter bot every engineer builds on |
 

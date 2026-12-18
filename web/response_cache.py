@@ -70,6 +70,8 @@ DEFAULT_RULES: tuple[CacheRule, ...] = (
     CacheRule(r"/api/public/rounds/\d+"),
     CacheRule(r"/api/tournament"),
     CacheRule(r"/api/tournament/standings"),
+    # Who joined which team: the tournament page lists joins live while people file in (Setup), so keep it short.
+    CacheRule(r"/api/tournaments/[^/]+/teams", ttl_s=2.0, finished_ttl_s=2.0),
     CacheRule(r"/api/tournaments(/.*)?"),
     CacheRule(r"/api/history/(tournament|season|matches|match/[^/]+|team/[^/]+|briefing)"),
     CacheRule(r"/api/live/series", ttl_s=2.0, finished_ttl_s=10.0),

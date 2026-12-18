@@ -1,24 +1,22 @@
-/* One nav bar on every page (FLOW.md): Leaderboard · Tournaments · Live · My team · API (for agents) · Report a bug.
-   The front page is the current tournament's leaderboard; rounds and teams are reached through a tournament.
-   "My team" opens the tournament team view the browser remembers (localStorage `arena_me`, written by /join),
-   else /join. On an admin page (/admin/<key>/...) a second row links back to that key's pages. Load it in
-   <head>: on admin pages it also stops polling once the server says the key is unknown (a stale
-   link after a restart would otherwise retry until the IP is locked out). */
+/* One top bar on every page, /docs included (FLOW-2): "0 A.D. Arena" (to /tournaments) · Tournaments ·
+   Docs for agents · Report a bug. Nothing else: a tournament's teams, leaderboard and live map sit in its
+   sidebar (tsidebar.js), and team pages are reached from there. web/api_docs.py prints the same bar
+   on /docs (keep the two in step). On an admin page (/admin/<key>/...) a second row links back to that
+   key's pages. Load it in <head>: on admin pages it also stops polling once the server says the key is
+   unknown (a stale link after a restart would otherwise retry until the IP is locked out). */
 (function (root) {
+  const BRAND = ["0 A.D. Arena", "/tournaments"];
   const MAIN = [
-    ["leaderboard", "Leaderboard", "/"],
     ["tournaments", "Tournaments", "/tournaments"],
-    ["live", "Live", "/live"],
-    ["myteam", "My team", "/join"],
-    ["docs", "API (for agents)", "/docs"],
+    ["docs", "Docs for agents", "/docs"],
     ["report", "Report a bug", "/report"],
   ];
   const TEAMS = [
     ["rome", "Rome"], ["athens", "Athens"], ["sparta", "Sparta"], ["gaul", "Gaul"],
     ["carthage", "Carthage"], ["persia", "Persia"], ["maurya", "Maurya"], ["britain", "Britain"],
   ];
-  // Phones get these in a small bottom bar (thumb reach); the rest stay in the top row.
-  const BOTTOM = ["leaderboard", "live", "myteam"];
+  // Phones keep the same three items (the row wraps); only admin pages add a small bottom bar.
+  const BOTTOM = [];
   const DEAD_KEY_TEXT = "This link no longer works.";
   const SLUG = /^[a-z0-9_-]{1,40}$/;
   const TOURNAMENT_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
@@ -37,14 +35,12 @@
 
   function mainActive(pathname) {
     const path = pathname.replace(/\/+$/, "") || "/";
-    if (path === "/" || path === "/standings") return "leaderboard";
-    if (path === "/live" || path === "/spectate") return "live";
-    if (/^\/tournaments\/[^/]+\/team\/[^/]+$/.test(path)) return "myteam";
-    if (path === "/join" || path === "/team" || path.startsWith("/team/") || path === "/teams") return "myteam";
-    // A tournament holds its rounds: their pages light Tournaments.
-    if (path === "/tournaments" || path.startsWith("/tournaments/")) return "tournaments";
-    if (path === "/rounds" || path.startsWith("/rounds/")) return "tournaments";
     if (path === "/docs" || path === "/redoc") return "docs";
+    if (path === "/report") return "report";
+    // Everything inside a tournament (its page, team pages, rounds, the live view) lights Tournaments.
+    if (path === "/standings" || path === "/tournaments" || path.startsWith("/tournaments/")) return "tournaments";
+    if (path === "/rounds" || path.startsWith("/rounds/") || path === "/live" || path === "/spectate") return "tournaments";
+    if (path === "/join" || path === "/team" || path.startsWith("/team/")) return "tournaments";
     return "";
   }
 
@@ -56,18 +52,19 @@
   /** The whole bar for a path: pure, so it is tested without a browser. A not-found page lights no item. */
   function navModel(pathname, notFound = false, me = null) {
     const mainOn = notFound ? "" : mainActive(pathname);
-    const main = MAIN.map(([id, label, href]) => ({ id, label, href: id === "myteam" ? myTeamHref(me) : href, on: id === mainOn }));
+    const main = MAIN.map(([id, label, href]) => ({ id, label, href, on: id === mainOn }));
     const path = pathname.replace(/\/+$/, "");
     const teams = TEAMS.map(([slug, name]) => ({ slug, name, href: "/team/" + slug, on: !notFound && path === "/team/" + slug }));
     const key = adminKey(pathname);
     const bottom = BOTTOM.map((id) => main.find((item) => item.id === id));
-    if (!key) return { main, teams, bottom, tabs: [] };
+    const brand = { label: BRAND[0], href: BRAND[1] };
+    if (!key) return { brand, main, teams, bottom, tabs: [] };
     const base = "/admin/" + encodeURIComponent(key);
     const tabOn = adminActive(pathname);
     const tabs = [["page", "Admin", base], ["rounds", "Rounds", base + "/rounds"], ["tournament", "Tournament", base + "/tournament"]]
       .map(([id, label, href]) => ({ id, label, href, on: id === tabOn }));
     bottom.push({ id: "admin", label: "Admin", href: base, on: tabOn === "page" });
-    return { main, teams, bottom, tabs };
+    return { brand, main, teams, bottom, tabs };
   }
 
   /** What a response says about the key: "dead" (unknown key), "locked" (too many wrong keys) or "". */
@@ -86,11 +83,11 @@
     const teamsMenu = (item, cls) => `<details class="nav-teams${item.on ? " on" : ""}"><summary class="${cls}${item.on ? " on" : ""}">${item.label}</summary>`
       + `<div class="nav-teamlist">${model.teams.map((team) => `<a class="nav-team${team.on ? " on" : ""}" href="${team.href}"${current(team.on)}>${team.name}</a>`).join("")}</div></details>`;
     const item = (entry, cls) => (entry.id === "teams" ? teamsMenu(entry, cls) : link(entry, cls));
-    const navClass = (entry) => "nav-item" + (BOTTOM.includes(entry.id) ? " in-bottom" : "") + (entry.id === "report" || entry.id === "docs" ? " nav-desktop" : "");
-    const items = model.main.map((entry) => item(entry, navClass(entry))).join("");
-    const main = `<a class="nav-brand" href="/">Arena</a><div class="nav-main">${items}</div>`;
+    const items = model.main.map((entry) => item(entry, "nav-item")).join("");
+    const brand = model.brand || { label: BRAND[0], href: BRAND[1] };
+    const main = `<a class="nav-brand" href="${brand.href}">${brand.label}</a><div class="nav-main">${items}</div>`;
     const tabs = model.tabs.length ? `<div class="nav-tabs" aria-label="Admin pages">${model.tabs.map((item) => link(item, "nav-tab")).join("")}</div>` : "";
-    const bottom = `<div class="nav-bottom" aria-label="Quick links">${model.bottom.map((entry) => item(entry, "nav-bar")).join("")}</div>`;
+    const bottom = model.bottom.length ? `<div class="nav-bottom" aria-label="Quick links">${model.bottom.map((entry) => item(entry, "nav-bar")).join("")}</div>` : "";
     return `<div class="nav-row">${main}</div>${tabs}${bottom}`;
   }
 
@@ -179,6 +176,7 @@
     nav.innerHTML = renderNav(navModel(location.pathname, document.body.dataset.page === "notfound", rememberedMe()));
     if (!old) document.body.prepend(nav);
     document.body.classList.add("hasnav");
+    document.body.classList.toggle("hasbottom", !!nav.querySelector(".nav-bottom"));
     const measure = () => document.body.style.setProperty("--tabh", nav.offsetHeight + "px");
     measure();
     if (root.ResizeObserver) new ResizeObserver(measure).observe(nav);
