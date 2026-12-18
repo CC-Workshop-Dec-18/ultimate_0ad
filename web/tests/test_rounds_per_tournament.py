@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 from web import rounds as rd
 from web import round_reveal as rv
-from web.prompt_store import Prompt, PromptStore
+from web.prompt_store import Generation, Prompt, PromptStore
 from web.round_director import RoundDirector
 from web.routes_prompts import round_prompt_rows, team_pins
 from web.tests.test_round_reveal import tournament_app  # noqa: F401 - the shared fixture
@@ -72,3 +72,21 @@ def test_the_round_api_shows_each_tournaments_own_round_one(tournament_app, sett
         assert rome["by"] == ada
     script = (Path(__file__).resolve().parents[1] / "static" / "js" / "round.js").read_text(encoding="utf-8")
     assert "/api/rounds/${n}/prompts${tournamentQuery}" in script and "/api/rounds/${roundNo}/bots${tournamentQuery}" in script
+
+
+def test_a_round_shows_only_its_own_prompts_and_says_why_a_late_one_did_not_play():
+    """Edge test round 2: Gaul sent nothing new (its round 1 bot played again); Carthage's round 2 bot was ready
+    61 s after the start, so the starter bot played."""
+    gaul_one = Prompt("g1", "gaul", "Ada", NEW, 1, "2026-12-18T13:39:00Z", "cavalry at 8:00", "s")
+    carthage_two = Prompt("c2", "carthage", "Bo", NEW, 2, "2026-12-18T14:25:00Z", "boom then towers", "s")
+    generations = [Generation("g1", "gaul", 1, "ready", "2026-12-18T13:41:00Z", upload_id="u-gaul"),
+                   Generation("c2", "carthage", 2, "writing", "2026-12-18T14:25:10Z"),
+                   Generation("c2", "carthage", 2, "ready", "2026-12-18T14:26:01Z", upload_id="u-carthage")]
+    pins = [{"team": "gaul", "source": "bot", "upload_id": "u-gaul", "sha": "a"}, {"team": "carthage", "source": "starter", "sha": "b"}]
+    rows = {row["team"]: row for row in round_prompt_rows(2, pins, [gaul_one, carthage_two], generations, ["gaul", "carthage"], NEW)}
+    assert rows["gaul"]["prompt"] is None and rows["gaul"]["played"] == "earlier prompt" and rows["gaul"]["bot_round"] == 1
+    assert rows["gaul"]["prompt_bot"] is None
+    assert rows["carthage"]["prompt"] == "boom then towers" and rows["carthage"]["played"] == "starter"
+    assert rows["carthage"]["prompt_bot"] == {"status": "ready", "ready_at": "2026-12-18T14:26:01Z", "reason": None}
+    one = {row["team"]: row for row in round_prompt_rows(1, pins[:1], [gaul_one], generations, ["gaul"], NEW)}
+    assert one["gaul"]["played"] == "prompt" and one["gaul"]["bot_round"] == 1 and one["gaul"]["prompt_bot"] is None

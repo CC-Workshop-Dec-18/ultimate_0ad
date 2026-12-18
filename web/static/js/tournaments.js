@@ -216,8 +216,14 @@
 
   function promptBlock(prompt) {
     if (!prompt) return `<p class="k">No prompt recorded.</p>`;
+    const words = root.ArenaPromptWords;
     const who = prompt.by ? `by ${esc(prompt.by)}${prompt.sent ? `, ${esc(when(prompt.sent))}` : ""}` : "";
-    const played = prompt.played && prompt.played !== "prompt" ? `<span class="k"> · played: ${esc(prompt.played)}</span>` : "";
+    if (words && !prompt.text && prompt.played === "earlier prompt" && prompt.bot_round) return `<p class="k">${esc(words.noNewPromptWords(prompt.bot_round))}</p>`;
+    if (words && prompt.text && prompt.prompt_bot) {
+      return `<blockquote class="rs-prompt">${esc(prompt.text)}</blockquote><p class="k rs-by">${who}</p>` +
+        `<p class="k rs-late">${esc(words.notPlayedWords(prompt.prompt_bot, words.previousBot(prompt.played, prompt.bot_round), when))}</p>`;
+    }
+    const played = prompt.played && prompt.played !== "prompt" ? `<span class="k"> · played: ${esc(words ? words.previousBot(prompt.played, prompt.bot_round) : prompt.played)}</span>` : "";
     return prompt.text ? `<blockquote class="rs-prompt">${esc(prompt.text)}</blockquote><p class="k rs-by">${who}${played}</p>`
       : `<p class="k">No prompt for this round${played}.</p>`;
   }
@@ -449,7 +455,9 @@
   /** A round the team sent nothing for: which bot played (or plays). Never 'starter' once the team has its own bot. */
   function noPromptWords(r) {
     const verb = r.result ? "played" : "plays";
-    if (Number(r.played_bot_round) && Number(r.played_bot_round) !== Number(r.round)) return `No new prompt: the round ${r.played_bot_round} bot ${verb} again.`;
+    if (Number(r.played_bot_round) && Number(r.played_bot_round) !== Number(r.round)) {
+      return r.result && root.ArenaPromptWords ? root.ArenaPromptWords.noNewPromptWords(r.played_bot_round) : `No new prompt: the round ${r.played_bot_round} bot ${verb} again.`;
+    }
     if (r.played_source === "starter") return `No prompt: the starter bot ${verb}.`;
     if (r.played_source === "bot") return `No new prompt: the team's last bot ${verb}.`;
     return "No prompt for this round yet.";

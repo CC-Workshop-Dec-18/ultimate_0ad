@@ -440,10 +440,12 @@ def prompt_submission(prompt: Any, generation: Any | None, is_revealed: bool, is
 
 def played_prompt_id(
     round_prompts: Sequence[Any], pin_upload_id: str | None, generations: Sequence[Any], is_round_over: bool,
+    pin_source: str | None = None,
 ) -> str | None:
     """Which submission played a round: the one whose bot was pinned; without a pin record, the last one the
-    agent built before the round ended (else the last one sent). None before the round is over. Pure."""
-    if not is_round_over or not round_prompts:
+    agent built before the round ended (else the last one sent). None before the round is over, and when the
+    pin says the starter played (a prompt whose bot was ready only after the start did not play). Pure."""
+    if not is_round_over or not round_prompts or (pin_source and pin_source != "bot"):
         return None
     ids = {prompt.id for prompt in round_prompts}
     if pin_upload_id:
@@ -482,7 +484,7 @@ def team_prompts_payload(
         round_prompts = sorted(by_round.get(round_no, []), key=lambda prompt: prompt.time, reverse=True)
         is_revealed = revealed_through is None or round_no <= revealed_through
         pin = pins_by_round.get(round_no) or {}
-        played = played_prompt_id(round_prompts, pin.get("upload_id"), generations, round_no in over)
+        played = played_prompt_id(round_prompts, pin.get("upload_id"), generations, round_no in over, pin.get("source"))
         rounds.append({
             "round": round_no,
             "is_revealed": is_revealed,
