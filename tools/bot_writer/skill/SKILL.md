@@ -66,6 +66,23 @@ def act(view: arena.View) -> list[arena.Order]:
   `arena.can_afford(view, kind, count, budget=...)`, `arena.soldier_kind(civ)`, `arena.WORKER_KIND`, `arena.UNIT_WORDS`,
   `arena.house_room(civ)`, `arena.building_costs(civ)` (house, barracks, field, farmstead, storehouse, tower).
 
+## Game data (read it, never redeclare it)
+
+The folder's `arena/` has the game's numbers, generated from the 0.28.0 templates:
+`arena/game_stats.json` (cost, health, attack, armour, speed, gather rates per civ and kind) and
+`arena/catalog.json` (which building trains what, from which phase). Read them through the SDK:
+`arena.cost(kind, civ)`, `arena.can_afford(view, kind, count, budget=...)`, `arena.soldier_kind(civ)`,
+`arena.house_room(civ)`, `arena.building_costs(civ)`, `arena.WORKER_KIND`, `arena.UNIT_WORDS`.
+
+```python
+cc = view.capital()
+if arena.can_afford(view, "barracks"):
+    orders.append(arena.orders.build(builder_ids, "barracks", cc.x + 30, cc.z))
+soldier = arena.soldier_kind(view.me.civ)  # "javelineer" for rome and iber, else "spearman"
+if arena.can_afford(view, soldier, 5):
+    orders.append(arena.orders.train(cc.id, soldier, 5))
+```
+
 ## Gotchas (each one has lost a match)
 
 - **Unit and building kinds, not template paths.** `train(cc, "civilian", 3)`, `"spearman"`,

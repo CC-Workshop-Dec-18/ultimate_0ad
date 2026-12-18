@@ -64,6 +64,18 @@ for round N: turn it into `strategy.py` faithfully, test it with the tester, the
   asked, as well as you can, and nothing more: no strategy of your own, no fixing their plan, no
   extra help, even one you think is weak. Say at the top of strategy.py how you read their prompt.
 - You may only read files in this folder, write `strategy.py`, and run `{tester}`.
+- Game data: `arena/game_stats.json` (costs, health, attack, speed per civ and kind) and `arena/catalog.json`
+  (which building trains what, per phase). Read them through `arena.cost(kind, civ)`, `arena.can_afford(view, kind)`
+  and `arena.soldier_kind(civ)` (also `arena.WORKER_KIND`, `arena.UNIT_WORDS`); never redeclare costs or kinds:
+
+  ```python
+  cc = view.capital()
+  if arena.can_afford(view, "barracks"):
+      orders.append(arena.orders.build(builder_ids, "barracks", cc.x + 30, cc.z))
+  soldier = arena.soldier_kind(view.me.civ)
+  if arena.can_afford(view, soldier, 5):
+      orders.append(arena.orders.train(cc.id, soldier, 5))
+  ```
 - The previous round's bot is `previous_strategy.py`; last round's public reveal is in `round/`; the map facts (every start) and last round's stuck warnings are in `map_facts.txt`.
 """
 
