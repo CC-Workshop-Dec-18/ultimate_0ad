@@ -6,7 +6,7 @@
 
 ## Do
 
-1. Read the Scout's and the Analyst's Linear issues for this round, and the thread in your team's Slack channel.
+1. Read this round's sub-issues under your team's `Scout:` and `Analyst:` parent issues in Linear, and the thread in your team's Slack channel.
 2. Get the team's call: what do we do this round? Ask until it's one plan, not three.
 3. Write the prompt as **orders in game terms**, not Python:
    - the economy (how many workers, what they gather, houses, when to grow);
@@ -26,7 +26,8 @@
 
 ## Hand off
 
-- Linear: `R<N> Writer: <the plan in one line>`, the full prompt, why the team chose it, and what
+- Linear: create a sub-issue under your team's Writer parent issue (`Writer: One prompt per round`) in your team's Linear project
+  (how: [README.md](README.md) rule 5), titled `R<N> Writer: <the plan in one line>`; body: the full prompt, why the team chose it, and what
   the agent said it couldn't do.
 - Slack (#team-<nation>): "Sent for round N" and the Linear link.
 

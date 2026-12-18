@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from web.routes_prompts import is_team_member
-from web.setup_page import TEMPLATES, setup_html
+from web.setup_page import TEMPLATES, setup_html, setup_markdown
 from web.team_registry import TeamRegistry, parse_person_name
 from web.tests.test_routes_teams import admin_headers, app_client, join  # noqa: F401 - the shared fixture
 from web.tests.test_team_registry import NATIONS
@@ -52,7 +52,7 @@ def test_b_find_yourself_on_setup_and_home_and_joined_as_on_the_team_page(app_cl
     assert 'id="su-find-open"' in page and "Already joined? Find yourself" in page and 'id="su-find-list"' in page
     assert 'href="/setup?find=1#step-join">Already joined? Find yourself' in app_client.get("/").text
     team_view = (WEB / "templates" / "team_view.html").read_text()
-    assert 'id="tv-joined-as"' in team_view and "teamview.js?v=ja3" in team_view
+    assert 'id="tv-joined-as"' in team_view and "teamview.js?v=li1" in team_view
     assert "You joined as ${joined.name}." in (WEB / "static" / "js" / "teamview.js").read_text()
     room = app_client.get("/api/room").json() if app_client.get("/api/room").status_code == 200 else {}
     assert "Ana" not in json.dumps(room)  # the projector map never names people
@@ -127,3 +127,14 @@ def test_h_closed_step_one_says_so_and_the_other_steps_stay():
     for slug in ("slack", "linear", "claude", "herdr", "repo"):
         step = page[page.index(f'id="step-{slug}"'):]
         assert "disabled" not in step[:step.index("</li>")], slug
+
+
+def test_linear_is_one_sub_issue_per_role_per_round_in_the_docs_and_on_setup():
+    """Dec 18: each team project has three parent issues; agents add a sub-issue under their role's parent."""
+    root = Path(__file__).resolve().parents[2]
+    readme = (root / "docs/roles/README.md").read_text()
+    assert "parentId" in readme and "Add sub-issue" in readme and "CC Workshop Dec 18" in readme
+    for role in ("SCOUT", "ANALYST", "WRITER"):
+        assert "create a sub-issue under your team's" in (root / f"docs/roles/{role}.md").read_text()
+    assert "Logging your work in Linear" in (root / "CLAUDE.md").read_text()
+    assert "3 issues, one per role; each round you add a sub-issue to yours" in setup_markdown()

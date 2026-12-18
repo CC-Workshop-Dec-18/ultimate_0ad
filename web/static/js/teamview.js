@@ -185,7 +185,7 @@
     const t = (data.teams || []).find((x) => x.slot === team) || { name: team.charAt(0).toUpperCase() + team.slice(1), members: [] };
     el("tv-back").textContent = `← ${s.name || "Tournament"}`;
     const links = [t.slack_url ? `<a href="${esc(t.slack_url)}" target="_blank" rel="noopener">Slack ${esc(t.slack_channel || "")}</a>` : "",
-      t.linear_url ? `<a href="${esc(t.linear_url)}" target="_blank" rel="noopener">Linear ${esc(t.linear_project || "")}</a>` : ""].filter(Boolean).join("");  // the live map, stage and countdown live in the sidebar
+      t.linear_url ? `<a href="${esc(t.linear_url)}" target="_blank" rel="noopener" title="3 issues, one per role; each round you add a sub-issue to yours">Linear ${esc(t.linear_project || "")}</a>` : ""].filter(Boolean).join("");  // the live map, stage and countdown live in the sidebar
     const stage = s.state === "setup" ? "Waiting to start" : s.state === "live" ? (s.current_round ? `Round ${s.current_round} of ${s.rounds_planned || "?"}` : "Live") : "Finished";
     const members = heroMembers(t, liveTeams, team);
     document.title = `${t.name} · ${s.name || "Tournament"} · Arena`;
