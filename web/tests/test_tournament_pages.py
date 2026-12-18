@@ -354,11 +354,20 @@ def test_archived_tournaments_leave_the_list_but_their_link_still_opens():
 
 @needs_node
 def test_a_manual_next_round_waits_for_the_admin():
-    words = run_node("tsidebar.js", "m.stateWords({id: 'T1', stage: 'review', round: 1, rounds_total: 3, review_left_s: 40, next_round_mode: 'manual'}, {}, 'T1', 0)")
-    assert words["countdown"] == "Review: waiting for the admin"
+    words = run_node("tsidebar.js", "m.stateWords({id: 'T1', stage: 'review', round: 1, rounds_total: 3, review_left_s: 40, next_match_round: 2, next_round_mode: 'manual'}, {}, 'T1', 0)")
+    assert words["countdown"] == "Round 2 starts when the organiser starts it"
+    last = run_node("tsidebar.js", "m.stateWords({id: 'T1', stage: 'review', round: 3, rounds_total: 3, next_match_round: 4, next_round_mode: 'manual'}, {}, 'T1', 0)")
+    assert last["countdown"] == "The tournament ends after this review"
 
 
 def test_player_only_controls_carry_one_marker_the_admin_view_hides():
     sidebar, page = (JS / "tsidebar.js").read_text(), (JS / "tournaments.js").read_text()
     assert sidebar.count("data-player-only") == 3 and page.count("data-player-only") == 2
     assert "Players · ${count} joined" in page
+
+
+def test_the_round_page_names_the_round_once_and_waits_for_a_manual_start():
+    page = (Path(__file__).resolve().parents[1] / "templates" / "round.html").read_text()
+    assert 'id="rp-title"' not in page  # the round nav's pill already says "Round N"
+    script = (JS / "round.js").read_text()
+    assert "starts when the organiser starts it" in script and 'next_round_mode === "manual"' in script
