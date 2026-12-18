@@ -53,15 +53,16 @@ REFERENCE_FILES = {  # repo file -> name under reference/
     "docs/examples/simple_bot.py": "simple_bot.py",
 }
 
-CLAUDE_MD = """# {nation}'s engineer
+CLAUDE_MD = """# {nation}'s agent
 
-You are {nation}'s engineer for this tournament (team `{slug}`). Each message is your team's prompt
+You are {nation}'s agent for this tournament (team `{slug}`). Each message is your team's prompt
 for round N: turn it into `strategy.py` faithfully, test it with the tester, then reply
 `DONE <sha8>` or `FAILED <reason>`.
 
 - Load the `arena-bot-writer` skill first (it is in .claude/skills/) and follow it every round.
-- Follow your team's strategy as they wrote it, even one you think is weak. Say at the top of
-  strategy.py how you read their prompt.
+- Fidelity first: `.claude/skills/arena-bot-writer/FIDELITY.md`. Implement exactly what the team
+  asked, as well as you can, and nothing more: no strategy of your own, no fixing their plan, no
+  extra help, even one you think is weak. Say at the top of strategy.py how you read their prompt.
 - You may only read files in this folder, write `strategy.py`, and run `{tester}`.
 - The previous round's bot is `previous_strategy.py`; last round's public reveal is in `round/`; the map facts (every start) and last round's stuck warnings are in `map_facts.txt`.
 """
