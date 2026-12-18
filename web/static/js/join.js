@@ -228,6 +228,10 @@
   }
 
   el("name-form").addEventListener("submit", (event) => { event.preventDefault(); acceptName(); });
+  el("join-name").addEventListener("input", () => {
+    const name = el("join-name").value.trim();
+    showNameError(name ? nameProblem(name) : "");  // live, beside the field; no "enter your name" nag while it is empty
+  });
   el("tournament-next").addEventListener("click", acceptTournament);
   el("join-anywhere").addEventListener("click", () => send("anywhere"));
   document.querySelectorAll("[data-back]").forEach((button) => {
