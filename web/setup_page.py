@@ -18,10 +18,11 @@ from fastapi import APIRouter
 from fastapi.responses import HTMLResponse, PlainTextResponse
 
 from web.app_context import TEMPLATES, AppContext
+from web.team_registry import TEAM_ORDER
 
 REPO = "https://github.com/CC-Workshop-Dec-18/ultimate_0ad"
 SITE = "https://arena.gameplan-science.com"
-TEAM_SLUGS = ("rome", "athens", "sparta", "gaul", "carthage", "persia", "maurya", "britain")
+TEAM_SLUGS = TEAM_ORDER  # count-off order: 1 Rome, 2 Athens, … 8 Britain
 SETUP_PROMPT = ('I\'m on team {team} in the 0 A.D. Arena workshop. Read CLAUDE.md and docs/roles/README.md. Check my setup: that '
                 'you\'re inside the repo, that herdr works (test "$HERDR_ENV" = 1), and that you can reach '
                 f'{SITE}/api/data/schema (User-Agent: arena-client). Then tell me in 5 lines what my team does each round '
@@ -74,8 +75,8 @@ def linear_body(invite_url: str) -> str:
 
 def steps(invite_url: str = "", linear_invite: str = "") -> tuple[Step, ...]:
     """The six steps, in slide 1's order; joining the team at your table is the last. Pure."""
-    team_buttons = "".join(f'<button type="button" class="su-team" data-team="{slug}" aria-pressed="false">{slug.capitalize()}</button>'
-                           for slug in TEAM_SLUGS)
+    team_buttons = "".join(f'<button type="button" class="su-team" data-team="{slug}" data-number="{number}" aria-pressed="false">'
+                           f'{number} · {slug.capitalize()}</button>' for number, slug in enumerate(TEAM_SLUGS, start=1))
     return (
         Step("slack", "Slack", slack_body(invite_url), check="✓ You can post in your team's channel."),
         Step("linear", "Join Linear (where your team logs its findings)", linear_body(linear_invite),
@@ -105,7 +106,7 @@ def steps(invite_url: str = "", linear_invite: str = "") -> tuple[Step, ...]:
              "<p>Go into that folder, run <code>herdr</code>, then <code>claude</code> in its pane.</p>",
              check="✓ Claude Code is open inside the repo folder (<code>ls</code> or <code>dir</code> lists <code>CLAUDE.md</code>)."),
         Step("join", "Your name and your team",
-             "<p>Your team is the table you sit at. Type your name, click your table's colour, press <b>Join</b>.</p>",
+             "<p>Your team is the table you sit at: number 1 is Rome, 2 Athens, and so on. Type your name, click your table's number, press <b>Join</b>.</p>",
              check="✓ The <b>You're ready</b> box shows your team, with the setup prompt to paste into Claude Code.",
              extra_html=('<form class="su-join" id="su-join" autocomplete="off" novalidate>'
                          '<label for="su-name">Your name</label>'

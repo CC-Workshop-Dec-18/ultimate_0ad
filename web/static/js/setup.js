@@ -40,6 +40,13 @@ const ArenaSetup = {
   progressText(done, total) {
     return `${done} of ${total} done`;
   },
+  /** A team button: "1 · Rome" (people count off 1 to 8; number N sits at table N). The number from the server,
+      else the button's place in the count-off order. Pure. */
+  teamLabel(team, slugs) {
+    const name = (team && (team.name || team.nation)) || "";
+    const number = (team && team.number) || (slugs || []).indexOf(team && team.slug) + 1;
+    return number > 0 ? `${number} · ${name}` : name;
+  },
 };
 if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup;
 
@@ -108,7 +115,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup
       button.style.setProperty("--ink", ArenaSetup.inkOn(team.color || "#888"));
       button.setAttribute("aria-pressed", String(button.dataset.team === chosen));
       button.disabled = !!team.is_full && button.dataset.team !== chosen;
-      button.textContent = team.name + (team.is_full ? " (full)" : "");
+      button.textContent = ArenaSetup.teamLabel(team, slugs) + (team.is_full ? " (full)" : "");
     });
   }
 
