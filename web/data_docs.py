@@ -487,7 +487,8 @@ Per tournament (every tournament, not only the running one; no key; revealed dat
   `finished`), rounds played, the leader.
 - `GET /api/tournaments/<id>`: the leaderboard (the one ranking rule), the running totals after each round of
   rounds won, infantry kills, civilian kills and civic centres destroyed per team, the rounds and the teams.
-- `GET /api/tournaments/<id>/rounds/<n>`: one finished round: every team's stats, its prompt and its bot code.
+- `GET /api/tournaments/<id>/rounds/<n>`: one finished round: every team's stats, its prompt and a link to its bot.
+- `GET /api/tournaments/<id>/rounds/<n>/bots/<slug>`: that team's bot files for that round, with their source.
 - `GET /api/tournaments/<id>/prompts?team=<slug>`: every prompt a team sent, by round: who, when (UTC), the text
   (once the round is revealed), which one played, and what the engineer built (status, time, cost, code).
 

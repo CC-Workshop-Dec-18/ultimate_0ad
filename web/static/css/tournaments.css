@@ -194,3 +194,10 @@
 .lb.compact .lb-pips { display: none; }
 .lb-row.me { outline: 2px solid var(--acc); }
 .t-ctas { display: flex; align-items: center; gap: 16px; }
+.rs-code pre { max-height: 480px; overflow: auto; margin: 4px 0 8px; padding: 10px; background: #0e0e10; border-radius: 6px; font-size: 12px; line-height: 1.45; }
+.rs-path { margin: 8px 0 0; font-family: ui-monospace, monospace; }
+/* long code lines scroll inside their box, never the page */
+.rd-list, .lb, .tc-grid4 { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) { .tc-grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.rd, .rd-body, .rs-team, .rs-team-body, .rs-bot, .rs-file, .rs-code { min-width: 0; max-width: 100%; }
+.rs-code pre, .rs-file pre { max-width: 100%; }

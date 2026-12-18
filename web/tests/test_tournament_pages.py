@@ -151,7 +151,12 @@ def test_a_revealed_round_has_stats_prompts_and_bots_and_is_cached_for_good(tour
     assert body["match"]["winner"] == "rome" and body["match"]["how"] == "Time cap: score tiebreak"
     assert body["links"]["page"] == "/rounds/1?tournament=T1#replay" and body["links"]["replay"] == "/api/replays/R1-M1.zip"
     rome = next(team for team in body["teams"] if team["slot"] == "rome")
-    assert rome["placement"] == 1 and rome["points"] == 2 and rome["bot"]["files"][0]["text"] == STRATEGY_PY
+    assert rome["placement"] == 1 and rome["points"] == 2 and "text" not in rome["bot"]["files"][0]  # the code is one link away
+    assert rome["bot"]["code_api"] == "/api/tournaments/T1/rounds/1/bots/rome" and STRATEGY_PY not in reply.text
+    code = tournament_app.get(rome["bot"]["code_api"])
+    assert code.status_code == 200 and "immutable" in code.headers["cache-control"] and code.json()["files"][0]["text"] == STRATEGY_PY
+    assert tournament_app.get("/api/tournaments/T1/rounds/2/bots/rome").status_code == 409
+    assert tournament_app.get("/api/tournaments/T1/rounds/1/bots/atlantis").status_code == 404
     assert [group["title"] for group in rome["groups"]] == ["Kills", "Losses", "Army and town", "Gathered", "Spent"]
     gaul = next(team for team in body["teams"] if team["slot"] == "gaul")
     assert gaul["rejects"] == 1
@@ -165,6 +170,7 @@ def test_an_old_tournament_shows_everything_but_says_where_its_bots_went(tournam
     assert body["summary"]["state"] == "finished" and [row["slot"] for row in body["leaderboard"]] == ["gaul", "rome"]
     round_one = tournament_app.get("/api/tournaments/T0/rounds/1").json()
     assert round_one["bots_note"].startswith("The bots of this round are kept in git") and round_one["teams"][0]["bot"] is None
+    assert tournament_app.get("/api/tournaments/T0/rounds/1/bots/gaul").status_code == 404
     assert tournament_app.get("/api/tournaments/NOPE").status_code == 404
     assert tournament_app.get("/api/tournaments/T0/rounds/7").status_code == 404
 
