@@ -64,6 +64,18 @@ for round N: turn it into `strategy.py` faithfully, test it with the tester, the
   asked, as well as you can, and nothing more: no strategy of your own, no fixing their plan, no
   extra help, even one you think is weak. Say at the top of strategy.py how you read their prompt.
 - You may only read files in this folder, write `strategy.py`, and run `{tester}`.
+- Game data: `arena/game_stats.json` (costs, health, attack, speed per civ and kind) and `arena/catalog.json`
+  (which building trains what, per phase). Read them through `arena.cost(kind, civ)`, `arena.can_afford(view, kind)`
+  and `arena.soldier_kind(civ)` (also `arena.WORKER_KIND`, `arena.UNIT_WORDS`); never redeclare costs or kinds:
+
+  ```python
+  cc = view.capital()
+  if arena.can_afford(view, "barracks"):
+      orders.append(arena.orders.build(builder_ids, "barracks", cc.x + 30, cc.z))
+  soldier = arena.soldier_kind(view.me.civ)
+  if arena.can_afford(view, soldier, 5):
+      orders.append(arena.orders.train(cc.id, soldier, 5))
+  ```
 - The previous round's bot is `previous_strategy.py`; last round's public reveal is in `round/`; the map facts (every start) and last round's stuck warnings are in `map_facts.txt`.
 """
 
@@ -172,6 +184,15 @@ def api_reference() -> str:
     lines += ["", "## Other players: `view.players[id]` (an `arena.PlayerInfo`)", "",
               "- " + ", ".join(f"`.{f}`" for f in PlayerInfo.__dataclass_fields__) + ", `.mutual_ally`, `.is_in`",
               "- " + " ".join((inspect.getdoc(PlayerInfo) or "").split("\n\n")[-1].split())]
+    from arena import costs
+
+    lines += ["", "## Game data: `arena.<name>` (never redeclare these in strategy.py)", ""]
+    for name in ("cost", "can_afford", "soldier_kind", "house_room", "building_costs"):
+        function = getattr(costs, name)
+        doc = (inspect.getdoc(function) or "").split("\n\n")[0].replace("\n", " ")
+        lines.append(f"- `arena.{name}{inspect.signature(function)}`: {doc}")
+    lines += [f"- `arena.WORKER_KIND` = `{costs.WORKER_KIND!r}`, `arena.BUILDING_KINDS` = `{costs.BUILDING_KINDS!r}`",
+              "- `arena.UNIT_WORDS`: words in a kind or class that mean a unit, not a building."]
     catalog = json.loads((ROOT / "arena" / "catalog.json").read_text())
     lines += ["", "## Kinds (arena/catalog.json)", "",
               "- units: " + ", ".join(f"`{k}`" for k in catalog.get("units") or {}),

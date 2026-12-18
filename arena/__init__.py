@@ -6,6 +6,16 @@ The engine evaluate endpoint is not part of this package and is never reachable 
 """
 
 from arena.catalog import load_catalog, resolve_structure, resolve_unit
+from arena.costs import (
+    BUILDING_KINDS,
+    UNIT_WORDS,
+    WORKER_KIND,
+    building_costs,
+    can_afford,
+    cost,
+    house_room,
+    soldier_kind,
+)
 from arena.orders import Order
 from arena.validate import (
     MAX_ENTITIES_PER_ORDER,
@@ -17,9 +27,17 @@ from arena.nodes import ResourceNode
 from arena.view import Entity, Me, PlayerInfo, View
 from arena import orders
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
+    "BUILDING_KINDS",
+    "UNIT_WORDS",
+    "WORKER_KIND",
+    "building_costs",
+    "can_afford",
+    "cost",
+    "house_room",
+    "soldier_kind",
     "Entity",
     "MAX_ENTITIES_PER_ORDER",
     "MAX_ORDERS_PER_TICK",

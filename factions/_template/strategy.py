@@ -22,24 +22,8 @@ import arena
 from arena import Entity, Order, View
 
 MEMORY_KEY = "starter"
-# R28 civic centres train `support_civilian`; the catalog's "worker" kind still names
-# `support_female_citizen`, which they can't train (the engine ignores that order silently).
-WORKER_KIND = "civilian"
-
-# Game data (R28 templates), not tuning: what things cost.
-HOUSE_COST = {"wood": 150}  # +10 population (some civs: 75 wood for +5)
-BARRACKS_COST = {"wood": 200, "stone": 100}
-WORKER_COST = {"food": 50}
-SPEARMAN_COST = {"food": 50, "wood": 50}  # javelineers cost the same
-FIELD_COST = {"wood": 100}  # a farm: endless food for up to 5 workers once the berries are gone
-# The basic spearman needs town phase for these civs; their javelineer trains from the start.
-SOLDIER_KIND_BY_CIV = {"rome": "javelineer", "iber": "javelineer"}
-
-# Words in an enemy's kind or classes that mean "a unit", not a building.
-UNIT_WORDS = (
-    "infantry", "cavalry", "champion", "hero", "support", "female", "citizen", "civilian", "worker",
-    "siege", "ship", "spearman", "swordsman", "pikeman", "archer", "javelin", "slinger", "elephant",
-)
+# Costs, unit kinds and words come from the arena SDK (arena.cost, arena.can_afford,
+# arena.soldier_kind, arena.WORKER_KIND, arena.UNIT_WORDS): never redeclare them here.
 
 
 @dataclass(frozen=True)
@@ -211,11 +195,8 @@ def is_ready_to_fight(military_count: int, game_s: float, policy: StarterPolicy)
 # ---- money ---------------------------------------------------------------------------------
 
 
-def can_afford(budget: Mapping[str, float], cost: Mapping[str, float], count: int = 1) -> bool:
-    return all(budget.get(resource, 0) >= amount * count for resource, amount in cost.items())
-
-
 def spend(budget: Mapping[str, float], cost: Mapping[str, float], count: int = 1) -> dict[str, float]:
+    """The budget left after paying `cost` (from `arena.cost(kind, civ)`) `count` times."""
     return {resource: amount - cost.get(resource, 0) * count for resource, amount in budget.items()}
 
 
@@ -262,17 +243,17 @@ def building_orders(
     game_s = view.t
     orders: list[Order] = []
     builder_ids: set[int] = set()
-    wanted: list[tuple[str, Mapping[str, float]]] = []
+    wanted: list[str] = []
     if needs_house(view.me.pop, view.me.pop_limit, state.last_house_game_s, game_s, policy):
-        wanted.append(("house", HOUSE_COST))
+        wanted.append("house")
     if needs_barracks(len(view.buildings("barracks")), state.last_barracks_game_s, game_s, policy):
-        wanted.append(("barracks", BARRACKS_COST))
+        wanted.append("barracks")
     has_berries = bool(view.resources_near("berry", capital, policy.berry_radius_m))
     wanted_fields = fields_wanted(len(workers), has_berries, policy)
     if needs_field(len(view.buildings("field")), wanted_fields, state.last_field_game_s, game_s, policy):
-        wanted.append(("field", FIELD_COST))
-    for structure_kind, cost in wanted:
-        if not can_afford(budget, cost):
+        wanted.append("field")
+    for structure_kind in wanted:
+        if not arena.can_afford(view, structure_kind, budget=budget):
             continue
         if structure_kind == "field":
             spot = field_spot(capital, state.field_slot, policy)
@@ -282,7 +263,7 @@ def building_orders(
         builders = nearest_workers(free, spot, policy.builders)
         orders.append(arena.orders.build([worker.id for worker in builders], structure_kind, spot[0], spot[1]))
         builder_ids |= {worker.id for worker in builders}
-        budget = spend(budget, cost)
+        budget = spend(budget, arena.cost(structure_kind, view.me.civ))
         if structure_kind == "field":
             state = replace(state, field_slot=state.field_slot + 1, last_field_game_s=game_s)
         elif structure_kind == "house":
@@ -315,8 +296,8 @@ def field_spot(capital: Entity, slot: int, policy: StarterPolicy) -> tuple[float
 
 def is_saving_for_house(view: View, state: StarterState, budget: Mapping[str, float], policy: StarterPolicy) -> bool:
     """Out of room and can't pay for a house yet: stop training so the wood piles up."""
-    return needs_house(view.me.pop, view.me.pop_limit, state.last_house_game_s, view.t, policy) and not can_afford(
-        budget, HOUSE_COST
+    return needs_house(view.me.pop, view.me.pop_limit, state.last_house_game_s, view.t, policy) and not arena.can_afford(
+        view, "house", budget=budget
     )
 
 
@@ -361,21 +342,18 @@ def train_orders(
     if state.last_train_game_s is not None and game_s - state.last_train_game_s < policy.train_every_game_s:
         return state, []
     orders: list[Order] = []
-    if len(view.units("worker")) < policy.worker_target and can_afford(budget, WORKER_COST):
-        orders.append(arena.orders.train(capital.id, WORKER_KIND, 1))
-        budget = spend(budget, WORKER_COST)
+    civ = view.me.civ
+    if len(view.units("worker")) < policy.worker_target and arena.can_afford(view, arena.WORKER_KIND, budget=budget):
+        orders.append(arena.orders.train(capital.id, arena.WORKER_KIND, 1))
+        budget = spend(budget, arena.cost(arena.WORKER_KIND, civ))
+    soldier = arena.soldier_kind(civ)
     for building in [capital] + ready_barracks(view):
-        if can_afford(budget, SPEARMAN_COST, policy.train_batch):
-            orders.append(arena.orders.train(building.id, soldier_kind(view.me.civ), policy.train_batch))
-            budget = spend(budget, SPEARMAN_COST, policy.train_batch)
+        if arena.can_afford(view, soldier, policy.train_batch, budget=budget):
+            orders.append(arena.orders.train(building.id, soldier, policy.train_batch))
+            budget = spend(budget, arena.cost(soldier, civ), policy.train_batch)
     if not orders:
         return state, []
     return replace(state, last_train_game_s=game_s), orders
-
-
-def soldier_kind(civ: str) -> str:
-    """The cheap soldier this civ can train from the start."""
-    return SOLDIER_KIND_BY_CIV.get(civ, "spearman")
 
 
 def ready_barracks(view: View) -> list[Entity]:
@@ -427,7 +405,7 @@ def is_enemy_building(enemy: Entity) -> bool:
     if enemy.has_class("civic"):
         return True
     words = (enemy.kind.lower(),) + tuple(name.lower() for name in enemy.cls)
-    return not any(unit_word in word for word in words for unit_word in UNIT_WORDS)
+    return not any(unit_word in word for word in words for unit_word in arena.UNIT_WORDS)
 
 
 def remember_enemy_buildings(
