@@ -154,7 +154,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup
     if (isSending) return;
     const name = el("su-name").value.trim().replace(/\s+/g, " ");
     if (!name) { showError("Type your name first."); el("su-name").focus(); return; }
-    if (!chosen) { showError("Click your table's colour."); return; }
+    if (!chosen) { showError("Click your number from the count-off."); return; }
     if (!tournamentId) { showError("No tournament is open to join yet. The organiser opens one soon: the other steps don't need it."); return; }
     isSending = true; el("su-go").disabled = true; showError("");
     try {
@@ -167,7 +167,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup
         ready(me, reply.team);
       } else {
         if (reply.teams) { teams = reply.teams; paintTeams(); }
-        showError(reply.code === "team_full" ? `${teamOf(chosen).name} is full. Ask your table, or pick the team at the table next to you.`
+        showError(reply.code === "team_full" ? `${teamOf(chosen).name} is full. Ask the organiser which team to join instead.`
           : reply.error || "Could not join. Try again.");
       }
     } catch (_) {

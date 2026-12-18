@@ -123,8 +123,8 @@ def test_typed_short_links_open_setup_at_the_join_step_in_any_case(app_client):
 
 def test_the_home_page_asks_which_table_you_are_at(app_client):
     page = app_client.get("/").text
-    assert "Which table are you at?" in page and 'id="land-table-row"' in page and "landing.js?v=land3" in page
-    assert page.index("Which table are you at?") < page.index('id="land-title"')  # at the top
+    assert "What's your number from the count-off?" in page and 'id="land-table-row"' in page and "landing.js?v=land3" in page
+    assert page.index("What's your number from the count-off?") < page.index('id="land-title"')  # at the top
 
 
 @pytest.mark.skipif(NODE is None, reason="node not installed")

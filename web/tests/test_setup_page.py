@@ -30,7 +30,7 @@ def test_the_page_renders_every_step_command_and_the_ready_box(app_client):
     page = app_client.get("/setup")
     assert page.status_code == 200
     text = page.text
-    assert "Sit at a table first: your table is your team." in text and "nav.js?v=" in text
+    assert "Do steps 1–6 now. Your team comes from the count-off after the break; then do the last step." in text and "nav.js?v=" in text
     for number, step in enumerate(steps(), 1):
         assert f'id="step-{step.slug}"' in text and f"step {number} of 7" in text
     for command in COMMANDS:
