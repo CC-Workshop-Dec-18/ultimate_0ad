@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Get started · Arena</title>
+  <meta name="description" content="Teams write a strategy prompt, an agent turns it into a bot, the bots fight in 0 A.D. After each match everything is revealed.">
+  <link rel="icon" href="/favicon.ico" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/arena.css?v=au3">
+  <link rel="stylesheet" href="/static/css/landing.css?v=land1">
+  <link rel="stylesheet" href="/static/css/nav.css?v=au2">
+  <script src="/static/js/nav.js?v=tn1"></script>
+</head>
+<body class="landing-page">
+  <main class="land">
+    <section class="land-hero" aria-labelledby="land-title">
+      <h1 id="land-title">0 A.D. Arena</h1>
+      <p class="land-lede">Your team writes a strategy in plain words. Your team's agent turns it into a bot.
+        The bots fight it out in 0 A.D. After every match, everything is revealed: every prompt, every bot, every stat.</p>
+      <p class="land-cta">
+        <a class="land-big" id="land-tournament" href="/tournaments">Go to the tournament</a>
+        <span class="land-cta-note" id="land-tournament-note" aria-live="polite"></span>
+      </p>
+    </section>
+
+    <section class="land-section" aria-labelledby="how-title">
+      <h2 id="how-title">How it works</h2>
+      <ol class="land-flow">
+        <li><span class="land-flow-n">1</span><b>Join a team</b><span>Your name, then a nation with room.</span></li>
+        <li><span class="land-flow-n">2</span><b>Write your team's strategy</b><span>One prompt, in plain words, from your team page.</span></li>
+        <li><span class="land-flow-n">3</span><b>Your team's agent builds the bot</b><span>It writes <code>strategy.py</code> and tests it.</span></li>
+        <li><span class="land-flow-n">4</span><b>The match plays</b><span>All teams at once, about 5 minutes.</span></li>
+        <li><span class="land-flow-n">5</span><b>Review</b><span>Every prompt, bot and stat revealed, about 5 minutes.</span></li>
+      </ol>
+      <p class="land-loop">Then the next round: read your rivals, sharpen your strategy, send it again.</p>
+    </section>
+
+    <section class="land-section" aria-labelledby="connect-title">
+      <h2 id="connect-title">Get connected</h2>
+      <ol class="land-steps">
+        <li class="land-step tool-slack">
+          <h3><span class="land-step-n">1</span>Slack</h3>
+          <p>Where your team talks, and where your agents' findings go.</p>
+          <!--landing-slack-->
+        </li>
+        <li class="land-step tool-github">
+          <h3><span class="land-step-n">2</span>GitHub repo</h3>
+          <p>The game's code, the starter bot and the rules your agent reads.</p>
+          <div class="land-cmd"><code class="land-code">git clone https://github.com/CC-Workshop-Dec-18/ultimate_0ad</code>
+            <button type="button" class="land-copy" data-copy="git clone https://github.com/CC-Workshop-Dec-18/ultimate_0ad">Copy</button></div>
+          <p class="land-alt">No git? Ask Claude:</p>
+          <div class="land-cmd"><code class="land-code">Download github.com/CC-Workshop-Dec-18/ultimate_0ad as a zip and unzip it here</code>
+            <button type="button" class="land-copy" data-copy="Download github.com/CC-Workshop-Dec-18/ultimate_0ad as a zip and unzip it here">Copy</button></div>
+          <p class="land-alt">Or <a href="https://github.com/CC-Workshop-Dec-18/ultimate_0ad/archive/refs/heads/main.zip">download the zip</a> ·
+            <a href="https://github.com/CC-Workshop-Dec-18/ultimate_0ad" target="_blank" rel="noopener">open the repo</a></p>
+        </li>
+        <li class="land-step tool-claude">
+          <h3><span class="land-step-n">3</span>Claude Code</h3>
+          <p>Your own agent, in your terminal. Install it, then run <code>claude</code> in the repo folder.</p>
+          <div class="land-cmd"><code class="land-code">curl -fsSL https://claude.ai/install.sh | bash</code>
+            <button type="button" class="land-copy" data-copy="curl -fsSL https://claude.ai/install.sh | bash">Copy</button></div>
+        </li>
+        <li class="land-step tool-herdr">
+          <h3><span class="land-step-n">4</span>herdr</h3>
+          <p>Runs several Claude Code agents side by side, so you can see who needs you.</p>
+          <div class="land-cmd"><code class="land-code">curl -fsSL https://herdr.dev/install.sh | sh</code>
+            <button type="button" class="land-copy" data-copy="curl -fsSL https://herdr.dev/install.sh | sh">Copy</button></div>
+        </li>
+        <li class="land-step tool-join">
+          <h3><span class="land-step-n">5</span>Join your team</h3>
+          <p>On the tournament page: your name once, then click a team.</p>
+          <div class="land-cmd"><a class="land-go" id="land-join" href="/tournaments">Open the tournament page</a></div>
+        </li>
+      </ol>
+    </section>
+
+    <section class="land-section" aria-labelledby="roles-title">
+      <h2 id="roles-title">Your roles</h2>
+      <p class="land-roles-lede">Each round your team splits three roles. Give your agent the file for yours, e.g.
+        <code>Read docs/roles/ANALYST.md. I'm Rome's analyst this round.</code></p>
+      <ul class="land-roles">
+        <li><b>Scout</b><span>Reads the rivals: their prompts, code and replays. Brings back a short rivals report.</span>
+          <a href="https://github.com/CC-Workshop-Dec-18/ultimate_0ad/blob/main/docs/roles/SCOUT.md" target="_blank" rel="noopener">SCOUT.md</a></li>
+        <li><b>Analyst</b><span>Reads the numbers: stats, SQL, Parquet. Brings back findings, each with its query.</span>
+          <a href="https://github.com/CC-Workshop-Dec-18/ultimate_0ad/blob/main/docs/roles/ANALYST.md" target="_blank" rel="noopener">ANALYST.md</a></li>
+        <li><b>Writer</b><span>Turns the findings and the team's call into the round's prompt, and sends it.</span>
+          <a href="https://github.com/CC-Workshop-Dec-18/ultimate_0ad/blob/main/docs/roles/WRITER.md" target="_blank" rel="noopener">WRITER.md</a></li>
+      </ul>
+      <p class="land-roles-more">All the rules for your agents: <a href="https://github.com/CC-Workshop-Dec-18/ultimate_0ad/tree/main/docs/roles" target="_blank" rel="noopener">docs/roles on GitHub</a> ·
+        every endpoint: <a href="/docs">Docs for agents</a></p>
+    </section>
+  </main>
+  <script src="/static/js/landing.js?v=land1"></script>
+  <script src="/static/js/footer.js?v=f51"></script>
+</body>
+</html>
