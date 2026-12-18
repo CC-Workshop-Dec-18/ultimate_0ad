@@ -334,7 +334,7 @@ def test_the_tournament_pages_carry_the_sidebar_and_the_admin_slots(tournament_a
     assert 'data-admin-slot="tournament-actions"' in page and "admininplace.js" not in page  # loaded only with an admin key
     listing = tournament_app.get("/tournaments").text
     assert 'data-admin-slot="tournaments-actions"' in listing
-    assert "/static/js/admininplace.js?v=ai5" in (JS / "tournaments.js").read_text()
+    assert "/static/js/admininplace.js?v=ai6" in (JS / "tournaments.js").read_text()
     sidebar = (Path(__file__).resolve().parents[1] / "static" / "js" / "tsidebar.js").read_text()
     assert 'data-admin-slot="person-actions"' in sidebar and "arena:rendered" in sidebar
 
@@ -355,7 +355,7 @@ def test_archived_tournaments_leave_the_list_but_their_link_still_opens():
 @needs_node
 def test_a_manual_next_round_waits_for_the_admin():
     words = run_node("tsidebar.js", "m.stateWords({id: 'T1', stage: 'review', round: 1, rounds_total: 3, review_left_s: 40, next_match_round: 2, next_round_mode: 'manual'}, {}, 'T1', 0)")
-    assert words["countdown"] == "Round 2 starts when the organiser starts it"
+    assert words["countdown"] == "Waiting for the organiser to start round 2"
     last = run_node("tsidebar.js", "m.stateWords({id: 'T1', stage: 'review', round: 3, rounds_total: 3, next_match_round: 4, next_round_mode: 'manual'}, {}, 'T1', 0)")
     assert last["countdown"] == "The tournament ends after this review"
 
@@ -370,4 +370,13 @@ def test_the_round_page_names_the_round_once_and_waits_for_a_manual_start():
     page = (Path(__file__).resolve().parents[1] / "templates" / "round.html").read_text()
     assert 'id="rp-title"' not in page  # the round nav's pill already says "Round N"
     script = (JS / "round.js").read_text()
-    assert "starts when the organiser starts it" in script and 'next_round_mode === "manual"' in script
+    assert "Waiting for the organiser to start round" in script and 'next_round_mode === "manual"' in script
+
+
+def test_desktop_team_rows_are_one_line_with_members_behind_a_button():
+    sidebar = (JS / "tsidebar.js").read_text()
+    assert 'class="sb-expand" aria-expanded=' in sidebar and "aria-controls" in sidebar
+    assert 'data-admin-slot="person-actions"' in sidebar  # the admin's controls stay inside the member list
+    css = (JS.parent / "css" / "tsidebar.css").read_text()
+    assert ".t-side .sb-people[hidden], .t-side .sb-members[hidden] { display: none; }" in css  # desktop: folded
+    assert "@media (max-width: 899px)" in css  # phones: members stay shown

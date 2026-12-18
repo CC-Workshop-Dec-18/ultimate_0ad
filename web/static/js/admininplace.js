@@ -118,7 +118,7 @@
     if (state !== "running") return { stage: "Admin", detail: "", countdown: null };
     if (t.stage === "match") return { stage: roundOf, detail: t.is_paused ? "Match paused" : "Match playing · time cap in about", countdown: t.is_paused ? null : t.match_left_s };
     if (t.is_paused) return { stage: roundOf, detail: "Review paused", countdown: null };
-    if (isManual(maker)) return { stage: roundOf, detail: "Review: waiting for the admin", countdown: null };
+    if (isManual(maker)) return { stage: roundOf, detail: `Waiting for the organiser to start round ${(t.round || 0) + 1}`, countdown: null };
     return { stage: roundOf, detail: `Review · round ${(t.round || 0) + 1} starts in`, countdown: t.review_left_s };
   }
 

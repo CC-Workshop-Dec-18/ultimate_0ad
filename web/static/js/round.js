@@ -45,7 +45,7 @@
     $("rp-count").textContent = tournament.is_paused ? "Paused"
       : tournament.stage === "match" ? (here ? `Playing now${of ? " · " + tournament.round + of : ""}` : `Round ${tournament.round}${of} playing now`)
       : tournament.stage === "review" && tournament.rounds_total && next > tournament.rounds_total ? "The tournament ends after this review"
-      : tournament.stage === "review" && isManual ? `Round ${next} starts when the organiser starts it`
+      : tournament.stage === "review" && isManual ? `Waiting for the organiser to start round ${next}`
       : tournament.stage === "review" && left != null ? `Round ${next}${of} starts in ${clock(left)}`
       : tournament.stage === "finished" ? "Tournament finished" : "";
   }

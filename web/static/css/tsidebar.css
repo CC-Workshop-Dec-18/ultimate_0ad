@@ -83,3 +83,35 @@
 .live-state { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; }
 .live-state a { color: var(--ink, #F4F4F5); }
 .live-count { font-variant-numeric: tabular-nums; }
+
+/* Compact teams (8 teams × 5 people must fit a 1440×900 window without the sidebar scrolling): on desktop each
+   team is one line (name, count, Join); its members open behind the ▸ button. Phones keep the members shown. */
+.sb-expand { display: none; }
+@media (max-width: 899px) {
+  .t-side .sb-people[hidden], .t-side .sb-members[hidden] { display: flex; }
+  .t-side .sb-members[hidden] { display: block; }
+}
+@media (min-width: 900px) {
+  .t-side .sb-people[hidden], .t-side .sb-members[hidden] { display: none; }
+  .t-side { gap: 8px; }
+  .t-side .sb-sec { padding: 8px 10px; }
+  .t-side h2 { margin-bottom: 4px; }
+  .sb-state { gap: 2px; }
+  .sb-state .sb-stage { display: inline; }
+  .sb-state .sb-line { display: inline; margin-left: 6px !important; }
+  .sb-live { margin-top: 4px !important; }
+  .sb-watch { min-height: 32px; }
+  .sb-teams { gap: 3px; }
+  .sb-team { padding: 2px 6px 2px 2px; border-left-width: 3px; }
+  .sb-top { min-height: 28px; gap: 6px; }
+  .sb-expand { display: inline-flex; align-items: center; justify-content: center; width: 24px; min-height: 24px; padding: 0;
+    border: 0; background: transparent; color: var(--dim, #A1A1A8); font-size: 12px; cursor: pointer; border-radius: 6px; }
+  .sb-expand:hover, .sb-expand:focus-visible { color: var(--ink, #F4F4F5); background: rgba(255, 255, 255, .06); }
+  .sb-join { min-height: 24px; padding: 1px 10px; font-size: 12px; }
+  .sb-you { padding: 1px 7px; font-size: 11px; }
+  .sb-people, .sb-team > .sb-members { padding: 0 0 4px 30px !important; margin: 0 !important; }
+  .sb-mine { margin-top: 6px !important; }
+  .sb-mine .btn { min-height: 32px; }
+  .sb-lb th { padding: 0 4px 3px; }
+  .sb-lb td { padding: 3px 4px; }
+}

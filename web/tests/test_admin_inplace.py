@@ -43,7 +43,7 @@ def test_each_tournament_state_shows_only_its_buttons():
         assert run_node(f"{groups}(m.tournamentButtons({json.dumps(maker)}, 'T1'))") == expected, name
     manual = cases["manual review"][0]
     assert run_node(f"m.tournamentButtons({json.dumps(manual)}, 'T1').primary.label") == "Start round 2"
-    assert run_node(f"m.barText({json.dumps(manual)}, 'T1').detail") == "Review: waiting for the admin"
+    assert run_node(f"m.barText({json.dumps(manual)}, 'T1').detail") == "Waiting for the organiser to start round 2"
     auto = cases["auto review"][0]
     assert run_node(f"m.tournamentButtons({json.dumps(auto)}, 'T1').quiet[1].label") == "End review now"
     other = {"tournament": {"id": "T2", "stage": "idle"}, "plan": None}
