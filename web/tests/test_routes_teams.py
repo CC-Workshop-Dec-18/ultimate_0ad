@@ -32,7 +32,7 @@ def join(client, name="Ana", team="rome"):
 
 def test_join_page_is_public_and_linked_from_home(app_client):
     assert app_client.get("/join").status_code == 200
-    assert 'href="/join"' in app_client.get("/").text
+    assert 'href="/join"' in app_client.get("/about").text
 
 
 def test_join_answers_the_public_team_page_slack_linear_and_prompt_without_a_key(app_client):

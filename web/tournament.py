@@ -78,10 +78,7 @@ def tournament_router(settings: Settings) -> APIRouter:
         """The Tournament tab under a team or admin path: the same standings as the public /standings."""
         return FileResponse(TEMPLATES / "standings.html", media_type="text/html")
 
-    @router.get("/standings")
-    async def public_standings():
-        """Public, no key: standings, the round's stage and countdown, revealed rounds."""
-        return FileResponse(TEMPLATES / "standings.html", media_type="text/html")
+    # /standings opens the current tournament's page (web.routes_tournaments).
 
     @router.get("/spectate")
     async def public_projector():

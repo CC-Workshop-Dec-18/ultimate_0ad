@@ -10,7 +10,9 @@
   const text = el("pr-text"), send = el("pr-send"), verdict = el("pr-verdict");
   if (!text || !send) return;
   const parts = location.pathname.split("/").filter(Boolean);
-  const team = parts[0] === "team" ? parts[1] : (new URLSearchParams(location.search).get("team") || "");
+  // /team/<slug> or the tournament team view /tournaments/<id>/team/<slug>.
+  const team = parts[0] === "team" ? parts[1] : parts[0] === "tournaments" && parts[2] === "team" ? parts[3]
+    : (new URLSearchParams(location.search).get("team") || "");
   let current = null, shownCodeFor = "";
   const sentHere = () => { try { return JSON.parse(localStorage.getItem("arena_prompts_" + team) || "{}"); } catch (_) { return {}; } };
   const textOf = (p) => (p.text != null ? p.text : sentHere()[p.id]);
@@ -18,7 +20,7 @@
   function rememberedName() {
     const fromLink = new URLSearchParams(location.hash.slice(1)).get("name");
     if (fromLink) { try { localStorage.setItem("arena_name", fromLink); } catch (_) { /* private mode */ } return fromLink; }
-    try { return localStorage.getItem("arena_name") || ""; } catch (_) { return ""; }
+    try { return localStorage.getItem("arena_name") || (JSON.parse(localStorage.getItem("arena_me") || "{}") || {}).name || ""; } catch (_) { return ""; }
   }
   el("pr-name").value = rememberedName();
   window.addEventListener("storage", (event) => { if (event.key === "arena_name" && !el("pr-name").value) el("pr-name").value = event.newValue || ""; });
@@ -96,6 +98,8 @@
 
   async function refresh() {
     if (!team) return;
+    // The tournament team view opens the box only for the running tournament (tournaments.js decides).
+    if (parts[0] === "tournaments" && window.arenaPromptOpen !== true) { el("upload").hidden = true; return; }
     const r = await api(`/api/prompts?team=${encodeURIComponent(team)}`);
     if (r.status !== 200) return;
     const d = r.body;

@@ -16,7 +16,7 @@ NAV_JS = Path(__file__).resolve().parents[1] / "static" / "js" / "nav.js"
 NAV_TAG = re.compile(r'<script src="/static/js/nav\.js\?v=([\w-]+)"></script>')
 NAV_CSS_TAG = re.compile(r'<link rel="stylesheet" href="/static/css/nav\.css\?v=([\w-]+)">')
 NODE = shutil.which("node")
-NAV_VERSION = "au2"
+NAV_VERSION = "tn1"
 NAV_CSS_VERSION = "au2"
 BROWSER = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
 
@@ -39,7 +39,8 @@ def test_every_template_loads_the_same_nav_in_its_head(template):
 def page_paths(settings) -> list[str]:
     admin = key_of(settings, "admin")
     return [
-        "/", "/join", "/standings", "/rounds", "/rounds/1", "/logs",
+        "/", "/about", "/join", "/tournaments", "/tournaments/T20261218-140000", "/tournaments/T20261218-140000/team/rome",
+        "/rounds", "/rounds/1", "/logs",
         f"/admin/{admin}", f"/admin/{admin}/rounds", f"/admin/{admin}/tournament",
         "/admin/not-a-key",  # the denied page has the bar too: no dead end
     ]
@@ -63,15 +64,27 @@ needs_node = pytest.mark.skipif(NODE is None, reason="needs node to load nav.js"
 
 
 @needs_node
-def test_every_page_shows_the_eight_items_and_marks_the_current_one():
-    model = run_nav('nav.navModel("/standings")')
+def test_the_nav_is_the_participant_flow_and_marks_the_current_page():
+    """FLOW.md: Leaderboard (front page) · Tournaments · Live · My team · API · Report a bug. Nothing else."""
+    model = run_nav('nav.navModel("/")')
     assert [(item["label"], item["href"]) for item in model["main"]] == [
-        ("Home", "/"), ("Join", "/join"), ("Live", "/live"), ("Standings", "/standings"),
-        ("Rounds", "/rounds"), ("Teams", "/team/"), ("API (for agents)", "/docs"), ("Report a bug", "/report"),
+        ("Leaderboard", "/"), ("Tournaments", "/tournaments"), ("Live", "/live"), ("My team", "/join"),
+        ("API (for agents)", "/docs"), ("Report a bug", "/report"),
     ]
-    assert [item["id"] for item in model["main"] if item["on"]] == ["standings"] and model["tabs"] == []
-    for path, expected in (("/", "home"), ("/rounds/3", "rounds"), ("/live", "live"), ("/team/gaul", "teams"), ("/docs", "docs")):
+    assert [item["id"] for item in model["main"] if item["on"]] == ["leaderboard"] and model["tabs"] == []
+    for path, expected in (("/standings", "leaderboard"), ("/tournaments", "tournaments"), ("/tournaments/T1", "tournaments"),
+                           ("/rounds/3", "tournaments"), ("/live", "live"), ("/team/gaul", "myteam"), ("/join", "myteam"),
+                           ("/tournaments/T1/team/rome", "myteam"), ("/docs", "docs")):
         assert [item["id"] for item in run_nav(f'nav.navModel("{path}")')["main"] if item["on"]] == [expected], path
+
+
+@needs_node
+def test_my_team_opens_the_remembered_tournament_team_view_else_join():
+    me = '{tournament_id: "T20261218-140000", team: "rome", name: "Ana"}'
+    assert run_nav(f'nav.navModel("/", false, {me}).main.find(i => i.id === "myteam").href') == "/tournaments/T20261218-140000/team/rome"
+    assert run_nav('nav.myTeamHref(null)') == "/join"
+    assert run_nav('nav.myTeamHref({tournament_id: "T1", team: "<script>"})') == "/join"
+    assert run_nav('nav.myTeamHref({tournament_id: "a/b", team: "rome"})') == "/join"
 
 
 @needs_node
@@ -79,7 +92,6 @@ def test_teams_lists_the_eight_team_pages():
     teams = run_nav('nav.navModel("/team/persia")')["teams"]
     assert [team["href"] for team in teams] == [f"/team/{slug}" for slug in
                                                 ("rome", "athens", "sparta", "gaul", "carthage", "persia", "maurya", "britain")]
-    assert [team["slug"] for team in teams if team["on"]] == ["persia"]
 
 
 @needs_node
@@ -96,8 +108,8 @@ def test_admin_pages_get_tabs_back_to_the_same_key():
 @needs_node
 def test_the_phone_bottom_bar_is_small_and_has_admin_only_on_admin_pages():
     labels = lambda path: [item["label"] for item in run_nav(f'nav.navModel("{path}")')["bottom"]]
-    assert labels("/standings") == ["Live", "Rounds", "Standings", "Teams"]
-    assert labels("/admin/K1/rounds") == ["Live", "Rounds", "Standings", "Teams", "Admin"]
+    assert labels("/") == ["Leaderboard", "Live", "My team"]
+    assert labels("/admin/K1/rounds") == ["Leaderboard", "Live", "My team", "Admin"]
     html = run_nav('nav.renderNav(nav.navModel("/admin/K1"))')
     assert html.count('class="nav-bottom"') == 1 and '<a class="nav-bar on" href="/admin/K1" aria-current="page">Admin</a>' in html
 
@@ -142,7 +154,7 @@ def test_admin_pages_render_the_bar_with_tabs_in_a_browser(tmp_path, settings):
     with serve(settings, tmp_path) as base:
         admin = key_of(settings, "admin")
         dom = browser.dump_dom(f"{base}/admin/{admin}/tournament", tmp_path / "chrome")
-        assert 'id="site-nav"' in dom and '<a class="nav-item in-bottom" href="/live">Live</a>' in dom and '<a class="nav-bar" href="/live">Live</a>' in dom and 'href="/team/gaul">Gaul</a>' in dom
+        assert 'id="site-nav"' in dom and '<a class="nav-item in-bottom" href="/live">Live</a>' in dom and '<a class="nav-bar" href="/live">Live</a>' in dom
         assert f'<a class="nav-tab on" href="/admin/{admin}/tournament" aria-current="page">Tournament</a>' in dom
         assert f'href="/admin/{admin}">Admin</a>' in dom
 
@@ -230,7 +242,7 @@ def test_team_names_for_header_pills_and_one_row_on_phones():
 def test_a_not_found_page_lights_no_nav_item():
     model = run_nav('nav.navModel("/team/nowhere", true)')
     assert not any(item["on"] for item in model["main"] + model["teams"] + model["bottom"])
-    assert run_nav('nav.navModel("/team/rome").main.find(i => i.on).id') == "teams"
+    assert run_nav('nav.navModel("/team/rome").main.find(i => i.on).id') == "myteam"
 
 
 def test_the_api_link_is_for_agents_and_desktop_only():

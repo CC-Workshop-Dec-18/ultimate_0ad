@@ -481,6 +481,16 @@ about it opens to every key, forever: these JSON routes (any team, spectator or 
   upload hash, `general.py` and any other files). Uploads made later play the next match, not this one.
 - `GET /api/tournament/standings`: the cumulative standings (same numbers as `tournament_standings`).
 
+Per tournament (every tournament, not only the running one; no key; revealed data is cached as immutable):
+
+- `GET /api/tournaments`: every tournament, newest first (the running one first): state (`live`, `setup`,
+  `finished`), rounds played, the leader.
+- `GET /api/tournaments/<id>`: the leaderboard (the one ranking rule), the running totals after each round of
+  rounds won, infantry kills, civilian kills and civic centres destroyed per team, the rounds and the teams.
+- `GET /api/tournaments/<id>/rounds/<n>`: one finished round: every team's stats, its prompt and its bot code.
+- `GET /api/tournaments/<id>/prompts?team=<slug>`: every prompt a team sent, by round: who, when (UTC), the text
+  (once the round is revealed), which one played, and what the engineer built (status, time, cost, code).
+
 The organiser's full database (`ARENA_DB`, default `data/arena.db`) holds the same per-match rows with the
 upload hashes, for dashboards: `team_match_results` (one row per slot per ended match, migration 005, 006 and
 008 columns) and the view `tournament_standings` (per tournament, kind and team = nation slot). The main metrics

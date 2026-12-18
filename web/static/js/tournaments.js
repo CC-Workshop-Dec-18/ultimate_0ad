@@ -1,0 +1,415 @@
+/* The tournament pages (Mason's walkthrough §1): /tournaments lists every tournament; /tournaments/<id>
+   opens with the leaderboard, then charts across rounds, the rounds as an accordion (each opens its
+   summary: prompts, stats, bots), then the teams. Reads /api/tournaments, /api/tournaments/<id> and
+   /api/tournaments/<id>/rounds/<n>. Pure helpers are exported for node tests. */
+(function (root) {
+  const STATE = { live: "Live", setup: "Not started", finished: "Finished" };
+
+  /** "39:36" from seconds; "1:02:03" past an hour. Pure. */
+  function clock(seconds) {
+    if (seconds == null || !isFinite(seconds)) return "—";
+    const s = Math.max(0, Math.round(seconds));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = String(s % 60).padStart(2, "0");
+    return h ? `${h}:${String(m).padStart(2, "0")}:${r}` : `${m}:${r}`;
+  }
+
+  /** Wall minutes between two ISO times, as a clock ("6:03"); "" when one is missing. Pure. */
+  function wallLength(started, ended) {
+    const a = Date.parse(started || ""), b = Date.parse(ended || "");
+    return isFinite(a) && isFinite(b) && b >= a ? clock((b - a) / 1000) : "";
+  }
+
+  /** The round heading line: "Persia won", how and how long. Pure. */
+  function roundLine(row) {
+    const winner = row.winner_name ? `${row.winner_name} won` : "No winner";
+    const game = row.duration_s != null ? `${clock(row.duration_s)} game time` : "";
+    return { winner, how: row.how || "", game, wall: wallLength(row.started_at, row.ended_at) };
+  }
+
+  /** The tournament id in a /tournaments/<id> path, or "". Pure. */
+  function tournamentIdOf(pathname) {
+    const parts = String(pathname || "").split("/").filter(Boolean);
+    return parts[0] === "tournaments" && parts[1] ? decodeURIComponent(parts[1]) : "";
+  }
+
+  /** The team slug in a /tournaments/<id>/team/<slug> path, or "". Pure. */
+  function teamOf(pathname) {
+    const parts = String(pathname || "").split("/").filter(Boolean);
+    return parts[0] === "tournaments" && parts[2] === "team" && parts[3] ? decodeURIComponent(parts[3]) : "";
+  }
+
+  /** The front page shows this tournament: the running (or set-up) one, else the newest. Pure. */
+  function frontTournament(list) {
+    const data = list || {};
+    const all = data.tournaments || [];
+    return (data.current && all.find((t) => t.id === data.current)) || all[0] || null;
+  }
+
+  /** "1st", "2nd", "3rd", "4th" … Pure. */
+  function ordinal(n) {
+    const v = Number(n);
+    if (!isFinite(v) || v <= 0) return "—";
+    const tens = v % 100, unit = v % 10;
+    return v + (tens >= 11 && tens <= 13 ? "th" : unit === 1 ? "st" : unit === 2 ? "nd" : unit === 3 ? "rd" : "th");
+  }
+
+  const api = { clock, wallLength, roundLine, tournamentIdOf, teamOf, frontTournament, ordinal };
+  if (typeof module === "object" && module.exports) { module.exports = api; return; }
+  if (typeof document === "undefined") return;
+
+  // ---- in the browser ---------------------------------------------------------------------------
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const num = (v) => (v == null ? "—" : Number(v).toLocaleString());
+  const when = (iso) => {
+    const t = Date.parse(iso || "");
+    return isFinite(t) ? new Date(t).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+  };
+  const swatch = (color) => `<i class="sw" style="background:${esc(color || "#888")}"></i>`;
+  const badge = (state) => `<span class="t-state ${esc(state)}">${esc(STATE[state] || state)}</span>`;
+
+  async function getJson(url) {
+    const response = await fetch(url);
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body.error || `HTTP ${response.status}`);
+    }
+    return response.json();
+  }
+
+  // ---- /tournaments -----------------------------------------------------------------------------
+
+  function tournamentCard(t) {
+    const rounds = t.rounds_planned ? `${t.rounds_played} of ${t.rounds_planned} rounds` : `${t.rounds_played} round${t.rounds_played === 1 ? "" : "s"}`;
+    const lead = t.leader_name ? `${swatch(t.leader_color)}<b>${esc(t.leader_name)}</b> ${t.state === "finished" ? "won" : "leads"}` : `<span class="k">No round played yet</span>`;
+    return `<a class="t-card ${esc(t.state)}" href="${esc(t.href)}">` +
+      `<div class="t-card-top">${badge(t.state)}<span class="k">${esc(when(t.started_at))}</span></div>` +
+      `<h2>${esc(t.name)}</h2><div class="t-card-lead">${lead}</div>` +
+      `<div class="t-card-meta k">${esc(rounds)} · ${t.teams} teams</div>` +
+      `<span class="t-card-go" aria-hidden="true">Open →</span></a>`;
+  }
+
+  async function listPage(box) {
+    try {
+      const data = await getJson("/api/tournaments");
+      const list = data.tournaments || [];
+      box.innerHTML = list.length ? `<div class="t-cards">${list.map(tournamentCard).join("")}</div>`
+        : `<p class="k">No tournament yet. The organiser starts one; it shows here as soon as it does.</p>`;
+    } catch (error) {
+      box.innerHTML = `<p class="bad-note">Could not load the tournaments: ${esc(error.message)}. <a href="">Try again</a>.</p>`;
+    }
+  }
+
+  // ---- /tournaments/<id> ------------------------------------------------------------------------
+
+  const MEDAL = { 1: "gold", 2: "silver", 3: "bronze" };
+
+  function placementPips(placements) {
+    return placements.map((p, i) => `<span class="pip p${p <= 3 ? p : "n"}" title="Round ${i + 1}: ${ordinal(p)}">${p}</span>`).join("");
+  }
+
+  function leaderboard(rows, played) {
+    if (!rows.length) return `<p class="k">No team has played yet.</p>`;
+    const head = `<div class="lb-row lb-head" aria-hidden="true"><span class="lb-rank">#</span><span class="lb-team">Team</span>` +
+      `<span class="lb-num lb-won">Rounds won</span><span class="lb-num">Points</span><span class="lb-num lb-kill">Infantry kills</span>` +
+      `<span class="lb-num lb-kill">Civilian kills</span><span class="lb-num lb-kill">Civic centres</span></div>`;
+    const body = rows.map((r) => {
+      const medal = played ? (MEDAL[r.rank] || "") : "";
+      return `<div class="lb-row ${medal}" role="row" style="--c:${esc(r.color || "#888")}">` +
+        `<span class="lb-rank" role="cell">${played ? r.rank : ""}</span>` +
+        `<span class="lb-team" role="cell"><a href="${esc(r.team_href)}">${esc(r.name)}</a>` +
+        `<span class="lb-killline"><span>Infantry ${num(r.infantry_killed)}</span> <span>Civilians ${num(r.civilians_killed)}</span> <span>Civic centres ${num(r.civic_centres_destroyed)}</span></span>` +
+        `<span class="lb-pips">${placementPips(r.placements || [])}</span></span>` +
+        `<span class="lb-num lb-won" role="cell" data-label="Rounds won"><b>${num(r.rounds_won)}</b></span>` +
+        `<span class="lb-num" role="cell" data-label="Points">${num(r.points)}</span>` +
+        `<span class="lb-num lb-kill" role="cell" data-label="Infantry">${num(r.infantry_killed)}</span>` +
+        `<span class="lb-num lb-kill" role="cell" data-label="Civilians">${num(r.civilians_killed)}</span>` +
+        `<span class="lb-num lb-kill" role="cell" data-label="Civic centres">${num(r.civic_centres_destroyed)}</span></div>`;
+    }).join("");
+    return `<div class="lb" role="table" aria-label="Leaderboard">${head}${body}</div>`;
+  }
+
+  function legend(teams) {
+    return `<div class="tc-legend" role="group" aria-label="Teams: tap one to pick it out">` +
+      teams.map((t) => `<button type="button" data-slot="${esc(t.slot)}" aria-pressed="false">${swatch(t.color)}${esc(t.name)}</button>`).join("") + `</div>`;
+  }
+
+  function wireLegend(section) {
+    const buttons = section.querySelectorAll(".tc-legend button");
+    const focus = (slot) => {
+      section.classList.toggle("tc-focus", !!slot);
+      section.querySelectorAll(".tc-line").forEach((line) => line.classList.toggle("on", line.dataset.slot === slot));
+    };
+    let pinned = "";
+    buttons.forEach((button) => {
+      button.addEventListener("click", () => {
+        pinned = pinned === button.dataset.slot ? "" : button.dataset.slot;
+        buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.slot === pinned)));
+        focus(pinned);
+      });
+      button.addEventListener("pointerenter", (event) => { if (event.pointerType !== "touch") focus(button.dataset.slot); });
+      button.addEventListener("pointerleave", (event) => { if (event.pointerType !== "touch") focus(pinned); });
+    });
+  }
+
+  function roundRow(row) {
+    const line = roundLine(row);
+    return `<details class="rd" data-round="${row.round}" id="round-${row.round}">` +
+      `<summary><span class="rd-n">Round ${row.round}</span>` +
+      `<span class="rd-win">${row.winner ? swatch(row.winner_color) : ""}${esc(line.winner)}</span>` +
+      `<span class="rd-how k">${esc(line.how)}</span>` +
+      `<span class="rd-len k">${esc(line.game)}${line.wall ? ` <span class="rd-wall">· ${esc(line.wall)} on the clock</span>` : ""}</span>` +
+      `<span class="rd-chev" aria-hidden="true"></span></summary><div class="rd-body"><p class="k">Loading…</p></div></details>`;
+  }
+
+  function statGroups(groups) {
+    return `<div class="rs-groups">` + groups.map((g) => `<div class="rs-group"><h5>${esc(g.title)}</h5><dl>` +
+      g.stats.map((s) => `<dt>${esc(s.label)}</dt><dd>${num(s.value)}</dd>`).join("") + `</dl></div>`).join("") + `</div>`;
+  }
+
+  function promptBlock(prompt) {
+    if (!prompt) return `<p class="k">No prompt recorded.</p>`;
+    const who = prompt.by ? `by ${esc(prompt.by)}${prompt.sent ? `, ${esc(when(prompt.sent))}` : ""}` : "";
+    const played = prompt.played && prompt.played !== "prompt" ? `<span class="k"> · played: ${esc(prompt.played)}</span>` : "";
+    return prompt.text ? `<blockquote class="rs-prompt">${esc(prompt.text)}</blockquote><p class="k rs-by">${who}${played}</p>`
+      : `<p class="k">No prompt for this round${played}.</p>`;
+  }
+
+  function botBlock(bot) {
+    if (!bot || !(bot.files || []).length) return "";
+    const files = bot.files.map((f) => `<details class="rs-file"><summary>${esc(f.path)} <span class="k">${num(f.bytes)} bytes</span></summary>` +
+      (f.text != null ? `<pre><code>${esc(f.text)}</code></pre>` : `<p class="k">${esc(f.note || "not shown")}</p>`) + `</details>`).join("");
+    return `<div class="rs-bot"><h5>Bot code${bot.uploaded_by ? ` <span class="k">sent by ${esc(bot.uploaded_by)}</span>` : ""}</h5>${files}</div>`;
+  }
+
+  function roundBody(data) {
+    const teams = data.teams || [];
+    const links = [data.links && data.links.page ? `<a class="btn" href="${esc(data.links.page)}">Round page: map and timeline →</a>` : "",
+      data.links && data.links.replay ? `<a class="btn ghost" href="${esc(data.links.replay)}" download>Download the replay</a>` : ""].join("");
+    const table = `<div class="rs-table" role="table" aria-label="Round ${data.round} results"><div class="rs-row rs-head" aria-hidden="true">` +
+      `<span>Place</span><span>Team</span><span class="n">Pts</span><span class="n">Infantry</span><span class="n">Civilians</span><span class="n">Civic c.</span></div>` +
+      teams.map((t) => `<div class="rs-row${t.round_won ? " won" : ""}" role="row" style="--c:${esc(t.color || "#888")}">` +
+        `<span role="cell">${ordinal(t.placement)}</span><span role="cell" class="rs-name">${esc(t.name)}</span>` +
+        `<span class="n" role="cell">${num(t.points)}</span><span class="n" role="cell">${num(t.infantry_killed)}</span>` +
+        `<span class="n" role="cell">${num(t.civilians_killed)}</span><span class="n" role="cell">${num(t.civic_centres_destroyed)}</span></div>`).join("") + `</div>`;
+    const each = teams.map((t) => `<details class="rs-team" style="--c:${esc(t.color || "#888")}">` +
+      `<summary><span class="rs-place">${ordinal(t.placement)}</span><b>${esc(t.name)}</b>` +
+      `<span class="k rs-sum">${t.prompt && t.prompt.text ? "prompt, " : ""}stats${t.bot && t.bot.files && t.bot.files.length ? ", bot code" : ""}</span></summary>` +
+      `<div class="rs-team-body"><h5>Prompt</h5>${promptBlock(t.prompt)}<h5>Stats</h5>${statGroups(t.groups || [])}` +
+      (t.rejects ? `<p class="k">${num(t.rejects)} order${t.rejects === 1 ? "" : "s"} rejected.</p>` : "") +
+      `${botBlock(t.bot)}<p><a href="${esc(t.team_href)}">${esc(t.name)}'s team page →</a></p></div></details>`).join("");
+    return `<div class="rs-links">${links}</div>${table}<h4 class="rs-h">Each team: prompt, stats, bot</h4>${each}` +
+      (data.bots_note ? `<p class="k">${esc(data.bots_note)}</p>` : "");
+  }
+
+  function wireRounds(box, id) {
+    box.querySelectorAll("details.rd").forEach((details) => {
+      details.addEventListener("toggle", async () => {
+        if (!details.open || details.dataset.loaded) return;
+        details.dataset.loaded = "1";
+        const body = details.querySelector(".rd-body");
+        try {
+          body.innerHTML = roundBody(await getJson(`/api/tournaments/${encodeURIComponent(id)}/rounds/${details.dataset.round}`));
+        } catch (error) {
+          delete details.dataset.loaded;
+          body.innerHTML = `<p class="bad-note">Could not load round ${details.dataset.round}: ${esc(error.message)}. Close and open it to try again.</p>`;
+        }
+      });
+    });
+    const wanted = /^#round-(\d+)$/.exec(location.hash);
+    const target = wanted && box.querySelector(`#round-${wanted[1]}`);
+    if (target) { target.open = true; target.scrollIntoView({ block: "start" }); }
+  }
+
+  function teamCards(teams) {
+    return `<div class="tm-cards">` + teams.map((t) => `<a class="tm-card" href="${esc(t.href)}" style="--c:${esc(t.color || "#888")}">` +
+      `<b>${esc(t.name)}</b><span class="k">${t.members && t.members.length ? esc(t.members.join(", ")) : "No one joined"}</span></a>`).join("") + `</div>`;
+  }
+
+  function remembered() {
+    try { return JSON.parse(localStorage.getItem("arena_me") || "null"); } catch (_) { return null; }
+  }
+
+  function joinButton(data) {
+    const me = remembered();
+    const s = data.summary || {};
+    if (me && me.tournament_id && me.team) {
+      return `<a class="btn acc t-cta" href="/tournaments/${encodeURIComponent(me.tournament_id)}/team/${encodeURIComponent(me.team)}">My team →</a>`;
+    }
+    return `<a class="btn acc t-cta" href="/join">Join</a>`;
+  }
+
+  function hero(data, isFront) {
+    const s = data.summary || {};
+    const rounds = s.rounds_planned ? `Round ${s.rounds_played} of ${s.rounds_planned}` : `${s.rounds_played || 0} rounds`;
+    const lead = s.leader_name ? ` · ${swatch(s.leader_color)}<b>${esc(s.leader_name)}</b> ${s.state === "finished" ? "won" : "leads"}` : "";
+    const live = s.state === "live" ? ` <a class="btn" href="/live">Watch it live →</a>` : "";
+    const crumb = isFront ? `<p class="crumb"><a href="/tournaments">All tournaments</a> ›</p>` : `<p class="crumb"><a href="/tournaments">Tournaments</a> ›</p>`;
+    return `<div class="t-hero-row"><div>${crumb}<h1 class="t-title">${esc(s.name || "Tournament")}</h1>` +
+      `<p class="t-sub">${badge(s.state || "finished")}<span>${esc(when(s.started_at))}</span><span>${esc(rounds)}${lead}</span>${live}</p></div>` +
+      `${isFront ? `<div class="t-ctas"><a class="k" href="/about">How it works</a>${joinButton(data)}</div>` : ""}</div>`;
+  }
+
+  function render(main, data, isFront) {
+    const played = (data.rounds || []).length > 0;
+    const charts = data.charts || { rounds: [], metrics: [], teams: [] };
+    main.innerHTML = `<section class="t-hero">${hero(data, isFront)}</section>` +
+      `<section class="t-sec" aria-labelledby="h-lb"><h2 id="h-lb">Leaderboard</h2>${leaderboard(data.leaderboard || [], played)}` +
+      `<p class="k t-rule">${esc(data.ranking_rule || "")}</p></section>` +
+      (charts.rounds.length ? `<section class="t-sec t-charts" aria-labelledby="h-ch"><h2 id="h-ch">Across the rounds</h2><p class="k tc-note">Running totals after each round (bottom axis: round). Tap a team to pick it out.</p>${legend(charts.teams)}` +
+        `<div class="tc-grid4">${charts.metrics.map((m) => `<div class="tc-host" data-metric="${esc(m.id)}" data-label="${esc(m.label)}"></div>`).join("")}</div></section>` : "") +
+      `<section class="t-sec" aria-labelledby="h-rd"><h2 id="h-rd">Rounds</h2>` +
+      (played ? `<div class="rd-list">${data.rounds.slice().reverse().map(roundRow).join("")}</div>` : `<p class="k">No round has finished yet.</p>`) + `</section>` +
+      `<section class="t-sec" aria-labelledby="h-tm"><h2 id="h-tm">Teams</h2>${teamCards(data.teams || [])}</section>`;
+    const drawAll = () => main.querySelectorAll(".tc-host").forEach((host) => root.ArenaChart.draw(host, charts.rounds, charts.teams, host.dataset.metric, host.dataset.label));
+    drawAll();
+    // Redraw when a chart's width changes enough (rotating a phone, resizing the projector window).
+    let resizeTimer = 0;
+    root.onresize = () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        const host = main.querySelector(".tc-host");
+        if (host && Math.abs((host.clientWidth - 24) - Number(host.dataset.width || 0)) > 40) {
+          drawAll();
+          const pinned = main.querySelector(".tc-legend button[aria-pressed='true']");
+          if (pinned) main.querySelectorAll(".tc-line").forEach((line) => line.classList.toggle("on", line.dataset.slot === pinned.dataset.slot));
+        }
+      }, 200);
+    };
+    const chartSection = main.querySelector(".t-charts");
+    if (chartSection) wireLegend(chartSection);
+    wireRounds(main, data.id);
+    document.title = isFront ? "Leaderboard · Arena" : `${(data.summary && data.summary.name) || "Tournament"} · Arena`;
+  }
+
+  async function tournamentPage(main, id, isFront) {
+    let shownRounds = -1, shownState = "";
+    const refresh = async () => {
+      try {
+        const data = await getJson(`/api/tournaments/${encodeURIComponent(id)}`);
+        const state = (data.summary && data.summary.state) || "";
+        // Repaint only when a round lands or the state changes: an open round stays open.
+        if ((data.rounds || []).length !== shownRounds || state !== shownState) {
+          shownRounds = (data.rounds || []).length; shownState = state;
+          render(main, data, isFront);
+        }
+        return state;
+      } catch (error) {
+        if (shownRounds < 0) main.innerHTML = `<p class="crumb"><a href="/tournaments">Tournaments</a> ›</p><p class="bad-note">Could not load this tournament: ${esc(error.message)}.</p>`;
+        return "";
+      }
+    };
+    const state = await refresh();
+    if (state && state !== "finished") setInterval(refresh, 15000);
+  }
+
+  // ---- /tournaments/<id>/team/<slug>: the participant's page --------------------------------------
+
+  const sentHere = (team) => { try { return JSON.parse(localStorage.getItem("arena_prompts_" + team) || "{}"); } catch (_) { return {}; } };
+  const STATUS = { queued: "queued", writing: "writing", checking: "testing", ready: "built", failed: "failed", waiting: "waiting" };
+
+  function submissionItem(sub, mine) {
+    const text = sub.text != null ? sub.text : mine[sub.id];
+    const g = sub.generation || {};
+    const built = g.status ? `<span class="tv-status ${esc(g.status)}">${esc(STATUS[g.status] || g.status)}</span>` : "";
+    const why = g.status === "failed" && g.reason ? `<p class="k tv-why">${esc(g.reason)}</p>` : "";
+    const body = text != null ? `<blockquote class="rs-prompt">${esc(text)}</blockquote>` + (sub.text == null ? `<p class="k">Only this browser shows it until the match ends.</p>` : "")
+      : `<p class="k">${esc(sub.hidden || "Hidden until the match ends.")}</p>`;
+    const code = sub.code_api ? `<details class="rs-file" data-code="${esc(sub.code_api)}"><summary>The code it became</summary><pre><code>Loading…</code></pre></details>` : "";
+    return `<li class="tv-sub${sub.played ? " played" : ""}"><div class="tv-sub-head"><b>${esc(sub.name || "Someone")}</b>` +
+      `<span class="k">${esc(when(sub.sent))}</span>${sub.played ? `<span class="tv-played">played</span>` : ""}${built}</div>${body}${why}${code}</li>`;
+  }
+
+  function teamRounds(data, team) {
+    const mine = sentHere(team);
+    if (!(data.rounds || []).length) return `<p class="k">No prompt yet. Send one above: it plays in the next round.</p>`;
+    return data.rounds.map((r) => {
+      const res = r.result;
+      const how = res ? `${ordinal(res.placement)} of ${res.teams} · ${num(res.points)} pts · infantry ${num(res.infantry_killed)} · civilians ${num(res.civilians_killed)} · civic centres ${num(res.civic_centres_destroyed)}` : "Not played yet";
+      const link = res && res.round_page ? ` <a href="${esc(res.round_page)}">Round page →</a>` : "";
+      const subs = r.submissions.length ? `<ol class="tv-subs">${r.submissions.map((sub) => submissionItem(sub, mine)).join("")}</ol>`
+        : `<p class="k">No prompt for this round${r.played_source === "starter" ? ": the starter bot played" : ": the team's last bot played"}.</p>`;
+      return `<div class="tv-round${res && res.result === "win" ? " won" : ""}"><h3>Round ${r.round} <span class="k">${esc(how)}</span>${link}</h3>${subs}</div>`;
+    }).join("");
+  }
+
+  function wireCode(box) {
+    box.querySelectorAll("details[data-code]").forEach((details) => {
+      details.addEventListener("toggle", async () => {
+        if (!details.open || details.dataset.loaded) return;
+        details.dataset.loaded = "1";
+        const response = await fetch(details.dataset.code).catch(() => null);
+        details.querySelector("code").textContent = response && response.ok ? await response.text() : "Could not load the code.";
+      });
+    });
+  }
+
+  function teamHero(data, team) {
+    const s = data.summary || {};
+    const t = (data.teams || []).find((x) => x.slot === team) || { name: team.charAt(0).toUpperCase() + team.slice(1), members: [] };
+    const row = (data.leaderboard || []).find((x) => x.slot === team);
+    const standing = row && (data.rounds || []).length ? `<span><b>${ordinal(row.rank)}</b> · ${num(row.rounds_won)} rounds won · ${num(row.points)} pts</span>` : "";
+    const links = [t.slack_url ? `<a href="${esc(t.slack_url)}" target="_blank" rel="noopener">Slack ${esc(t.slack_channel || "")}</a>` : "",
+      t.linear_url ? `<a href="${esc(t.linear_url)}" target="_blank" rel="noopener">Linear ${esc(t.linear_project || "")}</a>` : "",
+      s.state === "live" ? `<a href="/live">Live map →</a>` : ""].filter(Boolean).join("");
+    return `<p class="crumb"><a href="/tournaments/${encodeURIComponent(data.id)}">${esc(s.name || "Tournament")}</a> ›</p>` +
+      `<h1 class="t-title tv-title" style="--c:${esc(t.color || "#888")}">${esc(t.name)}</h1>` +
+      `<p class="t-sub">${badge(s.state || "finished")}${standing}<span>${t.members && t.members.length ? esc(t.members.join(", ")) : "No one has joined yet"}</span></p>` +
+      (links ? `<p class="tv-links">${links}</p>` : "");
+  }
+
+  async function teamView(id, team) {
+    const hero = document.getElementById("tv-hero"), rounds = document.getElementById("tv-rounds"), board = document.getElementById("tv-board");
+    let shown = "";
+    const refresh = async () => {
+      try {
+        const [data, prompts] = await Promise.all([getJson(`/api/tournaments/${encodeURIComponent(id)}`),
+          getJson(`/api/tournaments/${encodeURIComponent(id)}/prompts?team=${encodeURIComponent(team)}`)]);
+        const s = data.summary || {};
+        root.arenaPromptOpen = !!data.is_current && s.state !== "finished";
+        document.getElementById("upload").hidden = !root.arenaPromptOpen;
+        hero.innerHTML = teamHero(data, team);
+        const key = JSON.stringify(prompts) + Object.keys(sentHere(team)).length;
+        if (key !== shown) {  // repaint only on change: an open code fold stays open
+          shown = key;
+          rounds.innerHTML = teamRounds(prompts, team);
+          wireCode(rounds);
+        }
+        board.innerHTML = leaderboard(data.leaderboard || [], (data.rounds || []).length > 0).replace('class="lb"', 'class="lb compact"') +
+          `<p class="k"><a href="/tournaments/${encodeURIComponent(id)}">The whole tournament: charts and every round →</a></p>`;
+        board.querySelectorAll(".lb-row").forEach((el) => { if (el.querySelector(`a[href$="/team/${team}"]`)) el.classList.add("me"); });
+        document.title = `${(data.teams || []).find((x) => x.slot === team)?.name || "My team"} · ${s.name || "Tournament"} · Arena`;
+        return s.state;
+      } catch (error) {
+        hero.innerHTML = `<p class="bad-note">Could not load this team: ${esc(error.message)}. <a href="">Try again</a>.</p>`;
+        return "";
+      }
+    };
+    const state = await refresh();
+    if (state !== "finished") setInterval(refresh, 10000);
+  }
+
+  async function frontPage(main) {
+    try {
+      const chosen = frontTournament(await getJson("/api/tournaments"));
+      if (!chosen) {
+        main.innerHTML = `<section class="t-hero"><h1 class="t-title">Arena</h1><p class="t-sub">No tournament yet. Join now: your team's page opens as soon as the organiser starts one.</p>` +
+          `<p><a class="btn acc t-cta" href="/join">Join</a></p></section>`;
+        return;
+      }
+      tournamentPage(main, chosen.id, true);
+    } catch (error) {
+      main.innerHTML = `<p class="bad-note">Could not load the leaderboard: ${esc(error.message)}. <a href="">Try again</a>.</p>`;
+    }
+  }
+
+  function start() {
+    const id = tournamentIdOf(location.pathname), team = teamOf(location.pathname);
+    if (id && team) { teamView(id, team); return; }
+    const main = document.getElementById("t-main");
+    if (!main) return;
+    if (id) tournamentPage(main, id, false);
+    else if (document.getElementById("t-list")) listPage(document.getElementById("t-list"));
+    else frontPage(main);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
+})(typeof window !== "undefined" ? window : globalThis);

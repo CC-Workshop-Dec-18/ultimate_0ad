@@ -2,7 +2,7 @@
 
 How a tournament goes from an empty arena to final standings, and which page does each step.
 Organisers do everything from the admin page (`/admin/<admin key>`, tabs **Admin · Rounds · Tournament**).
-Participants only ever use `/join`, their team page, `/live`, `/rounds` and `/standings`.
+Participants only ever use the front page (the leaderboard), `/join` (name, tournament, team) and their tournament team page `/tournaments/<id>/team/<slug>`, plus `/live` during a match.
 
 [← Back to the README](../README.md)
 
