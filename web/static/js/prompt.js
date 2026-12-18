@@ -103,6 +103,9 @@
     if (isTooLate(d)) {
       return `The tournament ends after round ${d.rounds_total || d.upcoming_round}: a prompt sent now won't play.`;
     }
+    if (d.manual_start && (d.stage === "match" || d.stage === "review")) {
+      return `Sent now, it plays in round ${next}, when the organiser starts it.`;
+    }
     if (d.stage === "match") return `Sent now, it plays in round ${next} (the next match). Last call: ${clock(d.cutoff_s || 0)} into the review after this match.`;
     if (d.stage === "review" && d.review_left_s != null) {
       const cutoffLeft = d.review_left_s - ((d.review_s || 0) - (d.cutoff_s || 0));

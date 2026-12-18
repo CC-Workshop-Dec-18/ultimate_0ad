@@ -23,6 +23,8 @@ def test_a_prompt_is_for_the_next_match_until_the_review_cutoff():
     assert prompt_round(is_locked=False, round_no=3, stage="review", review_left_s=280, review_s=300, cutoff_s=120) == 3
     assert prompt_round(is_locked=True, round_no=3, stage="match", review_left_s=None, review_s=300, cutoff_s=120) == 4
     assert prompt_round(is_locked=False, round_no=3, stage="review", review_left_s=150, review_s=300, cutoff_s=120) == 4  # past the cutoff
+    # Manual start: the review waits for the organiser, so a prompt in it always plays in the next match.
+    assert prompt_round(is_locked=False, round_no=3, stage="review", review_left_s=-600, review_s=300, cutoff_s=120, is_manual_start=True) == 3
 
 
 def test_the_last_prompt_for_a_round_wins_per_team():
