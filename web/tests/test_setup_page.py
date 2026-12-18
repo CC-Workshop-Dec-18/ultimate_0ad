@@ -21,8 +21,9 @@ COMMANDS = ("curl -fsSL https://claude.ai/install.sh | bash", "irm https://claud
             "git clone https://github.com/CC-Workshop-Dec-18/ultimate_0ad")
 
 
-def test_the_steps_follow_slide_one_and_joining_is_last():
-    assert [step.slug for step in steps()] == ["slack", "linear", "github", "claude", "herdr", "repo", "join"]
+def test_the_steps_follow_slide_one_then_the_site_places_you_and_you_say_hi():
+    assert [step.slug for step in steps()] == ["slack", "linear", "github", "claude", "herdr", "repo", "join", "hello"]
+    assert steps()[7].title == "Say hi in your team's Slack channel"
     assert steps()[1].title == "Join Linear (where your team logs its findings)"
 
 
@@ -30,15 +31,21 @@ def test_the_page_renders_every_step_command_and_the_ready_box(app_client):
     page = app_client.get("/setup")
     assert page.status_code == 200
     text = page.text
-    assert "Do steps 1–6 now. Your team comes from the count-off after the break; then do the last step." in text and "nav.js?v=" in text
+    assert "Follow the steps top to bottom. Step 7 puts you on a team." in text and "nav.js?v=" in text
     for number, step in enumerate(steps(), 1):
-        assert f'id="step-{step.slug}"' in text and f"step {number} of 7" in text
+        assert f'id="step-{step.slug}"' in text and f"step {number} of 8" in text
+    assert text.count('data-done="') == 8  # the progress count includes the Slack step
     for command in COMMANDS:
         assert command.replace("|", "|") in text.replace("&amp;", "&")
     assert text.count('class="su-copy"') >= 6 and 'id="su-ready"' in text and 'id="su-prompt"' in text
     assert "archive/refs/heads/main.zip" in text and "docs/agent-architecture" in text and "claude.ai/download" in text
     assert "Ask the organiser for the Linear invite" in text  # no ARENA_LINEAR_INVITE_URL in tests
-    assert text.index('id="step-repo"') < text.index('id="step-join"')
+    assert text.index('id="step-repo"') < text.index('id="step-join"') < text.index('id="step-hello"') < text.index('id="su-ready"')
+    join_step = text[text.index('id="step-join"'):text.index('id="step-hello"')]
+    assert 'id="su-name"' in join_step and 'id="su-go"' in join_step and 'class="su-team"' not in join_step  # no picking
+    assert "The organiser hasn't opened the tournament yet; do the other steps." in join_step and 'id="su-onteam"' in join_step
+    hello = text[text.index('id="step-hello"'):text.index('id="su-ready"')]
+    assert 'id="su-slack-open"' in hello and 'id="su-hello-text"' in hello and "Your message shows in" in hello
 
 
 def test_every_external_link_is_on_the_allow_list(app_client):
@@ -70,14 +77,14 @@ def test_the_linear_invite_setting_and_the_team_view_button():
 
 
 @pytest.mark.skipif(NODE is None, reason="node not installed")
-def test_the_browser_picks_the_os_and_fills_the_team():
+def test_the_browser_picks_the_os_fills_the_team_and_writes_the_hello():
     js = WEB / "static" / "js" / "setup.js"
     script = ("[m.osOf('Mozilla/5.0 (Windows NT 10.0; Win64; x64)'), m.osOf('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)'), "
               "m.osOf('Mozilla/5.0 (X11; Linux x86_64)'), m.promptFor('I am on team <your team>.', 'Rome'), "
-              "m.teamFromSearch('?team=Rome', ['rome']), m.teamFromSearch('?team=narnia', ['rome']), m.progressText(2, 7)]")
+              "m.helloText('Persia', 'Ana'), m.openTournament({tournaments: [{id: 'T1'}]}), m.openTournament({tournaments: []}), m.progressText(2, 8)]")
     out = subprocess.run([NODE, "-e", f"const m = require({json.dumps(str(js))}); console.log(JSON.stringify({script}));"],
                          capture_output=True, text=True, check=True)
-    assert json.loads(out.stdout) == ["windows", "mac", "linux", "I am on team Rome.", "rome", "", "2 of 7 done"]
+    assert json.loads(out.stdout) == ["windows", "mac", "linux", "I am on team Rome.", "Hi Persia! I'm Ana, ready to play.", "T1", "", "2 of 8 done"]
 
 
 @pytest.mark.skipif(NODE is None, reason="node not installed")
@@ -108,4 +115,19 @@ def test_long_invite_links_wrap_inside_the_steps_on_a_phone():
     css = (WEB / "static" / "css" / "setup.css").read_text()
     assert re.search(r"\.su-step \{[^}]*min-width: 0", css)
     assert re.search(r"\.su-step a,[^{]*\{[^}]*overflow-wrap: anywhere", css)
-    assert "setup.css?v=su3" in (WEB / "templates" / "setup.html").read_text()
+    assert "setup.css?v=su5" in (WEB / "templates" / "setup.html").read_text()
+
+
+def test_the_slack_step_has_a_small_qr_of_the_invite_for_phones():
+    from urllib.parse import parse_qs, urlsplit as split
+
+    from web.qr import is_public_qr_data
+
+    invite = "https://join.slack.com/t/x/shared_invite/zt-test"
+    page = setup_html((WEB / "templates" / "setup.html").read_text(), invite)
+    slack = page[page.index('id="step-slack"'):page.index('id="step-linear"')]
+    assert "On your phone? Scan to join Slack." in slack and 'class="su-qr"' in slack
+    src = slack.split('<img src="', 1)[1].split('"', 1)[0].replace("&amp;", "&")
+    assert src.startswith("/api/qr?format=png&") and parse_qs(split(src).query)["data"] == [invite]
+    assert is_public_qr_data(invite, "arena.gameplan-science.com", invite)  # anyone gets the picture
+    assert "Scan to join Slack" not in setup_markdown(invite) and 'class="su-qr"' not in setup_html((WEB / "templates" / "setup.html").read_text())

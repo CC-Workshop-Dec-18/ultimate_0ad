@@ -6,7 +6,7 @@
   <title>Join · Arena</title>
   <link rel="icon" href="/favicon.ico" type="image/svg+xml">
   <link rel="stylesheet" href="/static/css/arena.css?v=au3">
-  <link rel="stylesheet" href="/static/css/teams.css?v=join3">
+  <link rel="stylesheet" href="/static/css/teams.css?v=join4">
   <link rel="stylesheet" href="/static/css/nav.css?v=fl4">
   <link rel="stylesheet" href="/static/css/slack-invite.css?v=si2">
   <script src="/static/js/nav.js?v=fl4"></script>
@@ -59,10 +59,10 @@
 
     <section class="card join-form" id="team-step" aria-labelledby="team-title" hidden>
       <ol class="join-steps" aria-label="Steps"><li>1 · Name</li><li>2 · Tournament</li><li class="is-on" aria-current="step">3 · Team</li></ol>
-      <h1 id="team-title">Pick your team</h1>
+      <h1 id="team-title">Your team</h1>
       <p class="join-who">Joining <b id="join-in"></b> as <b class="join-as"></b> <button type="button" class="linkish" data-back="2">Back</button></p>
-      <button type="button" class="acc big-button" id="join-anywhere">Put me anywhere <span class="k">(the smallest team)</span></button>
-      <div class="join-label">Or choose one <span class="k" id="join-room"></span></div>
+      <button type="button" class="acc big-button" id="join-anywhere">Put me on a team <span class="k">(one of the smallest)</span></button>
+      <div class="join-label join-label-small">Or pick a team yourself <span class="k" id="join-room"></span></div>
       <div class="team-picker" id="team-picker" role="group" aria-label="Teams"><p class="k">Loading teams…</p></div>
       <div class="join-error" id="join-error" role="alert" hidden></div>
     </section>
@@ -89,7 +89,7 @@
       <p id="full-note">Ask the organiser: they can make room or move someone.</p>
     </section>
   </main>
-  <script src="/static/js/join.js?v=join7"></script>
+  <script src="/static/js/join.js?v=join8"></script>
   <script src="/static/js/footer.js?v=f52"></script>
 </body>
 </html>

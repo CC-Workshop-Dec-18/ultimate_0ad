@@ -39,7 +39,6 @@ from web.app_context import AppContext, error_json
 from web.keys import lookup
 from web.prompt_store import PromptStore, newest_by_team
 from web.security import request_key
-from web.team_registry import team_number
 
 log = logging.getLogger("arena.admin")
 ROOT = Path(__file__).resolve().parent.parent
@@ -152,7 +151,7 @@ def tmaker_router(context: AppContext) -> APIRouter:
             registry.slot_order if registry is not None else (), settings.tournament_rounds,
             settings.match_min, settings.review_s, registry.empty_slot_mode() if registry is not None else "starter",
             settings.team_size_max, getattr(settings, "next_round", "manual"), float(getattr(settings, "match_speed", tp.MAX_GAME_SPEED)))
-        nations = [{"slug": n.slug, "number": team_number(n.slug), "name": n.name, "color": n.color} for n in (registry.nations if registry is not None else ())]
+        nations = [{"slug": n.slug, "name": n.name, "color": n.color} for n in (registry.nations if registry is not None else ())]
         tournament = director.tournament_json()
         git = git_rounds(tournament.get("id"), int(tournament.get("revealed_through") or 0),
                          bool(round_publish.publish_command()), published_tags(tournament.get("id") or "") if tournament.get("id") else set())

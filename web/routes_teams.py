@@ -66,12 +66,12 @@ def teams_json(registry: TeamRegistry, linear_format: str, tournament_id: str | 
     people = registry.people(tournament_id=wanted)
     size_max = registry.size_max(wanted)
     out = []
-    for slug in sorted(registry.playing_teams(wanted), key=lambda slug: team_number(slug) or 99):  # count-off order
+    for slug in sorted(registry.playing_teams(wanted), key=lambda slug: team_number(slug) or 99):  # team order
         nation = nations[slug]
         on_team = [person for person in people if person.team == slug]
         names = [person.name for person in on_team]
         out.append({
-            "slug": slug, "number": team_number(slug), "name": nation.name, "nation": nation.name, "civ": nation.civ, "color": nation.color,
+            "slug": slug, "name": nation.name, "nation": nation.name, "civ": nation.civ, "color": nation.color,
             "members": names, "people": names, "persons": [{"id": person.id, "name": person.name} for person in on_team],
             "size": len(names), "size_max": size_max,
             "room": max(0, size_max - len(names)), "is_full": len(names) >= size_max,
