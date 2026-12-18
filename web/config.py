@@ -70,6 +70,16 @@ def load_roster(path: Path | None = None) -> tuple[TeamDef, ...]:
 
 TEAM_DEFS: tuple[TeamDef, ...] = load_roster()
 
+# One source for team colours: the roster (match/eight.json). Stored matches keep the colour the runner
+# had when it started, so everything the web serves from history is recoloured through this.
+TEAM_COLORS: dict[str, str] = {team_def.slug: team_def.color for team_def in TEAM_DEFS}
+
+
+def roster_color(slug: object, stored: str | None, colors: Mapping[str, str] = TEAM_COLORS) -> str | None:
+    """Pure: the roster's colour for a team slug; the stored colour for a team the roster doesn't know."""
+    return colors.get(str(slug or "").lower(), stored)
+
+
 # Back-compat alias for the fake match roster (no secrets on these rows).
 DEMO_TEAMS = TEAM_DEFS
 
