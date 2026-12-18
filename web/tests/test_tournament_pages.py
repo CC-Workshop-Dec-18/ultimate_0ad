@@ -350,3 +350,15 @@ def test_archived_tournaments_leave_the_list_but_their_link_still_opens():
     listed = {fact.id: fact.name for fact in tp.load_tournament_facts(connection)}
     assert listed == {"T2": "Kept", "T3": "Our First Tournament"}
     assert "T1" in {fact.id for fact in tp.load_tournament_facts(connection, include_hidden=True)}
+
+
+@needs_node
+def test_a_manual_next_round_waits_for_the_admin():
+    words = run_node("tsidebar.js", "m.stateWords({id: 'T1', stage: 'review', round: 1, rounds_total: 3, review_left_s: 40, next_round_mode: 'manual'}, {}, 'T1', 0)")
+    assert words["countdown"] == "Review: waiting for the admin"
+
+
+def test_player_only_controls_carry_one_marker_the_admin_view_hides():
+    sidebar, page = (JS / "tsidebar.js").read_text(), (JS / "tournaments.js").read_text()
+    assert sidebar.count("data-player-only") == 3 and page.count("data-player-only") == 2
+    assert "Players · ${count} joined" in page

@@ -64,8 +64,9 @@
       const left = status.review_left_s == null ? null : status.review_left_s - (status.is_paused ? 0 : sinceS);
       const next = status.next_match_round;
       const nextWords = next && total && next > total ? "The tournament ends after this review" : `Round ${next || status.round + 1} starts`;
+      const isManual = (status.next_round_mode || sum.next_round_mode) === "manual";
       return { stage: "Review", line: `Round ${status.round}${of} played`,
-        countdown: status.is_paused ? "Review paused" : left == null ? "" : `${nextWords} in ${clock(left)}`, live: "review" };
+        countdown: status.is_paused ? "Review paused" : isManual ? "Review: waiting for the admin" : left == null ? "" : `${nextWords} in ${clock(left)}`, live: "review" };
     }
     return { stage: "Setup", line: total ? `${total} rounds planned` : "Not started", countdown: "Waiting for the organiser to start", live: "" };
   }
@@ -99,13 +100,13 @@
         `${esc(person.name)}<span data-admin-slot="person-actions"></span></li>`).join("")}</ul>`
       : `<p class="sb-members k">nobody yet</p>`;
     const room = row.sizeMax ? `${row.size}/${row.sizeMax}` : String(row.size);
-    const action = row.action === "join" ? `<button type="button" class="btn sb-join" data-team="${esc(row.slug)}">Join</button>`
+    const action = row.action === "join" ? `<button type="button" class="btn sb-join" data-player-only data-team="${esc(row.slug)}">Join</button>`
       : row.action === "mine" ? `<span class="sb-you">You</span>`
       : row.action === "full" ? `<span class="k">Full</span>` : "";
     return `<li class="sb-team${row.slug === viewing ? " here" : ""}" style="--c:${esc(row.color)}" data-team="${esc(row.slug)}">` +
       `<div class="sb-top"><a class="sb-name" href="${esc(row.href)}">${esc(row.name)}</a><span class="k sb-room">${room}</span>${action}</div>` +
       people +
-      `<form class="sb-ask" hidden><label>Your name <input name="name" maxlength="40" autocomplete="nickname" required></label>` +
+      `<form class="sb-ask" data-player-only hidden><label>Your name <input name="name" maxlength="40" autocomplete="nickname" required></label>` +
       `<button class="btn acc" type="submit">Join ${esc(row.name)}</button><p class="sb-err" role="alert"></p></form></li>`;
   }
 
@@ -127,7 +128,7 @@
     host.classList.add("t-side");
     host.setAttribute("aria-label", "Teams and leaderboard");
     host.innerHTML = `<section class="sb-sec sb-state" aria-live="polite"><p class="sb-stage"></p><p class="sb-line k"></p><p class="sb-count-down"></p><p class="sb-live"></p></section>` +
-      `<section class="sb-sec" id="sb-teams"><h2>Teams <span class="k sb-count"></span></h2><ul class="sb-teams"><li class="k">Loading…</li></ul><p class="sb-mine"></p></section>` +
+      `<section class="sb-sec" id="sb-teams"><h2>Teams <span class="k sb-count"></span></h2><ul class="sb-teams"><li class="k">Loading…</li></ul><p class="sb-mine" data-player-only></p></section>` +
       `<section class="sb-sec"><h2>Leaderboard</h2><div class="sb-board"><p class="k">Loading…</p></div></section>`;
     const teamsBox = host.querySelector(".sb-teams"), boardBox = host.querySelector(".sb-board");
     let teamsSeen = "", boardSeen = "", isJoinable = false, state = "", sending = false;
