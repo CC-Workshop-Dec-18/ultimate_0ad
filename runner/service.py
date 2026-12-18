@@ -250,6 +250,10 @@ class HistoryStore(MemoryStore):
             if isinstance(view, dict) and stats:
                 view["stats"] = {**(view.get("stats") or {}), **{k: v for k, v in stats.items() if k != "resourcesGathered"}}
 
+    def write_scenery(self, match_id: str, t_game: float, rows: list[list[Any]]) -> None:
+        """The map's resource nodes `[id, kind, x, z]`, for the round page's replay."""
+        self.sink.scenery(t_game, rows)
+
     def write_event(self, match_id: str, t_game: float, kind: str, text: str, team: str | None = None, data: dict[str, Any] | None = None) -> None:
         super().write_event(match_id, t_game, kind, text, team=team, data=data)
         self.sink.event(team, kind, text, t_game, data)

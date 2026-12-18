@@ -979,6 +979,8 @@
       if (b.role === "civic") hits.civics.push({ player: b.player, x: sx, y: sy - uh * 0.4, r: Math.max(10, uh * 0.6), wx: b.x, wz: b.z });
       else hits.units.push({ player: b.player, x: sx, y: sy - uh * 0.35, r: Math.max(6, uh * 0.4), kind: b.kind, role: b.role });
     }
+    // A page's own layer over the units, under the names (the round replay's fights).
+    if (opts && typeof opts.overlay === "function") opts.overlay(cx, fit, r.width, r.height, snap);
     const taken = reservedAreas(cv, r);
     const narrow = r.width < 520;
     const badges = collectHqBadges(snap);
@@ -1065,7 +1067,9 @@
     const cv = document.getElementById(canvasId);
     if (cv) bindMap(cv, getSnap);
     let lastKey = null;
+    let stopped = false;
     function frame() {
+      if (stopped) return;
       const snap = getSnap();
       if (cv && snap) {
         const cam = cams.get(cv);
@@ -1078,6 +1082,7 @@
       requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);
+    return function stop() { stopped = true; };
   };
 
   /** Camera moves for other scripts (the full view): fly to a point, zoom, pan, fit the map. */

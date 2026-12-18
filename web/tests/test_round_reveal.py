@@ -436,3 +436,27 @@ def test_an_archived_general_py_bot_is_revealed_as_strategy_py_under_both_field_
     assert files[0].path == "general.py"
     revealed = rv.bots_json(1, (pin,), {"rome": files}, {}, {}, "R1-M1", {})["bots"][0]
     assert "old name" in revealed["strategy_py"] and revealed["general_py"] == revealed["strategy_py"]
+
+
+def test_the_replay_waits_for_the_match_then_is_gzipped_immutable_and_cached(tournament_app):
+    assert tournament_app.get("/api/rounds/1/replay").status_code == 409
+    tournament_app.stand_in.through = 1
+    reply = tournament_app.get("/api/rounds/1/replay")
+    assert reply.status_code == 200 and "immutable" in reply.headers["cache-control"]
+    body = reply.json()
+    assert body["match"] == "R1-M1" and body["times"] == [0.0, 5.0] and body["teams"][0]["slot"] == "rome"
+    assert body["units"][0][3:5] == [100, 100] and "round two secret" not in reply.text
+    assert tournament_app.get("/api/rounds/1/replay", headers={"If-None-Match": reply.headers["etag"]}).status_code == 304
+    assert tournament_app.get("/api/rounds/2/replay").status_code == 409
+    assert tournament_app.get("/api/tournaments/T1/rounds/1/replay").json()["match"] == "R1-M1"
+    # an earlier tournament's rounds are all open (only ended matches are read); an unknown one has none
+    assert tournament_app.get("/api/tournaments/T0/rounds/1/replay").status_code == 404
+    assert tournament_app.get("/api/rounds/1?tournament=T0").status_code == 404
+
+
+def test_the_round_page_plays_the_replay_in_the_live_map():
+    page = (Path(__file__).resolve().parents[1] / "templates" / "round.html").read_text()
+    for script in ("minimap.js", "fullview.js", "replay.js", "round.js"):
+        assert f"/static/js/{script}?v=" in page
+    round_js = (Path(__file__).resolve().parents[1] / "static" / "js" / "round.js").read_text()
+    assert "ArenaReplay.mount" in round_js and "armiesMap" not in round_js and "rp-svg" not in round_js
