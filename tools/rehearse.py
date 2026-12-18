@@ -188,6 +188,7 @@ def write_env(home: Path, ports: Ports, args: argparse.Namespace) -> dict[str, s
         "ARENA_REVIEW_MIN": f"{args.review_min:g}",
         "ARENA_ROUNDS": str(args.rounds),
         "ARENA_PRACTICE": "0",
+        "ARENA_PYTHON": python,  # the team watcher (ops/bin/run-team-watcher.sh) on the same interpreter
     }
     text = (ROOT / "ops" / "env.example").read_text()
     # Same commands as env.example, but with this interpreter (a private HOME hides mise/pyenv shims).

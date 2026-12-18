@@ -6,14 +6,36 @@ build-backend = "setuptools.build_meta"
 name = "arena"
 version = "0.3.0"
 description = "Arena: 0 A.D. bot war (database CLI, runner, bot SDK and sandbox)"
-requires-python = ">=3.12"
+requires-python = ">=3.14,<3.15"
+# The SDK itself needs nothing: bots run on stdlib + `arena` (+ numpy). Everything else is a group.
 dependencies = []
 
-[project.optional-dependencies]
-duckdb = ["duckdb"]
-dev = ["pytest>=8"]
-# the team agents (tools/team_build.py, ARENA_AGENT_RUNNER=sdk); pinned: its bundled claude CLI comes with it
-agents = ["claude-agent-sdk==0.2.199"]
+[dependency-groups]
+# The live stack: web (FastAPI), runner, data exports. numpy is the one extra a bot may import.
+web = [
+    "fastapi>=0.168",
+    "uvicorn[standard]>=0.57",
+    "pydantic>=2.13",
+    "starlette>=1.10",
+    "websockets>=17",
+    "httpx>=0.28",
+    "segno>=1.6",
+    "python-multipart>=0.0.34",
+    "duckdb>=1.5",
+    "numpy>=2.4",
+]
+# Ops tools: the team agents' SDK runner, the load test.
+tools = [
+    "claude-agent-sdk>=0.2.199",
+    "psutil>=7.2",
+]
+dev = [
+    "pytest>=9",
+    "playwright>=1.61",
+]
+
+[tool.uv]
+default-groups = "all"
 
 [project.scripts]
 arena = "arena.cli:main"
@@ -22,7 +44,7 @@ arena = "arena.cli:main"
 include = ["arena*", "runner*"]
 
 [tool.setuptools.package-data]
-arena = ["catalog.json"]
+arena = ["catalog.json", "game_stats.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -12,9 +12,13 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 export PYTHONUNBUFFERED=1
-PYTHON="${PYTHON:-python3}"
 
-if [[ -f pyproject.toml ]]; then
+if [[ -z "${PYTHON:-}" && -f uv.lock && -x .venv/bin/python ]]; then
+  # `uv sync --locked` already installed the project (editable) and every group.
+  PYTHON="$ROOT/.venv/bin/python"
+  echo "Using the uv venv: $PYTHON"
+elif [[ -f pyproject.toml ]]; then
+  PYTHON="${PYTHON:-python3}"
   echo "Installing SDK from pyproject.toml (no 0 A.D.)"
   if command -v uv >/dev/null 2>&1; then
     uv pip install --system -e . || uv pip install -e .
@@ -24,6 +28,7 @@ if [[ -f pyproject.toml ]]; then
 else
   echo "No pyproject.toml yet (WS0); skipping SDK install"
 fi
+PYTHON="${PYTHON:-python3}"
 
 echo "WS8 harness: accept good bot, reject bad bot"
 "$PYTHON" "$ROOT/ops/repos/contract_smoke.py" --self-test
@@ -33,8 +38,8 @@ echo "WS8 league unit tests (GitHub mocked)"
 
 if [[ -f Makefile ]]; then
   echo "WS0 Makefile present; running make test"
-  "$PYTHON" -m pip install -q pytest
-  make test
+  "$PYTHON" -c "import pytest" 2>/dev/null || "$PYTHON" -m pip install -q pytest
+  make test PYTHON="$PYTHON"
 elif [[ -f tests/test_contract.py ]]; then
   echo "WS3 tests/test_contract.py present; running pytest"
   "$PYTHON" -m pytest tests/test_contract.py -q --tb=short
