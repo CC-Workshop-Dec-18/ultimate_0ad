@@ -88,6 +88,30 @@ upload. Only the organiser's admin routes (not listed here) need a key.
 attack, speed of every unit and building), `GET /api/public/rounds/{round_no}` (a played round's map). Have
 your agent read this page and take it from there.
 
+**Quick start by role** (each round a team rotates Scout, Analyst and Writer; the full rules are
+`docs/roles/` in the repo). Set `ARENA_URL=https://arena.gameplan-science.com` first.
+
+*Scout: read your rivals after a match.*
+```bash
+curl -sS "$ARENA_URL/api/rounds/3/prompts"   # every team's round-3 prompt, who sent it, which bot it became
+curl -sS "$ARENA_URL/api/rounds/3/bots"      # every bot's code for round 3
+curl -sS "$ARENA_URL/api/rounds/3"           # the whole round: results, fights, timeline (page: /rounds/3#replay)
+```
+
+*Analyst: the numbers, locally, with DuckDB on the whole public database.*
+```bash
+curl -sS -o arena.db "$ARENA_URL/data/arena_public.db"   # re-download only when GET /api/data/revision changes
+duckdb -c "ATTACH 'arena.db' AS arena (TYPE sqlite);
+  SELECT round, slot, infantry_killed, civilians_killed FROM arena.team_match_results_public
+  WHERE kind = 'live' ORDER BY round, infantry_killed DESC"
+```
+Every table and column: section **Data & SQL** below.
+
+*Writer: send the team's prompt for the next round* (the answer says `queued for round N`).
+```bash
+curl -sS -F team=rome -F prompt=@prompt.md "$ARENA_URL/api/prompt"
+```
+
 **Limits.** Each address has a request budget (a whole room can share one). Over budget you get
 **429** with a `Retry-After` header in seconds: wait that long and try again. Uploads: 6 per
 minute per team.
