@@ -31,3 +31,13 @@ body:not(.sp-solo) .sp-table th { font-size: 13px; }
   body.projector-live .stage { font-size: 16px; }
   body.projector-live .countdown { font-size: 24px; }
 }
+
+/* Phones and narrow windows: the board alone (the revealed round is too small to read here) and a
+   pointer to /live and the round page. Projectors and laptops never see this card. */
+.sp-phone { display: none; }
+@media (max-width: 700px) {
+  .sp-round { display: none !important; }
+  .sp-phone { display: block; }
+  .sp-phone p { margin: 6px 0 0; font-size: 15px; line-height: 1.45; }
+  .sp-phone a { display: inline-block; min-height: 40px; line-height: 40px; }
+}

@@ -41,7 +41,7 @@ def test_the_projector_live_feed_is_fog_safe(client):
     assert public_live(full, {"stage": "review", "round": 2})["teams"] == []
     assert client.get("/api/public/live").json()["is_live"] is False
     script = text(STATIC / "spectate.js")
-    assert "/api/public/live" in script and '"/rounds/" + through' in script and "units" not in script
+    assert "/api/public/live" in script and "embedUrl(through)" in script and "units" not in script
 
 
 def test_the_public_tournament_answers_without_a_key_and_says_how_many_rounds_are_planned(client, settings):

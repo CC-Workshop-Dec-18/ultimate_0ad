@@ -57,15 +57,17 @@
 
   const EMPTY_PANEL = "Appears when the next match starts.";
 
-  /** The /live header for a stage: one pill (its text), whether the status badge shows, and the clock text
-      (null hides it). When the tournament is finished the pill says "Finished" and no "Live" shows;
-      the clock keeps the final round's time if a snapshot has one. */
-  function liveHeader(stage, gameSeconds) {
-    if (stage === "finished") {
-      const t = Number(gameSeconds) || 0;
-      return { pill: "Finished", badge: false, clock: t > 0 ? clock(t) : null };
-    }
-    return { pill: "Live · open to everyone", badge: true, clock: clock(Number(gameSeconds) || 0) };
+  /** The /live header: ONE pill that says the stage (Live / Review / Finished), the status badge only for
+      connection trouble (reconnecting / offline / stale), and the clock text (null hides it: a finished
+      tournament keeps the final round's time if a snapshot has one). Pure. */
+  function liveHeader(stage, gameSeconds, connection) {
+    const t = Number(gameSeconds) || 0;
+    const trouble = connection === "reconnecting" || connection === "offline" || connection === "stale";
+    if (stage === "finished") return { pill: "Finished", tone: "finished", badge: false, clock: t > 0 ? clock(t) : null };
+    if (stage === "review" || stage === "countdown") return { pill: "Review", tone: "review", badge: trouble, clock: clock(t) };
+    if (stage === "match") return { pill: "Live", tone: "live", badge: trouble, clock: clock(t) };
+    // Stage not known yet (or no tournament): the connection's own badge says what is going on.
+    return { pill: "Live", tone: "live", badge: !!connection && connection !== "live", clock: clock(t) };
   }
 
   /** Has the match on the map ended? The tournament stage decides when known (the snapshot can be wrong). */
@@ -190,9 +192,9 @@
     const pill = doc.getElementById("livepill");
     if (!pill) return;
     const seconds = snap && root.gameTime ? root.gameTime(snap) : 0;
-    const head = liveHeader(root.liveStage, seconds);
+    const head = liveHeader(root.liveStage, seconds, root.lastLiveState || "");
     pill.textContent = head.pill;
-    pill.classList.toggle("finished", !head.badge);
+    for (const tone of ["live", "review", "finished"]) pill.classList.toggle("tone-" + tone, head.tone === tone);
     const badge = doc.getElementById("live");
     if (badge) badge.hidden = !head.badge;
     const clockEl = doc.getElementById("clock");
