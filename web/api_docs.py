@@ -494,9 +494,10 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "`?team=<slug>`. Newest round first; each round has the team's `result` (place, points, kills, link to the round page) "
         "and every `submission`: who sent it (`name`), when (`sent`, UTC), the `text` (null and `hidden` until that round's match "
         "ends), whether it `played` (the one its bot came from), and what the agent made of it (`generation`: status, reason, "
-        "sha, build time, cost) with `code_api` once the round is revealed.",
+        "sha, build time, cost) with `code_api` once the round is revealed. `played_bot_round`: the round whose prompt made the bot that played "
+        "(1 in round 3: the round 1 bot played again; null: the starter bot or an organiser upload).",
         {200: {"description": "The team's prompts.", "content": {"application/json": {"example": {"tournament_id": "T20261218-140000", "team": "rome", "rounds": [
-            {"round": 2, "is_revealed": True, "played_source": "bot",
+            {"round": 2, "is_revealed": True, "played_source": "bot", "played_bot_round": 2,
              "result": {"placement": 3, "teams": 8, "points": 6, "result": "loss", "ended_by": "cap", "infantry_killed": 21,
                         "civilians_killed": 44, "civic_centres_destroyed": 0, "round_page": "/rounds/2?tournament=T20261218-140000"},
              "submissions": [{"id": "20261218T141500Z-rome-3f2a", "round": 2, "name": "Ana", "sent": "2026-12-18T14:15:00.000+00:00",

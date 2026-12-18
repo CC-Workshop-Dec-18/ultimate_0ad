@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from web.keys import by_role, by_slug
-from web.prompt_store import Generation, Prompt, PromptStore, newest_by_team, prompt_problem, prompt_round, team_panel, total_usd
+from web.prompt_store import Generation, Prompt, PromptStore, bot_prompt_round, newest_by_team, prompt_problem, prompt_round, team_panel, total_usd
 from web.tests.test_round_reveal import admin_headers, team_headers, tournament_app  # noqa: F401 - the shared fixture
 
 ROME_PROMPT = "Rush: ten swordsmen at minute four, straight at the nearest civic centre. Our wolves' secret plan."
@@ -238,3 +238,12 @@ def test_a_prompt_needs_no_name_and_one_for_another_tournament_is_refused(tourna
     assert "open its team page" in wrong_tournament("T1", "T2") and "not taking prompts" in wrong_tournament("T1", None)
     page = (Path(__file__).resolve().parents[1] / "static" / "js" / "teamview.js").read_text(encoding="utf-8")
     assert "tournament: tournamentId" in page and "pr-name" not in page
+
+
+def test_which_rounds_prompt_made_the_bot_that_plays_again():
+    prompts = [Prompt("p1", "rome", "Ana", "T1", 1, "t1", "x", "s")]
+    generations = [Generation("p1", "rome", 1, "ready", "t2", upload_id="u1")]
+    pins = {1: {"pins": [{"team": "rome", "source": "bot", "upload_id": "u1"}, {"team": "gaul", "source": "starter"}]},
+            2: {"pins": [{"team": "rome", "source": "bot", "upload_id": "u1"}, {"team": "gaul", "source": "bot", "upload_id": "organiser"}]}}
+    assert bot_prompt_round(pins[2]["pins"][0], prompts, generations) == 1  # round 2 played the round 1 bot again
+    assert bot_prompt_round({"team": "gaul", "source": "starter"}, prompts, generations) is None

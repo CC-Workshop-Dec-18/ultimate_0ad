@@ -34,3 +34,29 @@ def test_the_page_reads_the_live_join_list_and_the_phone_sidebar_is_full_width()
     assert "/teams`).catch(() => null)" in script and "hero(data, live && live.teams)" in script
     css = (ROOT / "web/static/css/teamview.css").read_text(encoding="utf-8")
     assert "flex-direction: column; align-items: stretch;" in css
+
+
+@needs_node
+def test_the_strategy_box_says_which_bot_plays_next_round():
+    rounds = [{"round": 2, "played_source": "bot", "played_bot_round": 1, "result": {"placement": 2}, "submissions": []},
+              {"round": 1, "played_source": "bot", "played_bot_round": 1, "result": {"placement": 3},
+               "submissions": [{"id": "a", "text": "Boom, then spearmen", "played": True}]}]
+    bot = f"tv.lastBot({json.dumps(rounds)})"
+    assert run_node(bot) == {"round": 1, "ownBot": True}
+    assert run_node(f"tv.nextBotLine({{next_prompt_round: 3, rounds_total: 6}}, {bot}, () => '4:52').lead") == \
+        "Round 3: no new strategy yet. Your round 1 bot plays again unless you send a new one."
+    sent = "{round: 3, time: 't', name: 'Ana', steps: [{status: 'queued'}, {status: 'writing'}, {status: 'writing'}, {status: 'ready'}], generation: {status: 'ready'}}"
+    line = run_node(f"tv.nextBotLine({{next_prompt_round: 3, current: {sent}}}, {bot}, () => '4:52')")
+    assert line["lead"] == "Round 3 strategy sent at 4:52 by Ana" and line["steps"] == ["writing", "ready"]
+    failed = run_node(f"tv.nextBotLine({{next_prompt_round: 3, current: {{round: 3, time: 't', steps: [{{status: 'failed'}}]}}}}, {bot}, null)")
+    assert failed["steps"] == ["failed"] and "Your round 1 bot plays again" in failed["note"]
+    # A team with no bot of its own yet: the starter, said once; never 'starter' after it has one.
+    assert run_node("tv.nextBotLine({next_prompt_round: 1}, tv.lastBot([]), null).lead") == "Round 1: no strategy yet. The starter bot plays unless you send one."
+    assert run_node(f"tv.reusablePrompt({json.dumps(rounds)}, {bot}, {{}})") == {"round": 1, "text": "Boom, then spearmen"}
+    assert run_node("tv.reusablePrompt([], {round: 0, ownBot: false}, {})") is None
+
+
+def test_the_reuse_button_sits_next_to_send():
+    page = (ROOT / "web/templates/team_view.html").read_text(encoding="utf-8")
+    assert 'id="strategy-reuse"' in page and 'id="strategy-next"' in page
+    assert page.index('id="strategy-send"') < page.index('id="strategy-reuse"')
