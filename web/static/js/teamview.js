@@ -160,6 +160,11 @@
   }
 
   el("tv-back").href = `/tournaments/${enc(tournamentId)}`;
+  const joined = stored("arena_me", {});
+  if (el("tv-joined-as") && joined && joined.name && joined.team === team && (!joined.tournament_id || joined.tournament_id === tournamentId)) {
+    el("tv-joined-as").textContent = `You joined as ${joined.name}.`;  // this browser joined this team
+    el("tv-joined-as").hidden = false;
+  }
 
   let sidebar = null;
   if (root.ArenaSidebar && typeof root.ArenaSidebar.mount === "function") {

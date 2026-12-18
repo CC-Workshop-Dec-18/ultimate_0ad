@@ -36,6 +36,8 @@ from web.team_registry import (
     TeamRegistry,
     WorkshopTeam,
     check_person_name,
+    fold_team_name,
+    in_tournament,
     join_prompt,
     person_to_json,
     team_links,
@@ -53,7 +55,7 @@ JOIN_LIMIT = BucketLimit(tokens_per_s=2.0, burst_tokens=120.0)
 # names never uses up the join budget it needs a moment later.
 NAME_CHECK_LIMIT = BucketLimit(tokens_per_s=2.0, burst_tokens=80.0)
 NO_STORE = {"Cache-Control": "private, no-store"}
-ADMIN_PERSON_ACTIONS = ("move", "remove")
+ADMIN_PERSON_ACTIONS = ("move", "rename", "remove")
 JOIN_STATUS_HTTP = {"invalid": 400, "unknown_team": 400, "name_taken": 409, "team_full": 409, "all_full": 409}
 
 
@@ -122,7 +124,22 @@ def join_refusal_json(decision: PersonJoinDecision, registry: TeamRegistry, line
     }
     if decision.outcome in ("team_full", "all_full", "unknown_team"):
         out["teams"] = teams_json(registry, linear_format, tournament_id)
+    if decision.outcome == "all_full":
+        out["error"] = "Every team is full. Tell the organiser: they can raise the team size."
+    if decision.outcome == "name_taken":  # /setup asks "There's already an Ana on Rome. Is that you?"
+        out.update(taken_json(decision.name, registry, linear_format, tournament_id))
     return out
+
+
+def taken_json(name: str, registry: TeamRegistry, linear_format: str, tournament_id: str | None) -> dict[str, Any]:
+    """Who already has this name (case and spaces ignored), on which team, and a free name with a last initial."""
+    wanted = registry.current_tournament_id() if tournament_id is None else tournament_id
+    people = in_tournament(registry.people(tournament_id=wanted), wanted)
+    checked = check_person_name(name, people, registry.policy)
+    folded = fold_team_name(name)
+    holder = next((person for person in people if fold_team_name(person.name) == folded), None)
+    team = next((team for team in teams_json(registry, linear_format, wanted) if holder and team["slug"] == holder.team), None)
+    return {"taken_by": holder.name if holder else None, "team": team, "suggestion": checked.suggestion or None, "tournament_id": wanted or None}
 
 
 def name_check_json(checked: NameCheck) -> dict[str, Any]:
@@ -380,6 +397,9 @@ def teams_router(context: AppContext) -> APIRouter:
             if action == "move":
                 person = await asyncio.to_thread(registry.move_person, person_id, body.get("team"))
                 text = f"moved {person.name} to {person.team}"
+            elif action == "rename":
+                person = await asyncio.to_thread(registry.rename_person, person_id, body.get("name"))
+                text = f"renamed to {person.name} (on {person.team})"
             else:
                 person = await asyncio.to_thread(registry.remove_person, person_id)
                 text = f"removed {person.name} from {person.team}"

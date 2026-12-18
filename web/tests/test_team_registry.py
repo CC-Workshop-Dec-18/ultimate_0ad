@@ -237,7 +237,8 @@ def test_admin_raises_the_team_size_and_a_full_team_takes_one_more(registry):
 def test_a_name_may_carry_parentheses():
     """1v1 log: 'Mason (browser agent)' was refused."""
     assert reg.parse_person_name("Mason (browser agent)") == ("Mason (browser agent)", ())
-    assert reg.parse_person_name("(x)")[1]  # still starts with a letter or digit
+    assert reg.parse_person_name("(x)") == ("(x)", ())  # Mason, Dec 18: any name with a letter, digit or emoji
+    assert reg.parse_person_name("()")[1]
     assert reg.parse_person_name("<b>(x)</b>")[1]
 
 

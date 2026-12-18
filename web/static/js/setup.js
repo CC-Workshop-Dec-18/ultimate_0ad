@@ -46,6 +46,14 @@ const ArenaSetup = {
     return list.find((t) => (t.members || []).some((m) => String(m).trim().toLowerCase() === name))
       || list.find((t) => t.slug === (me && me.team)) || null;
   },
+  /** Step 1, the same name already in the tournament (case and spaces ignored). Pure. */
+  sameNameText(takenBy, teamName) {
+    return `There's already ${/^[aeiou]/i.test(takenBy) ? "an" : "a"} ${takenBy} on ${teamName}. Is that you?`;
+  },
+  /** "No, I'm someone else": how to make the name unique. Pure. */
+  initialHint(name, suggestion) {
+    return `Add your last initial, e.g. ${suggestion || `${name} R.`}`;
+  },
   /** The first message for the team's Slack channel. Pure. */
   helloText(teamName, name) {
     return `Hi ${teamName}! I'm ${name}, ready to play.`;
@@ -137,6 +145,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup
     box.style.setProperty("--ink", ArenaSetup.inkOn(color));
     el("su-team-name").textContent = team.name;
     el("su-onteam-who").textContent = `Welcome, ${me.name}.`;  // Mason: the box says only this, and the two links
+    el("su-same").hidden = true;
+    el("su-find").hidden = true;
+    el("su-find-open").parentElement.hidden = true;
     const channel = team.slack_channel || `#team-${team.slug}`;
     el("su-team-channel").textContent = channel;
     el("su-team-channel").href = team.slack_channel_url || team.slack_url || "#";
@@ -187,9 +198,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup
         try { localStorage.setItem("arena_name", me.name); localStorage.setItem("arena_team", me.team); } catch (_) { /* private mode */ }
         onTeam(me, reply.team);
       } else {
-        showError(reply.code === "all_full" ? "Every team is full. Ask the organiser: they can make room."
-          : reply.error || "Could not join. Try again.");
-        el("su-name").focus();
+        if (reply.code === "name_taken" && reply.taken_by && reply.team) { askSame(name, reply); }
+        else {
+          showError(reply.code === "all_full" ? "Every team is full. Tell the organiser: they can raise the team size."
+            : reply.error || "Could not join. Try again.");
+          el("su-name").focus();
+        }
       }
     } catch (_) {
       showError("Could not reach the server. Try again.");
@@ -198,6 +212,52 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup
   }
 
   el("su-join").addEventListener("submit", (event) => { event.preventDefault(); join(); });
+
+  // The name is already in this tournament: the same person on another browser, or someone else?
+  function restore(name, team) {
+    const me = { name, tournament_id: tournamentId, team: team.slug };
+    write("arena_me", me);
+    try { localStorage.setItem("arena_name", me.name); localStorage.setItem("arena_team", me.team); } catch (_) { /* private mode */ }
+    onTeam(me, team);
+  }
+  let same = null;
+  function askSame(typed, reply) {
+    same = { typed, reply };
+    el("su-same-text").textContent = ArenaSetup.sameNameText(reply.taken_by, reply.team.name);
+    el("su-same").hidden = false;
+    el("su-same-yes").focus();
+  }
+  el("su-same-yes").addEventListener("click", () => { if (same) restore(same.reply.taken_by, same.reply.team); });
+  el("su-same-no").addEventListener("click", () => {
+    if (!same) return;
+    el("su-same").hidden = true;
+    showError(ArenaSetup.initialHint(same.typed, same.reply.suggestion));
+    el("su-name").value = same.typed + " ";
+    el("su-name").focus();
+  });
+
+  // Already joined (another browser, or forgot the team)? The teams' members, names only; click yours.
+  async function openFind() {
+    const box = el("su-find");
+    const isOpen = box.hidden;
+    box.hidden = !isOpen;
+    el("su-find-open").setAttribute("aria-expanded", String(isOpen));
+    if (!isOpen || !tournamentId) return;
+    const esc = (text) => String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const teams = await teamsOf(tournamentId).catch(() => []);
+    findTeams = teams;
+    el("su-find-list").innerHTML = teams.filter((t) => (t.members || []).length).map((t) =>
+      `<div class="su-find-team" style="--c:${esc(t.color || "#888")};--ink:${ArenaSetup.inkOn(t.color)}"><b>${esc(t.name)}</b>` +
+      t.members.map((m) => `<button type="button" data-team="${esc(t.slug)}" data-name="${esc(m)}">${esc(m)}</button>`).join("") + "</div>").join("")
+      || '<p class="k">Nobody has joined yet.</p>';
+  }
+  let findTeams = [];
+  el("su-find-open").addEventListener("click", openFind);
+  el("su-find-list").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-name]");
+    const team = button && findTeams.find((t) => t.slug === button.dataset.team);
+    if (team) restore(button.dataset.name, team);
+  });
 
   async function teamsOf(id) {
     const response = await fetch("/api/join?tournament=" + encodeURIComponent(id), { cache: "no-store" });
@@ -216,6 +276,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup
       if (team) { me.team = team.slug; write("arena_me", me); onTeam(me, team); return; }
     }
     setClosed(!tournamentId);
+    el("su-find-open").parentElement.hidden = !tournamentId;
+    if (tournamentId && /[?&]find=1\b/.test(location.search) && el("su-find").hidden) openFind();
     if (!tournamentId && !waiting) waiting = setInterval(async () => { await load(); if (tournamentId) { clearInterval(waiting); waiting = null; } }, 20000);
   }
 

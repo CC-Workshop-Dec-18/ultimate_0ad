@@ -83,7 +83,8 @@ class Nation:
 # ---- pure rules -------------------------------------------------------------------
 
 _NAME_ALLOWED = re.compile(r"^[\w][\w .,'!&+\-]*$", re.UNICODE)
-_MEMBER_ALLOWED = re.compile(r"^@?[\w][\w .'()\-]*$", re.UNICODE)
+# Names (Mason, Dec 18): anything people really type, emoji too, except a few characters that break markup or code.
+_MEMBER_FORBIDDEN = re.compile(r"[<>`\\{}|]")
 _EMAIL_LIKE = re.compile(r"\S+@\S+\.\S+")
 _SPACES = re.compile(r"\s+")
 
@@ -265,7 +266,8 @@ def team_with_room(sizes: Mapping[str, int], size_max: int,
 
 
 def parse_person_name(raw: Any, policy: TeamPolicy = DEFAULT_TEAM_POLICY) -> tuple[str, tuple[str, ...]]:
-    """A first name or handle: cleaned, no email, capped, letters/digits/space . ' - ( ) (leading @ ok)."""
+    """A first name or handle: trimmed, 1-24 characters, not blank, control and format characters dropped
+    (clean_text), emoji fine; no email, none of < > ` \\ { } |, and at least one letter, digit or emoji."""
     name = clean_text(raw)
     if not name:
         return "", ("your name is required",)
@@ -273,8 +275,10 @@ def parse_person_name(raw: Any, policy: TeamPolicy = DEFAULT_TEAM_POLICY) -> tup
         return name, ("no email addresses, a first name or handle is enough",)
     if len(name) > policy.max_member_chars:
         return name, (f"names are at most {policy.max_member_chars} characters",)
-    if not _MEMBER_ALLOWED.match(name):
-        return name, ("use letters, digits, spaces and . ' - ( ) only (a leading @ is fine)",)
+    if _MEMBER_FORBIDDEN.search(name):
+        return name, ("names can't contain < > ` \\ { } or |",)
+    if not any(unicodedata.category(character)[0] in "LN" or unicodedata.category(character) == "So" for character in name):
+        return name, ("use at least one letter, digit or emoji",)
     return name, ()
 
 
@@ -806,6 +810,23 @@ class TeamRegistry:
             connection.execute("UPDATE workshop_people SET team_slug = ?, moved_at = ? WHERE id = ?", (team, utc_now_iso(), person_id))
             self.sync_team(connection, person.team, person.tournament_id)
             self.sync_team(connection, team, person.tournament_id)
+            return person_from_row(connection.execute("SELECT * FROM workshop_people WHERE id = ?", (person_id,)).fetchone())
+
+        return self._write_people(change)
+
+    def rename_person(self, person_id: int, raw_name: Any) -> Person:
+        """Admin: fix a person's name (same rules as joining; free in their tournament). Their team stays."""
+        def change(connection: sqlite3.Connection, people: tuple[Person, ...]) -> Person:
+            person = next((p for p in people if p.id == person_id), None)
+            if person is None:
+                raise RegistryError(f"no person with id {person_id}", 404)
+            name, problems = parse_person_name(raw_name, self.policy)
+            if problems:
+                raise RegistryError(problems[0], 400)
+            if is_person_name_taken(name, in_tournament(people, person.tournament_id), except_person_id=person_id):
+                raise RegistryError(f"someone called {name} is already in this tournament", 409)
+            connection.execute("UPDATE workshop_people SET name = ?, name_folded = ? WHERE id = ?", (name, fold_team_name(name), person_id))
+            self.sync_team(connection, person.team, person.tournament_id)
             return person_from_row(connection.execute("SELECT * FROM workshop_people WHERE id = ?", (person_id,)).fetchone())
 
         return self._write_people(change)
