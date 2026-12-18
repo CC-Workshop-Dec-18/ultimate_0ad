@@ -37,6 +37,7 @@ from web.prompt_store import (
     generation_for_upload,
     generation_from_json,
     latest_generations,
+    belongs_to,
     newest_by_team,
     prompt_problem,
     prompt_round,
@@ -155,7 +156,7 @@ def prompts_router(context: AppContext) -> APIRouter:
         generations = latest_generations(all_generations)
         tournament_id, stage, round_no, _, _ = tournament_now()
         # Ours: the newest prompt for a round not yet played (the next match, or the one after once the cutoff passed).
-        pending = [p for p in all_prompts if p.team == team and p.round >= upcoming_round() and (tournament_id is None or p.tournament_id == tournament_id)]
+        pending = [p for p in all_prompts if p.team == team and p.round >= upcoming_round() and belongs_to(p, tournament_id, all_prompts)]
         mine = max(pending, key=lambda p: p.time) if pending else None
 
         def row(prompt: Prompt) -> dict[str, Any]:

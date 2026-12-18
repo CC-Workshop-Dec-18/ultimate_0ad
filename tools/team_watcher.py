@@ -77,7 +77,7 @@ class Step:
 def next_step(team_state: Mapping[str, Any], newest: Mapping[str, Any] | None) -> Step:
     """Start a new prompt, queue it behind the running one (newest wins), or follow the running one."""
     busy = team_state.get("status") in ("writing", "checking")
-    known = {team_state.get("prompt_id"), team_state.get("done_prompt_id"), (team_state.get("pending") or {}).get("id")}
+    known = {team_state.get("prompt_id"), team_state.get("done_prompt_id"), (team_state.get("pending") or {}).get("id"), *team_state.get("built", [])}
     if newest and newest.get("id") not in known:
         return Step("queue", dict(newest)) if busy else Step("start", dict(newest))
     if busy:
@@ -87,6 +87,7 @@ def next_step(team_state: Mapping[str, Any], newest: Mapping[str, Any] | None) -
     return Step("none")
 
 
+MAX_BUILT = 200  # prompt ids remembered per team (a workshop sends a few dozen)
 STUCK_FLAT_S = 180  # population flat this long is worth a warning
 STUCK_UNSPENT = 1500  # resources gathered but never spent
 
@@ -455,6 +456,8 @@ def finish(site: Site, team: str, team_state: dict[str, Any], status: str, root:
     tokens = usage_since(rows, cost_window_start(team_state))
     seconds = round(time.time() - float(team_state.get("started") or time.time()), 1)
     site.report(team, team_state, status, seconds=seconds, tokens=tokens, usd=cost_usd(tokens), **extra)
+    built = [*team_state.get("built", []), team_state.get("prompt_id")]
+    team_state["built"] = [prompt_id for prompt_id in built if prompt_id][-MAX_BUILT:]  # each prompt is built once, ever
     team_state.update(status=status, done_prompt_id=team_state.get("prompt_id"), seconds=seconds, usd=cost_usd(tokens),
                       cost_since=iso_now(), **extra)
     compact(team, team_state, context_tokens(rows))
