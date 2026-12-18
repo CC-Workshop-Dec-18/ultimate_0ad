@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Arena — join</title>
   <link rel="icon" href="/favicon.ico" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/css/arena.css?v=ui37">
-  <link rel="stylesheet" href="/static/css/teams.css?v=t3">
+  <link rel="stylesheet" href="/static/css/arena.css?v=nk1">
+  <link rel="stylesheet" href="/static/css/teams.css?v=nk1">
   <link rel="stylesheet" href="/static/css/nav.css?v=n2">
   <script src="/static/js/nav.js?v=n5"></script>
 </head>
@@ -18,6 +18,7 @@
       <form id="join-form" autocomplete="off">
         <label for="join-name">Your name <span class="k">(first name or handle; no email)</span></label>
         <input id="join-name" name="name" maxlength="24" required placeholder="e.g. Ana" spellcheck="false">
+        <div class="join-error" id="name-error" role="alert" aria-live="polite" hidden></div>
         <div class="join-label">Pick your team <span class="k" id="join-room"></span></div>
         <div class="team-picker" id="team-picker" role="group" aria-label="Teams"><p class="k">Loading teams…</p></div>
         <div class="btnrow"><button type="button" class="acc big-button" id="join-anywhere">Put me anywhere</button></div>

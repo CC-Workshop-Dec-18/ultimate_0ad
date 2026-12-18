@@ -43,7 +43,9 @@
     const el = document.getElementById("tn-stage");
     el.className = "stage " + stage;
     el.textContent = STAGE[stage] || stage;
-    document.getElementById("tn-round").textContent = t.rounds_total ? `round ${t.round || 0} of ${t.rounds_total}` : "";
+    // A finished tournament stays on screen until the organiser starts the next one: say it is the last one.
+    const last = stage === "finished" ? "last tournament · " : "";
+    document.getElementById("tn-round").textContent = t.rounds_total ? `${last}round ${t.round || 0} of ${t.rounds_total}` : "";
     const left = t.review_left_s == null ? null : t.review_left_s - (Date.now() - statusAt) / 1000;
     const count = document.getElementById("tn-count");
     const note = document.getElementById("tn-note");
@@ -52,13 +54,16 @@
       count.textContent = clock(left);
       note.textContent = t.next_match_round ? `until match ${t.next_match_round}. Uploads now play in that match.` : "until the next match";
     } else if (stage === "match") { count.textContent = ""; note.textContent = "fog on. Everything is revealed when it ends."; }
-    else { count.textContent = ""; note.textContent = stage === "finished" ? "final standings below" : ""; }
+    else { count.textContent = ""; note.textContent = stage === "finished" ? "final standings of the last tournament below; the next one starts when the organiser starts it" : ""; }
     if (document.body.classList.contains("spectator")) document.body.classList.toggle("in-review", stage === "review");
+    // One tournament at a time: no Start button (a mis-tap on a phone) while one runs.
+    const start = box.querySelector('[data-tn="start"]');
+    if (start) start.hidden = stage === "match" || stage === "review";
   }
 
   function paintLinks() {
     const rows = (status && status.rounds) || [];
-    const base = isPublic ? "/rounds/" : "/" + prefix + "/" + key() + "/rounds/";
+    const base = isAdmin ? "/admin/" + key() + "/rounds/" : "/rounds/";  // round pages are public; /team/<slug>/rounds does not exist
     const links = rows.filter((r) => r.is_revealed).map((r) =>
       `<a href="${base}${r.round}">Round ${r.round}${r.winner ? " · " + esc(r.winner) + " won" : ""}${r.ended_by === "cap" ? " (time cap)" : ""}</a>`);
     document.getElementById("tn-links").innerHTML = links.length ? "Revealed: " + links.reverse().join(" ") : "";

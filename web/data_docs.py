@@ -56,7 +56,7 @@ class ExampleQuery:
 
 
 VISIBILITY = (
-    "Every valid key (team, spectator or admin) sees **every row**. The database holds "
+    "Everyone (no key needed) sees **every row**. The database holds "
     "**ended matches only**: a live match never appears, so there is no fog to apply here "
     "and nothing about a game in progress can leak. Bot code, prompts and upload hashes are "
     "never in it (bots appear as `version` numbers). Live, fogged data (your units, rejected "

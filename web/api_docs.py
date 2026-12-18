@@ -43,11 +43,11 @@ REDOC_JS_URL = f"{CDN_ORIGIN}/npm/redoc@2.1.5/bundles/redoc.standalone.js"
 DOCS_CSP = "; ".join(
     (
         "default-src 'self'",
-        f"script-src 'self' 'unsafe-inline' {CDN_ORIGIN}",
+        f"script-src 'self' 'unsafe-inline' {CDN_ORIGIN} https://static.cloudflareinsights.com",
         f"style-src 'self' 'unsafe-inline' {CDN_ORIGIN}",
         f"img-src 'self' data: blob: {CDN_ORIGIN}",
         "worker-src 'self' blob:",
-        "connect-src 'self'",
+        "connect-src 'self' https://cloudflareinsights.com",
         "font-src 'self' data:",
         "object-src 'none'",
         "base-uri 'none'",
@@ -604,6 +604,26 @@ def openapi_builder(app: FastAPI, data_docs: Callable[[], DataDocs] = generated_
     return build_openapi
 
 
+# A plain top bar on the Swagger and ReDoc pages: back to the site, and a phone-width viewport.
+DOCS_TOP_BAR = (
+    '<nav style="display:flex;gap:16px;align-items:center;padding:10px 16px;background:#141416;'
+    'font:14px system-ui,sans-serif"><a href="/" style="color:#F5F5F5;font-weight:600;text-decoration:none">← Arena</a>'
+    '<a href="/live" style="color:#ccc">Live</a><a href="/standings" style="color:#ccc">Standings</a>'
+    '<a href="/rounds" style="color:#ccc">Rounds</a><a href="/join" style="color:#ccc">Join</a></nav>'
+)
+VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">'
+
+
+def with_top_bar(html: str) -> str:
+    """Pure: the docs page with the viewport meta in <head> and the site's top bar first in <body>."""
+    html = html.replace("<head>", "<head>\n" + VIEWPORT, 1)
+    return html.replace("<body>", "<body>\n" + DOCS_TOP_BAR, 1)
+
+
+def docs_page(page: HTMLResponse) -> HTMLResponse:
+    return HTMLResponse(with_top_bar(page.body.decode()), headers={"content-security-policy": DOCS_CSP})
+
+
 def docs_router() -> APIRouter:
     router = APIRouter()
 
@@ -617,14 +637,12 @@ def docs_router() -> APIRouter:
             swagger_favicon_url="/favicon.ico",
             swagger_ui_parameters=SWAGGER_PARAMETERS,
         )
-        page.headers["content-security-policy"] = DOCS_CSP
-        return page
+        return docs_page(page)
 
     @router.get(REDOC_PATH, include_in_schema=False)
     async def redoc() -> HTMLResponse:
         page = get_redoc_html(openapi_url=OPENAPI_PATH, title="Arena API", redoc_js_url=REDOC_JS_URL, redoc_favicon_url="/favicon.ico", with_google_fonts=False)
-        page.headers["content-security-policy"] = DOCS_CSP
-        return page
+        return docs_page(page)
 
     return router
 
