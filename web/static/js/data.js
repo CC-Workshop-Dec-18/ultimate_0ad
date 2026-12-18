@@ -51,13 +51,22 @@
 
   function loadSchema() {
     fetch("/api/data/schema", { headers: hdr }).then(function (r) { return r.json(); }).then(function (s) {
-      if (!s.tables) { $("tables").textContent = s.error || ""; return; }
+      if (!s.tables) {
+        $("tables").textContent = "No data yet: the tables fill in when the first match ends.";
+        $("exports-box").hidden = true;
+        return;
+      }
+      $("exports-box").hidden = false;
       var box = $("tables");
       box.textContent = "";
       s.tables.forEach(function (t) {
         var d = document.createElement("div");
         d.className = "tbl";
-        var b = cell("b", t.name + " (" + t.rows + ")");
+        var b = cell("button", t.name + " (" + t.rows + (t.rows === 1 ? " row)" : " rows)"));
+        b.type = "button";
+        b.className = "tname";
+        b.title = "Show the first 50 rows";
+        if (!t.rows) d.className += " empty";
         b.onclick = function () { $("sql").value = "SELECT * FROM " + t.name + " LIMIT 50"; run(); };
         d.appendChild(b);
         d.appendChild(cell("div", t.columns.join(", ")));
@@ -71,7 +80,6 @@
           var a = document.createElement("a");
           a.href = "/api/data/export/" + t.name + "." + ext + "?key=" + encodeURIComponent(key);
           a.textContent = t.name + "." + ext;
-          a.style.marginRight = "0.6rem";
           ex.appendChild(a);
         });
       });

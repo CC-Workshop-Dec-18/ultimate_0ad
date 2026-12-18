@@ -424,8 +424,13 @@ def history_router(settings: Settings, cache: HistoryCache | None = None) -> API
     async def history_home(key: str):
         return page(key)
 
+    @router.get("/history/{key}/tournament")
+    async def history_tournament(key: str):
+        return page(key)
+
     @router.get("/history/{key}/season")
     async def history_season(key: str):
+        """Old link: the same Tournament page."""
         return page(key)
 
     @router.get("/history/{key}/match/{match_id}")

@@ -66,7 +66,7 @@
     const rows = (status && status.rounds) || [];
     const base = isAdmin ? "/admin/" + key() + "/rounds/" : "/rounds/";  // round pages are public; /team/<slug>/rounds does not exist
     const links = rows.filter((r) => r.is_revealed).map((r) =>
-      `<a href="${base}${r.round}">Round ${r.round}${r.winner ? " · " + esc(r.winner) + " won" : ""}${r.ended_by === "cap" ? " (time cap)" : ""}</a>`);
+      `<a href="${base}${r.round}">Round ${r.round}${r.winner ? " · " + esc(String(r.winner).charAt(0).toUpperCase() + String(r.winner).slice(1)) + " won" : ""}${r.ended_by === "cap" ? " (time cap)" : ""}</a>`);
     document.getElementById("tn-links").innerHTML = links.length ? "Revealed: " + links.reverse().join(" ") : "";
     const lane = (status && status.practice_lane) || {};
     const scrimCard = document.getElementById("scrim-card");

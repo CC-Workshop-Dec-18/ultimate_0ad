@@ -191,3 +191,11 @@ def test_the_briefing_counts_only_the_current_tournaments_rounds(tmp_path) -> No
     records = (record("R1-M1", 1), record("R4-M1", 4), record("R1-M1-2", 1))
     assert [r.id for r in in_tournament(records, current_tournament_match_ids(db))] == ["R1-M1-2"]
     assert len(in_tournament(records, current_tournament_match_ids(tmp_path / "missing.db"))) == 3
+
+
+def test_tournament_page_and_its_old_season_link(hc) -> None:
+    """The totals page is the Tournament page; /season still opens it for old links. No second ranking on it."""
+    assert hc.get("/history/rome/tournament").status_code == 200
+    assert hc.get("/history/rome/season").status_code == 200
+    js = hc.get("/static/js/history.js").text
+    assert "Leaderboard by wins" not in js and "tournament: seasonView" in js
