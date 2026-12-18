@@ -16,7 +16,7 @@ NAV_JS = Path(__file__).resolve().parents[1] / "static" / "js" / "nav.js"
 NAV_TAG = re.compile(r'<script src="/static/js/nav\.js\?v=(\w+)"></script>')
 NAV_CSS_TAG = re.compile(r'<link rel="stylesheet" href="/static/css/nav\.css\?v=(\w+)">')
 NODE = shutil.which("node")
-NAV_VERSION = "n5"
+NAV_VERSION = "f51"
 NAV_CSS_VERSION = "n2"
 BROWSER = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
 
