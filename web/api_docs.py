@@ -621,11 +621,14 @@ DOCS_TOP_BAR = (
     '<a href="/rounds" style="color:#ccc">Rounds</a><a href="/join" style="color:#ccc">Join</a></nav>'
 )
 VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">'
+# Phones: Swagger's description lists ran 20-50px past a 360px screen; wrap long words and trim the side padding.
+PHONE_STYLE = ('<style>@media (max-width: 600px) { .swagger-ui .wrapper { padding: 0 12px; box-sizing: border-box; }'
+               ' .swagger-ui .info, .swagger-ui .renderedMarkdown, .swagger-ui .info small { overflow-wrap: anywhere; max-width: 100%; } }</style>')
 
 
 def with_top_bar(html: str) -> str:
     """Pure: the docs page with the viewport meta in <head> and the site's top bar first in <body>."""
-    html = html.replace("<head>", "<head>\n" + VIEWPORT, 1)
+    html = html.replace("<head>", "<head>\n" + VIEWPORT + PHONE_STYLE, 1)
     return html.replace("<body>", "<body>\n" + DOCS_TOP_BAR, 1)
 
 
@@ -640,7 +643,7 @@ def docs_router() -> APIRouter:
     async def swagger_ui() -> HTMLResponse:
         page = get_swagger_ui_html(
             openapi_url=OPENAPI_PATH,
-            title="Arena API",
+            title="API docs · Arena",
             swagger_js_url=SWAGGER_JS_URL,
             swagger_css_url=SWAGGER_CSS_URL,
             swagger_favicon_url="/favicon.ico",
@@ -650,7 +653,7 @@ def docs_router() -> APIRouter:
 
     @router.get(REDOC_PATH, include_in_schema=False)
     async def redoc() -> HTMLResponse:
-        page = get_redoc_html(openapi_url=OPENAPI_PATH, title="Arena API", redoc_js_url=REDOC_JS_URL, redoc_favicon_url="/favicon.ico", with_google_fonts=False)
+        page = get_redoc_html(openapi_url=OPENAPI_PATH, title="API docs · Arena", redoc_js_url=REDOC_JS_URL, redoc_favicon_url="/favicon.ico", with_google_fonts=False)
         return docs_page(page)
 
     return router
