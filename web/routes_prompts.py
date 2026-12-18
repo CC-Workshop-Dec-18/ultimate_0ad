@@ -112,7 +112,11 @@ def prompts_router(context: AppContext) -> APIRouter:
             seconds = max(1, int(decision.retry_after + 0.999))
             return JSONResponse({"status": "rejected", "errors": [f"rate limit: try again in {seconds}s"]}, status_code=429, headers={"Retry-After": str(seconds)})
         prompt_times_by_team[team] = decision.history
-        tournament_id, _, round_no, _, _ = tournament_now()
+        tournament_id, stage, round_no, _, _ = tournament_now()
+        rounds_total = int(getattr(getattr(director, "tournament", None), "rounds_total", 0) or 0)
+        if tournament_id and is_past_last_round(stage, round_no, rounds_total):
+            return JSONResponse({"status": "rejected", "errors": [
+                f"the tournament ends after round {rounds_total}: a prompt sent now would not play"]}, status_code=409)
         prompt = await asyncio.to_thread(store.record, team, name, text, tournament_id, round_no)
         return JSONResponse({"status": "accepted", "id": prompt.id, "team": team, "name": name, "tournament_id": tournament_id,
                              "round": round_no, "queued_for_round": round_no, "time": prompt.time, "note": round_note(round_no, name, prompt.time)})
@@ -170,6 +174,7 @@ def prompts_router(context: AppContext) -> APIRouter:
         played = [played_in_round(n, pins[n], team_prompts, all_generations) for n in sorted(pins, reverse=True)[:20]]
         return {"team": team, "stage": stage, "next_prompt_round": round_no, "upcoming_round": upcoming_round(),
                 "review_left_s": review_left_s, "review_s": review_s, "cutoff_s": effective_cutoff(review_s, PROMPT_CUTOFF_S),
+                "rounds_total": int(getattr(getattr(director, "tournament", None), "rounds_total", 0) or 0) or None,
                 "current": row(mine) if mine else None, "prompts": [row(p) for p in prompts], "played": played}
 
     @router.get("/api/prompts/code")
@@ -238,6 +243,11 @@ def prompts_router(context: AppContext) -> APIRouter:
         return PlainTextResponse(path.read_text("utf-8", errors="replace"), media_type="text/x-python; charset=utf-8")
 
     return router
+
+
+def is_past_last_round(stage: str | None, round_no: int, rounds_total: int) -> bool:
+    """Would a prompt sent now be for a round after the tournament's last one? Pure."""
+    return stage == "finished" or (rounds_total > 0 and round_no > rounds_total)
 
 
 def round_prompt_rows(round_no: int, pins: list[dict[str, Any]], prompts: list[Prompt], generations: list[Generation], teams: list[str]) -> list[dict[str, Any]]:

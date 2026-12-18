@@ -92,9 +92,17 @@
   const clock = (seconds) => { const v = Math.max(0, Math.round(seconds)); return Math.floor(v / 60) + ":" + String(v % 60).padStart(2, "0"); };
 
   // Pure: which round a prompt sent now plays in, and its cutoff, in words.
+  /** Pure: is there no round left for a prompt sent now (past the last round, or the tournament is over)? */
+  function isTooLate(d) {
+    return d.stage === "finished" || (d.rounds_total != null && Number(d.next_prompt_round) > Number(d.rounds_total));
+  }
+
   function cutoffWords(d) {
     const next = d.next_prompt_round;
     if (!next) return "";
+    if (isTooLate(d)) {
+      return `The tournament ends after round ${d.rounds_total || d.upcoming_round}: a prompt sent now won't play.`;
+    }
     if (d.stage === "match") return `Sent now, it plays in round ${next} (the next match). Last call: ${clock(d.cutoff_s || 0)} into the review after this match.`;
     if (d.stage === "review" && d.review_left_s != null) {
       const cutoffLeft = d.review_left_s - ((d.review_s || 0) - (d.cutoff_s || 0));
@@ -104,7 +112,7 @@
     return `Sent now, it plays in round ${next}.`;
   }
 
-  let editing = false;
+  let editing = false, tooLate = false;
   function showForm(open) {
     editing = open;
     el("pr-form").hidden = !open && !!current;
@@ -134,6 +142,9 @@
       return `<div class="dim-note">The text is hidden until match ${esc(p.round)} ends, from everyone (anyone can open this page). ${esc(p.name || "Whoever sent it")} can share it on your team's Slack.</div>`;
     };
     el("pr-round").textContent = cutoffWords(d);
+    tooLate = isTooLate(d);
+    send.disabled = tooLate;
+    send.title = tooLate ? "No round is left for a new prompt" : "";
     el("pr-played").innerHTML = roundNote(d);
     window.arenaPlayedNow = (d.played || [])[0] && d.stage === "match" ? playedWords(d.played[0]) : "";
     el("pr-current").innerHTML = current
@@ -151,6 +162,7 @@
   }
 
   send.addEventListener("click", async () => {
+    if (tooLate) return;
     const name = el("pr-name").value.trim();
     localStorage.setItem("arena_name", name);
     send.disabled = true;
@@ -171,7 +183,7 @@
         await refresh();
         verdict.scrollIntoView({ block: "nearest", behavior: "smooth" });
       }
-    } finally { send.disabled = false; }
+    } finally { send.disabled = tooLate; }
   });
   el("pr-edit").addEventListener("click", () => {
     showForm(true);
