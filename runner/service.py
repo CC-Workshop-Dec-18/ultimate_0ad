@@ -184,7 +184,7 @@ def engine_statistics(game: GameEngine, teams: tuple[TeamConfig, ...], full: boo
         "(function(){let o={};for (let p of " + json.dumps(list(ids)) + "){"
         "let st=QueryPlayerIDInterface(p, IID_StatisticsTracker); if(!st) continue;"
         "o[p]={enemyUnitsKilled:st.enemyUnitsKilled,unitsLost:st.unitsLost,enemyBuildingsDestroyed:st.enemyBuildingsDestroyed,"
-        "buildingsLost:st.buildingsLost,resourcesGathered:st.resourcesGathered};}return o;})()"
+        "buildingsLost:st.buildingsLost,buildingsCaptured:st.buildingsCaptured,resourcesGathered:st.resourcesGathered};}return o;})()"
     )
     try:
         raw = game.evaluate(js) or {}

@@ -95,9 +95,9 @@ _ENGINE_STATS = {
     "peak_population": ColumnDoc("Highest population reached." + _MEASURED, "units"),
 }
 _MAIN_METRICS = {
-    "infantry_killed": ColumnDoc("Enemy infantry killed (main metric 1)." + _MEASURED, "units"),
-    "civilians_killed": ColumnDoc("Enemy civilians killed: women, traders, any unit that is not infantry, cavalry, siege or a ship (main metric 2)." + _MEASURED, "units"),
-    "civic_centres_destroyed": ColumnDoc("Enemy civic centres destroyed (main metric 3). A civic centre a defeated team hands to Gaia counts for nobody." + _MEASURED, "buildings"),
+    "infantry_killed": ColumnDoc("Enemy infantry this team killed (main metric 1): citizen and champion infantry and infantry heroes, not cavalry, siege or ships. A kill counts for the killer's team, whatever made it: units, towers or a civic centre's arrows (so a team that holds its civic centre against an attack can top this)." + _MEASURED, "units"),
+    "civilians_killed": ColumnDoc("Enemy civilians this team killed: women, traders, any unit that is not infantry, cavalry, siege or a ship (main metric 2)." + _MEASURED, "units"),
+    "civic_centres_destroyed": ColumnDoc("Enemy civic centres this team destroyed or captured (main metric 3). A civic centre a defeated team hands to Gaia counts for nobody." + _MEASURED, "buildings"),
 }
 
 TABLE_DOCS: Mapping[str, TableDoc] = {
@@ -493,8 +493,8 @@ SELECT s.tournament_id, s.slot, s.infantry_killed, s.civilians_killed, s.civic_c
        s.rounds_won, s.points
 FROM tournament_standings AS s
 WHERE s.kind = 'live'
-ORDER BY s.tournament_id, s.infantry_killed DESC, s.civilians_killed DESC,
-         s.civic_centres_destroyed DESC, s.rounds_won DESC, s.points DESC;
+ORDER BY s.tournament_id, s.rounds_won DESC, s.points DESC, s.infantry_killed DESC,
+         s.civilians_killed DESC, s.civic_centres_destroyed DESC;
 ```
 
 Teams and people in the full database (migration 007; not in the public database, which shows names only):

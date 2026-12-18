@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 import snapshot_deaths
 
@@ -69,7 +69,20 @@ MILITARY_COUNTER_CLASSES = ("Infantry", "Cavalry", "Siege", "Ship")
 def engine_kill_counts(statistics: Mapping[str, Any] | None) -> dict[str, int | None]:
     """Kills and losses from one player's StatisticsTracker counters, by what was killed. Pure.
 
-    `civiliansKilled` is every unit kill that was not infantry, cavalry, siege or a ship (women, traders)."""
+    Whose kill it is: the engine's own rule (Health.KilledBy, R28 simulation/components/Health.js):
+    the KILLER's player gets `enemyUnitsKilled` / `enemyBuildingsDestroyed`, by the victim's classes,
+    and the victim's player gets `unitsLost` / `buildingsLost`. The killer is whatever made the last
+    hit: a unit, a tower, a fortress or a civic centre's arrows. So a team that holds its civic centre
+    against an attack is credited with every attacker its arrows kill (live T20261218-014111 round 1:
+    206 of Rome's 215 losses fell within 40 m of Athens's civic centre; Athens, with 12 soldiers at
+    most, has 202 infantry kills, and that is right).
+
+    `infantryKilled` is the engine's `Infantry` class: citizen and champion infantry and infantry
+    heroes; cavalry (citizen, champion, hero), siege and ships are not infantry. `civiliansKilled` is
+    every unit kill that was not infantry, cavalry, siege or a ship: women and traders (and the rare
+    war elephant or dog, which the counters cannot tell apart). `civicCentresDestroyed` is civic
+    centres destroyed plus civic centres captured (a capture is `buildingsCaptured`, not a kill, in the
+    engine)."""
     stats = statistics or {}
     killed = stats.get("enemyUnitsKilled")
     units = _total(killed, "Unit")
@@ -82,8 +95,16 @@ def engine_kill_counts(statistics: Mapping[str, Any] | None) -> dict[str, int | 
         "buildingsLost": _total(stats.get("buildingsLost"), "Structure"),
         "infantryKilled": _counter_class(killed, "Infantry"),
         "civiliansKilled": civilians,
-        "civicCentresDestroyed": _counter_class(stats.get("enemyBuildingsDestroyed"), "CivCentre"),
+        "civicCentresDestroyed": _sum_measured(
+            _counter_class(stats.get("enemyBuildingsDestroyed"), "CivCentre"),
+            _counter_class(stats.get("buildingsCaptured"), "CivCentre"),
+        ),
     }
+
+
+def _sum_measured(*values: int | None) -> int | None:
+    measured = [value for value in values if value is not None]
+    return sum(measured) if measured else None
 
 
 def _counter_class(counter: Any, name: str) -> int | None:
@@ -121,10 +142,32 @@ def engine_stat_columns(statistics: Mapping[str, Any] | None) -> dict[str, int |
 STAT_COLUMNS = tuple(engine_stat_columns({}).keys())
 
 
-def with_snapshot_deaths(stats: Mapping[str, int | None], from_snapshots: Mapping[str, int]) -> dict[str, int | None]:
-    """Kill and loss columns from the snapshots wherever the engine's counter says 0 or nothing
-    (it read 0 all match in the Dec 17 rehearsals). A real engine count wins. Pure."""
-    return {**stats, **{name: value for name, value in from_snapshots.items() if not stats.get(name)}}
+DEATH_COLUMNS = (
+    "units_killed", "units_lost", "buildings_destroyed", "buildings_lost",
+    "infantry_killed", "civilians_killed", "civic_centres_destroyed",
+)
+
+
+def engine_counted(stats_by_slot: Iterable[Mapping[str, int | None]]) -> bool:
+    """Whether the engine's kill and loss counters worked in this match: some team has a kill or a
+    loss in them. In the Dec 17 rehearsals they read 0 for every team all match. Pure."""
+    return any(stats.get(name) for stats in stats_by_slot for name in DEATH_COLUMNS)
+
+
+def with_snapshot_deaths(
+    stats: Mapping[str, int | None], from_snapshots: Mapping[str, int], counted: bool = False,
+) -> dict[str, int | None]:
+    """Kill and loss columns from the snapshots where the engine did not count them. Pure.
+
+    `counted` (see `engine_counted`): the engine's counters worked in this match, so its 0 is a real
+    0 (a team that killed nothing) and only a column it did not report at all is filled. The snapshot
+    ledger credits whoever's unit stood nearest a death, which can be a bystander and is never a tower
+    or a civic centre, so it must not replace a real engine count. Otherwise (counters dead) every 0
+    or missing column is filled from the snapshots."""
+    def missing(name: str) -> bool:
+        return stats.get(name) is None if counted else not stats.get(name)
+
+    return {**stats, **{name: value for name, value in from_snapshots.items() if missing(name)}}
 
 
 def timeout_winner(standings: Sequence[Standing]) -> str | None:
@@ -167,9 +210,13 @@ def record_team_results(connection: sqlite3.Connection, match_id: str, engine_st
     present = {str(info[1]) for info in connection.execute("PRAGMA table_info(team_match_results)")}
     connection.execute("DELETE FROM team_match_results WHERE match_id = ?", (match_id,))
     tournament_id = match["tournament_id"] if match["tournament_id"] not in (None, "default") else None
+    engine_columns = {
+        row["slug"]: engine_stat_columns((engine_stats or {}).get(row["slug"])) if engine_stats else dict.fromkeys(STAT_COLUMNS)
+        for row in results
+    }
+    counted = engine_counted(engine_columns.values())
     for row in results:
-        stats = engine_stat_columns((engine_stats or {}).get(row["slug"])) if engine_stats else dict.fromkeys(STAT_COLUMNS)
-        stats = with_snapshot_deaths(stats, deaths.columns(row["slug"]))
+        stats = with_snapshot_deaths(engine_columns[row["slug"]], deaths.columns(row["slug"]), counted)
         values = {
             "match_id": match_id, "slot": row["slug"], "civ": row["civ"], "workshop_team_id": team_ids.get(row["slug"]),
             "kind": match["kind"], "bot_sha256": row["bot_sha"], "placement": int(row["placement"]), "result": row["result"],
@@ -189,12 +236,6 @@ def record_team_results(connection: sqlite3.Connection, match_id: str, engine_st
     return len(results)
 
 
-DEATH_COLUMNS = (
-    "units_killed", "units_lost", "buildings_destroyed", "buildings_lost",
-    "infantry_killed", "civilians_killed", "civic_centres_destroyed",
-)
-
-
 def backfill_deaths(connection: sqlite3.Connection, match_id: str) -> int:
     """Fill a stored match's kill and loss columns from its snapshots where they are 0 or NULL (the
     engine's counters read 0). Every other column is left alone. Returns the rows changed."""
@@ -202,11 +243,17 @@ def backfill_deaths(connection: sqlite3.Connection, match_id: str) -> int:
     present = {str(info[1]) for info in connection.execute("PRAGMA table_info(team_match_results)")}
     columns = [name for name in DEATH_COLUMNS if name in present]
     changed = 0
-    for slot, *current in connection.execute(
-        f"SELECT slot, {', '.join(columns)} FROM team_match_results WHERE match_id = ?", (match_id,)
-    ).fetchall():
+    stored = [
+        (slot, dict(zip(columns, current)))
+        for slot, *current in connection.execute(
+            f"SELECT slot, {', '.join(columns)} FROM team_match_results WHERE match_id = ?", (match_id,)
+        ).fetchall()
+    ]
+    counted = engine_counted(values for _slot, values in stored)
+    for slot, values in stored:
+        current = list(values.values())
         measured = {name: value for name, value in deaths.columns(slot).items() if name in present}
-        filled = with_snapshot_deaths(dict(zip(columns, current)), measured)
+        filled = with_snapshot_deaths(values, measured, counted)
         if list(filled.values()) != list(current):
             connection.execute(
                 f"UPDATE team_match_results SET {', '.join(f'{name} = ?' for name in columns)} WHERE match_id = ? AND slot = ?",

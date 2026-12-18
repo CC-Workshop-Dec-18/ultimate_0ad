@@ -591,7 +591,7 @@ class StandingRowDoc(BaseModel):
     team_id: int | None = Field(description="The team of people on this nation now; null if nobody joined it (the house bot plays).")
     name: str = Field(description="The nation (`Rome`).")
     members: list[str] = Field(description="The people on the team now (extra information; empty if nobody joined).")
-    infantry_killed: int | None = Field(description="Main metric 1: enemy infantry killed, summed over the matches (null = not measured).")
+    infantry_killed: int | None = Field(description="Main metric 1: enemy infantry this team killed (by its units, towers or civic centre's arrows), summed over the matches (null = not measured).")
     civilians_killed: int | None = Field(description="Main metric 2: enemy civilians killed (women, traders: any unit that is not infantry, cavalry, siege or a ship).")
     civic_centres_destroyed: int | None = Field(description="Main metric 3: enemy civic centres destroyed. One a defeated team hands to Gaia counts for nobody.")
     rounds_won: int = Field(description="Main metric 4: rounds won.")
