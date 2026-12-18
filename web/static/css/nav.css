@@ -14,8 +14,8 @@
    admin pages) move to a small bottom bar within thumb reach. */
 .nav-main { display: flex; gap: 4px; flex: 1 1 auto; justify-content: flex-end; }
 .nav-main .in-bottom { display: none; }
-/* Phones: one tidy row. 'Report a bug' is in every page's footer, so the top row keeps Home, Join, API docs. */
-.nav-main .nav-report { display: none; }
+/* Phones: one tidy row of Home and Join. 'Report a bug' is in every page's footer; the API docs are for agents, on desktop. */
+.nav-main .nav-desktop { display: none; }
 .nav-main { min-width: 0; }
 .nav-main .nav-item { padding: 6px 8px; white-space: nowrap; }
 .nav-main .nav-teams:has(.in-bottom) { display: none; }
@@ -69,7 +69,7 @@ body.hasnav { padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px)); }
 /* Wider screens: one line, items sized to their text. */
 @media (min-width: 720px) {
   .nav-main { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-start; }
-  .nav-main .in-bottom, .nav-main .nav-report { display: flex; }
+  .nav-main .in-bottom, .nav-main .nav-desktop { display: flex; }
   .nav-row { flex-wrap: wrap; }
   .nav-main .nav-teams:has(.in-bottom) { display: block; }
   .nav-bottom { display: none; }
@@ -80,7 +80,8 @@ body.hasnav { padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px)); }
 }
 
 /* Pages laid out to fill the window leave room for the bar (nav.js sets --tabh to its height). */
-body.hasnav main.team, body.hasnav main.admin { height: calc(100dvh - 52px - var(--tabh)); }
+/* Not while waiting between matches: the team page then stacks its cards and must grow (the footer overlapped them). */
+body.hasnav:not(.waiting) main.team, body.hasnav main.admin { height: calc(100dvh - 52px - var(--tabh)); }
 body.hasnav main.spectator { height: calc(100dvh - 64px - var(--tabh)); }
 @media (max-width: 900px) {
   body.hasnav main.team, body.hasnav main.admin, body.hasnav main.spectator { height: auto; }

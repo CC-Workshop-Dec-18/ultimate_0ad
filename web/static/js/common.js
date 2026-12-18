@@ -152,7 +152,7 @@
       const name = t.name || t.team;
       if (!name) continue;
       const re = new RegExp(String(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
-      html = html.replace(re, (m) => `<b class="kf-name" style="color:${t.color || "#ddd"}">${m}</b>`);
+      html = html.replace(re, (m) => `<b class="kf-name" style="--team:${t.color || "#888"}">${m}</b>`);
     }
     return html;
   }

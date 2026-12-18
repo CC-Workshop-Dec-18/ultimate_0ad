@@ -16,8 +16,8 @@ NAV_JS = Path(__file__).resolve().parents[1] / "static" / "js" / "nav.js"
 NAV_TAG = re.compile(r'<script src="/static/js/nav\.js\?v=([\w-]+)"></script>')
 NAV_CSS_TAG = re.compile(r'<link rel="stylesheet" href="/static/css/nav\.css\?v=([\w-]+)">')
 NODE = shutil.which("node")
-NAV_VERSION = "au1"
-NAV_CSS_VERSION = "au1"
+NAV_VERSION = "a-security4"
+NAV_CSS_VERSION = "a-security4"
 BROWSER = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
 
 
@@ -67,7 +67,7 @@ def test_every_page_shows_the_eight_items_and_marks_the_current_one():
     model = run_nav('nav.navModel("/standings")')
     assert [(item["label"], item["href"]) for item in model["main"]] == [
         ("Home", "/"), ("Join", "/join"), ("Live", "/live"), ("Standings", "/standings"),
-        ("Rounds", "/rounds"), ("Teams", "/team/"), ("API docs", "/docs"), ("Report a bug", "/report"),
+        ("Rounds", "/rounds"), ("Teams", "/team/"), ("API (for agents)", "/docs"), ("Report a bug", "/report"),
     ]
     assert [item["id"] for item in model["main"] if item["on"]] == ["standings"] and model["tabs"] == []
     for path, expected in (("/", "home"), ("/rounds/3", "rounds"), ("/live", "live"), ("/team/gaul", "teams"), ("/docs", "docs")):
@@ -222,6 +222,23 @@ def test_team_names_for_header_pills_and_one_row_on_phones():
     """Audit: pills showed raw slugs ('team', 'britain'); the phone top bar wrapped to two rows."""
     assert run_nav('[nav.nationName("britain"), nav.nationName("Rome"), nav.nationName("atlantis")]') == ["Britain", "Rome", "atlantis"]
     html = run_nav('nav.renderNav(nav.navModel("/"))')
-    assert 'class="nav-item nav-report"' in html  # hidden on phones: the footer has 'Report a bug'
+    assert 'class="nav-item nav-desktop"' in html  # hidden on phones: the footer has 'Report a bug'
     css = NAV_JS.with_name("nav.js").parent.parent.joinpath("css", "nav.css").read_text()
-    assert ".nav-main .nav-report { display: none; }" in css and "flex-wrap: nowrap" in css
+    assert ".nav-main .nav-desktop { display: none; }" in css and "flex-wrap: nowrap" in css
+
+
+def test_a_not_found_page_lights_no_nav_item():
+    model = run_nav('nav.navModel("/team/nowhere", true)')
+    assert not any(item["on"] for item in model["main"] + model["teams"] + model["bottom"])
+    assert run_nav('nav.navModel("/team/rome").main.find(i => i.on).id') == "teams"
+
+
+def test_the_api_link_is_for_agents_and_desktop_only():
+    html = run_nav('nav.renderNav(nav.navModel("/"))')
+    assert 'class="nav-item nav-desktop" href="/docs">API (for agents)</a>' in html
+
+
+def test_the_teams_menu_closes_on_escape_and_outside_click():
+    """Audit pass 2 #11 (checked in a headless browser by the audit script; here the wiring)."""
+    source = NAV_JS.read_text()
+    assert 'event.key !== "Escape"' in source and 'closest("details.nav-teams")' in source and "watchMenus();" in source

@@ -30,7 +30,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from arena import team_records as tr
 from web import round_reveal as rv
-from web.app_context import AppContext, error_json, page
+from web.app_context import AppContext, error_json, no_such_round_detail, not_found_page, page
 from web.keys import lookup
 from web.routes_bot import STARTER_BOT
 
@@ -180,8 +180,9 @@ def rounds_router(context: AppContext) -> APIRouter:
     @router.get("/rounds")
     @router.get("/rounds/{round_no}")
     async def rounds_page(round_no: int | None = None):
-        if round_no is not None and not is_round_in_tournament(round_no, int(tournament_status(director).get("rounds_total") or 0)):
-            return page("notfound.html", 404)
+        rounds_total = int(tournament_status(director).get("rounds_total") or 0)
+        if round_no is not None and not is_round_in_tournament(round_no, rounds_total):
+            return not_found_page(*no_such_round_detail(round_no, rounds_total))
         return page("round.html")
 
     # Old keyed links (a team key or the spectator token in the path): the round pages are public now.
