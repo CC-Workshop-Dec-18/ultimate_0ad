@@ -89,12 +89,24 @@
 
   // ---- step 2: the tournament --------------------------------------------------------------------
   const STATE_LABEL = { setup: "Not started yet", live: "Playing now", finished: "Finished" };
+  // A tournament by its name (GET /api/tournaments `name`); its date and id, small, only when two share the name.
+  let namesById = {};
+  const tournamentName = (id) => namesById[id] || "the tournament";
+  function tournamentDetail(t) {
+    const name = namesById[t.id];
+    if (name && tournaments.filter((other) => namesById[other.id] === name).length < 2) return "";
+    const when = t.started_at || t.created_at;
+    const date = when ? new Date(when).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+    return [date, t.id].filter(Boolean).join(" · ");
+  }
+
   function tournamentCard(t) {
     const isOn = t.id === chosenTournament;
     const rounds = t.rounds ? `${t.rounds} rounds` : "";
     const people = `${t.people} ${t.people === 1 ? "person" : "people"} on ${t.team_count} teams`;
     return `<button type="button" role="radio" aria-checked="${isOn}" class="tournament-choice${isOn ? " is-on" : ""}" data-tournament="${esc(t.id)}">` +
-      `<span class="tournament-head"><b>${esc(t.id)}</b><span class="tag state-${esc(t.state)}">${esc(STATE_LABEL[t.state] || t.state)}</span></span>` +
+      `<span class="tournament-head"><b>${esc(namesById[t.id] || "Tournament")}</b><span class="tag state-${esc(t.state)}">${esc(STATE_LABEL[t.state] || t.state)}</span></span>` +
+      (tournamentDetail(t) ? `<small class="k">${esc(tournamentDetail(t))}</small>` : "") +
       `<span class="k">${esc([rounds, people, t.open_teams ? `${t.open_teams} with room` : "every team full"].filter(Boolean).join(" · "))}</span></button>`;
   }
 
@@ -122,7 +134,7 @@
         else showError("tournament-error", body.error || "Could not check your name. Try again.");
         return;
       }
-      el("join-in").textContent = chosenTournament;
+      el("join-in").textContent = tournamentName(chosenTournament);
       showStep(3, true);
       isSending = false;
       lastPollMs = 0;
@@ -224,6 +236,10 @@
     const { response, body } = await getJson("/api/join");
     if (!response.ok) return false;
     tournaments = body.tournaments || [];
+    try {  // names come from the tournament list; without it, cards say "Tournament" with the date and id
+      const listed = await getJson("/api/tournaments");
+      if (listed.response.ok) namesById = Object.fromEntries((listed.body.tournaments || []).filter((t) => t.name).map((t) => [t.id, t.name]));
+    } catch (_) { /* fail soft */ }
     return true;
   }
 
