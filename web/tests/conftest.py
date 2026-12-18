@@ -19,6 +19,8 @@ from web.store import ControlBus, Store
 @pytest.fixture(autouse=True)
 def _isolate_deaths_file(tmp_path, monkeypatch):
     monkeypatch.setenv("ARENA_DEATHS_FILE", str(tmp_path / "deaths.json"))
+    # Tests never call the real Linear API (web/bug_reports.py): no key, whatever the shell has.
+    monkeypatch.delenv("ARENA_LINEAR_API_KEY", raising=False)
 
 
 @pytest.fixture

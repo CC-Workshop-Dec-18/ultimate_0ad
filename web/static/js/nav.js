@@ -11,6 +11,7 @@
     ["rounds", "Rounds", "/rounds"],
     ["teams", "Teams", "/team/"],
     ["docs", "API docs", "/docs"],
+    ["report", "Report a bug", "/report"],
   ];
   const TEAMS = [
     ["rome", "Rome"], ["athens", "Athens"], ["sparta", "Sparta"], ["gaul", "Gaul"],

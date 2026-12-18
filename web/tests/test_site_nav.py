@@ -63,11 +63,11 @@ needs_node = pytest.mark.skipif(NODE is None, reason="needs node to load nav.js"
 
 
 @needs_node
-def test_every_page_shows_the_seven_items_and_marks_the_current_one():
+def test_every_page_shows_the_eight_items_and_marks_the_current_one():
     model = run_nav('nav.navModel("/standings")')
     assert [(item["label"], item["href"]) for item in model["main"]] == [
         ("Home", "/"), ("Join", "/join"), ("Live", "/live"), ("Standings", "/standings"),
-        ("Rounds", "/rounds"), ("Teams", "/team/"), ("API docs", "/docs"),
+        ("Rounds", "/rounds"), ("Teams", "/team/"), ("API docs", "/docs"), ("Report a bug", "/report"),
     ]
     assert [item["id"] for item in model["main"] if item["on"]] == ["standings"] and model["tabs"] == []
     for path, expected in (("/", "home"), ("/rounds/3", "rounds"), ("/live", "live"), ("/team/gaul", "teams"), ("/docs", "docs")):

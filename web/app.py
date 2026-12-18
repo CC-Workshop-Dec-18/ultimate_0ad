@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from web.api_docs import install_api_docs
+from web.bug_reports import ReportSender, ReportStore, linear_config_from_env
 from web.app_context import STATIC, AppContext
 from web.config import TEAM_DEFS, Settings
 from web.data import data_router
@@ -34,6 +36,7 @@ from web.routes_admin import admin_router
 from web.routes_bot import bot_router
 from web.routes_prompts import prompts_router
 from web.routes_pages import pages_router
+from web.routes_report import report_retry_loop, report_router
 from web.routes_rounds import rounds_router
 from web.routes_team import team_router
 from web.routes_teams import teams_router
@@ -46,6 +49,7 @@ from web.tournament import tournament_router
 log = logging.getLogger("arena.web")
 ROUND_TICK_S = 1.0
 FAKE_BIND_TIMEOUT_S = 2.0
+PUBLIC_URL = "https://arena.gameplan-science.com"
 
 
 def should_start_fake(fake_mode: str, is_runner_port_busy: bool, key_mode: str = "random") -> bool:
@@ -67,7 +71,7 @@ def roster_nations() -> tuple[Nation, ...]:
     return tuple(Nation(team_def.slug, team_def.name, team_def.civ, team_def.color) for team_def in ordered)
 
 
-def create_app(settings: Settings | None = None, *, ingest: bool = True) -> FastAPI:
+def create_app(settings: Settings | None = None, *, ingest: bool = True, report_sender: ReportSender | None = None) -> FastAPI:
     settings = settings or Settings()
     store = Store(settings)
     vault = SubmitVault(settings.league_dir)
@@ -75,6 +79,9 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
     registry = TeamRegistry(Path(settings.history_db), roster_nations(), default_team_count=settings.team_count, team_size_max=settings.team_size_max)
     director.registry = registry  # round_director pins joined teams and reads the empty-slot setting
     context = AppContext(settings=settings, store=store, director=director, vault=vault, registry=registry)
+    # Bug reports (/report) -> SQLite first, then the 'CC Workshop Dec 18' Linear workspace (web/bug_reports.py).
+    report_sender = report_sender or ReportSender(ReportStore(settings.history_db), linear_config_from_env(os.environ),
+                                                  public_base_url=os.environ.get("ARENA_PUBLIC_URL", PUBLIC_URL))
     stop = asyncio.Event()
     tasks: list[asyncio.Task[Any]] = []
 
@@ -116,6 +123,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
             fake = await start_fake_publisher()
             tasks.append(asyncio.create_task(ingest_loop(store, settings, stop=stop), name="ingest"))
             tasks.append(asyncio.create_task(round_loop(), name="round-loop"))
+            tasks.append(asyncio.create_task(report_retry_loop(report_sender, stop), name="bug-reports"))
         yield
         stop.set()
         if fake:
@@ -138,6 +146,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
     app.state.settings = settings
     app.state.vault = vault
     app.state.director = director
+    app.state.report_sender = report_sender
     install_redaction(settings)
 
     app.include_router(history_router(settings))
@@ -152,6 +161,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True) -> Fast
     app.include_router(admin_router(context))
     app.include_router(prompts_router(context))
     app.include_router(bot_router(context))
+    app.include_router(report_router(context, report_sender))
     install_api_docs(app)
     return app
 
