@@ -21,7 +21,7 @@
       "name": "Sparta",
       "civ": "spart",
       "player_id": 1,
-      "color": "#D9561F",
+      "color": "#EE6677",
       "team": 1,
       "bot": "wander"
     },
@@ -30,7 +30,7 @@
       "name": "Gaul",
       "civ": "gaul",
       "player_id": 2,
-      "color": "#2F6FDE",
+      "color": "#4477AA",
       "team": 2,
       "bot": "idle"
     }

@@ -45,7 +45,8 @@
     el.textContent = STAGE[stage] || stage;
     // A finished tournament stays on screen until the organiser starts the next one: say it is the last one.
     const last = stage === "finished" ? "last tournament · " : "";
-    document.getElementById("tn-round").textContent = t.rounds_total ? `${last}round ${t.round || 0} of ${t.rounds_total}` : "";
+    document.getElementById("tn-round").textContent = !t.rounds_total ? ""
+      : stage === "idle" ? `Not started · ${t.rounds_total} rounds` : `${last}round ${t.round || 0} of ${t.rounds_total}`;
     const left = t.review_left_s == null ? null : t.review_left_s - (Date.now() - statusAt) / 1000;
     const count = document.getElementById("tn-count");
     const note = document.getElementById("tn-note");
@@ -53,7 +54,7 @@
     else if (stage === "review" && left != null) {
       count.textContent = clock(left);
       note.textContent = t.next_match_round ? `until match ${t.next_match_round}. Uploads now play in that match.` : "until the next match";
-    } else if (stage === "match") { count.textContent = ""; note.textContent = "fog on. Everything is revealed when it ends."; }
+    } else if (stage === "match") { count.textContent = ""; note.textContent = "Fog is on. Everything is revealed when the match ends."; }
     else { count.textContent = ""; note.textContent = stage === "finished" ? "final standings of the last tournament below; the next one starts when the organiser starts it" : ""; }
     if (document.body.classList.contains("spectator")) document.body.classList.toggle("in-review", stage === "review");
     // One tournament at a time: no Start button (a mis-tap on a phone) while one runs.

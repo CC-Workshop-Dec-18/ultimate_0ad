@@ -73,7 +73,8 @@
   startArena((d) => {
     snap = d;
     const me = d.me || {};
-    $("who").innerHTML = `<span class="sw" style="background:${(d.scoreboard||[]).find(r=>!r.hidden)?.color||'#D9561F'}"></span> ${esc(me.team || "")}`;
+    if (me.team && window.ArenaNav) document.title = window.ArenaNav.nationName(me.team) + " · Arena";
+    $("who").innerHTML = `<span class="sw" style="background:${(d.scoreboard||[]).find(r=>!r.hidden)?.color||'#D9561F'}"></span> ${esc((window.ArenaNav ? window.ArenaNav.nationName(me.team) : me.team) || "")}`;
     const map = (d.map && d.map.name) || "";
     $("clock").textContent = (map ? map + " · " : "") + "game time " + fmt(gameTime(d));
     const pop = (me.pop || 0) + "/" + (me.popLimit || 0);

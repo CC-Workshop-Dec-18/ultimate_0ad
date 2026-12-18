@@ -181,7 +181,7 @@ def rounds_router(context: AppContext) -> APIRouter:
     @router.get("/rounds/{round_no}")
     async def rounds_page(round_no: int | None = None):
         if round_no is not None and not is_round_in_tournament(round_no, int(tournament_status(director).get("rounds_total") or 0)):
-            return page("denied.html", 404)
+            return page("notfound.html", 404)
         return page("round.html")
 
     # Old keyed links (a team key or the spectator token in the path): the round pages are public now.

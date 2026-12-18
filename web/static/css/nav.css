@@ -8,12 +8,16 @@
   padding-top: env(safe-area-inset-top, 0px);
 }
 .site-nav a { text-decoration: none; -webkit-tap-highlight-color: transparent; }
-.nav-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 8px; }
+.nav-row { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px 8px; padding: 4px 8px; }
 .nav-brand { color: var(--ink, #F4F4F5); font-weight: 800; font-size: 17px; padding: 0 6px; min-height: 44px; display: inline-flex; align-items: center; }
 /* Phones: Home, Join and API docs stay on top; Live, Rounds, Standings, Teams (and Admin on
    admin pages) move to a small bottom bar within thumb reach. */
 .nav-main { display: flex; gap: 4px; flex: 1 1 auto; justify-content: flex-end; }
 .nav-main .in-bottom { display: none; }
+/* Phones: one tidy row. 'Report a bug' is in every page's footer, so the top row keeps Home, Join, API docs. */
+.nav-main .nav-report { display: none; }
+.nav-main { min-width: 0; }
+.nav-main .nav-item { padding: 6px 8px; white-space: nowrap; }
 .nav-main .nav-teams:has(.in-bottom) { display: none; }
 .nav-bottom {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
@@ -65,7 +69,8 @@ body.hasnav { padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px)); }
 /* Wider screens: one line, items sized to their text. */
 @media (min-width: 720px) {
   .nav-main { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-start; }
-  .nav-main .in-bottom { display: flex; }
+  .nav-main .in-bottom, .nav-main .nav-report { display: flex; }
+  .nav-row { flex-wrap: wrap; }
   .nav-main .nav-teams:has(.in-bottom) { display: block; }
   .nav-bottom { display: none; }
   body.hasnav { padding-bottom: 0; }

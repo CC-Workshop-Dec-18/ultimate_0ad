@@ -1,5 +1,5 @@
 /* Pre-named nation teams: /join (pick a team), the team card on the team page, the admin teams table. */
-main.join { max-width: 680px; margin: 6vh auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+main.join { max-width: 680px; margin: 16px auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
 main.join h1 { font-size: 28px; margin: 0 0 6px; }
 main.join .lede { color: var(--dim); }
 .join-form label { display: block; margin: 12px 0 4px; font-weight: 600; }
