@@ -147,13 +147,10 @@ def tmaker_router(context: AppContext) -> APIRouter:
 
     def maker_json() -> dict[str, Any]:
         state = facts()
-        last = director.plans.latest() if getattr(director, "plans", None) is not None else None
         defaults = tp.default_plan_fields(
-            registry.slot_order if registry is not None else (), settings.team_count, settings.tournament_rounds,
+            registry.slot_order if registry is not None else (), settings.tournament_rounds,
             settings.match_min, settings.review_s, registry.empty_slot_mode() if registry is not None else "starter",
             settings.team_size_max, getattr(settings, "next_round", "manual"), float(getattr(settings, "match_speed", tp.MAX_GAME_SPEED)))
-        if last is not None:  # the last plan's teams are the best guess for the next group; the times stay the workshop's
-            defaults = {**defaults, **{k: v for k, v in last.to_json().items() if k in ("teams", "team_size")}}
         nations = [{"slug": n.slug, "name": n.name, "color": n.color} for n in (registry.nations if registry is not None else ())]
         tournament = director.tournament_json()
         git = git_rounds(tournament.get("id"), int(tournament.get("revealed_through") or 0),

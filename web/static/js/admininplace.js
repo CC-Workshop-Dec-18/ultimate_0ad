@@ -560,7 +560,8 @@
   function createDefaults() {
     const d = (maker && maker.defaults) || {};
     const nations = ((maker && maker.nations) || []).map((n) => n.slug);
-    return { name: "", teams: d.teams && d.teams.length ? d.teams : nations, rounds: d.rounds || 3, match_min: d.match_min || 10,
+    // Every team, every time: nothing carries over from an earlier tournament (a 3-team rehearsal stays 3 teams only).
+    return { name: "", teams: nations.length ? nations : (d.teams || []), rounds: d.rounds || 3, match_min: d.match_min || 10,
              review_min: d.review_min || 5, team_size: d.team_size || 5, next_round: d.next_round || "manual", game_speed: d.game_speed || MAX_GAME_SPEED };
   }
 
