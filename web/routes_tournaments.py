@@ -28,7 +28,7 @@ from fastapi.responses import RedirectResponse, Response
 from arena import team_records as tr
 from web import round_reveal as rv
 from web import tournament_pages as tp
-from web.app_context import AppContext, error_json, not_found_page, page
+from web.app_context import AppContext, error_json, invite_page, not_found_page, page
 from web.config import TEAM_DEFS
 from web.prompt_store import PromptStore, belongs_to, generation_for_upload
 from web.routes_prompts import team_pins
@@ -71,6 +71,7 @@ def tournaments_router(context: AppContext) -> APIRouter:
     lists, tournaments, round_views, team_prompts = SmallCache(4), SmallCache(16), SmallCache(64), SmallCache(32)
     sources = SmallCache(64)  # bot files by (team, sha, path, source): a pinned bot never changes
     known_slugs = frozenset(team.slug for team in TEAM_DEFS)
+    team_view_response = invite_page("team_view.html", settings.slack_invite_url)
 
     def slot_names() -> dict[str, str]:
         registry = context.registry
@@ -291,7 +292,7 @@ def tournaments_router(context: AppContext) -> APIRouter:
         """A participant's page: the prompt box, the team's prompts per round, the leaderboard."""
         if not is_tournament_id(tournament_id) or slug not in known_slugs:
             return not_found_page("No such team", 'See <a href="/tournaments">every tournament</a> or <a href="/join">join one</a>.')
-        return page("team_view.html")
+        return team_view_response()
 
     @router.get("/standings")
     async def standings_page():
