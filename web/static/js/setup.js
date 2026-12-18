@@ -1,7 +1,7 @@
 /* /setup (web/setup_page.py): the Mac / Windows / Linux tabs (picked from the browser), Copy buttons, the "Done"
    ticks (kept in this browser), step 1: your name, and the site puts you on a team (POST /api/tournaments/<id>/join
    with team "anywhere": one of the emptiest, at random), shown big with where it sits in the room (roommap.js);
-   from then on every step shows that team's own links (its Slack channel, its Linear project); step 8: say hi in
+   from then on every step shows that team's own links (its Slack channel, its Linear project); step 7: say hi in
    the team's Slack channel; then the "You're ready" box with the setup prompt, its team filled in.
    Remembers you like /join does (localStorage arena_me). */
 const ArenaSetup = {
@@ -141,8 +141,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup
     const channel = team.slack_channel || `#team-${team.slug}`;
     el("su-team-channel").textContent = channel;
     el("su-team-channel").href = team.slack_channel_url || team.slack_url || "#";
-    ArenaRoom.showSmall(el("su-room"), el("su-where"), team.slug, me.tournament_id);
-    // Step 8: say hi.
+    ArenaRoom.showSmall(el("su-room"), el("su-where"), team.slug, me.tournament_id).then((isShown) => { el("su-stay").hidden = !isShown; });
+    // Step 7: say hi.
     el("su-hello-wait").hidden = true;
     el("su-hello").hidden = false;
     el("su-slack-open").textContent = `Open ${channel}`;
