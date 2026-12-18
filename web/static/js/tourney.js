@@ -51,19 +51,18 @@
     const el = document.getElementById("tn-stage");
     el.className = "stage " + stage;
     el.textContent = STAGE[stage] || stage;
-    // A finished tournament stays on screen until the organiser starts the next one: say it is the last one.
-    const last = stage === "finished" ? "last tournament · " : "";
-    document.getElementById("tn-round").textContent = !t.rounds_total ? ""
-      : stage === "idle" ? `Not started · ${t.rounds_total} rounds` : `${last}round ${t.round || 0} of ${t.rounds_total}`;
+    // A finished tournament stays on screen until the organiser starts the next one: say how far it went.
+    document.getElementById("tn-round").textContent = stage === "finished" ? `· finished after round ${t.round || 0}`
+      : !t.rounds_total ? "" : stage === "idle" ? `· not started · ${t.rounds_total} rounds` : `· round ${t.round || 0} of ${t.rounds_total}`;
     const left = t.review_left_s == null ? null : t.review_left_s - (Date.now() - statusAt) / 1000;
     const count = document.getElementById("tn-count");
     const note = document.getElementById("tn-note");
-    if (t.is_paused) { count.textContent = ""; note.innerHTML = "<span class='paused'>paused</span>"; }
+    if (t.is_paused) { count.textContent = ""; note.innerHTML = "<span class='paused'>Paused</span>"; }
     else if (stage === "review" && left != null) {
       count.textContent = clock(left);
-      note.textContent = t.next_match_round ? `until match ${t.next_match_round}.` : "until the next match";
+      note.textContent = t.next_match_round ? `Until match ${t.next_match_round}.` : "Until the next match.";
     } else if (stage === "match") { count.textContent = ""; note.textContent = "Fog is on. Everything is revealed when the match ends."; }
-    else { count.textContent = ""; note.textContent = stage === "finished" ? "final standings of the last tournament below; the next one starts when the organiser starts it" : ""; }
+    else { count.textContent = ""; note.textContent = stage === "finished" ? "Final standings below. The next tournament starts when the organiser starts it." : ""; }
     if (document.body.classList.contains("spectator")) document.body.classList.toggle("in-review", stage === "review");
     // Only the buttons this stage allows: no Start while one runs (a mis-tap on a phone), no Resume while
     // running, no Extend or Next during a match.
