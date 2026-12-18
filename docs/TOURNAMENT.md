@@ -26,8 +26,8 @@ deleted). **Sidebar:** each member's ⋯ moves them to another team or removes t
 flowchart TD
     A[Set up<br/>Tournament maker → New tournament:<br/>teams, rounds, match and review minutes,<br/>empty slots: house bot or sit out, team size] --> B[Open the doors<br/>Show the Join QR, full screen,<br/>for the projector]
     B --> C[People join<br/>/join → a team page each]
-    C --> D[Teams send round 1 prompts<br/>engineers build and test the bots]
-    D --> E{Every team ready?<br/>maker: Bots for round 1 chips,<br/>Team engineers table}
+    C --> D[Teams send round 1 prompts<br/>the teams' agents build and test the bots]
+    D --> E{Every team ready?<br/>maker: Bots for round 1 chips,<br/>Team agents table}
     E -- not yet --> D
     E -- yes, or time's up --> F[Start<br/>Tournament maker → Start tournament]
     F --> G[Match N<br/>about 10 min, fog on]
@@ -91,7 +91,7 @@ sequenceDiagram
     actor P as Participant
     participant S as Site (team page)
     participant W as Watcher (every minute)
-    participant E as Team engineer<br/>(Claude Code, Sonnet)
+    participant E as Team agent<br/>(Claude Code, Sonnet)
     participant R as Runner
     participant G as 0 A.D. engine
 
@@ -111,7 +111,7 @@ sequenceDiagram
     S-->>P: review: every prompt, bot and stat revealed
 ```
 
-If the engineer fails twice, or a prompt misses the cutoff, the team's last good bot plays (or the
+If the agent fails twice, or a prompt misses the cutoff, the team's last good bot plays (or the
 starter), and the team page says so.
 
 ## 4. A participant's round
@@ -121,7 +121,7 @@ flowchart LR
     A[Review starts] --> B[Scout: read the reveal<br/>/rounds/N]
     B --> C[Team talks in Slack<br/>notes in Linear]
     C --> D[Writer sends the prompt<br/>first 2 minutes]
-    D --> E[Team page: engineer ready ✓]
+    D --> E[Team page: agent ready ✓]
     E --> F[Match: watch /live]
     F --> A
 ```

@@ -5,7 +5,7 @@
 - **The match, about 10 minutes.** All eight bots play at once, on fast-forward: 10 of our minutes are about
   60 game minutes, so it's a real war. Fog of war applies: your bot sees only what its units see.
 - **The review, 5 minutes.** Everything about the match is revealed on the [round page](https://arena.gameplan-science.com/rounds):
-  every team's prompt, the code its engineer wrote, the full map with the fights, the timeline and every
+  every team's prompt, the code its agent wrote, the full map with the fights, the timeline and every
   team's stats. Then you send your next prompt, and the next match starts by itself.
 
 **How you win.** A team is out when it has **no soldiers and no civic centre**: kill the army, then break

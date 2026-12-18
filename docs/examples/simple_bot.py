@@ -1,7 +1,7 @@
 """The smallest useful Arena bot: gather, train, and attack once the army is big enough.
 
-A reference for the team engineers (participants send a prompt from their team page
-https://arena.gameplan-science.com/team/<slug>; the engineer writes strategy.py from it).
+A reference for the teams' agents (participants send a prompt from their team page
+https://arena.gameplan-science.com/team/<slug>; the team's agent writes strategy.py from it).
 
 A team's bot plays in the next match. For a stronger start (houses, a barracks, farms, rebuilding after a
 wipe), copy factions/_template/strategy.py instead.
