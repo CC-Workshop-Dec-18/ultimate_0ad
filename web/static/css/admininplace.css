@@ -60,7 +60,7 @@ body.is-admin.ai-has-dash #t-main { display: none !important; }
   .ai-table thead { display: none; }
   .ai-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; padding: 12px 0; border-top: 1px solid var(--line, #2E2E34); }
   .ai-table th, .ai-table td { border: 0; padding: 0; }
-  .ai-table tbody th, .ai-table td.ai-players { grid-column: 1 / -1; }
+  .ai-table tbody th, .ai-table td.ai-players-cell { grid-column: 1 / -1; }
   .ai-table td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; font-weight: 600; color: var(--dim, #A1A1A8); }
 }
 .ai-rounds { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
@@ -151,3 +151,18 @@ body.is-admin.ai-has-dash #t-main { display: none !important; }
 .ai-toast.show { opacity: 1; }
 .ai-toast.good { border-color: var(--ok, #3DDC84); }
 .ai-toast.bad { border-color: var(--bad, #E24B4B); }
+
+/* ---- readiness before a round: the line above Start, each team's steps, stuck rows ---- */
+.ai-ready-row { grid-column: 1 / -1; font-size: 14px; color: var(--ink, #F4F4F5); padding-top: 8px; border-top: 1px solid var(--line, #2E2E34); }
+.ai-ready-row .bad, .ai-table .bad { color: #f19a9a; }
+.ai-ready-row .k { color: var(--dim, #A1A1A8); }
+.ai-table .good { color: var(--ok, #3DDC84); }
+.ai-table .warn { color: var(--warn, #E6B325); }
+.ai-table .dim { color: var(--dim, #A1A1A8); }
+.ai-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 13px; }
+.ai-steps li + li::before { content: "→ "; color: var(--dim, #A1A1A8); }
+.ai-table tr.ai-stuck th, .ai-table tr.ai-stuck td { background: rgba(226, 75, 75, .12); }
+.ai-table tr.ai-stuck th { box-shadow: inset 3px 0 0 var(--bad, #E24B4B); padding-left: 8px; }
+.ai-agent, .ai-resend, .ai-resend-wait { display: block; margin-top: 6px; }
+.ai-resend { padding: 4px 10px; font-size: 13px; }
+@media (max-width: 620px) { .ai-table tr.ai-stuck { background: rgba(226, 75, 75, .12); box-shadow: inset 3px 0 0 var(--bad, #E24B4B); padding-left: 8px; } .ai-table tr.ai-stuck th, .ai-table tr.ai-stuck td { background: none; box-shadow: none; } }

@@ -14,6 +14,11 @@ the team's last good bot and records why. Every step is reported to the site
 (POST /api/admin/generations: the admin page's status) and as a one-line note to the orchestrator
 pane (ARENA_ORCHESTRATOR_PANE; skipped when unset) and the notes log.
 
+Every look also posts a heartbeat (POST /api/admin/watcher): each team's session status from herdr
+(`missing` = no session), the prompt it is on, when that prompt was delivered and when the session
+picked it up. The admin's lobby shows it before each round. The answer carries the admin's
+'Resend to agent' requests: the team's newest prompt then goes to its session again, from the start.
+
 A prompt that arrives while its team's session is busy waits; the newest one wins. Once a round's
 bot is uploaded (or the round failed), the session gets /compact when its context is over
 ARENA_AGENT_COMPACT_TOKENS (default 20k, so nearly always): every round's prompt then starts from a
@@ -85,6 +90,18 @@ def next_step(team_state: Mapping[str, Any], newest: Mapping[str, Any] | None) -
     if team_state.get("pending") and not busy:
         return Step("start", dict(team_state["pending"]))
     return Step("none")
+
+
+def heartbeat_row(team_state: Mapping[str, Any], agent: str) -> dict[str, Any]:
+    """What the admin's lobby needs to know about one team, from the watcher's state. Pure."""
+    return {"agent": agent, "prompt_id": team_state.get("prompt_id"), "status": team_state.get("status"),
+            "delivered_at": team_state.get("delivered_iso"), "picked_at": team_state.get("picked_iso"),
+            "resend_seen": team_state.get("resend_seen")}
+
+
+def resends_to_do(resends: Mapping[str, Any], state_teams: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """The teams whose resend request is newer than the last one this watcher handled. Pure."""
+    return sorted(team for team, asked in (resends or {}).items() if str(asked) > str((state_teams.get(team) or {}).get("resend_seen") or ""))
 
 
 MAX_BUILT = 200  # prompt ids remembered per team (a workshop sends a few dozen)
@@ -442,12 +459,14 @@ def start(site: Site, team: str, team_state: dict[str, Any], prompt: Mapping[str
     write_file(folder.path / "map_facts.txt", "\n".join([MAP_FACTS, *facts, *(f"stuck last round: {w}" for w in warnings)]) + "\n")
     team_state.pop("first_iso", None)  # an older watcher's cost start (it was never reset: costs added up)
     team_state.update(status="writing", prompt_id=prompt["id"], round=prompt["round"], by=prompt.get("name"), attempt=1,
-                      started=time.time(), sent=time.time(), sent_iso=iso_now(), pending=None, reason=None)
+                      started=time.time(), sent=time.time(), sent_iso=iso_now(), pending=None, reason=None,
+                      delivered_iso=None, picked_iso=None)
     if not send(team, round_message(prompt, revealed, facts, warnings)):
         team_state.update(status="failed", reason="could not reach the team's session (herdr agent prompt failed)")
         site.report(team, team_state, "failed", reason=team_state["reason"])
         notify(note(team, prompt["round"], "FAILED: " + team_state["reason"]))
         return
+    team_state["delivered_iso"] = iso_now()
     site.report(team, team_state, "writing")
 
 
@@ -478,6 +497,8 @@ def progress(site: Site, team: str, team_state: dict[str, Any], root: Path) -> N
     folder = team_agents.team_folder(team, root)
     elapsed_s = time.time() - float(team_state.get("sent") or 0)
     state = agent_status(team)
+    if state == "working" and not team_state.get("picked_iso"):
+        team_state["picked_iso"] = iso_now()  # the session took the prompt
     if state in ("working", "unknown") and elapsed_s < GENERATE_TIMEOUT_S:
         return
     if state == "working":  # out of time: stop it and judge what is there
@@ -485,6 +506,8 @@ def progress(site: Site, team: str, team_state: dict[str, Any], root: Path) -> N
     if state == "blocked":
         herdr("agent", "send-keys", team, "esc")
     reply = reply_of(assistant_texts_since(transcript_rows(folder), team_state.get("sent_iso") or ""))
+    if reply is not None and not team_state.get("picked_iso"):
+        team_state["picked_iso"] = iso_now()  # done before a look saw it working
     if reply is None and elapsed_s < GENERATE_TIMEOUT_S and state not in ("missing",):
         return  # idle without a reply yet: the transcript may lag a moment
     source = (folder.path / "strategy.py").read_bytes()
@@ -563,6 +586,29 @@ def one_look(site: Site, state: dict[str, Any], root: Path) -> None:
             progress(site, team, team_state, root)
         elif team_state.get("compacting_since"):
             still_compacting(team, team_state, root)  # logs when it is done
+        save_state(state)
+    beat(site, state, info, revealed, root)
+
+
+def beat(site: Site, state: dict[str, Any], info: Mapping[str, Any], revealed: int, root: Path) -> None:
+    """Post the heartbeat; resend each prompt the admin asked for (from the start, newest prompt)."""
+    teams = list(info.get("teams") or [])
+    rows = {team: heartbeat_row(state["teams"].get(team, {}), agent_status(team)) for team in teams}
+    status, answer = site.json("POST", "/api/admin/watcher", body={"teams": rows})
+    if status != 200 or not isinstance(answer, dict):
+        return  # an older site without the heartbeat: nothing to do
+    prompts = info.get("prompts") or {}
+    for team in resends_to_do(answer.get("resends") or {}, state["teams"]):
+        team_state = state["teams"].setdefault(team, {})
+        team_state["resend_seen"] = str(answer["resends"][team])
+        prompt = prompts.get(team)
+        if not prompt:
+            continue
+        if team_state.get("status") in ("writing", "checking"):
+            herdr("agent", "send-keys", team, "esc")  # stop the stuck attempt first
+        team_state["compacting_since"] = None
+        log_line(note(team, prompt.get("round"), "resend asked by the admin"))
+        start(site, team, team_state, prompt, revealed, root)
         save_state(state)
 
 
