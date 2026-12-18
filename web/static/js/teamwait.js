@@ -14,7 +14,7 @@
     const stage = t.stage || "idle";
     const planned = Number(t.rounds_total || t.rounds_planned || 0);
     if (stage === "match" || planned <= 0) return null;  // a match is playing, or no tournament: the live view
-    if (stage === "finished") return { title: "Tournament finished", note: "Final standings are on the Tournament tab; every round is revealed." };
+    if (stage === "finished") return { title: "Tournament finished", note: "Every round is revealed. Final standings: /standings · every round: /rounds.", over: true };
     const next = t.next_match_round || (t.round || 0) + 1;
     if (stage === "review") {
       const left = t.review_left_s == null ? null : t.review_left_s - (Date.now() - statusAt) / 1000;
@@ -30,7 +30,13 @@
     card.hidden = !view;
     if (!view) return;
     document.getElementById("waiting-title").textContent = view.title;
-    document.getElementById("waiting-note").textContent = view.note;
+    const note = document.getElementById("waiting-note");
+    if (view.over) {
+      note.innerHTML = 'Every round is revealed. Final standings: <a href="/standings">Standings</a> · every round: <a href="/rounds">Rounds</a>.';
+      document.getElementById("waiting-bot").textContent = "";
+    } else {
+      note.textContent = view.note;
+    }
   }
 
   async function refreshStatus() {
@@ -53,6 +59,7 @@
         fetch("/api/prompts?team=" + encodeURIComponent(slug), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
       ]);
       if (!bot) return;
+      if (status && status.stage === "finished") { document.getElementById("waiting-bot").textContent = ""; return; }
       const current = bot.current;
       const next = bot.queued_for_round ? `round ${bot.queued_for_round}` : "the next match";
       const from = current && ((prompts || {}).prompts || []).find((p) => p.generation && p.generation.upload_id === current.id);

@@ -99,6 +99,15 @@
     const r = await api(`/api/prompts?team=${encodeURIComponent(team)}`);
     if (r.status !== 200) return;
     const d = r.body;
+    const over = d.stage === "finished";
+    el("upload").classList.toggle("over", over);
+    el("upload").hidden = over;  // the waiting card says it once: "Tournament finished … Standings · Rounds"
+    const jump = el("upload-jump");
+    if (jump) jump.hidden = over;
+    if (over) {
+      el("pr-over").innerHTML = 'The tournament is over. Final standings: <a href="/standings">Standings</a> · every round: <a href="/rounds">Rounds</a>.';
+      return;
+    }
     current = d.current;
     const body = (p) => {
       const t = textOf(p);

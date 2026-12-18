@@ -180,3 +180,11 @@ def test_the_team_page_folds_the_form_and_follows_the_stage():
     wait_js = (web_dir / "static" / "js" / "teamwait.js").read_text()
     assert "liveStage" in wait_js and '"review " + clock(left)' in wait_js and "slice(0, 12)" not in wait_js
     assert "Avg score" not in (web_dir / "static" / "js" / "teamcard.js").read_text()
+
+
+def test_a_finished_tournament_has_no_next_round_lines_and_no_prompt_form():
+    web_dir = Path(__file__).resolve().parents[1]
+    prompt_js = (web_dir / "static" / "js" / "prompt.js").read_text()
+    assert 'd.stage === "finished"' in prompt_js and 'jump.hidden = over' in prompt_js and 'el("upload").hidden = over' in prompt_js
+    wait_js = (web_dir / "static" / "js" / "teamwait.js").read_text()
+    assert 'status.stage === "finished"' in wait_js and 'href="/standings"' in wait_js
