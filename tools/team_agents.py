@@ -61,7 +61,7 @@ for round N: turn it into `general.py` faithfully, test it with the tester, then
 - Follow your team's strategy as they wrote it, even one you think is weak. Say at the top of
   general.py how you read their prompt.
 - You may only read files in this folder, write `general.py`, and run `{tester}`.
-- The previous round's bot is `previous_general.py`; last round's public reveal is in `round/`.
+- The previous round's bot is `previous_general.py`; last round's public reveal is in `round/`; the map facts (every start) and last round's stuck warnings are in `map_facts.txt`.
 """
 
 

@@ -16,7 +16,7 @@ def test_every_match_file_agrees_with_roster(path):
         assert roster.get(team["slug"]) == team["player_id"], (path.name, team["slug"], team["player_id"])
 
 
-def test_roster_problem_detects_swapped_players():
+def test_a_team_is_seated_by_the_snapshot_never_another_teams_seat():
     full = {"teams": [{"player": 1, "team": "rome"}, {"player": 2, "team": "gaul"}]}
-    assert web_store.roster_problem(full, 1, "sparta")
-    assert web_store.roster_problem(full, 2, "gaul") is None
+    assert web_store.seat_of(full, "sparta", 1) is None  # sparta's stored player 1 is rome now: never rome's view
+    assert web_store.seat_of(full, "gaul", 7) == 2

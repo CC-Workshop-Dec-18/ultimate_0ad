@@ -64,25 +64,28 @@ def test_the_standings_script_reads_the_public_api_when_the_page_has_no_key():
 # ---- 5. one scoring rule ----------------------------------------------------------------------
 
 
-def test_one_scoring_rule_the_four_main_metrics_then_placement_points():
-    script = text(STATIC / "tourney.js")
-    assert "infantry killed, then civilians killed, then civic centres destroyed, then rounds won" in script
-    assert "Points break ties" in script and "8 for first of 8 down to 1 for last" in script
+def test_one_ranking_rule_word_for_word_on_every_standings_view():
+    """1v1 walkthrough #17/#23: the team page said 'points by placement', /live said 'infantry first'."""
+    from arena.team_records import RANKING_RULE
+
+    assert RANKING_RULE.startswith("How ranking works: rounds won, then points")
+    tourney = text(STATIC / "tourney.js")
+    assert RANKING_RULE.split(", then infantry")[0].replace("How ranking works: ", "") in tourney
+    assert "d.ranking_rule" in tourney and "SCORING_RULE" not in tourney
+    assert "board.ranking_rule" in text(STATIC / "spectate.js")
     projector = text(STATIC / "spectate.js")
     assert projector.index("Infantry kills") < projector.index("Civilian kills") < projector.index("CCs destroyed") < projector.index("Rounds won")
-    old = text(STATIC / "tournament.js")
-    for gone in ("average win rate against every rival", "games per pair", "does not count toward the standings", "demo match"):
-        assert gone not in old, gone
+    versions = {name: text(TEMPLATES / name).split("tourney.js?v=")[1].split('"')[0] for name in ("team.html", "admin.html", "spectator.html", "standings.html")}
+    assert len(set(versions.values())) == 1, versions  # one copy of the rule in every browser cache
 
 
 # ---- 6. the Rounds tab never asks for the key again -------------------------------------------
 
 
-def test_the_rounds_page_takes_the_key_from_the_url_or_the_tab_and_never_asks():
-    script = text(STATIC / "round.js")
-    assert "Paste your team key" not in script and 'sessionStorage.getItem("arena_key")' in script
-    assert "/api/public/rounds/" in script
-    assert 'sessionStorage.setItem("arena_key"' in text(STATIC / "common.js")
+def test_the_rounds_page_is_public_and_never_asks_for_a_key():
+    script, page = text(STATIC / "round.js"), text(TEMPLATES / "round.html")
+    assert "rp-key" not in script and "rp-key" not in page and "team key" not in page.lower()
+    assert "/api/public/rounds/" in script and "revealed_through" in script  # an unrevealed round is not fetched (no 409)
 
 
 # ---- 4 and 9. the team page ----------------------------------------------------------------
@@ -139,3 +142,15 @@ def test_home_links_every_team_page_and_asks_for_no_key():
     home = text(TEMPLATES / "home.html")
     assert all(f'href="/team/{slug}"' in home for slug in ("rome", "athens", "sparta", "gaul", "carthage", "persia", "maurya", "britain"))
     assert 'href="/live"' in home and "password" not in home and "team key" not in home
+
+
+def test_join_checks_the_name_beside_the_field_with_the_servers_rule():
+    page, script = text(TEMPLATES / "join.html"), text(STATIC / "join.js")
+    assert page.index('id="join-name"') < page.index('id="name-error"') < page.index('id="join-anywhere"')
+    assert "nameProblem" in script and "( )" in script and 'addEventListener("input"' in script
+
+
+def test_the_team_card_reads_the_slug_from_the_path_even_with_an_old_common_js():
+    """1v1 log: 'Your team: Loading…' never finished (a cached common.js that predates /team/<slug>)."""
+    assert "pathSlug" in text(STATIC / "teamcard.js")
+    assert "common.js?v=ui39" not in text(TEMPLATES / "team.html")

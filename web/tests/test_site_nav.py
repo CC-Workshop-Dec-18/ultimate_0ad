@@ -16,7 +16,7 @@ NAV_JS = Path(__file__).resolve().parents[1] / "static" / "js" / "nav.js"
 NAV_TAG = re.compile(r'<script src="/static/js/nav\.js\?v=(\w+)"></script>')
 NAV_CSS_TAG = re.compile(r'<link rel="stylesheet" href="/static/css/nav\.css\?v=(\w+)">')
 NODE = shutil.which("node")
-NAV_VERSION = "n5"
+NAV_VERSION = "f51"
 NAV_CSS_VERSION = "n2"
 BROWSER = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
 
@@ -63,11 +63,11 @@ needs_node = pytest.mark.skipif(NODE is None, reason="needs node to load nav.js"
 
 
 @needs_node
-def test_every_page_shows_the_seven_items_and_marks_the_current_one():
+def test_every_page_shows_the_eight_items_and_marks_the_current_one():
     model = run_nav('nav.navModel("/standings")')
     assert [(item["label"], item["href"]) for item in model["main"]] == [
         ("Home", "/"), ("Join", "/join"), ("Live", "/live"), ("Standings", "/standings"),
-        ("Rounds", "/rounds"), ("Teams", "/team/"), ("API docs", "/docs"),
+        ("Rounds", "/rounds"), ("Teams", "/team/"), ("API docs", "/docs"), ("Report a bug", "/report"),
     ]
     assert [item["id"] for item in model["main"] if item["on"]] == ["standings"] and model["tabs"] == []
     for path, expected in (("/", "home"), ("/rounds/3", "rounds"), ("/live", "live"), ("/team/gaul", "teams"), ("/docs", "docs")):

@@ -229,7 +229,8 @@ class RoundDirector:
         try:
             path = self.vault.dirs.root / "rounds" / str(round_no)
             path.mkdir(parents=True, exist_ok=True)
-            (path / "pins.json").write_text(json.dumps({"round": round_no, "pins": [rd.pin_to_json(p) for p in pins]}, indent=2) + "\n")
+            body = {"round": round_no, "tournament_id": getattr(self.tournament, "id", None), "pins": [rd.pin_to_json(p) for p in pins]}
+            (path / "pins.json").write_text(json.dumps(body, indent=2) + "\n")
         except OSError as exc:
             log.warning("could not write pins for round %s: %s", round_no, exc)
 

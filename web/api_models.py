@@ -238,7 +238,7 @@ class JoinPerson(BaseModel):
 
 
 class JoinRequest(BaseModel):
-    name: str = Field(description="Your first name or handle: up to 24 characters, letters, digits, spaces and . ' - (a leading @ is fine). No emails. Unique among people.")
+    name: str = Field(description="Your first name or handle: up to 24 characters, letters, digits, spaces and . ' - ( ) (a leading @ is fine). No emails. Unique among people.")
     team: str = Field("anywhere", description="Slug of a team with room (`rome`, `athens`, ...), or `anywhere`: the team with the fewest people.")
 
 
@@ -606,7 +606,7 @@ class StandingsResponse(BaseModel):
     tournament_id: str | None = Field(description="The tournament shown.")
     tournament: TournamentStatus = Field(description="Where the tournament is now.")
     kind: str = Field(description="`live`: the main matches.")
-    standings: list[StandingRowDoc] = Field(description="One row per nation slot, ranked by infantry killed, civilians killed, civic centres destroyed, rounds won, then points. Also: losses and kills of units and buildings, resources gathered by type and spent, units trained, buildings built, peak population, eliminations, average elimination time.")
+    standings: list[StandingRowDoc] = Field(description="One row per nation slot, ranked by rounds won, then points, then infantry killed, civilians killed, civic centres destroyed. Also: losses and kills of units and buildings, resources gathered by type and spent, units trained, buildings built, peak population, eliminations, average elimination time.")
     scrimmage: list[StandingRowDoc] = Field(description="The practice lane, kept apart (usually empty: the lane is off).")
 
 

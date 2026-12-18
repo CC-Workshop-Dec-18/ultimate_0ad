@@ -48,17 +48,20 @@ def standings(rows=ROWS, **options):
     return {row.slot: row for row in tr.tournament_standings(rows, TEAMS, "T1", slot_names={"sparta": "Sparta"}, **options)}
 
 
-def test_the_four_main_metrics_are_summed_per_team_and_rank_in_order():
-    """Mason, Dec 17: infantry kills, civilian kills, civic centres destroyed, rounds won; points break ties."""
+def test_the_four_main_metrics_are_summed_per_team_and_rank_by_rounds_won_then_points_then_kills():
+    """Mason, Dec 17: the main metrics are infantry kills, civilian kills, civic centres destroyed, rounds won.
+    Run 4 finding #5: ranked by infantry first, round 1's winner was listed 8th of 8. The rank follows
+    rounds won, then points, then the three kill metrics."""
     table = standings()
     rome, gaul, sparta = table["rome"], table["gaul"], table["sparta"]
     assert (rome.infantry_killed, rome.civilians_killed, rome.civic_centres_destroyed, rome.rounds_won) == (9, 3, 1, 1)
     assert (gaul.infantry_killed, gaul.civilians_killed, gaul.civic_centres_destroyed, gaul.rounds_won) == (6, 1, 1, 1)
     assert (sparta.infantry_killed, sparta.rounds_won) == (9, 0)
-    assert [row.slot for row in sorted(table.values(), key=lambda row: row.rank)] == ["rome", "sparta", "gaul"]  # 9+3 > 9+0 > 6
+    # rome and gaul: 1 round won and 5 points each, rome's 9 infantry beat gaul's 6; sparta's 9 infantry won no round.
+    assert [row.slot for row in sorted(table.values(), key=lambda row: row.rank)] == ["rome", "gaul", "sparta"]
 
 
-def test_points_break_a_tie_on_every_main_metric():
+def test_the_name_breaks_a_tie_on_rounds_points_and_kills():
     rows = tuple(replace(row, infantry_killed=0, civilians_killed=0, civic_centres_destroyed=0) for row in ROWS)
     table = standings(rows)
     rome, gaul = table["rome"], table["gaul"]
@@ -150,7 +153,7 @@ def test_public_db_publishes_standings_and_the_006_columns_without_hashes(tmp_pa
         "units_killed, resources_spent, versions FROM tournament_standings WHERE tournament_id = 'T1' AND kind = 'live' ORDER BY rank"
     ).fetchall()
     assert board[0] == (1, "rome", "Rome", "Ana, Bo", 9, 3, 1, 1, 5, 19, 200, "2")  # a0 (tournament T0) was its version 1
-    assert [row[1] for row in board] == ["rome", "sparta", "gaul"]
+    assert [row[1] for row in board] == ["rome", "gaul", "sparta"]
     scopes = set(public.execute("SELECT tournament_id, kind FROM tournament_standings"))
     assert scopes == {("T1", "live"), ("T0", "live"), ("T1", "scrimmage")}
     per_match = public.execute(

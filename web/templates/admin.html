@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Arena — admin</title>
   <link rel="icon" href="/favicon.ico" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/css/arena.css?v=mc1">
-  <link rel="stylesheet" href="/static/css/teams.css?v=t2">
-  <link rel="stylesheet" href="/static/css/rounds.css?v=r1">
+  <link rel="stylesheet" href="/static/css/arena.css?v=f51">
+  <link rel="stylesheet" href="/static/css/teams.css?v=f51">
+  <link rel="stylesheet" href="/static/css/rounds.css?v=f51">
   <link rel="stylesheet" href="/static/css/nav.css?v=n2">
-  <script src="/static/js/nav.js?v=n5"></script>
+  <script src="/static/js/nav.js?v=f51"></script>
+  <link rel="stylesheet" href="/static/css/fullview.css?v=f51">
 </head>
 <body>
   <header>
@@ -20,7 +21,14 @@
   </header>
   <main class="admin">
     <div style="display:flex;flex-direction:column;gap:12px;min-height:0">
-      <canvas class="map" id="map" aria-label="overview"></canvas>
+      <div class="mapwrap admin-map">
+        <canvas class="map" id="map" aria-label="Full map of every team. Scroll to zoom, drag to pan, F for full view."></canvas>
+        <div class="map-tools" aria-label="Map zoom">
+          <button type="button" data-zoom="in" title="Zoom in">+</button>
+          <button type="button" data-zoom="out" title="Zoom out">−</button>
+          <button type="button" data-zoom="fit" title="Whole mainland">⛶</button>
+        </div>
+      </div>
       <div id="errbar" class="errbar" role="alert" hidden></div>
       <div class="card tourney" id="tourney"></div>
       <div class="card" id="round-card">
@@ -105,21 +113,25 @@
         <h2 style="margin-top:12px">Records <span class="secondary">per team, main game and practice apart</span></h2>
         <div style="overflow:auto"><table class="records" id="tm-records"></table></div>
       </div>
+      <div class="card" id="bug-reports">
+        <h2>Bug reports <span class="secondary" id="br-summary"></span></h2>
+        <div class="btnrow" style="align-items:center"><button type="button" id="br-retry">Retry now</button> <span class="k" id="br-queue"></span></div>
+        <div style="overflow:auto;margin-top:8px">
+          <table>
+            <thead><tr><th>#</th><th>Filed</th><th>What happened</th><th>Page · device</th><th>Who</th><th>Linear</th></tr></thead>
+            <tbody id="br-rows"><tr><td colspan="6" class="k">loading…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
       <div class="card">
         <h2>Admin actions</h2>
         <ul id="rd-log" class="rd-log"></ul>
       </div>
       <div class="card">
-        <h2>Lobby · assign people (stub)</h2>
-        <form id="add-member" class="btnrow" style="align-items:center">
-          <select name="player" id="player-select"></select>
-          <input name="name" placeholder="name" required>
-          <input name="github_login" placeholder="github login">
-          <button type="submit">Add member</button>
-        </form>
+        <h2>Live match · bench a team <span class="secondary">people are on the Teams card</span></h2>
         <div style="overflow:auto;margin-top:8px">
           <table>
-            <thead><tr><th>Team</th><th>Civ</th><th>#</th><th>Members</th><th>Bot</th><th>Page</th><th>Bench</th></tr></thead>
+            <thead><tr><th>Team</th><th>Civ</th><th>#</th><th>Bot</th><th>Page</th><th>Bench</th></tr></thead>
             <tbody id="lobby"></tbody>
           </table>
         </div>
@@ -127,19 +139,22 @@
     </div>
     <aside>
       <div class="card flex">
-        <h2>QR cards · a team key is that team's password</h2>
+        <h2>QR cards · public links, no keys</h2>
         <div class="qrs" id="qrs"></div>
       </div>
     </aside>
   </main>
   <div class="toast" id="toast"></div>
-  <script src="/static/js/common.js?v=ui39"></script>
+  <script src="/static/js/common.js?v=f51"></script>
   <script src="/static/js/iso.js?v=ui37"></script>
   <script src="/static/js/sprites.js?v=ui37"></script>
-  <script src="/static/js/minimap.js?v=ui38"></script>
-  <script src="/static/js/admin.js?v=mc8"></script>
-  <script src="/static/js/tourney.js?v=r2"></script>
+  <script src="/static/js/minimap.js?v=f51"></script>
+  <script src="/static/js/fullview.js?v=f51"></script>
+  <script src="/static/js/admin.js?v=f51"></script>
+  <script src="/static/js/tourney.js?v=f51"></script>
   <script src="/static/js/adminteams.js?v=t3"></script>
   <script src="/static/js/adminengineers.js?v=e1"></script>
+  <script src="/static/js/adminreports.js?v=f51"></script>
+  <script src="/static/js/footer.js?v=f51"></script>
 </body>
 </html>

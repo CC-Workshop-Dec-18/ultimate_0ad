@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Arena — report a bug</title>
+  <link rel="icon" href="/favicon.ico" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/arena.css?v=f51">
+  <link rel="stylesheet" href="/static/css/nav.css?v=n2">
+  <link rel="stylesheet" href="/static/css/report.css?v=f51">
+  <script src="/static/js/nav.js?v=f51"></script>
+</head>
+<body>
+  <main class="report">
+    <section class="card" id="report-step">
+      <h1>Report a bug</h1>
+      <p class="lede">Something broken or confusing? Tell us. It goes straight to the organiser's bug list. No login needed.</p>
+      <form id="report-form" autocomplete="off" novalidate>
+        <label for="what">What happened? <span class="need">required</span></label>
+        <textarea id="what" name="what_happened" rows="6" maxlength="4000" required placeholder="e.g. My upload said 'queued for round 3' but round 3 played my old bot."></textarea>
+        <div class="count" id="what-count">0 / 4000</div>
+
+        <label for="expected">What did you expect?</label>
+        <textarea id="expected" name="expected" rows="3" maxlength="2000"></textarea>
+
+        <label for="page">Which page?</label>
+        <input id="page" name="page" maxlength="300" placeholder="/team/rome" spellcheck="false">
+
+        <div class="two">
+          <div>
+            <label for="name">Your name <span class="k">(optional)</span></label>
+            <input id="name" name="name" maxlength="64" spellcheck="false">
+          </div>
+          <div>
+            <label for="team">Your team <span class="k">(optional)</span></label>
+            <select id="team" name="team"><option value="">not on a team / not saying</option></select>
+          </div>
+        </div>
+
+        <label for="screenshot">Screenshot <span class="k">(optional, PNG or JPEG, up to 3 MB)</span></label>
+        <input id="screenshot" name="screenshot" type="file" accept="image/png,image/jpeg">
+
+        <p class="device">Sent with it: your device (<span id="device">…</span>) and browser, and the match and round now.</p>
+
+        <div class="hp" aria-hidden="true">
+          <label for="website">Leave this empty</label>
+          <input id="website" name="website" tabindex="-1" autocomplete="off">
+        </div>
+
+        <button type="submit" class="acc big-button" id="send">Send report</button>
+        <div class="report-error" id="report-error" role="alert" hidden></div>
+      </form>
+    </section>
+
+    <section class="card" id="thanks" hidden>
+      <h1>Thank you</h1>
+      <p id="thanks-text">Your report is in.</p>
+      <p id="thanks-link" hidden><a id="thanks-issue" href="#" target="_blank" rel="noopener"></a></p>
+      <div class="btnrow"><a class="btn" id="thanks-back" href="/">Back</a> <button type="button" id="again">Report another</button></div>
+    </section>
+  </main>
+  <script src="/static/js/footer.js?v=f51"></script>
+  <script src="/static/js/report.js?v=f51"></script>
+</body>
+</html>

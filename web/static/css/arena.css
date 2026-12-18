@@ -43,6 +43,8 @@ header h1 { font-size: 15px; margin: 0 4px 0 0; letter-spacing: .08em; text-tran
 .live.ended { color: var(--acc); }
 .live.reconnecting, .live.stale { color: var(--warn); }
 .live.offline { color: var(--bad); }
+.live.review { color: var(--warn); }
+.live.finished { color: var(--acc); }
 
 main.admin {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 12px;
@@ -356,6 +358,7 @@ th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line
   display: none; z-index: 5;
 }
 .home { max-width: 640px; margin: 12vh auto; padding: 24px; }
+@media (max-width: 640px) { .home { margin: 16px 12px; padding: 18px; } }  /* phone: no empty band, never touching the edge */
 .home h1 { font-size: 28px; }
 .home p { color: var(--dim); line-height: 1.5; }
 input {

@@ -5,8 +5,8 @@
   fights, every team's rejects, the replay link). Only once round n's match has ended.
 - `GET /api/rounds/<n>/bots`: the source of every bot pinned for round n. Same rule.
 - `GET /api/tournament/standings`: the cumulative standings per team (nation slot, people or not; who is
-  on it as extra information), main metrics first: infantry killed, civilians killed, civic centres
-  destroyed, rounds won; points break ties.
+  on it as extra information), ranked by rounds won, then points, then infantry killed, civilians
+  killed, civic centres destroyed (the four main metrics are the first columns).
 - `GET /api/public/tournament` and `GET /api/public/rounds/<n>`: the same, with no key, for the public
   `/standings` and `/spectate` pages (no people's names, no bot sources).
 - Pages: `/rounds/<n>` and `/{t|spectator|admin}/<key>/rounds/<n>`.
@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from fastapi import APIRouter, Query
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from arena import team_records as tr
 from web import round_reveal as rv
@@ -42,6 +42,11 @@ IDLE_TOURNAMENT: dict[str, Any] = {
 }
 RUNNER_STATUS_TTL_S = 15.0
 CACHE_ENTRIES = 12
+
+
+def is_round_in_tournament(round_no: int, rounds_total: int) -> bool:
+    """Pure: a round page exists for 1..rounds_total (any round >= 1 while the total is unknown)."""
+    return round_no >= 1 and (rounds_total <= 0 or round_no <= rounds_total)
 
 
 def tournament_status(director: Any) -> dict[str, Any]:
@@ -175,17 +180,17 @@ def rounds_router(context: AppContext) -> APIRouter:
     @router.get("/rounds")
     @router.get("/rounds/{round_no}")
     async def rounds_page(round_no: int | None = None):
+        if round_no is not None and not is_round_in_tournament(round_no, int(tournament_status(director).get("rounds_total") or 0)):
+            return page("denied.html", 404)
         return page("round.html")
 
+    # Old keyed links (a team key or the spectator token in the path): the round pages are public now.
     @router.get("/t/{key}/rounds")
     @router.get("/t/{key}/rounds/{round_no}")
-    async def team_rounds_page(key: str, round_no: int | None = None):
-        return keyed_page(key, "team")
-
     @router.get("/spectator/{key}/rounds")
     @router.get("/spectator/{key}/rounds/{round_no}")
-    async def spectator_rounds_page(key: str, round_no: int | None = None):
-        return keyed_page(key, "spectator")
+    async def old_keyed_rounds_page(key: str, round_no: int | None = None):
+        return RedirectResponse("/rounds" + (f"/{round_no}" if round_no is not None else ""), status_code=307)
 
     @router.get("/admin/{key}/rounds")
     @router.get("/admin/{key}/rounds/{round_no}")
@@ -293,6 +298,7 @@ def rounds_router(context: AppContext) -> APIRouter:
                 "tournament_id": tournament_id,
                 "tournament": status,
                 "kind": "live",
+                "ranking_rule": tr.RANKING_RULE,
                 "standings": [tr.standing_to_json(row) for row in main],
                 "scrimmage": [tr.standing_to_json(row) for row in practice],
             }
@@ -314,6 +320,7 @@ def rounds_router(context: AppContext) -> APIRouter:
             "tournament": rounds["tournament"],
             "revealed_through": rounds["revealed_through"],
             "rounds": [{**row, "bots_api": None} for row in rounds["rounds"]],
+            "ranking_rule": standings["ranking_rule"],
             "standings": [public_standing(row) for row in standings["standings"]],
         }
 

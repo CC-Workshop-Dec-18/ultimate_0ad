@@ -212,3 +212,10 @@ def test_admin_raises_the_team_size_and_a_full_team_takes_one_more(registry):
     assert decision.is_joined and cy.team == "rome"
     with pytest.raises(reg.RegistryError):
         registry.set_team_size_max(2)
+
+
+def test_a_name_may_carry_parentheses():
+    """1v1 log: 'Mason (browser agent)' was refused."""
+    assert reg.parse_person_name("Mason (browser agent)") == ("Mason (browser agent)", ())
+    assert reg.parse_person_name("(x)")[1]  # still starts with a letter or digit
+    assert reg.parse_person_name("<b>(x)</b>")[1]

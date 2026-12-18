@@ -14,8 +14,12 @@ the team's last good bot and records why. Every step is reported to the site
 (POST /api/admin/generations: the admin page's status) and as a one-line note to the orchestrator
 pane (ARENA_ORCHESTRATOR_PANE; skipped when unset) and the notes log.
 
-A prompt that arrives while its team's session is busy waits; the newest one wins. Between rounds,
-a session whose context has grown past ARENA_AGENT_COMPACT_TOKENS gets /compact first. The admin
+A prompt that arrives while its team's session is busy waits; the newest one wins. Once a round's
+bot is uploaded (or the round failed), the session gets /compact when its context is over
+ARENA_AGENT_COMPACT_TOKENS (default 20k, so nearly always): every round's prompt then starts from a
+short summary instead of the whole tournament, which keeps each round's cost flat. Each /compact is
+logged (the notes log, not the orchestrator pane). A round's cost counts from the end of the round
+before, so it includes that compaction. The admin
 key lives only here (ARENA_ADMIN_KEY, else the keys file), never in the team folders.
 
 State: ARENA_TEAM_WATCHER_STATE (default ~/.local/share/arena/team-watcher.json).
@@ -39,7 +43,7 @@ import urllib.request
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, Sequence
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -52,7 +56,7 @@ DATA_DIR = Path.home() / ".local" / "share" / "arena"
 STATE_FILE = Path(os.environ.get("ARENA_TEAM_WATCHER_STATE") or DATA_DIR / "team-watcher.json")
 NOTES_LOG = Path(os.environ.get("ARENA_TEAM_WATCHER_LOG") or DATA_DIR / "team-watcher.log")
 GENERATE_TIMEOUT_S = float(os.environ.get("ARENA_GENERATE_TIMEOUT_S") or 150)
-COMPACT_TOKENS = int(os.environ.get("ARENA_AGENT_COMPACT_TOKENS") or 120_000)
+COMPACT_TOKENS = int(os.environ.get("ARENA_AGENT_COMPACT_TOKENS") or 20_000)
 CHECK_EVERY_S = 10.0
 # Claude Sonnet 5.5, $ per million tokens (input, output, cache read, cache write 5 min, cache write 1 h).
 DEFAULT_PRICES = {"input": 2.0, "output": 10.0, "cache_read": 0.10, "cache_write_5m": 2.50, "cache_write_1h": 4.00}
@@ -83,12 +87,64 @@ def next_step(team_state: Mapping[str, Any], newest: Mapping[str, Any] | None) -
     return Step("none")
 
 
-def round_message(prompt: Mapping[str, Any], revealed_round: int) -> str:
+STUCK_FLAT_S = 180  # population flat this long is worth a warning
+STUCK_UNSPENT = 1500  # resources gathered but never spent
+
+
+MAP_FACTS = ("Map facts: every player's start is public (the maps are symmetric). In the bot, view.enemy_starts() "
+             "lists each enemy's start (x, z), nearest first, from the first tick, fog or not; view.my_start() is ours. "
+             "Scout and attack-move there when view.enemies() is empty, and never cap a search radius below that distance.")
+
+
+def map_facts(round_view: Mapping[str, Any], team: str) -> list[str]:
+    """Last round's starts from its reveal (frame 0's civic centres), ours first, in world metres. Pure."""
+    frames = ((round_view.get("map") or {}).get("frames") or [])
+    first = (frames[0].get("teams") if frames else None) or {}
+    starts = {slug: (info.get("centres") or [None])[0] for slug, info in first.items()}
+    mine = starts.get(team)
+    lines = [f"our start (x, z): {mine[0]:.0f}, {mine[1]:.0f}"] if mine else []
+    for slug, point in sorted(starts.items()):
+        if slug != team and point:
+            far = f", {((point[0] - mine[0]) ** 2 + (point[1] - mine[1]) ** 2) ** 0.5:.0f} m from ours" if mine else ""
+            lines.append(f"{slug} start (x, z): {point[0]:.0f}, {point[1]:.0f}{far}")
+    return lines
+
+
+def flat_runs(series: Sequence[Sequence[float]], min_s: float = STUCK_FLAT_S) -> list[tuple[float, float, int]]:
+    """(start t, end t, pop) for each stretch of at least `min_s` game seconds with the population unchanged. Pure."""
+    runs, start = [], 0
+    for index in range(1, len(series) + 1):
+        if index == len(series) or series[index][1] != series[start][1]:
+            begin, end = series[start][0], series[index - 1][0]
+            if end - begin >= min_s and series[start][1] > 0:
+                runs.append((begin, end, int(series[start][1])))
+            start = index
+    return runs
+
+
+def stuck_warnings(round_view: Mapping[str, Any], team: str) -> list[str]:
+    """What looked stuck for `team` last round: a flat population, resources left unspent. Pure."""
+    warnings = []
+    runs = flat_runs((round_view.get("series") or {}).get(team) or [])
+    if runs:
+        begin, end, pop = max(runs, key=lambda run: run[1] - run[0])
+        warnings.append(f"population stayed at {pop} from game minute {begin / 60:.0f} to {end / 60:.0f} "
+                        f"({(end - begin) / 60:.0f} min): build houses before the cap and keep training")
+    row = next((row for row in round_view.get("teams") or [] if row.get("slot") == team), {})
+    unspent = sum(int(row.get(f"{kind}_gathered") or 0) - int(row.get(f"{kind}_spent") or 0) for kind in ("food", "wood", "stone", "metal"))
+    if unspent > STUCK_UNSPENT:
+        warnings.append(f"{unspent} resources gathered but never spent: spend the stockpile (more barracks, more training)")
+    return warnings
+
+
+def round_message(prompt: Mapping[str, Any], revealed_round: int, facts: Sequence[str] = (), warnings: Sequence[str] = ()) -> str:
     reveal = f"round/ holds round {revealed_round}'s public reveal (every team's bot, stats, rejects)." if revealed_round else "There is no earlier round to look at yet (round/ is empty)."
+    last = (f"Last round's starts: {'; '.join(facts)}. A new match may use another map: read the starts from the view.\n" if facts else "")
+    stuck = (f"Your bot looked stuck last round (keep the team's plan, but fix this): {'; '.join(warnings)}.\n" if warnings else "")
     return (
         f"Round {prompt['round']}: your team's prompt (from {prompt.get('name') or 'your team'}) is below and in prompt.md.\n"
         f"---\n{prompt['text'].strip()}\n---\n"
-        f"Your previous bot is previous_general.py. {reveal}\n"
+        f"Your previous bot is previous_general.py. {reveal}\n{MAP_FACTS}\n{last}{stuck}"
         "Use the arena-bot-writer skill: write general.py, run python3 tester.py until it prints PASS, "
         "then reply with one line: DONE <sha8> or FAILED <reason>."
     )
@@ -142,7 +198,9 @@ def context_tokens(transcript_rows: Iterable[Mapping[str, Any]]) -> int:
     """How big the session's context was at its last reply."""
     last = 0
     for row in transcript_rows:
-        if row.get("type") == "assistant":
+        if row.get("type") == "system" and row.get("subtype") == "compact_boundary":
+            last = 0  # compacted: what is left is the summary, measured at the next reply
+        elif row.get("type") == "assistant":
             usage = (row.get("message") or {}).get("usage") or {}
             last = int(usage.get("input_tokens") or 0) + int(usage.get("cache_read_input_tokens") or 0) + int(usage.get("cache_creation_input_tokens") or 0)
     return last
@@ -156,6 +214,16 @@ def upload_name(sender: str | None) -> str:
         if candidate and not parse_person_name(candidate)[1]:
             return candidate
     return "engineer"
+
+
+def should_compact(context: int, threshold: int = COMPACT_TOKENS) -> bool:
+    """Compact a finished round's session when its context is over the threshold."""
+    return context > threshold
+
+
+def cost_window_start(team_state: Mapping[str, Any]) -> str:
+    """Where this round's cost starts: the end of the team's previous round (its /compact included), else this prompt."""
+    return str(team_state.get("cost_since") or team_state.get("sent_iso") or "")
 
 
 def note(team: str, round_no: Any, text: str) -> str:
@@ -224,23 +292,27 @@ def write_file(path: Path, data: bytes | str) -> None:
     path.write_bytes(data.encode() if isinstance(data, str) else data)
 
 
-def copy_reveal(site: Site, folder: Path, round_no: int) -> None:
-    """Last round's public reveal into round/: the round view, the prompts and every team's bot."""
+def copy_reveal(site: Site, folder: Path, round_no: int) -> dict[str, Any]:
+    """Last round's public reveal into round/: the round view, the prompts and every team's bot. Returns the round view."""
     target = folder / "round"
     if target.exists():
         team_agents.make_writable(target)
         shutil.rmtree(target)
     target.mkdir()
+    round_view: dict[str, Any] = {}
     if round_no < 1:
-        return
+        return round_view
     for name, path in (("round.json", f"/api/rounds/{round_no}"), ("prompts.json", f"/api/rounds/{round_no}/prompts"), ("bots.json", f"/api/rounds/{round_no}/bots")):
         status, payload = site.json("GET", path)
         if status == 200:
             write_file(target / name, json.dumps(payload, indent=1))
+            if name == "round.json" and isinstance(payload, dict):
+                round_view = payload
             if name == "bots.json":
                 for bot in (payload or {}).get("bots") or []:
                     if bot.get("slot") and isinstance(bot.get("general_py"), str):
                         write_file(target / "bots" / f"{bot['slot']}.py", bot["general_py"])
+    return round_view
 
 
 def transcript_rows(folder: team_agents.TeamFolder) -> list[dict[str, Any]]:
@@ -286,6 +358,13 @@ def agent_status(slug: str) -> str:
 def send(slug: str, text: str) -> bool:
     code, _ = herdr("agent", "prompt", slug, text)
     return code == 0
+
+
+def log_line(line: str) -> None:
+    NOTES_LOG.parent.mkdir(parents=True, exist_ok=True)
+    with open(NOTES_LOG, "a") as log:
+        log.write(time.strftime("%H:%M:%S ") + line + "\n")
+    print(line, flush=True)
 
 
 def notify(line: str) -> None:
@@ -352,17 +431,17 @@ def start(site: Site, team: str, team_state: dict[str, Any], prompt: Mapping[str
     if not folder.path.exists():
         team_state.update(status="failed", reason="no team folder: run tools/team_agents.py up")
         return
-    rows = transcript_rows(folder)
-    if context_tokens(rows) > COMPACT_TOKENS:
-        herdr("agent", "prompt", team, "/compact", "--wait", "--timeout", "180000", timeout_s=200)
     status, source = site.call("GET", f"/api/admin/bot/source?team={urllib.parse.quote(team)}")
     if status == 200:
         write_file(folder.path / "previous_general.py", source)
     write_file(folder.path / "prompt.md", str(prompt.get("text") or ""))
-    copy_reveal(site, folder.path, revealed)
+    round_view = copy_reveal(site, folder.path, revealed)
+    facts, warnings = map_facts(round_view, team), stuck_warnings(round_view, team)
+    write_file(folder.path / "map_facts.txt", "\n".join([MAP_FACTS, *facts, *(f"stuck last round: {w}" for w in warnings)]) + "\n")
+    team_state.pop("first_iso", None)  # an older watcher's cost start (it was never reset: costs added up)
     team_state.update(status="writing", prompt_id=prompt["id"], round=prompt["round"], by=prompt.get("name"), attempt=1,
                       started=time.time(), sent=time.time(), sent_iso=iso_now(), pending=None, reason=None)
-    if not send(team, round_message(prompt, revealed)):
+    if not send(team, round_message(prompt, revealed, facts, warnings)):
         team_state.update(status="failed", reason="could not reach the team's session (herdr agent prompt failed)")
         site.report(team, team_state, "failed", reason=team_state["reason"])
         notify(note(team, prompt["round"], "FAILED: " + team_state["reason"]))
@@ -372,15 +451,27 @@ def start(site: Site, team: str, team_state: dict[str, Any], prompt: Mapping[str
 
 def finish(site: Site, team: str, team_state: dict[str, Any], status: str, root: Path, **extra: Any) -> None:
     folder = team_agents.team_folder(team, root)
-    tokens = usage_since(transcript_rows(folder), team_state.get("first_iso") or team_state.get("sent_iso") or "")
+    rows = transcript_rows(folder)
+    tokens = usage_since(rows, cost_window_start(team_state))
     seconds = round(time.time() - float(team_state.get("started") or time.time()), 1)
     site.report(team, team_state, status, seconds=seconds, tokens=tokens, usd=cost_usd(tokens), **extra)
-    team_state.update(status=status, done_prompt_id=team_state.get("prompt_id"), seconds=seconds, usd=cost_usd(tokens), **extra)
+    team_state.update(status=status, done_prompt_id=team_state.get("prompt_id"), seconds=seconds, usd=cost_usd(tokens),
+                      cost_since=iso_now(), **extra)
+    compact(team, team_state, context_tokens(rows))
+
+
+def compact(team: str, team_state: dict[str, Any], context: int) -> None:
+    """/compact the session now that its round is done (it is idle), and log it."""
+    if not should_compact(context):
+        log_line(note(team, team_state.get("round"), f"no /compact (context {context // 1000}k <= {COMPACT_TOKENS // 1000}k)"))
+        return
+    code, _ = herdr("agent", "prompt", team, "/compact")
+    team_state["compacting_since"] = time.time() if code == 0 else None
+    log_line(note(team, team_state.get("round"), f"/compact sent (context {context // 1000}k)" if code == 0 else "/compact could not be sent (herdr)"))
 
 
 def progress(site: Site, team: str, team_state: dict[str, Any], root: Path) -> None:
     folder = team_agents.team_folder(team, root)
-    team_state.setdefault("first_iso", team_state.get("sent_iso"))
     elapsed_s = time.time() - float(team_state.get("sent") or 0)
     state = agent_status(team)
     if state in ("working", "unknown") and elapsed_s < GENERATE_TIMEOUT_S:
@@ -401,7 +492,7 @@ def progress(site: Site, team: str, team_state: dict[str, Any], root: Path) -> N
         name = upload_name(team_state.get("by"))
         status, payload = site.upload(team, name, source)
         if status == 200 and (payload or {}).get("status") == "accepted":
-            sha = hashlib.sha256(source).hexdigest()
+            sha = str(payload.get("hash") or hashlib.sha256(source).hexdigest())  # the upload's own hash: one hash per bot everywhere
             finish(site, team, team_state, "ready", root, upload_id=payload.get("id"), sha=sha, reason=None)
             notify(note(team, team_state["round"], f"ready ({sha[:8]}, passed tests, {team_state['seconds']:.0f}s, ${team_state['usd']:.2f})"))
             return
@@ -417,6 +508,19 @@ def progress(site: Site, team: str, team_state: dict[str, Any], root: Path) -> N
 
 
 # ---- the pass -----------------------------------------------------------------------------------
+
+
+def still_compacting(team: str, team_state: dict[str, Any], root: Path) -> bool:
+    """True while the session's /compact runs (at most 3 minutes); then the next prompt may go in."""
+    since = team_state.get("compacting_since")
+    if not since:
+        return False
+    if time.time() - float(since) < 180 and agent_status(team) == "working":
+        return True
+    rows = transcript_rows(team_agents.team_folder(team, root))
+    log_line(note(team, team_state.get("round"), f"/compact done in {time.time() - float(since):.0f}s" + (" (compacted)" if any(r.get("subtype") == "compact_boundary" for r in rows[-40:]) else " (no compact boundary seen)")))
+    team_state["compacting_since"] = None
+    return False
 
 
 def load_state() -> dict[str, Any]:
@@ -447,10 +551,14 @@ def one_look(site: Site, state: dict[str, Any], root: Path) -> None:
         if step.action == "queue":
             team_state["pending"] = step.prompt
             site.report(team, {"prompt_id": step.prompt["id"], "round": step.prompt["round"]}, "queued")
+        elif step.action == "start" and still_compacting(team, team_state, root):
+            team_state["pending"] = step.prompt  # the next pass sends it, once /compact is done
         elif step.action == "start":
             start(site, team, team_state, step.prompt, revealed, root)
         elif step.action == "progress":
             progress(site, team, team_state, root)
+        elif team_state.get("compacting_since"):
+            still_compacting(team, team_state, root)  # logs when it is done
         save_state(state)
 
 

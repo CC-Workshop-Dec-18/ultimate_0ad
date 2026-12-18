@@ -53,7 +53,7 @@ if grep -R -I --exclude='check.sh' -E '(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0
 else
   ok "no obvious secrets in ops/"
 fi
-if grep -E '^(GITHUB_TOKEN|LINEAR_API_KEY|SLACK_WEBHOOK_URL)=' "$OPS_DIR/env.example" | grep -v '^#' | grep -q '=.\+'; then
+if grep -E '^(ARENA_LINEAR_API_KEY|GITHUB_TOKEN|LINEAR_API_KEY|SLACK_WEBHOOK_URL)=' "$OPS_DIR/env.example" | grep -v '^#' | grep -q '=.\+'; then
   err "env.example must not set token values"
 else
   ok "env.example tokens are unset"

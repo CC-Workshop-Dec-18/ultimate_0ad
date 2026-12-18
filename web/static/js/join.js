@@ -52,6 +52,23 @@
     } catch (_) { /* try again on the next poll */ }
   }
 
+  // The server's rule (web/team_registry.py parse_person_name), checked as you type so the problem shows
+  // next to the name, not under the buttons after a click.
+  const NAME_MAX = 24;
+  const NAME_ALLOWED = /^@?[\p{L}\p{N}_][\p{L}\p{N}_ .'()\-]*$/u;
+  function nameProblem(name) {
+    if (!name) return "Enter your name first.";
+    if (/\S+@\S+\.\S+/.test(name)) return "No email addresses: a first name or handle is enough.";
+    if (name.length > NAME_MAX) return `Names are at most ${NAME_MAX} characters.`;
+    if (!NAME_ALLOWED.test(name)) return "Use letters, digits, spaces and . ' - ( ) only (a leading @ is fine).";
+    return "";
+  }
+
+  function showNameError(text) {
+    el("name-error").hidden = !text;
+    el("name-error").textContent = text || "";
+  }
+
   function showError(text, problems) {
     const box = el("join-error");
     box.hidden = false;
@@ -67,12 +84,12 @@
     el("reveal-nation").textContent = `${reply.person.name}, you are ${reply.nation}`;
     el("reveal-team").innerHTML = teamLine(reply.team);
     try { localStorage.setItem("arena_name", reply.person.name); } catch (_) { /* private mode */ }
-    el("reveal-page").href = reply.team_page;
-    el("reveal-slack").textContent = reply.slack_channel;
-    el("reveal-slack").href = reply.slack_url;
-    el("reveal-linear").textContent = reply.linear_project;
-    el("reveal-linear").href = reply.linear_url;
-    el("reveal-prompt").textContent = reply.prompt;
+    // Each link on its own: one missing element (an old cached page) must not leave the rest blank.
+    const link = (id, text, href) => { const a = el(id); if (a) { a.textContent = text || ""; if (href) a.href = href; } };
+    if (el("reveal-page")) el("reveal-page").href = reply.team_page + "#name=" + encodeURIComponent(reply.person.name);  // the team page prefills it
+    link("reveal-slack", reply.slack_channel, reply.slack_url);
+    link("reveal-linear", reply.linear_project, reply.linear_url);
+    if (el("reveal-prompt")) el("reveal-prompt").textContent = reply.prompt || "";
     window.scrollTo(0, 0);
   }
 
@@ -80,8 +97,9 @@
     if (isSending) return;
     el("join-error").hidden = true;
     const name = el("join-name").value.trim();
-    if (!name) {
-      showError("Enter your name first.");
+    const problem = nameProblem(name);
+    showNameError(problem);
+    if (problem) {
       el("join-name").focus();
       return;
     }
@@ -96,6 +114,7 @@
       const reply = await response.json().catch(() => ({ error: "server reply was not JSON" }));
       if (response.ok && reply.ok) reveal(reply);
       else if (response.status === 429) showError(reply.error || "Too many tries from this network; wait a moment and try again.");
+      else if (reply.code === "invalid" || reply.code === "name_taken") { showNameError(reply.error || "Pick another name."); el("join-name").focus(); }
       else showError(reply.error || ("HTTP " + response.status), reply.problems);
       if (!joined && reply.teams) paintPicker({ teams: reply.teams, size_max: (reply.teams[0] || {}).size_max, is_all_full: reply.teams.every((t) => t.is_full) });
     } catch (_) {
@@ -107,6 +126,10 @@
 
   // Enter in the name field must not place anyone: the person picks a team or "anywhere" on purpose.
   el("join-form").addEventListener("submit", (event) => event.preventDefault());
+  el("join-name").addEventListener("input", () => {
+    const name = el("join-name").value.trim();
+    showNameError(name ? nameProblem(name) : "");  // live, but no "enter your name" nag while the box is empty
+  });
   el("join-anywhere").addEventListener("click", () => send("anywhere"));
 
   document.querySelectorAll("[data-copy]").forEach((button) => {

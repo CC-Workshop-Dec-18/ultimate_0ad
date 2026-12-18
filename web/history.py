@@ -245,6 +245,36 @@ def with_kills_from_results(connection: sqlite3.Connection | None, records: Sequ
     return [with_kill_counts(record, counts.get(record.id, {})) for record in records]
 
 
+def current_tournament_match_ids(db_path: str | Path) -> frozenset[str] | None:
+    """The match ids of the newest tournament that has matches, or None (no tournaments: keep every match).
+
+    Round numbers restart in each tournament: without this the team page briefed round 4 of the
+    previous tournament while the current one had played only round 1.
+    """
+    path = Path(db_path)
+    if not path.is_file():
+        return None
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5.0)
+    try:
+        newest = connection.execute(
+            "SELECT t.id FROM tournaments t WHERE EXISTS (SELECT 1 FROM matches m WHERE m.tournament_id = t.id) "
+            "ORDER BY COALESCE(t.started_at, t.created_at) DESC, t.rowid DESC LIMIT 1"
+        ).fetchone()
+        if newest is None:
+            return None
+        rows = connection.execute("SELECT id FROM matches WHERE tournament_id = ?", (newest[0],)).fetchall()
+        return frozenset(str(row[0]) for row in rows)
+    except sqlite3.Error:
+        return None
+    finally:
+        connection.close()
+
+
+def in_tournament(records: Sequence[MatchRecord], match_ids: frozenset[str] | None) -> tuple[MatchRecord, ...]:
+    """Only the records of one tournament (all of them when match_ids is None). Pure."""
+    return tuple(records) if match_ids is None else tuple(record for record in records if record.id in match_ids)
+
+
 def choose_briefing_slug(key_record: KeyRecord, requested_slug: str) -> str | None:
     """A team key only ever gets its own briefing; spectator/admin name a team."""
     if key_record.role == "team":
@@ -460,7 +490,8 @@ def history_router(settings: Settings, cache: HistoryCache | None = None) -> API
         slug = choose_briefing_slug(key_record, team)
         if slug is None:
             return JSONResponse({"error": "team required"}, status_code=400)
-        records = (await cache.ended_records()).records
+        scope = await asyncio.to_thread(current_tournament_match_ids, settings.history_db)
+        records = in_tournament((await cache.ended_records()).records, scope)
         round_number = round if round is not None else br.latest_round(records)
         brief = br.build_briefing(slug, records, round_number) if round_number is not None else None
         if brief is None:

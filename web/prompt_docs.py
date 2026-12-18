@@ -24,6 +24,7 @@ class PromptAccepted(BaseModel):
     tournament_id: str | None = None
     round: int
     queued_for_round: int
+    time: str
     note: str
 
 
@@ -56,7 +57,7 @@ PROMPT_EXAMPLE = "Boom economy for 10 minutes: 40 workers, two barracks, then at
 ACCEPTED_EXAMPLE = {
     "status": "accepted", "id": "20261218T150201123456Z-rome-3f2a9c1b0d4e", "team": "rome", "name": "Ada", "tournament_id": "T-1218",
     "round": 3, "queued_for_round": 3,
-    "note": "Prompt from Ada at 15:02 UTC, for round 3. Your team's engineer turns your team's newest prompt for that round into its bot; ...",
+    "time": "2026-12-18T15:02:01.123+00:00", "note": "Prompt from Ada at 15:02, for round 3. Your team's engineer turns your team's newest prompt for that round into its bot; ...",
 }
 
 

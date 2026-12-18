@@ -11,9 +11,9 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const num = (v) => (v == null ? "—" : Number(v).toLocaleString());
   const clock = (s) => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
-  const SCORING_RULE = "Ranking: infantry killed, then civilians killed, then civic centres destroyed, then rounds won, summed over the rounds. " +
-    "Points break ties: each match gives points by placement, 8 for first of 8 down to 1 for last. " +
-    "A match ends when one side has conquered the rest, or at the time cap, where teams still standing rank first, then by score and population, then kills.";
+  // The one ranking rule (arena/team_records.RANKING_RULE); the standings payload carries it, this is the fallback.
+  const RANKING_RULE = "How ranking works: rounds won, then points (each match: 8 for 1st of 8 down to 1 for last), then infantry " +
+    "kills, civilian kills, civic centres destroyed. A kill counts whoever made it, units, towers or a civic centre's arrows.";
   const STAGE = { idle: "Not started", match: "Match", review: "Review", finished: "Finished" };
   let status = null, statusAt = 0, mySlot = "";
 
@@ -30,8 +30,8 @@
         <button data-tn="next" data-confirm="Start the next match now?">Start next match now</button>
         <button data-tn="end" data-confirm="End the tournament?">End tournament</button>
       </div></div>` : ""}
-    <div class="standings-wrap"><table class="standings-table" id="tn-table"></table></div>
-    <p class="k scoring-rule">${SCORING_RULE}</p>
+    <div class="standings-wrap main-7" id="tn-wrap"><table class="standings-table" id="tn-table"></table></div>
+    <p class="k scoring-rule" id="tn-rule">${RANKING_RULE}</p>
     <div class="k" id="tn-scrim"></div>`;
 
   function headers() { return isPublic ? {} : { "X-Team-Key": key() }; }
@@ -43,7 +43,9 @@
     const el = document.getElementById("tn-stage");
     el.className = "stage " + stage;
     el.textContent = STAGE[stage] || stage;
-    document.getElementById("tn-round").textContent = t.rounds_total ? `round ${t.round || 0} of ${t.rounds_total}` : "";
+    // A finished tournament stays on screen until the organiser starts the next one: say it is the last one.
+    const last = stage === "finished" ? "last tournament · " : "";
+    document.getElementById("tn-round").textContent = t.rounds_total ? `${last}round ${t.round || 0} of ${t.rounds_total}` : "";
     const left = t.review_left_s == null ? null : t.review_left_s - (Date.now() - statusAt) / 1000;
     const count = document.getElementById("tn-count");
     const note = document.getElementById("tn-note");
@@ -52,13 +54,16 @@
       count.textContent = clock(left);
       note.textContent = t.next_match_round ? `until match ${t.next_match_round}. Uploads now play in that match.` : "until the next match";
     } else if (stage === "match") { count.textContent = ""; note.textContent = "fog on. Everything is revealed when it ends."; }
-    else { count.textContent = ""; note.textContent = stage === "finished" ? "final standings below" : ""; }
+    else { count.textContent = ""; note.textContent = stage === "finished" ? "final standings of the last tournament below; the next one starts when the organiser starts it" : ""; }
     if (document.body.classList.contains("spectator")) document.body.classList.toggle("in-review", stage === "review");
+    // One tournament at a time: no Start button (a mis-tap on a phone) while one runs.
+    const start = box.querySelector('[data-tn="start"]');
+    if (start) start.hidden = stage === "match" || stage === "review";
   }
 
   function paintLinks() {
     const rows = (status && status.rounds) || [];
-    const base = isPublic ? "/rounds/" : "/" + prefix + "/" + key() + "/rounds/";
+    const base = isAdmin ? "/admin/" + key() + "/rounds/" : "/rounds/";  // round pages are public; /team/<slug>/rounds does not exist
     const links = rows.filter((r) => r.is_revealed).map((r) =>
       `<a href="${base}${r.round}">Round ${r.round}${r.winner ? " · " + esc(r.winner) + " won" : ""}${r.ended_by === "cap" ? " (time cap)" : ""}</a>`);
     document.getElementById("tn-links").innerHTML = links.length ? "Revealed: " + links.reverse().join(" ") : "";
@@ -79,9 +84,32 @@
     } catch (_) { /* next poll */ }
   }
 
+  // "More columns": the wide table shows rank, team, the main metrics and points until it is opened.
+  function wireColumns(wrap) {
+    if (!wrap || wrap.dataset.wired) return;
+    wrap.dataset.wired = "1";
+    const bar = document.createElement("div");
+    bar.className = "cols-bar";
+    bar.innerHTML = `<button type="button" aria-expanded="false">More columns</button><span class="scroll-hint">scroll sideways for more →</span>`;
+    wrap.parentNode.insertBefore(bar, wrap);
+    const button = bar.querySelector("button");
+    const hint = () => {
+      wrap.classList.toggle("narrow", wrap.clientWidth < 560);  // a sidebar or a phone: short headers
+      bar.classList.toggle("scrolls", wrap.scrollWidth > wrap.clientWidth + 2);
+    };
+    button.addEventListener("click", () => {
+      const open = wrap.classList.toggle("all");
+      button.textContent = open ? "Fewer columns" : "More columns";
+      button.setAttribute("aria-expanded", String(open));
+      hint();
+    });
+    window.addEventListener("resize", hint);
+    hint();
+  }
+
   function standingsRows(rows) {
-    const head = "<tr><th>#</th><th>Team</th><th title='enemy infantry killed'>Infantry kills</th><th title='enemy civilians killed'>Civilian kills</th>" +
-      "<th title='enemy civic centres destroyed'>CCs destroyed</th><th title='rounds won'>Rounds won</th>" +
+    const head = "<tr><th>#</th><th>Team</th><th title='enemy infantry killed'><span class='long'>Infantry kills</span><span class='short'>Inf</span></th><th title='enemy civilians killed'><span class='long'>Civilian kills</span><span class='short'>Civ</span></th>" +
+      "<th title='enemy civic centres destroyed'><span class='long'>CCs destroyed</span><span class='short'>CC</span></th><th title='rounds won'><span class='long'>Rounds won</span><span class='short'>Won</span></th>" +
       "<th title='placement points (tiebreak)'>Pts</th><th title='matches'>M</th><th title='placements by round'>Places</th>" +
       "<th title='units killed / lost'>Units K/L</th><th title='buildings destroyed / lost'>Bldg K/L</th><th>Food</th><th>Wood</th><th>Stone</th><th>Metal</th>" +
       "<th>Spent</th><th title='units trained'>Trained</th><th title='buildings built'>Built</th><th title='peak population'>Peak pop</th>" +
@@ -96,13 +124,15 @@
         `<td>${num(s.food_gathered)}</td><td>${num(s.wood_gathered)}</td><td>${num(s.stone_gathered)}</td><td>${num(s.metal_gathered)}</td>` +
         `<td>${num(s.resources_spent)}</td><td>${num(s.units_trained)}</td><td>${num(s.buildings_built)}</td><td>${num(s.peak_population)}</td>` +
         `<td>${s.average_eliminated_t == null ? "—" : clock(s.average_eliminated_t)}</td><td>${s.average_score == null ? "—" : Number(s.average_score).toFixed(2)}</td>` +
-        `<td>${(s.versions || []).map((v) => (v ? "v" + v : "starter")).join(" ")}</td></tr>`;
+        `<td>${(s.versions || []).map((v) => (v ? "v" + v : "starter bot")).join(" ")}</td></tr>`;
     }).join("");
   }
 
   function paintStandings(d) {
       const rows = d.standings || [];
+      if (d.ranking_rule) document.getElementById("tn-rule").textContent = d.ranking_rule;
       document.getElementById("tn-table").innerHTML = rows.length ? standingsRows(rows) : "<tr><td class='k'>no team has played a tournament match yet</td></tr>";
+      if (rows.length) wireColumns(document.getElementById("tn-wrap"));
       const scrim = d.scrimmage || [];
       document.getElementById("tn-scrim").textContent = scrim.length ? `Practice lane (separate): ${scrim.map((s) => s.name + " " + s.wins + "W").join(", ")}` : "";
   }

@@ -1,6 +1,7 @@
 (function () {
   let snap = null;
   loopMinimap("map", () => snap, { fog: true, frame: "civic" });
+  if (window.ArenaFullView) ArenaFullView.attach({ canvasId: "map", getSnap: () => snap, mode: "team", slug: decodeURIComponent(location.pathname.split("/").filter(Boolean)[1] || "") });
 
   function scoreboard(s) {
     const rows = s.scoreboard || [];
@@ -57,6 +58,18 @@
     }
   }
 
+  let samples = [];
+  function stuck(me, t) {
+    const box = $("stuck"), check = window.arenaStuck;
+    if (!box || !check) return;
+    const stock = Object.values(me.res || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+    samples = check.addSample(samples, { t: Number(t) || 0, pop: me.pop || 0, cap: me.popLimit || 0, stock });
+    const warnings = check.stuckWarnings(samples);
+    box.hidden = !warnings.length;
+    box.innerHTML = warnings.map((w) => `<div>${esc(w)}</div>`).join("") +
+      (warnings.length ? `<div class="k">Say how to fix it in your next prompt; your engineer also gets this warning.</div>` : "");
+  }
+
   startArena((d) => {
     snap = d;
     const me = d.me || {};
@@ -65,6 +78,7 @@
     $("clock").textContent = (map ? map + " · " : "") + "game time " + fmt(gameTime(d));
     const pop = (me.pop || 0) + "/" + (me.popLimit || 0);
     $("phase").textContent = (me.phase || "village") + " age · population " + pop;
+    stuck(me, gameTime(d));
     renderResources($("res"), me.res, resourceLabels(d));
     renderForce($("force"), d.force, "No units yet");
     seen(d);

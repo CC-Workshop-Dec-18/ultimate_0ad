@@ -3,7 +3,9 @@
   const g = window;
   const el = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const key = () => g.ARENA_KEY || "";
+  // The team is the slug in /team/<slug> (read here too, so an old cached common.js cannot leave "Loading…").
+  const pathSlug = (location.pathname.match(/^\/team\/([a-z]+)/) || [])[1] || "";
+  const key = () => g.ARENA_KEY || pathSlug;
   const KIND = { live: "Main game", scrimmage: "Practice" };
   const fmtT = (s) => (s == null ? "—" : Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0"));
   if (!el("team-card")) return;

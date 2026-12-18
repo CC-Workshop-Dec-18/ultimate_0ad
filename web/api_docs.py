@@ -43,11 +43,11 @@ REDOC_JS_URL = f"{CDN_ORIGIN}/npm/redoc@2.1.5/bundles/redoc.standalone.js"
 DOCS_CSP = "; ".join(
     (
         "default-src 'self'",
-        f"script-src 'self' 'unsafe-inline' {CDN_ORIGIN}",
+        f"script-src 'self' 'unsafe-inline' {CDN_ORIGIN} https://static.cloudflareinsights.com",
         f"style-src 'self' 'unsafe-inline' {CDN_ORIGIN}",
         f"img-src 'self' data: blob: {CDN_ORIGIN}",
         "worker-src 'self' blob:",
-        "connect-src 'self'",
+        "connect-src 'self' https://cloudflareinsights.com",
         "font-src 'self' data:",
         "object-src 'none'",
         "base-uri 'none'",
@@ -257,7 +257,8 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
     # ---- Bot upload
     ("POST", "/api/submit"): RouteDoc(
         BOT_UPLOAD, "Upload a bot file (organiser only)",
-        "**Participants send a prompt instead**; a Python or zip file needs the organiser's admin key (**403** "
+        "**Participants send a prompt instead**: `team`, `name` and `prompt` fields here (no key; same as `POST /api/prompt`). "
+        "A Python or zip file needs the organiser's admin key (**403** "
         "otherwise). Send `team` and `name` with the file. The bot is checked (it parses, defines `act(view)`, imports nothing blocked such as `socket` or "
         "`subprocess`, fits the size and file limits) and, if accepted, "
         "becomes the team's newest bot. No lock-in or confirm step: each **match** pins every team's last accepted bot "
@@ -422,6 +423,15 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
         "armies, kills or rival numbers until the match ends (then `GET /api/public/rounds/<n>`).",
         models.ok(dict, "Live facts.", {"is_live": True, "round": 2, "game_time_s": 812.4, "map": "Mainland",
                                         "teams": [{"slug": "rome", "name": "Rome", "color": "#c0392b"}]}),
+    ),
+    ("GET", "/api/live/series"): RouteDoc(
+        TOURNAMENT, "Public: population, army and resources gathered over the match on the map (no key)",
+        "No key needed: for the map's tooltips. Per team, rows of `[t, pop, army, gathered]` (game seconds; at most "
+        "90, evenly spaced) and `out_at`, the game time it lost its last unit (null while it has any). The match on "
+        "the main lane: the one running, else the last one. With `?team=<slug>` during a match, only that team.",
+        models.ok(dict, "Series.", {"match_id": "R2-M1", "is_live": True, "columns": ["t", "pop", "army", "gathered"],
+                                    "teams": {"rome": {"points": [[60.0, 12, 3, 850], [120.0, 19, 6, 2210]], "out_at": None}}}),
+        takes_team=True,
     ),
     ("GET", "/api/public/rounds/{round_no}"): RouteDoc(
         TOURNAMENT, "Public: a finished round's full view (no key)",
@@ -603,6 +613,26 @@ def openapi_builder(app: FastAPI, data_docs: Callable[[], DataDocs] = generated_
     return build_openapi
 
 
+# A plain top bar on the Swagger and ReDoc pages: back to the site, and a phone-width viewport.
+DOCS_TOP_BAR = (
+    '<nav style="display:flex;gap:16px;align-items:center;padding:10px 16px;background:#141416;'
+    'font:14px system-ui,sans-serif"><a href="/" style="color:#F5F5F5;font-weight:600;text-decoration:none">← Arena</a>'
+    '<a href="/live" style="color:#ccc">Live</a><a href="/standings" style="color:#ccc">Standings</a>'
+    '<a href="/rounds" style="color:#ccc">Rounds</a><a href="/join" style="color:#ccc">Join</a></nav>'
+)
+VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">'
+
+
+def with_top_bar(html: str) -> str:
+    """Pure: the docs page with the viewport meta in <head> and the site's top bar first in <body>."""
+    html = html.replace("<head>", "<head>\n" + VIEWPORT, 1)
+    return html.replace("<body>", "<body>\n" + DOCS_TOP_BAR, 1)
+
+
+def docs_page(page: HTMLResponse) -> HTMLResponse:
+    return HTMLResponse(with_top_bar(page.body.decode()), headers={"content-security-policy": DOCS_CSP})
+
+
 def docs_router() -> APIRouter:
     router = APIRouter()
 
@@ -616,14 +646,12 @@ def docs_router() -> APIRouter:
             swagger_favicon_url="/favicon.ico",
             swagger_ui_parameters=SWAGGER_PARAMETERS,
         )
-        page.headers["content-security-policy"] = DOCS_CSP
-        return page
+        return docs_page(page)
 
     @router.get(REDOC_PATH, include_in_schema=False)
     async def redoc() -> HTMLResponse:
         page = get_redoc_html(openapi_url=OPENAPI_PATH, title="Arena API", redoc_js_url=REDOC_JS_URL, redoc_favicon_url="/favicon.ico", with_google_fonts=False)
-        page.headers["content-security-policy"] = DOCS_CSP
-        return page
+        return docs_page(page)
 
     return router
 

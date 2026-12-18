@@ -75,6 +75,11 @@ SUMMED_STATS = (
 STAT_COLUMNS = (*SUMMED_STATS, "peak_population")
 # The main standings metrics, in display order (Mason, Dec 17); rounds won is the count of wins.
 MAIN_METRICS = ("infantry_killed", "civilians_killed", "civic_centres_destroyed")
+# The one ranking rule, shown word for word on every standings view (the payloads carry it).
+RANKING_RULE = (
+    "How ranking works: rounds won, then points (each match: 8 for 1st of 8 down to 1 for last), then infantry "
+    "kills, civilian kills, civic centres destroyed. A kill counts whoever made it, units, towers or a civic centre's arrows."
+)
 RESULT_COLUMNS = (*BASE_COLUMNS, *TOURNAMENT_COLUMNS, *STAT_COLUMNS, *MAIN_METRICS)
 
 
@@ -324,11 +329,13 @@ def latest_tournament_id(rows: Iterable[ResultRow], kind: str = "live") -> str |
 
 
 def standing_sort_key(row: StandingRow) -> tuple:
-    """The main metrics in order (infantry killed, civilians killed, civic centres destroyed, rounds won),
-    then points as the tiebreak, then the name."""
+    """Rounds won, then points, then the main kill metrics (infantry killed, civilians killed, civic
+    centres destroyed), then the name. The table shows the four main metrics first, in Mason's order;
+    the rank follows rounds won and points, so a round's winner never ranks last (run 4 finding #5)."""
     return (
+        -row.rounds_won, -row.points,
         -(row.infantry_killed or 0), -(row.civilians_killed or 0), -(row.civic_centres_destroyed or 0),
-        -row.rounds_won, -row.points, row.name.casefold(),
+        row.name.casefold(),
     )
 
 

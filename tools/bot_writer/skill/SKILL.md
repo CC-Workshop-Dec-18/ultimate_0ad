@@ -71,6 +71,14 @@ def act(view: arena.View) -> list[arena.Order]:
 - **Fog:** you only see enemies near your units. Remember enemy buildings in `view.memory` and march
   on them; scout when you know none. `attack_move` (attack-walk) for armies; `attack` on a hidden
   target does nothing.
+- **Map facts: the starts are public.** `view.enemy_starts()` lists every enemy's start `(x, z)`,
+  nearest first, from the first tick, fog or not (`view.my_start()` is ours, `view.starts()` all of
+  them). Their civic centre began there: when `view.enemies()` is empty, march there. Never cap a
+  scouting or search radius: on the workshop maps the enemy starts about 700 m or more away. Last
+  round's starts and anything that looked stuck are in `map_facts.txt` and in the round message.
+- **Stuck checks** (the watcher reports them from last round): a population flat for 3+ minutes means
+  houses ran out or training stopped; more than 1500 resources unspent means build more barracks and
+  train more. Fix those even when the team's prompt doesn't mention them.
 - **Diplomacy/tribute** only to player ids in `view.diplomacy`.
 - **Bad orders are dropped one by one**, not the whole tick: still, the tester flags them all.
 

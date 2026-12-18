@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "live"))
 
-from team_results import backfill_deaths, backfill_series_kills  # noqa: E402
+from team_results import align_centre_counts, backfill_deaths, backfill_series_kills  # noqa: E402
 
 
 def ended_matches(connection: sqlite3.Connection) -> list[str]:
@@ -41,6 +41,7 @@ def main(argv: list[str] | None = None) -> int:
         for match_id in matches:
             changed = backfill_deaths(connection, match_id)
             series = backfill_series_kills(connection, match_id)
+            align_centre_counts(connection, match_id)
             total += changed
             print(f"{match_id}: {changed} team rows filled, {series} teams' kills series filled")
         print(f"done: {total} team rows in {len(matches)} matches")

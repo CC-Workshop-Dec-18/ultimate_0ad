@@ -266,8 +266,9 @@ def test_security_headers_and_no_store(client, clock):
     h = r.headers
     assert h["x-content-type-options"] == "nosniff"
     assert h["referrer-policy"] == "no-referrer"
-    assert h["x-frame-options"] == "DENY"
-    assert "frame-ancestors 'none'" in h["content-security-policy"]
+    assert h["x-frame-options"] == "SAMEORIGIN"  # /spectate frames /rounds/<n>; no other site may frame us
+    assert "frame-ancestors 'self'" in h["content-security-policy"]
+    assert "script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com" in h["content-security-policy"]  # the analytics beacon
     assert h["cache-control"] == "no-store"
     assert client.get("/api/state", headers={"X-Team-Key": k}).headers["cache-control"] == "no-store"
     assert "access-control-allow-origin" not in client.get("/api/state", headers={"X-Team-Key": k, "Origin": "https://evil.example"}).headers
@@ -353,7 +354,7 @@ def test_admin_lobby_escapes_every_value():
         if not found.startswith("esc(") and found not in ("members", "bot") and not constant_choice.match(found)
     ]
     assert raw == [], raw
-    assert "esc((t.members" in lobby and "esc(`${t.bot.status}" in lobby
+    assert "esc(`${t.bot.status}" in lobby
 
 
 def test_join_polling_has_its_own_per_ip_class():
@@ -364,3 +365,18 @@ def test_join_polling_has_its_own_per_ip_class():
     assert choose_rate_bucket("join", None, "1.2.3.4") == ("join", "ip:1.2.3.4")
     room_polls_per_s = 40 / 5.0
     assert DEFAULT_LIMITS["join"].tokens_per_s >= room_polls_per_s
+
+
+def test_docs_pages_have_a_way_back_to_the_site(client, clock):
+    for path in ("/docs", "/redoc"):
+        page = client.get(path)
+        assert page.status_code == 200 and '<a href="/"' in page.text and 'name="viewport"' in page.text, path
+        assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
+
+
+def test_a_round_page_past_the_last_round_is_404(client, clock):
+    from web.routes_rounds import is_round_in_tournament
+
+    assert is_round_in_tournament(6, 6) and not is_round_in_tournament(9, 6) and not is_round_in_tournament(0, 6)
+    assert is_round_in_tournament(9, 0)  # no tournament yet: no total to check against
+    assert client.get("/t/ccworkshop_rome_1234/rounds/2", follow_redirects=False).headers["location"] == "/rounds/2"

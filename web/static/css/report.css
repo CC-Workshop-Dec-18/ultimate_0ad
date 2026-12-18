@@ -1,0 +1,18 @@
+/* /report (web/static/js/report.js) and the 'Report a bug' footer (footer.js) on every page. */
+main.report { max-width: 680px; margin: 4vh auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+main.report h1 { font-size: 28px; margin: 0 0 6px; }
+main.report .lede { color: var(--dim, #A1A1A8); }
+main.report label { display: block; margin: 14px 0 4px; font-weight: 600; }
+main.report input, main.report select, main.report textarea { width: 100%; box-sizing: border-box; font-size: 16px; min-height: 44px; }
+main.report textarea { background: #101012; color: var(--ink, #F4F4F5); border: 1px solid var(--line, #2E2E34); border-radius: 8px; padding: 8px; font: inherit; font-size: 16px; resize: vertical; }
+main.report select { background: #101012; color: var(--ink, #F4F4F5); border: 1px solid var(--line, #2E2E34); border-radius: 8px; padding: 8px; }
+main.report input[type=file] { padding: 8px 0; border: 0; background: none; }
+main.report .need { color: var(--acc, #D9561F); font-weight: 600; font-size: 13px; }
+main.report .count { text-align: right; font-size: 13px; color: var(--dim, #A1A1A8); }
+main.report .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+main.report .device { margin-top: 14px; color: var(--dim, #A1A1A8); font-size: 14px; }
+main.report .big-button { width: 100%; min-height: 48px; font-size: 17px; margin-top: 14px; }
+main.report .report-error { margin-top: 10px; color: var(--bad, #E5484D); font-weight: 600; }
+main.report .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+#thanks-issue { font-size: 20px; font-weight: 700; }
+@media (max-width: 520px) { main.report .two { grid-template-columns: 1fr; } main.report { margin-top: 8px; } }
