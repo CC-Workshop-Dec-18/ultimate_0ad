@@ -5,7 +5,10 @@
     GET  /api/rounds/{n}/prompts           the prompt behind every team's bot in round n (once revealed)
     GET  /api/admin/prompts                the watcher's view: upcoming round, each team's newest prompt for it
     POST /api/admin/generations            the watcher reports a generation step (waiting/writing/ready/failed)
-    GET  /api/admin/generations            the admin page: every team's status and the running cost
+    GET  /api/admin/generations            the admin page: every team's status, the watcher's view (delivered, picked up,
+                                           agent online, stuck) and the summary line (web/round_readiness.py)
+    POST /api/admin/generations/resend     team: ask the watcher to send that team's newest prompt to its agent again
+    POST /api/admin/watcher                the watcher's heartbeat (every look); the answer carries the pending resends
     GET  /api/admin/bot/source?team=<slug> the team's current bot (the agent starts from it)
 
 `/api/submit` with a `prompt` field lands here too (`submit_prompt`).
@@ -17,7 +20,7 @@ import asyncio
 import json
 import os
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
@@ -27,6 +30,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 
 from arena.bot_file import find_bot_file
 from web import tournament_flow as tf
+from web.round_readiness import acked_resends, readiness
 from web.app_context import AppContext, error_json
 from web.keys import lookup
 from web.prompt_store import (
@@ -87,6 +91,8 @@ def prompts_router(context: AppContext) -> APIRouter:
     settings, director, vault = context.settings, context.director, context.vault
     store = PromptStore(settings.league_dir)
     prompt_times_by_team: dict[str, tuple[float, ...]] = {}
+    watcher_beat: dict[str, Any] = {}  # the watcher's last heartbeat: {"time": epoch, "teams": {slug: {...}}}
+    resends: dict[str, str] = {}  # team -> when the admin asked to resend (ISO); dropped once the watcher reports it handled
 
     def team_slugs() -> list[str]:
         return [slug for slug, _ in director.teams()]
@@ -252,8 +258,47 @@ def prompts_router(context: AppContext) -> APIRouter:
         upcoming = upcoming_round()
         rows = store.generations()
         newest = newest_by_team(store.prompts(), upcoming, tournament_id)
+        ready = readiness(team_panel(team_slugs(), newest, latest_generations(rows), upcoming), watcher_beat, resends, time.time())
         return {"round": upcoming, "tournament_id": tournament_id, "total_usd": total_usd(rows), "generations": len(latest_generations(rows)),
-                "teams": team_panel(team_slugs(), newest, latest_generations(rows), upcoming)}
+                "teams": ready["teams"], "summary": ready["summary"]}
+
+    @router.post("/api/admin/generations/resend")
+    async def admin_resend(request: Request, key: str = Depends(request_key)):
+        """Send a team's newest prompt to its agent again (the watcher does it at its next look, within ~10 s)."""
+        if not is_admin(key):
+            return error_json("admin key required", 403)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = {}
+        team = str((body or {}).get("team") or "").strip().lower() if isinstance(body, dict) else ""
+        if team not in team_slugs():
+            return error_json("unknown team", 404)
+        if team not in newest_by_team(store.prompts(), upcoming_round(), tournament_now()[0]):
+            return error_json("this team has sent no prompt for the next round", 409)
+        resends[team] = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        note = "" if watcher_beat and time.time() - float(watcher_beat.get("time") or 0) <= 60 else " The team watcher is not running: start it, or nothing is sent."
+        return {"ok": True, "team": team, "asked": resends[team], "note": "Sent to the team watcher; it resends within about 10 s." + note}
+
+    @router.post("/api/admin/watcher")
+    async def admin_watcher_beat(request: Request, key: str = Depends(request_key)):
+        if not is_admin(key):
+            return error_json("admin key required", 403)
+        try:
+            body = await request.json()
+        except ValueError:
+            return error_json("send JSON: {teams: {slug: {agent, prompt_id, delivered_at, picked_at, resend_seen}}}", 400)
+        teams = body.get("teams") if isinstance(body, dict) else None
+        if not isinstance(teams, dict):
+            return error_json("send JSON: {teams: {slug: {agent, prompt_id, delivered_at, picked_at, resend_seen}}}", 400)
+        clean = {str(slug): {k: (None if v is None else str(v)[:80]) for k, v in row.items() if k in WATCHER_FIELDS}
+                 for slug, row in teams.items() if isinstance(row, dict) and str(slug) in team_slugs()}
+        watcher_beat.clear()
+        watcher_beat.update({"time": time.time(), "teams": clean})
+        still = acked_resends(resends, clean)
+        resends.clear()
+        resends.update(still)
+        return {"ok": True, "resends": dict(resends)}
 
     @router.get("/api/admin/bot/source")
     async def admin_bot_source(team: str = Query(...), key: str = Depends(request_key)):
@@ -266,6 +311,9 @@ def prompts_router(context: AppContext) -> APIRouter:
         return PlainTextResponse(path.read_text("utf-8", errors="replace"), media_type="text/x-python; charset=utf-8")
 
     return router
+
+
+WATCHER_FIELDS = ("agent", "prompt_id", "status", "delivered_at", "picked_at", "resend_seen")
 
 
 def is_past_last_round(stage: str | None, round_no: int, rounds_total: int) -> bool:

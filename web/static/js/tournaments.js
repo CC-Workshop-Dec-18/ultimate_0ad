@@ -546,10 +546,10 @@
     hasKey = hasKey || /^admin\./i.test(location.hostname);  // on admin.gameplan-science.com everyone is the admin (no key)
     if (!hasKey && !/[?&]key=/.test(location.search)) return;
     const css = document.createElement("link");
-    css.rel = "stylesheet"; css.href = "/static/css/admininplace.css?v=ai5";
+    css.rel = "stylesheet"; css.href = "/static/css/admininplace.css?v=rd1";
     document.head.appendChild(css);
     const script = document.createElement("script");
-    script.src = "/static/js/admininplace.js?v=ai8";
+    script.src = "/static/js/admininplace.js?v=rd1";
     document.body.appendChild(script);
   }
 

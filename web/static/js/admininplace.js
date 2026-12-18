@@ -185,6 +185,41 @@
     return { tone: "dim", label: "Last round's bot" };
   }
 
+  /** The plan's teams' rows (from /api/admin/generations), in plan order. Pure. */
+  function planRows(planTeams, rows) {
+    const byTeam = {};
+    (rows || []).forEach((row) => { byTeam[row.team] = row; });
+    return (planTeams || []).map((slug) => byTeam[slug] || { team: slug, status: "waiting" });
+  }
+
+  /** The readiness line above the Start button: 'Prompts 6/8 · Bots ready 5/8 · Agents online 8/8'. Pure. */
+  function readinessLine(rows, watcherOnline) {
+    const n = rows.length;
+    const prompts = rows.filter((r) => r.prompt_id).length, ready = rows.filter((r) => r.status === "ready").length;
+    const online = rows.filter((r) => r.agent_online).length;
+    return `Prompts ${prompts}/${n} · Bots ready ${ready}/${n} · ` + (watcherOnline ? `Agents online ${online}/${n}` : "Agents: the team watcher is not running");
+  }
+
+  /** Under the Start button: who plays a fallback bot if the round starts now, or "". Pure. */
+  function fallbackNote(rows, roundNo) {
+    const count = rows.filter((r) => r.status !== "ready").length;
+    if (!count) return "";
+    const verb = count === 1 ? "team will play" : "teams will play";
+    return `${count} ${verb} ${Number(roundNo) > 1 ? "its last bot (or the starter bot)" : "the starter bot"}`;
+  }
+
+  /** A team's way from prompt to bot, for its lobby row: [{tone, label}], oldest first. Pure. */
+  function promptSteps(row, timeText) {
+    const at = (iso) => (iso ? (timeText ? timeText(iso) : iso) : "");
+    if (!row || !row.prompt_id) return [{ tone: "dim", label: "No prompt yet" }];
+    const steps = [{ tone: "good", label: `Sent ${at(row.sent)}${row.by ? " by " + row.by : ""}` }];
+    if (row.picked_at) steps.push({ tone: "good", label: `Agent picked it up ${at(row.picked_at)}` });
+    else if (row.delivered_at) steps.push({ tone: "warn", label: `Delivered ${at(row.delivered_at)}, not picked up yet` });
+    else if (row.status !== "ready" && row.status !== "failed") steps.push({ tone: "warn", label: "Not delivered to the agent yet" });
+    if (row.stuck) steps.push({ tone: "bad", label: `Stuck: ${row.stuck_reason}` });
+    return steps;
+  }
+
   /** Before Start / Start round N (warn, never block): the teams without a ready bot. Pure. */
   function startWarnings(planTeams, peopleByTeam, rows, nations, roundNo) {
     const byTeam = {};
@@ -215,7 +250,7 @@
   }
 
   const api = { isAdminHostname, keyFromUrl, searchWithoutKey, keyFromHash, hashWithoutKey, arenaHandOver, tournamentState, tournamentButtons, barText, clockText,
-                formBody, totalMinutes, promptCell, botCell, startWarnings, qrPresets, plural, nationName };
+                formBody, totalMinutes, promptCell, botCell, startWarnings, planRows, readinessLine, fallbackNote, promptSteps, qrPresets, plural, nationName };
   if (typeof module === "object" && module.exports) module.exports = api;
   if (typeof document === "undefined") return;
 
@@ -581,6 +616,13 @@
       () => action("/api/admin/tournament/next", `Round ${roundNo} is starting.`));
   }
 
+  async function resendPrompt(button) {
+    button.disabled = true;
+    const d = await call("POST", "/api/admin/generations/resend", { team: button.dataset.team });
+    say(d.ok ? d.note || "Resent." : d.error || "Not resent.", d.ok ? "good" : "bad");
+    await refresh();
+  }
+
   function confirmEnd() {
     const t = maker.tournament || {};
     openDialog("End the tournament?", `<p>${esc(t.name || "The tournament")} ends now, after round ${esc(t.round)}.` +
@@ -668,7 +710,21 @@
         <span class="ai-detail">${esc(text.detail)}${text.countdown != null ? ' <b class="ai-count" id="ai-count"></b>' : ""}</span></div>
       <div class="ai-actions">${buttons.quiet.map((b) => button(b, "btn quiet")).join("")}${buttons.primary ? button(buttons.primary, "btn acc") : ""}</div>
       ${buttons.danger ? `<div class="ai-danger">${button(buttons.danger, "ai-textbtn danger")}</div>` : ""}
+      ${readinessHtml(id)}
       ${handOverHtml() ? `<div class="ai-handover-row">${handOverHtml()}</div>` : ""}</div>`;
+  }
+
+  function readinessHtml(id) {
+    const state = tournamentState(maker, id);
+    const plan = maker.plan;
+    if (!generations || !plan || plan.id !== id || (state !== "setup" && state !== "running")) return "";
+    const rows = planRows(plan.teams, generations.teams);
+    const roundNo = generations.round || 1;
+    const note = fallbackNote(rows, roundNo);
+    const stuck = rows.filter((r) => r.stuck).length;
+    return `<div class="ai-ready-row" role="status"><b>${esc(readinessLine(rows, !!(generations.summary || {}).watcher_online))}</b>` +
+      (stuck ? ` <span class="bad">· ${plural(stuck, "team")} stuck</span>` : "") +
+      (note ? ` <span class="k">· Round ${esc(roundNo)}: ${esc(note)}</span>` : "") + "</div>";
   }
 
   function lobbyHtml(id) {
@@ -682,13 +738,18 @@
     const body = plan.teams.map((slug) => {
       const nation = (maker.nations || []).find((n) => n.slug === slug) || {};
       const members = people[slug] || [];
-      const prompt = promptCell(rows[slug], timeText), bot = botCell(rows[slug], members.length, roundNo);
+      const row = rows[slug] || {};
+      const steps = promptSteps(rows[slug], timeText), bot = botCell(rows[slug], members.length, roundNo);
+      const resend = row.stuck || row.status === "failed"
+        ? (row.resend_pending ? '<span class="k ai-resend-wait">Resend asked…</span>'
+          : `<button type="button" class="btn quiet ai-resend" data-ai="resend" data-team="${esc(slug)}">Resend to agent</button>`) : "";
       const names = members.length ? members.map((p) => `<span class="ai-player">${esc(p.name)}<button type="button" class="ai-person" data-person-id="${esc(p.id)}" ` +
         `data-person-team="${esc(slug)}" data-person-name="${esc(p.name)}" aria-label="Move or remove ${esc(p.name)}" title="Move or remove">⋯</button></span>`).join("")
         : '<span class="k">nobody yet</span>';
-      return `<tr><th scope="row"><span class="ai-dot" style="--c:${esc(nation.color || "#888")}"></span>${esc(nationName(slug, maker.nations))}` +
-        `<span class="k ai-size">${members.length}/${esc(plan.team_size)}</span></th><td class="ai-players">${names}</td>` +
-        `<td class="${prompt.tone}" data-label="Prompt">${esc(prompt.label)}</td><td class="${bot.tone}" data-label="Bot">${esc(bot.label)}</td></tr>`;
+      return `<tr class="${row.stuck ? "ai-stuck" : ""}"><th scope="row"><span class="ai-dot" style="--c:${esc(nation.color || "#888")}"></span>${esc(nationName(slug, maker.nations))}` +
+        `<span class="k ai-size">${members.length}/${esc(plan.team_size)}</span></th><td class="ai-players-cell"><div class="ai-players">${names}</div></td>` +
+        `<td data-label="Prompt"><ol class="ai-steps">${steps.map((st) => `<li class="${st.tone}">${esc(st.label)}</li>`).join("")}</ol></td>` +
+        `<td data-label="Bot"><span class="${bot.tone}">${esc(bot.label)}</span>${row.agent === "missing" && !row.stuck ? '<span class="dim ai-agent">Agent offline</span>' : ""}${resend}</td></tr>`;
     }).join("");
     return `<section class="ai-card"><div class="ai-card-head"><h2>Lobby</h2><span class="k">${plural(joined, "player")} · ${ready} of ${plural(plan.teams.length, "team")} with a ready bot for round ${roundNo}</span></div>
       <div class="ai-table-wrap"><table class="ai-table"><thead><tr><th>Team</th><th>Players</th><th>Prompt for round ${roundNo}</th><th>Bot</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
@@ -792,6 +853,7 @@
       case "end": confirmEnd(); break;
       case "zip": downloadZip(target); break;
       case "archive": confirmArchive(id); break;
+      case "resend": resendPrompt(target); break;
     }
   }, true);
   document.addEventListener("arena:rendered", fill);
