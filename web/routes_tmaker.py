@@ -24,7 +24,7 @@ import json
 import logging
 import subprocess
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -89,7 +89,7 @@ def archive_readme(plan: dict[str, Any] | None, tournament: dict[str, Any], roun
     return "\n".join(lines) + "\n"
 
 
-SETTING_FIELDS = ("teams", "rounds", "match_min", "review_min", "team_size", "empty_slots")
+SETTING_FIELDS = ("teams", "rounds", "match_min", "review_min", "team_size", "empty_slots", "next_round")
 
 
 @dataclass(frozen=True)
@@ -193,6 +193,18 @@ def tmaker_router(context: AppContext) -> APIRouter:
         return JSONResponse({"ok": True, "role": "admin"}, headers={"Cache-Control": "no-store"})
 
     def patch_tournament_now(tournament_id: str, patch: TournamentPatch) -> tuple[int, dict[str, Any]]:
+        if set(patch.settings) == {"next_round"}:  # auto/manual may change while it runs (the next review obeys it)
+            plan = director.plans.get(tournament_id)
+            mode = str(patch.settings["next_round"] or "").strip().lower()
+            if plan is None or plan.finished_at:
+                return 409, {"ok": False, "error": "only a tournament that has not finished has a next round"}
+            if mode not in tp.NEXT_ROUND_CHOICES:
+                return 400, {"ok": False, "error": "next round must be 'auto' or 'manual'"}
+            saved = director.plans.save(replace(plan, next_round=mode, name=patch.name or plan.name))
+            if patch.name:
+                director.plans.rename(tournament_id, patch.name)
+            director.log_action("tournament-next-round", True, f"tournament {tournament_id}: next round {'starts by itself' if mode == 'auto' else 'waits for the admin'}")
+            return 200, {"ok": True, "text": "saved", "plan": saved.to_json()}
         if patch.settings:
             plan = director.plans.get(tournament_id)
             tournament = director.tournament

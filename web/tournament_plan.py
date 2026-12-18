@@ -25,6 +25,7 @@ from typing import Any, Literal
 
 EmptySlots = Literal["starter", "sit_out"]
 EMPTY_SLOT_CHOICES: tuple[str, ...] = ("starter", "sit_out")
+NEXT_ROUND_CHOICES: tuple[str, ...] = ("auto", "manual")  # after a review: start by itself, or wait for the admin
 
 STEPS: tuple[tuple[str, str, str], ...] = (
     ("setup", "Set up", "New tournament: teams, rounds, match and review minutes"),
@@ -71,6 +72,7 @@ class TournamentPlan:
     archived_at: str | None = None
     cleared_at: str | None = None
     name: str = ""  # the organiser's name for it ("Our First Tournament"); '' for a plan made before names
+    next_round: str = "auto"  # 'auto' (the review ends, the next match starts) or 'manual' (the admin starts it)
     hidden_at: str | None = None  # archived on its page: no longer listed on /tournaments (nothing is deleted)
 
     @property
@@ -83,6 +85,7 @@ class TournamentPlan:
             "match_min": self.match_min, "review_min": self.review_min, "empty_slots": self.empty_slots,
             "team_size": self.team_size, "started_at": self.started_at, "finished_at": self.finished_at,
             "archived_at": self.archived_at, "cleared_at": self.cleared_at, "hidden_at": self.hidden_at,
+            "next_round": self.next_round,
         }
 
 
@@ -160,13 +163,16 @@ def parse_plan(raw: Mapping[str, Any], nation_order: Sequence[str], tournament_i
         if isinstance(value, PlanRefusal):
             return value
         values[name] = value
-    empty_slots = str(raw.get("empty_slots") or "starter").strip().lower()
-    if empty_slots not in EMPTY_SLOT_CHOICES:
-        return PlanRefusal("empty slots must be 'starter' (a house bot plays) or 'sit_out'")
+    # Mason (Dec 17): always the starter bot for a team with nobody in it or no bot for a round. The field is still
+    # accepted (older forms send it) but ignored.
+    empty_slots = "starter"
+    next_round = str(raw.get("next_round") or "auto").strip().lower()
+    if next_round not in NEXT_ROUND_CHOICES:
+        return PlanRefusal("next round must be 'auto' (starts after the review) or 'manual' (the admin starts it)")
     return TournamentPlan(
         id=tournament_id, created_at=created_at, teams=teams, rounds=int(values["rounds"]),
         match_min=values["match_min"], review_min=values["review_min"], empty_slots=empty_slots,  # type: ignore[arg-type]
-        team_size=int(values["team_size"]), name=tournament_name,
+        team_size=int(values["team_size"]), name=tournament_name, next_round=next_round,
     )
 
 
@@ -174,7 +180,7 @@ def default_plan_fields(nation_order: Sequence[str], team_count: int, rounds: in
                         empty_slots: str, team_size: int) -> dict[str, Any]:
     """The form's starting values: the last plan's if there is one, else these (from the env). Pure."""
     return {
-        "name": "",
+        "name": "", "next_round": "auto",
         "teams": list(nation_order[: max(2, min(len(nation_order), team_count))]),
         "rounds": rounds, "match_min": match_min, "review_min": round(review_s / 60.0, 2),
         "empty_slots": empty_slots if empty_slots in EMPTY_SLOT_CHOICES else "starter", "team_size": team_size,
@@ -258,7 +264,7 @@ def is_upload_for_plan(upload_time_iso: str, plan: TournamentPlan | None) -> boo
 
 
 PLAN_COLUMNS = ("id, created_at, teams_json, rounds, match_min, review_min, empty_slots, team_size, "
-                "started_at, finished_at, archived_at, cleared_at, name, hidden_at")
+                "started_at, finished_at, archived_at, cleared_at, name, hidden_at, next_round")
 MILESTONES = ("started_at", "finished_at", "archived_at", "cleared_at", "hidden_at")
 
 
@@ -268,7 +274,7 @@ def plan_from_row(row: sqlite3.Row) -> TournamentPlan:
         match_min=float(row["match_min"]), review_min=float(row["review_min"]), empty_slots=row["empty_slots"],
         team_size=int(row["team_size"]), started_at=row["started_at"], finished_at=row["finished_at"],
         archived_at=row["archived_at"], cleared_at=row["cleared_at"], name=str(row["name"] or ""),
-        hidden_at=row["hidden_at"],
+        hidden_at=row["hidden_at"], next_round=str(row["next_round"] or "auto"),
     )
 
 
@@ -296,10 +302,10 @@ class PlanStore:
             connection = self.connection()
             try:
                 connection.execute(
-                    f"INSERT OR REPLACE INTO tournament_plans ({PLAN_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    f"INSERT OR REPLACE INTO tournament_plans ({PLAN_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (plan.id, plan.created_at, json.dumps(list(plan.teams)), plan.rounds, plan.match_min, plan.review_min,
                      plan.empty_slots, plan.team_size, plan.started_at, plan.finished_at, plan.archived_at, plan.cleared_at,
-                     plan.name, plan.hidden_at))
+                     plan.name, plan.hidden_at, plan.next_round))
                 if plan.name:  # the name wins over the history sink's placeholder (it inserts ON CONFLICT DO NOTHING)
                     connection.execute(
                         "INSERT INTO tournaments (id, name, created_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name",
