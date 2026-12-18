@@ -55,6 +55,19 @@
     return connection || "";
   }
 
+  const EMPTY_PANEL = "Appears when the next match starts.";
+
+  /** The /live header for a stage: one pill (its text), whether the status badge shows, and the clock text
+      (null hides it). When the tournament is finished the pill says "Finished" and no "Live" shows;
+      the clock keeps the final round's time if a snapshot has one. */
+  function liveHeader(stage, gameSeconds) {
+    if (stage === "finished") {
+      const t = Number(gameSeconds) || 0;
+      return { pill: "Finished", badge: false, clock: t > 0 ? clock(t) : null };
+    }
+    return { pill: "Live · open to everyone", badge: true, clock: clock(Number(gameSeconds) || 0) };
+  }
+
   /** Has the match on the map ended? The tournament stage decides when known (the snapshot can be wrong). */
   function matchOver(stage, snapshotSaysEnded) {
     if (stage === "match") return false;
@@ -90,7 +103,9 @@
   }
 
   function prettyKind(kind) {
-    return String(kind || "unit").replace(/^(units?|structures?)\//, "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+    // "support_civilian" → "Civilian", "infantry_spearman_b" → "Infantry Spearman" (no rank suffix, no "support").
+    return String(kind || "unit").replace(/^.*\//, "").replace(/^support_/, "").replace(/_[bae]$/, "")
+      .replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
   }
 
   /** Everything the card shows, from plain data. `team`: {player, slug, name, color, state, pop, army}
@@ -165,10 +180,27 @@
         (model.sparks.length ? `<div class="fv-sparks">${model.sparks.map(spark).join("")}</div>` : ""));
   }
 
-  const api = { keyAction, stateText, sparkPoints, sparkData, tooltipModel, hitAt, cardHtml, clock, badgeFor, matchOver, KEYS };
+  const api = { keyAction, stateText, sparkPoints, sparkData, tooltipModel, hitAt, cardHtml, clock, badgeFor, matchOver, liveHeader, EMPTY_PANEL, KEYS };
   if (typeof module === "object" && module.exports) module.exports = api;
   if (typeof window === "undefined" || typeof document === "undefined") return;
   root.ArenaFullView = api;
+
+  /** Paint the /live header from the tournament stage (root.liveStage) and the snapshot's game time. */
+  function paintLiveHeader(doc, snap) {
+    const pill = doc.getElementById("livepill");
+    if (!pill) return;
+    const seconds = snap && root.gameTime ? root.gameTime(snap) : 0;
+    const head = liveHeader(root.liveStage, seconds);
+    pill.textContent = head.pill;
+    pill.classList.toggle("finished", !head.badge);
+    const badge = doc.getElementById("live");
+    if (badge) badge.hidden = !head.badge;
+    const clockEl = doc.getElementById("clock");
+    if (clockEl) { clockEl.hidden = head.clock == null; if (head.clock != null) clockEl.textContent = head.clock; }
+    const match = doc.getElementById("match");
+    if (match) match.hidden = !match.textContent.trim();
+  }
+  api.paintLiveHeader = paintLiveHeader;
 
   // ---- in the browser ---------------------------------------------------------------------------
 
@@ -257,7 +289,11 @@
         standings = Object.fromEntries((d.standings || []).map((row) => [row.slot || "", row]));
         round = (d.tournament || {}).round || null;
         stage = (d.tournament || {}).stage || null;
-        if (mode === "live" && root.setLive) { root.liveStage = stage; root.setLive(root.lastLiveState || ""); }
+        if (mode === "live" && root.setLive) {
+          root.liveStage = stage;
+          root.setLive(root.lastLiveState || "");
+          paintLiveHeader(document, getSnap());
+        }
       } catch (_) { /* keep the last */ }
     }
     async function refreshSeries() {

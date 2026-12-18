@@ -26,7 +26,9 @@
     const byP = {};
     (s.teams || []).forEach((t) => { byP[t.player] = t; });
     const labels = resourceLabels(s);
-    $("standings").innerHTML = (s.standings || []).map((r) => {
+    const rows = s.standings || [];
+    if (!rows.length) { $("standings").innerHTML = `<p class="k empty-note">${esc(ArenaFullView.EMPTY_PANEL)}</p>`; return; }
+    $("standings").innerHTML = rows.map((r) => {
       const t = byP[r.player] || {};
       const st = r.state && r.state !== "active" ? r.state : "";
       return `<article class="st">
@@ -35,7 +37,7 @@
           <span class="sw" style="background:${r.color}"></span>
           <b>${esc(r.name)}</b>${nationLabel(r, t)}
           <small>${esc(r.phase || "")}${st ? " · " + st : ""}</small>
-          <span class="pct">${Math.round(r.percentMapControlled)}% map</span>
+          <span class="pct" title="share of the map inside this team's territory">holds ${Math.round(r.percentMapControlled)}% of the map</span>
         </div>
         <div class="st-res">${resBits(t, labels)}</div>
         <div class="st-force">${forceBits(t.force)}</div>
@@ -44,11 +46,16 @@
     }).join("");
   }
 
+  // The public kill feed is fights only: a team's rejected orders (unnamed here) stay in History.
   function killfeed(s) {
-    paintKillfeed($("killfeed"), s);
+    const notReject = (e) => !(window.isRejectFeed && isRejectFeed(e)) && String((e && e.kind) || "") !== "reject";
+    paintKillfeed($("killfeed"), Object.assign({}, s, {
+      feed: (s.feed || []).filter(notReject), events: (s.events || []).filter(notReject), kills: s.kills,
+    }));
   }
 
   function feed(s) {
+    if (!(s.feed || []).length) return; // keep the "appears when the next match starts" line
     paintHistory($("feed"), s);
   }
 
@@ -72,6 +79,7 @@
   startArena((d) => {
     snap = d;
     $("clock").textContent = fmt(gameTime(d));
+    if (window.ArenaFullView) ArenaFullView.paintLiveHeader(document, d);
     $("match").textContent = matchBits(d);
     if (matchEnded(d)) setLive("ended");
     renderLegend($("legend"), d, { fog: false });

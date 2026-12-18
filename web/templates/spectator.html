@@ -15,6 +15,8 @@
 <body class="spectator">
   <header>
     <h1>Arena</h1>
+    <span class="pill on" id="livepill">Live · open to everyone</span>
+    <span id="match" class="k"></span>
     <span class="pill on">Live</span>
     <span id="match" class="k">match</span>
     <span id="live" class="live"></span>
@@ -37,11 +39,11 @@
       <div class="card flex">
         <h2>Standings</h2>
         <p class="k note">Resources, infantry, cavalry, and civilians for every team.</p>
-        <div class="standings" id="standings"></div>
+        <div class="standings" id="standings"><p class="k empty-note">Appears when the next match starts.</p></div>
       </div>
       <div class="card feedwrap chat">
         <h2>History</h2>
-        <div class="feed" id="feed"></div>
+        <div class="feed" id="feed"><p class="k empty-note">Appears when the next match starts.</p></div>
       </div>
     </aside>
   </main>
