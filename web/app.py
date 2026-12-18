@@ -49,6 +49,7 @@ from web.submit_store import SubmitVault
 from web.team_registry import TEAM_ORDER, Nation, TeamRegistry
 from web.tournament_plan import PlanStore
 from web.tournament import tournament_router
+from web.routes_tournaments import tournaments_router
 
 log = logging.getLogger("arena.web")
 ROUND_TICK_S = 1.0
@@ -169,6 +170,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True, report_
 
     app.include_router(history_router(settings))
     app.include_router(data_router(settings))
+    app.include_router(tournaments_router(context))  # /standings, /tournaments, /api/tournaments
     app.include_router(tournament_router(settings))
     app.include_router(replays_router(settings))
     app.mount("/static", StaticFiles(directory=STATIC), name="static")

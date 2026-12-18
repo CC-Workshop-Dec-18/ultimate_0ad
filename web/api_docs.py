@@ -93,8 +93,9 @@ HIDDEN_PREFIXES = (
     "/enter",
     "/favicon.ico",
     "/rounds/",
+    "/tournaments/",
 )
-HIDDEN_EXACT = frozenset({"/", "/join", "/join/", "/rounds", "/standings", "/spectate", "/live"})
+HIDDEN_EXACT = frozenset({"/", "/join", "/join/", "/rounds", "/standings", "/spectate", "/live", "/tournaments", "/about"})
 
 
 def is_hidden_path(path: str) -> bool:
@@ -399,6 +400,50 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
                       "source": "bot", "sha": "3f2a…", "upload_id": "20261218T150201Z-3f2a…", "strategy_py": "import arena\n...", "general_py": "import arena\n...",
                       "files": [{"path": "strategy.py", "bytes": 2048, "text": "import arena\n...", "note": ""}]}],
         }) | NOT_REVEALED | error_responses(429),
+    ),
+    ("GET", "/api/tournaments"): RouteDoc(
+        TOURNAMENT, "Every tournament, newest first",
+        "One entry per tournament: `id`, `name`, `state` (`live` while a match or review runs, `setup` before it starts, "
+        "`finished`), `started_at`, `ended_at`, `rounds_played`, `rounds_planned`, `teams`, the `leader` (slug, name, colour) and "
+        "the page `href`. `current` is the running tournament's id. Cached for 5 seconds.",
+        {200: {"description": "The tournaments.", "content": {"application/json": {"example": {"current": "T20261218-140000", "tournaments": [
+            {"id": "T20261218-140000", "name": "Tournament", "state": "live", "started_at": "2026-12-18T14:00:00Z", "ended_at": None,
+             "rounds_played": 3, "rounds_planned": 6, "teams": 8, "leader": "persia", "leader_name": "Persia", "leader_color": "#CCBB44",
+             "href": "/tournaments/T20261218-140000"}]}}}}},
+    ),
+    ("GET", "/api/tournaments/{tournament_id}"): RouteDoc(
+        TOURNAMENT, "One tournament: leaderboard, charts, rounds and teams",
+        "`leaderboard`: ranked by the one rule (`ranking_rule`): rounds won, points, infantry kills, civilian kills, civic centres "
+        "destroyed; each row has the team's colour, members and its placement in every round. `charts`: the running total after each "
+        "round of `rounds_won`, `infantry_killed`, `civilians_killed` and `civic_centres_destroyed`, per team. `rounds`: each finished "
+        "round (winner, `ended_by`, `how`, game length `duration_s`, start and end); while the tournament runs, only rounds whose "
+        "match has ended. `teams`: who played, with links to their pages. ETag and Cache-Control: a finished tournament is cached.",
+        {200: {"description": "The tournament."}, 404: {"model": models.ErrorResponse, "description": "No such tournament."}},
+    ),
+    ("GET", "/api/tournaments/{tournament_id}/prompts"): RouteDoc(
+        TOURNAMENT, "Every prompt a team sent in a tournament, round by round",
+        "`?team=<slug>`. Newest round first; each round has the team's `result` (place, points, kills, link to the round page) "
+        "and every `submission`: who sent it (`name`), when (`sent`, UTC), the `text` (null and `hidden` until that round's match "
+        "ends), whether it `played` (the one its bot came from), and what the engineer made of it (`generation`: status, reason, "
+        "sha, build time, cost) with `code_api` once the round is revealed.",
+        {200: {"description": "The team's prompts.", "content": {"application/json": {"example": {"tournament_id": "T20261218-140000", "team": "rome", "rounds": [
+            {"round": 2, "is_revealed": True, "played_source": "bot",
+             "result": {"placement": 3, "teams": 8, "points": 6, "result": "loss", "ended_by": "cap", "infantry_killed": 21,
+                        "civilians_killed": 44, "civic_centres_destroyed": 0, "round_page": "/rounds/2?tournament=T20261218-140000"},
+             "submissions": [{"id": "20261218T141500Z-rome-3f2a", "round": 2, "name": "Ana", "sent": "2026-12-18T14:15:00.000+00:00",
+                              "text": "Boom to 40 workers, then spearmen.", "hidden": None, "played": True,
+                              "generation": {"status": "ready", "reason": None, "sha": "3f2a…", "time": "2026-12-18T14:17:10Z", "seconds": 130.0, "usd": 0.42, "attempts": 1},
+                              "code_api": "/api/prompts/code?team=rome&prompt_id=20261218T141500Z-rome-3f2a"}]}]}}}},
+         404: {"model": models.ErrorResponse, "description": "No such tournament or team."}},
+        takes_team=True,
+    ),
+    ("GET", "/api/tournaments/{tournament_id}/rounds/{round_no}"): RouteDoc(
+        TOURNAMENT, "One finished round of a tournament: stats, prompts and bots",
+        "The `match` (winner, how it ended, game length, replay), then every team in placement order: points, the main metrics, "
+        "grouped stats (`groups`: kills, losses, army and town, gathered, spent), its `prompt` (text, who sent it, when) and its `bot` "
+        "(files with their source). A revealed round never changes: `Cache-Control: immutable` and a strong ETag (send "
+        "`If-None-Match` for a 304). **409** while the round's match has not ended.",
+        {200: {"description": "The round."}, **NOT_REVEALED, 404: {"model": models.ErrorResponse, "description": "No such round in that tournament."}},
     ),
     ("GET", "/api/tournament/standings"): RouteDoc(
         TOURNAMENT, "Tournament standings, per team of people",

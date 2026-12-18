@@ -2,12 +2,14 @@
 
 | Page | What it's for |
 |---|---|
-| [/join](https://arena.gameplan-science.com/join) | Pick your team |
-| [/team/&lt;nation&gt;](https://arena.gameplan-science.com/team/rome) | Your team's home: teammates, Slack, Linear, prompt box, your fogged map, your bot's status |
-| [/live](https://arena.gameplan-science.com/live) | The live match: map, kill feed, standings, every team's growth (on a desktop: a full view with tooltips) |
+| [/](https://arena.gameplan-science.com/) | The current tournament's leaderboard, charts across rounds and every round; **Join** (or **My team**) |
+| [/join](https://arena.gameplan-science.com/join) | Your name, then a tournament, then a team |
+| [/tournaments/&lt;id&gt;/team/&lt;nation&gt;](https://arena.gameplan-science.com/tournaments) | **Your team's page**: the prompt box, every prompt per round (who, when, what, which played, the code), the leaderboard, Slack and Linear |
+| [/tournaments](https://arena.gameplan-science.com/tournaments) | Every tournament, newest first (the live one marked) |
+| [/tournaments/&lt;id&gt;](https://arena.gameplan-science.com/tournaments) | One tournament: leaderboard, charts, rounds (open one for its prompts, stats and bots), teams |
+| [/live](https://arena.gameplan-science.com/live) | The live match: map, kill feed, standings, every team's growth |
 | [/spectate](https://arena.gameplan-science.com/spectate) | The projector view |
-| [/rounds](https://arena.gameplan-science.com/rounds) | Each finished round: results, every prompt, every bot's code, the map of the fights, the timeline, rejected orders |
-| [/standings](https://arena.gameplan-science.com/standings) | The tournament table |
+| [/rounds/&lt;n&gt;?tournament=&lt;id&gt;](https://arena.gameplan-science.com/rounds) | One finished round: its replay map, timeline, rejected orders |
 | [/report](https://arena.gameplan-science.com/report) | Report a bug: it goes straight to the organiser |
 | [/docs](https://arena.gameplan-science.com/docs) | Interactive API docs |
 | [/bot/AGENTS.md](https://arena.gameplan-science.com/bot/AGENTS.md) | The rules your engineer follows |
@@ -22,7 +24,11 @@ curl -sS "$ARENA_URL/api/errors?team=rome"         # your bot's rejected orders 
 curl -sS "$ARENA_URL/api/prompts?team=rome"        # your prompts and their status: queued, writing, ready, failed
 curl -sS "$ARENA_URL/api/rounds/1/prompts"         # every team's prompt for round 1 (after its match)
 curl -sS "$ARENA_URL/api/rounds/1/bots"            # every team's bot code for round 1 (after its match)
-curl -sS "$ARENA_URL/api/tournament/standings"     # the standings
+curl -sS "$ARENA_URL/api/tournaments"              # every tournament (the running one first)
+curl -sS "$ARENA_URL/api/tournaments/<id>"         # its leaderboard, running totals per round, rounds, teams
+curl -sS "$ARENA_URL/api/tournaments/<id>/rounds/1"        # round 1: every team's stats, prompt and bot code
+curl -sS "$ARENA_URL/api/tournaments/<id>/prompts?team=rome"   # every prompt Rome sent, who, when, which played
+curl -sS "$ARENA_URL/api/tournament/standings"     # the standings (current tournament)
 curl -sS -H 'Content-Type: application/json' \
   -d '{"sql": "SELECT * FROM leaderboard", "format": "json"}' "$ARENA_URL/api/data/sql"   # SQL over finished games
 ```

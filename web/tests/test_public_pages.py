@@ -21,13 +21,16 @@ def text(path: Path) -> str:
 # ---- 11. public pages ---------------------------------------------------------------------
 
 
-def test_standings_and_spectate_are_public_and_linked_from_home(client):
-    assert 'id="tourney"' in client.get("/standings").text
+def test_standings_opens_a_tournament_and_the_front_page_is_the_leaderboard(client):
+    standings = client.get("/standings", follow_redirects=False)
+    assert standings.status_code == 307 and standings.headers["location"].startswith("/tournaments")
     projector = client.get("/spectate")
     assert projector.status_code == 200 and "<title>Projector · Arena</title>" in projector.text and "spectate.js" in projector.text
-    home = client.get("/").text
-    assert 'href="/standings"' in home and 'href="/spectate"' in home
-    assert "own secret" not in home and "open to everyone" in home  # one story: these pages are open
+    front = client.get("/").text
+    assert "tournaments.js" in front and "tchart.js" in front  # the current tournament's leaderboard (FLOW.md)
+    about = client.get("/about").text
+    assert 'href="/standings"' in about and 'href="/spectate"' in about
+    assert "own secret" not in about and "open to everyone" in about  # one story: these pages are open
 
 
 def test_the_projector_live_feed_is_fog_safe(client):

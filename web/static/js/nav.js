@@ -1,15 +1,15 @@
-/* One nav bar on every page: Home · Join · Live · Standings · Rounds · Teams · API (for agents).
-   On an admin page (/admin/<key>/...) a second row links back to that key's pages. Load it in
+/* One nav bar on every page (FLOW.md): Leaderboard · Tournaments · Live · My team · API (for agents) · Report a bug.
+   The front page is the current tournament's leaderboard; rounds and teams are reached through a tournament.
+   "My team" opens the tournament team view the browser remembers (localStorage `arena_me`, written by /join),
+   else /join. On an admin page (/admin/<key>/...) a second row links back to that key's pages. Load it in
    <head>: on admin pages it also stops polling once the server says the key is unknown (a stale
    link after a restart would otherwise retry until the IP is locked out). */
 (function (root) {
   const MAIN = [
-    ["home", "Home", "/"],
-    ["join", "Join", "/join"],
+    ["leaderboard", "Leaderboard", "/"],
+    ["tournaments", "Tournaments", "/tournaments"],
     ["live", "Live", "/live"],
-    ["standings", "Standings", "/standings"],
-    ["rounds", "Rounds", "/rounds"],
-    ["teams", "Teams", "/team/"],
+    ["myteam", "My team", "/join"],
     ["docs", "API (for agents)", "/docs"],
     ["report", "Report a bug", "/report"],
   ];
@@ -18,8 +18,10 @@
     ["carthage", "Carthage"], ["persia", "Persia"], ["maurya", "Maurya"], ["britain", "Britain"],
   ];
   // Phones get these in a small bottom bar (thumb reach); the rest stay in the top row.
-  const BOTTOM = ["live", "rounds", "standings", "teams"];
+  const BOTTOM = ["leaderboard", "live", "myteam"];
   const DEAD_KEY_TEXT = "This link no longer works.";
+  const SLUG = /^[a-z0-9_-]{1,40}$/;
+  const TOURNAMENT_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 
   /** The admin key in the path, or "" on every other page. */
   function adminKey(pathname) {
@@ -27,14 +29,21 @@
     return parts[0] === "admin" && parts[1] ? decodeURIComponent(parts[1]) : "";
   }
 
+  /** Where "My team" goes: the remembered tournament team view, else /join. Pure. */
+  function myTeamHref(me) {
+    const id = me && String(me.tournament_id || ""), team = me && String(me.team || "");
+    return id && team && TOURNAMENT_ID.test(id) && SLUG.test(team) ? `/tournaments/${encodeURIComponent(id)}/team/${team}` : "/join";
+  }
+
   function mainActive(pathname) {
     const path = pathname.replace(/\/+$/, "") || "/";
-    if (path === "/") return "home";
-    if (path === "/join") return "join";
+    if (path === "/" || path === "/standings") return "leaderboard";
     if (path === "/live" || path === "/spectate") return "live";
-    if (path === "/standings") return "standings";
-    if (path === "/rounds" || path.startsWith("/rounds/")) return "rounds";
-    if (path === "/team" || path.startsWith("/team/") || path === "/teams") return "teams";
+    if (/^\/tournaments\/[^/]+\/team\/[^/]+$/.test(path)) return "myteam";
+    if (path === "/join" || path === "/team" || path.startsWith("/team/") || path === "/teams") return "myteam";
+    // A tournament holds its rounds: their pages light Tournaments.
+    if (path === "/tournaments" || path.startsWith("/tournaments/")) return "tournaments";
+    if (path === "/rounds" || path.startsWith("/rounds/")) return "tournaments";
     if (path === "/docs" || path === "/redoc") return "docs";
     return "";
   }
@@ -45,9 +54,9 @@
   }
 
   /** The whole bar for a path: pure, so it is tested without a browser. A not-found page lights no item. */
-  function navModel(pathname, notFound = false) {
+  function navModel(pathname, notFound = false, me = null) {
     const mainOn = notFound ? "" : mainActive(pathname);
-    const main = MAIN.map(([id, label, href]) => ({ id, label, href, on: id === mainOn }));
+    const main = MAIN.map(([id, label, href]) => ({ id, label, href: id === "myteam" ? myTeamHref(me) : href, on: id === mainOn }));
     const path = pathname.replace(/\/+$/, "");
     const teams = TEAMS.map(([slug, name]) => ({ slug, name, href: "/team/" + slug, on: !notFound && path === "/team/" + slug }));
     const key = adminKey(pathname);
@@ -91,7 +100,12 @@
     return found ? found[1] : String(slug || "");
   }
 
-  const api = { navModel, keyVerdict, adminKey, renderNav, nationName, DEAD_KEY_TEXT };
+  /** The person this browser joined as ({name, tournament_id, team}), or null. */
+  function rememberedMe() {
+    try { return JSON.parse(root.localStorage.getItem("arena_me") || "null"); } catch (_) { return null; }
+  }
+
+  const api = { navModel, keyVerdict, adminKey, renderNav, nationName, myTeamHref, DEAD_KEY_TEXT };
   if (typeof module === "object" && module.exports) module.exports = api;
   if (typeof window === "undefined" || typeof document === "undefined") return;
   root.ArenaNav = api;
@@ -162,7 +176,7 @@
     nav.id = "site-nav";
     nav.className = "site-nav";
     nav.setAttribute("aria-label", "Site");
-    nav.innerHTML = renderNav(navModel(location.pathname, document.body.dataset.page === "notfound"));
+    nav.innerHTML = renderNav(navModel(location.pathname, document.body.dataset.page === "notfound", rememberedMe()));
     if (!old) document.body.prepend(nav);
     document.body.classList.add("hasnav");
     const measure = () => document.body.style.setProperty("--tabh", nav.offsetHeight + "px");

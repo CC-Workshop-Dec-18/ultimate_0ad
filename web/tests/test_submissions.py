@@ -501,7 +501,7 @@ def test_public_rules_and_starter(web):
 
 
 def test_team_and_home_pages_link_participant_files(web, settings):
-    home = web.get("/").text
+    home = web.get("/about").text
     team = web.get("/team/sparta").text
     for page in (home, team):
         assert "/bot/AGENTS.md" in page and "/bot/starter/strategy.py" in page

@@ -45,6 +45,12 @@ def pages_router(context: AppContext) -> APIRouter:
 
     @router.get("/")
     async def root():
+        """The front page is the current tournament's leaderboard (FLOW.md); its JS picks the tournament."""
+        return page("tournament_page.html")
+
+    @router.get("/about")
+    async def about():
+        """How it works, in a few lines (the old home page), linked from the front page."""
         return page("home.html")
 
     @router.get("/enter")
