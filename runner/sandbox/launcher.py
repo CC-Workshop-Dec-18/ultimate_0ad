@@ -180,10 +180,42 @@ def build_fallback_command(
 _SYSTEM_ROOTS = ("/usr", "/bin", "/lib", "/lib64", "/sbin", "/etc")
 
 
+MAX_LINK_HOPS = 16
+
+
+def interpreter_link_chain(python: str) -> tuple[Path, ...]:
+    """The interpreter's path and every symlink hop after it, unresolved: a uv venv's `bin/python` points
+    into `cpython-3.14-<platform>`, itself a link to `cpython-3.14.5-<platform>`. Each hop must exist
+    inside the sandbox, not only the final file."""
+    path = Path(os.path.abspath(shutil.which(python) or python))
+    chain = [path]
+    while path.is_symlink() and len(chain) < MAX_LINK_HOPS:
+        path = Path(os.path.abspath(path.parent / os.readlink(path)))
+        chain.append(path)
+    return tuple(chain)
+
+
+def venv_home(prefix: str) -> Path | None:
+    """The `home` a venv's pyvenv.cfg names (the base interpreter's bin dir, often through a link)."""
+    config = Path(prefix) / "pyvenv.cfg"
+    if not config.is_file():
+        return None
+    for line in config.read_text(encoding="utf-8", errors="replace").splitlines():
+        name, separator, value = line.partition("=")
+        if separator and name.strip() == "home":
+            return Path(value.strip())
+    return None
+
+
 def _python_prefixes(python: str) -> list[str]:
-    """Read-only dirs the sandboxed interpreter needs that the system binds don't cover."""
-    exe = Path(shutil.which(python) or python).resolve()
-    candidates = {str(Path(sys.base_prefix).resolve()), str(Path(sys.prefix).resolve()), str(exe.parent.parent)}
+    """Read-only dirs the sandboxed interpreter needs that the system binds don't cover: its prefixes,
+    resolved, and the unresolved directories every symlink hop to it goes through."""
+    chain = interpreter_link_chain(python)
+    candidates = {str(Path(sys.base_prefix).resolve()), str(Path(sys.prefix).resolve()), str(chain[-1].resolve().parent.parent)}
+    candidates |= {str(hop.parent.parent) for hop in chain}
+    home = venv_home(sys.prefix)
+    if home is not None:
+        candidates.add(str(home.parent))
     out = []
     for c in sorted(candidates):
         if any(c == r or c.startswith(r + "/") for r in _SYSTEM_ROOTS):
