@@ -3,12 +3,20 @@
    /rome, preselects it), joined in the current tournament (POST /api/tournaments/<id>/join), then the "You're ready"
    box with the setup prompt, its team filled in. Remembers you like /join does (localStorage arena_me). */
 const ArenaSetup = {
-  /** "mac" | "windows" | "linux" from a user agent (and platform) string. Pure. */
+  /** "mac" | "windows" | "linux": the userAgent string first (Mac / Windows / Linux, CrOS → Linux), then
+      navigator.userAgentData.platform ("macOS", "Windows", "Linux", "Chrome OS"), else Mac. The string goes first
+      because Chromium reports userAgentData.platform "Windows" whenever the user agent is overridden (DevTools,
+      headless tests), while every real browser, reduced user agents included, keeps its OS in the string and it
+      agrees with the platform. Whole words only, so "Darwin" or "Edg/" never read as Windows. Pure. */
   osOf(userAgent, platform) {
-    const text = `${userAgent || ""} ${platform || ""}`.toLowerCase();
-    if (/windows|win32|win64/.test(text)) return "windows";
-    if (/mac|iphone|ipad/.test(text)) return "mac";
-    if (/linux|x11|cros|android/.test(text)) return "linux";
+    const ua = String(userAgent || "");
+    if (/\b(Macintosh|Mac OS X|iPhone|iPad)\b/i.test(ua)) return "mac";
+    if (/\b(Windows NT|Windows|Win64|Win32)\b/i.test(ua)) return "windows";
+    if (/\b(CrOS|Linux|X11|Android)\b/i.test(ua)) return "linux";
+    const named = String(platform || "").trim().toLowerCase();
+    if (/^mac ?os$|^macintosh$|^mac$/.test(named)) return "mac";
+    if (/^windows$/.test(named)) return "windows";
+    if (/^linux$|^chrome ?os$|^chromium ?os$|^cros$|^android$/.test(named)) return "linux";
     return "mac";
   },
   /** The setup prompt with the team's name in it. Pure. */
@@ -49,7 +57,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaSetup
     document.querySelectorAll("[data-os-tab]").forEach((tab) => tab.setAttribute("aria-selected", String(tab.dataset.osTab === os)));
   }
   document.querySelectorAll("[data-os-tab]").forEach((tab) => tab.addEventListener("click", () => pickOs(tab.dataset.osTab)));
-  pickOs(ArenaSetup.osOf(navigator.userAgent, (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform));
+  pickOs(ArenaSetup.osOf(navigator.userAgent, navigator.userAgentData && navigator.userAgentData.platform));
 
   // ---- Copy ------------------------------------------------------------------------------------
   async function copy(text) {
