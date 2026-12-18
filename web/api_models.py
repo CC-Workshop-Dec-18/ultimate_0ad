@@ -502,6 +502,18 @@ class RevisionResponse(BaseModel):
     revision: int = Field(description="Poll this; download again only when it changes.")
 
 
+class DataFile(BaseModel):
+    name: str = Field(description="`arena_public.db`, or `<table>.csv` / `<table>.parquet`.")
+    url: str = Field(description="Its short URL, `/data/<name>` (the same file as `/api/data/export/<name>`).")
+    bytes: int | None = Field(description="Size in bytes; null when it cannot be built here (Parquet needs DuckDB on the server).")
+
+
+class DataFilesResponse(BaseModel):
+    revision: int = Field(description="The data revision these files are built from (`GET /api/data/revision`).")
+    cache: str = Field(description="The Cache-Control every file is sent with.")
+    files: list[DataFile]
+
+
 # ---- history ---------------------------------------------------------------------------
 
 

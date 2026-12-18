@@ -6,6 +6,17 @@
 Ask questions about finished games with read-only SQL. Same data in
 the interactive API docs at `/docs` (section **Data & SQL**). No key needed.
 
+## Analyst quick start
+
+```bash
+export ARENA_URL=https://arena.gameplan-science.com
+curl -sS -o arena.db "$ARENA_URL/data/arena_public.db"      # every table, one SQLite file (re-download when /api/data/revision changes)
+sqlite3 arena.db "SELECT team, author, sent_at, played, text FROM prompts WHERE round = 3 ORDER BY team, sent_at"   # every team's round-3 prompts
+sqlite3 arena.db "SELECT round, slot, infantry_killed FROM team_match_results_public WHERE kind = 'live' ORDER BY round, infantry_killed DESC"   # infantry kills per round
+duckdb -c "SELECT round, team, origin, length(source) FROM '$ARENA_URL/data/bots.parquet' ORDER BY round, team"   # DuckDB reads the URL itself
+```
+Every file, with its size: `/data/` (or `/data/index.json`). Each is built once per revision and cached.
+
 ## How to query
 
 ```bash
@@ -17,13 +28,14 @@ curl -sS -H 'Content-Type: application/json' \
 
 - `POST /api/data/sql` with `{"sql": "...", "format": "json"|"csv"}`, or `GET /api/data/query?q=...`.
 - `GET /api/data/schema` lists tables, columns and row counts; `GET /api/data/revision` changes when new results land.
-- `GET /api/data/export/<table>.parquet` or `.csv` downloads a whole table.
+- `GET /data/arena_public.db` downloads the whole database (one SQLite file); `GET /data/<table>.parquet` or
+  `.csv` one table (also at `/api/data/export/<name>`). `/data/` lists every file with its size.
 - The database is **SQLite**. One `SELECT` (or `WITH ... SELECT`) per request; no `ATTACH`, `PRAGMA` or writes.
   3 s time limit, 50,000 rows, 30 queries per minute per key, one query at a time.
 
 ## Who can see what
 
-Everyone (no key needed) sees **every row**. The database holds **ended matches only**: a live match never appears, so there is no fog to apply here and nothing about a game in progress can leak. Bot code, prompts and upload hashes are never in it (bots appear as `version` numbers). Live, fogged data (your units, rejected orders) is on `/api/state` and `/api/errors` instead.
+Everyone (no key needed) sees **every row**. The database holds **ended matches only**: a live match never appears, so there is no fog to apply here and nothing about a game in progress can leak. The `prompts` and `bots` tables hold the prompts and the bot code of **revealed rounds only** (rounds whose match has ended): never the next round's prompts or the bot of the match in play. Live, fogged data (your units, rejected orders) is on `/api/state` and `/api/errors` instead.
 
 ## Tables
 
@@ -337,6 +349,36 @@ Cumulative standings of each tournament of rounds, one row per team (nation slot
 | `average_eliminated_t` | REAL | game seconds | Mean game time of elimination, over the matches it was eliminated in. |
 | `versions` | TEXT | — | Bot versions that played, comma separated (1, 2, ...; 0 = house starter bot). |
 | `nations` | TEXT | — | Nations played, comma separated, in order of first play. |
+
+### `prompts`
+
+Every prompt a team sent for a **revealed** round (its match has ended), oldest first. A round's prompts appear when its match ends; prompts for the round being played are never here.
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `prompt_id` (key) | TEXT | — | Prompt id. |
+| `tournament_id` | TEXT | — | Tournament id, joins `tournaments_public.id`. Empty for scrims. |
+| `round` | INTEGER | — | The round the prompt was for. |
+| `team` | TEXT | — | Team slug (`rome`, `gaul`, ...). |
+| `author` | TEXT | — | Who sent it (the name they gave). |
+| `sent_at` | TEXT | UTC, ISO 8601 | When it was sent. |
+| `text` | TEXT | — | The prompt. |
+| `played` | INTEGER | — | 1 if this prompt became the team's bot in that round, else 0 (a later prompt won, or it was not built in time). |
+
+### `bots`
+
+The bot each team played in a **revealed** round: one row per team per round whose match has ended (rounds of the current tournament; older tournaments' bots are on their git branches).
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `tournament_id` (key) | TEXT | — | Tournament id, joins `tournaments_public.id`. Empty for scrims. |
+| `round` (key) | INTEGER | — | Round number. |
+| `team` (key) | TEXT | — | Team slug. |
+| `sha` | TEXT | — | SHA-256 of the uploaded bot (empty for the starter bot). |
+| `origin` | TEXT | — | `prompt` (built from one of the team's prompts), `upload` (an organiser upload), `starter` (the house bot) or `idle`. |
+| `file` | TEXT | — | The bot's main file: `strategy.py` (`general.py` in older uploads). |
+| `source` | TEXT | — | That file's text (empty when longer than 100 KB or unreadable). |
+| `bytes` | INTEGER | bytes | That file's size. |
 
 ## Example queries
 
