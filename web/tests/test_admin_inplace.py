@@ -76,10 +76,25 @@ def test_the_lobby_cells_and_start_warnings():
     assert run_node("m.fallbackNote([{status: 'ready'}, {status: 'waiting', kept_round: 1}, {status: 'writing', kept_round: 1}, {status: 'waiting'}])") == \
         "2 teams will play their earlier bot again, 1 team will play the starter bot"
     assert run_node("m.startWarnings(['rome'], {rome: [{}]}, [{team: 'rome', status: 'waiting', kept_round: 1}], [], 2)") == \
-        ["Rome: no prompt yet; its round 1 bot plays again."]
+        ["Rome: no prompt yet; if you start now, its previous bot plays (its round 1 bot)."]
     warnings = run_node("m.startWarnings(['rome', 'gaul', 'sparta'], {rome: [{}], gaul: [{}]}, "
                         "[{team: 'rome', status: 'ready'}, {team: 'gaul', status: 'writing'}], [], 1)")
-    assert warnings == ["Gaul: its bot is still being written; the starter bot plays if it is not ready in time.", "Sparta: nobody joined, the starter bot plays."]
+    assert warnings == ["Gaul: new prompt still being written; if you start now, its previous bot plays (the starter bot).",
+                        "Sparta: nobody joined, the starter bot plays."]
+
+
+@needs_node
+def test_a_prompt_comes_before_nobody_joined_in_the_start_warnings():
+    """Live edge test: 'Carthage: nobody joined' while Carthage's new prompt (sent 4 s earlier) was being written."""
+    now = "Date.parse('2026-12-18T20:00:04Z')"
+    rows = ("[{team: 'carthage', status: 'writing', prompt_id: 'p', sent: '2026-12-18T20:00:00Z'}, "
+            "{team: 'persia', status: 'queued', prompt_id: 'q', sent: '2026-12-18T19:59:30Z'}, "
+            "{team: 'gaul', status: 'failed', prompt_id: 'r', reason: 'timeout', kept_round: 1}, {team: 'rome', status: 'waiting'}]")
+    assert run_node(f"m.startWarnings(['carthage', 'persia', 'gaul', 'rome'], {{}}, {rows}, [], 2, {now})") == [
+        "Carthage: new prompt still being written (started 0:04 ago); if you start now, its previous bot plays (the starter bot).",
+        "Persia: new prompt not picked up by its agent yet (sent 0:34 ago); if you start now, its previous bot plays (the starter bot).",
+        "Gaul: new prompt failed the checks (timeout); if you start now, its previous bot plays (its round 1 bot).",
+        "Rome: nobody joined, the starter bot plays."]
 
 
 @needs_node

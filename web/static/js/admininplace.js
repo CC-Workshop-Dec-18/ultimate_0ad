@@ -228,21 +228,33 @@
   }
 
   /** Before Start / Start round N (warn, never block): the teams without a ready bot. Pure. */
-  function startWarnings(planTeams, peopleByTeam, rows, nations, roundNo) {
+  function startWarnings(planTeams, peopleByTeam, rows, nations, roundNo, nowMs) {
     const byTeam = {};
     (rows || []).forEach((row) => { byTeam[row.team] = row; });
+    const now = nowMs == null ? Date.now() : nowMs;
+    const ago = (verb, iso) => {
+      const sinceMs = Date.parse(iso || "");
+      return Number.isNaN(sinceMs) ? "" : ` (${verb} ${clockText((now - sinceMs) / 1000)} ago)`;
+    };
     const warnings = [];
     for (const slug of planTeams || []) {
-      const members = (peopleByTeam[slug] || []).length;
       const row = byTeam[slug] || {};
       const status = row.status;
       if (status === "ready") continue;
-      const fallback = row.kept_round ? `its round ${row.kept_round} bot plays again` : "the starter bot plays";
       const name = nationName(slug, nations);
-      if (!members && !row.kept_round) warnings.push(`${name}: nobody joined, the starter bot plays.`);
-      else if (BUILDING.has(status)) warnings.push(`${name}: its bot is still being written; ${fallback} if it is not ready in time.`);
-      else if (status === "failed") warnings.push(`${name}: its bot failed the checks; ${fallback}.`);
-      else warnings.push(`${name}: no prompt yet; ${fallback}.`);
+      const previous = `if you start now, its previous bot plays (${row.kept_round ? `its round ${row.kept_round} bot` : "the starter bot"})`;
+      // A prompt first, whoever sent it: 'nobody joined' only when there is no prompt either.
+      if (status === "writing" || status === "checking") {
+        warnings.push(`${name}: new prompt still being written${ago("started", row.picked_at || row.delivered_at || row.sent)}; ${previous}.`);
+      } else if (status === "queued" || (row.prompt_id && status !== "failed")) {
+        warnings.push(`${name}: new prompt not picked up by its agent yet${ago("sent", row.sent)}; ${previous}.`);
+      } else if (status === "failed") {
+        warnings.push(`${name}: new prompt failed the checks${row.reason ? ` (${row.reason})` : ""}; ${previous}.`);
+      } else if (!(peopleByTeam[slug] || []).length && !row.kept_round) {
+        warnings.push(`${name}: nobody joined, the starter bot plays.`);
+      } else {
+        warnings.push(`${name}: no prompt yet; ${previous}.`);
+      }
     }
     return warnings;
   }
