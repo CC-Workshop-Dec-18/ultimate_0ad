@@ -2,7 +2,8 @@
 
     GET  /api/admin/tournament/maker        the plan, the form's defaults, the nations, the workflow steps
     POST /api/admin/tournament/new          New tournament (Setup or Finished only)
-    POST /api/admin/teams/clear             Clear teams: every person leaves; history stays (not mid-tournament)
+    POST /api/admin/teams/clear             Clear teams of one tournament (?tournament=<id>, default the current
+                                            one): its people leave; history stays (never the one playing)
     GET  /api/admin/tournament/archive.zip  the current tournament: standings, every revealed round's
                                             prompts, bots, stats and replay, and its git branch/tag
 
@@ -13,6 +14,7 @@ drifts from what people saw.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import io
 import json
 import logging
@@ -22,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse, Response
 
 from web import round_publish
@@ -80,6 +82,14 @@ def archive_readme(plan: dict[str, Any] | None, tournament: dict[str, Any], roun
         lines += ["", "Git (round publishing):"] + [f"round {g['round']}: branch {g['branch']}, tag {g['tag']}"
                                                    + ("" if g["is_published"] else " (not published yet)") for g in git]
     return "\n".join(lines) + "\n"
+
+
+def clear_people(registry: Any, tournament_id: str | None) -> int:
+    """One tournament's people leave their teams: the registry keeps membership per tournament
+    (`clear_people(tournament_id)`); an older registry without it clears everyone."""
+    if "tournament_id" in inspect.signature(registry.clear_people).parameters:
+        return int(registry.clear_people(tournament_id))
+    return int(registry.clear_people())
 
 
 def tmaker_router(context: AppContext) -> APIRouter:
@@ -144,18 +154,28 @@ def tmaker_router(context: AppContext) -> APIRouter:
         return {"ok": True, "text": "tournament set up", **reply.payload, "maker": await asyncio.to_thread(maker_json)}
 
     @router.post("/api/admin/teams/clear", include_in_schema=False)
-    async def clear_teams(key: str = Depends(request_key)):
+    async def clear_teams(key: str = Depends(request_key), tournament: str = Query("", max_length=64)):
+        """Empty one tournament's teams (default: the current one). Never the one that is playing."""
         if not is_admin(key):
             return error_json("admin key required", 403)
         if registry is None:
             return error_json("no team registry", 503)
-        if tf.is_running(director.tournament):
+        current_id = director.tournament.id or ""
+        tournament_id = tournament.strip() or current_id
+        is_current = tournament_id == current_id
+        if is_current and tf.is_running(director.tournament):
             return error_json("a tournament is running: end it before you clear the teams", 409)
-        removed = await asyncio.to_thread(registry.clear_people)
-        if director.tournament.stage == "finished":
+        if not is_current and await asyncio.to_thread(director.plans.get, tournament_id) is None:
+            return error_json(f"no tournament {tournament_id}", 404)
+        removed = await asyncio.to_thread(clear_people, registry, tournament_id or None)
+        if is_current and director.tournament.stage == "finished":
             await asyncio.to_thread(director.mark_plan, "cleared_at")
-        director.log_action("teams-clear", True, f"teams cleared: {removed} people left their teams (results stay in history)")
-        return {"ok": True, "removed": removed, "text": f"{removed} people cleared", "maker": await asyncio.to_thread(maker_json)}
+        elif not is_current:
+            await asyncio.to_thread(director.plans.mark, tournament_id, "cleared_at")
+        label = tournament_id or "the current tournament"
+        director.log_action("teams-clear", True, f"{label}: teams cleared, {removed} people left their teams (results stay in history)")
+        return {"ok": True, "removed": removed, "tournament": tournament_id or None, "text": f"{removed} people cleared",
+                "maker": await asyncio.to_thread(maker_json)}
 
     @router.get("/api/admin/tournament/archive.zip", include_in_schema=False)
     async def archive(request: Request, key: str = Depends(request_key)):

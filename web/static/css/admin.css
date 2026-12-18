@@ -23,3 +23,96 @@ td.empty { color: var(--dim, #A1A1A8); font-size: 13px; padding: 10px 6px; }
 /* Native selects were bright white on the dark page. */
 main.admin select { background: #161618; color: var(--ink, #F4F4F5); border: 1px solid var(--line, #2E2E34); border-radius: 6px; padding: 4px 6px; }
 main.admin select:disabled { opacity: .6; }
+
+/* ---- The tournament maker (adminmaker.js): steps, the current one lit, the New tournament form ---- */
+/* Start lives in the maker on this page (it starts the plan); the Tournament card keeps the round controls. */
+main.admin .tourney [data-tn="start"] { display: none !important; }
+.maker { display: flex; flex-direction: column; gap: 12px; }
+.maker h2 { margin: 0; }
+.maker h2 .secondary { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 13px; color: var(--dim); }
+.mk-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; counter-reset: none; }
+.mk-step { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 2px 6px; border-radius: 8px;
+  color: var(--dim); font-size: 12px; text-align: center; line-height: 1.2; min-width: 0; }
+/* The line between two steps, behind the dots. */
+.mk-step + .mk-step::before { content: ""; position: absolute; top: 21px; right: calc(50% + 15px); width: calc(100% - 26px); height: 2px; background: var(--line); }
+.mk-step.done + .mk-step::before { background: #5a3a2a; }
+.mk-dot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700;
+  border: 2px solid var(--line); background: #161618; color: var(--dim); position: relative; z-index: 1; }
+.mk-step.done .mk-dot { border-color: #7a4a33; color: #F0A27F; background: #2a1d17; }
+.mk-step.done { color: #c9c9cf; }
+.mk-step.current { background: rgba(217, 86, 31, .14); color: var(--ink); font-weight: 600; }
+.mk-step.current .mk-dot { background: var(--acc-fill); border-color: var(--acc); color: #fff; box-shadow: 0 0 0 4px rgba(217, 86, 31, .22); }
+.mk-step-label { overflow-wrap: anywhere; }
+.mk-now { margin: 0; padding: 10px 12px; border-left: 3px solid var(--acc); background: #19191c; border-radius: 0 8px 8px 0; font-size: 15px; line-height: 1.45; }
+.mk-now b { color: #F0A27F; margin-right: 4px; }
+.mk-actions button[hidden] { display: none; }
+.mk-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.mk-msg { margin: 0; min-height: 0; font-size: 14px; }
+.mk-msg:empty { display: none; }
+.mk-msg.ok { color: var(--ok); }
+.mk-msg.bad { color: #ff8a8a; }
+.mk-sub { font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--dim); margin: 0 0 8px; font-weight: 700; }
+.mk-sub .k { text-transform: none; letter-spacing: 0; font-weight: 500; }
+
+.mk-form fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px 14px; margin: 0; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.mk-form fieldset:disabled { opacity: .6; }
+.mk-legend { padding: 0 6px; font-weight: 700; font-size: 15px; }
+.mk-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.mk-label { font-size: 13px; font-weight: 600; color: #d4d4d8; }
+.mk-label .k { font-weight: 400; }
+.mk-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.mk-form input[type="number"] { background: #161618; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+  font: inherit; min-height: 44px; width: 100%; }
+.mk-form input[type="number"]:focus-visible, .mk-nation:focus-within, .mk-radios label:focus-within { outline: 2px solid var(--acc); outline-offset: 1px; }
+.mk-nations { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.mk-nation { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: #161618; cursor: pointer; font-size: 14px; }
+.mk-nation:has(input:checked) { border-color: var(--c); background: color-mix(in srgb, var(--c) 16%, #161618); }
+.mk-nation input { accent-color: var(--acc); width: 18px; height: 18px; margin: 0; }
+.mk-nation .sw { width: 10px; height: 10px; border-radius: 50%; background: var(--c); flex: none; }
+.mk-quick { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mk-quick span { display: inline-flex; gap: 6px; }
+.mk-first { padding: 4px 12px; min-height: 32px; font-size: 13px; }
+.mk-radios { display: flex; flex-wrap: wrap; gap: 8px; }
+.mk-radios label { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px;
+  background: #161618; cursor: pointer; font-size: 14px; }
+.mk-radios label:has(input:checked) { border-color: var(--acc); }
+.mk-radios input { accent-color: var(--acc); width: 18px; height: 18px; margin: 0; }
+#mk-total { margin: 0; }
+
+.mk-chips { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.mk-chip { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; background: #161618; border: 1px solid var(--line);
+  border-left: 3px solid var(--dim); min-width: 0; }
+.mk-chip b { font-size: 14px; }
+.mk-chip-state { font-size: 13px; font-weight: 600; }
+.mk-chip small { color: var(--dim); font-size: 12px; overflow-wrap: anywhere; }
+.mk-chip.good { border-left-color: var(--ok); } .mk-chip.good .mk-chip-state { color: var(--ok); }
+.mk-chip.busy { border-left-color: var(--warn); } .mk-chip.busy .mk-chip-state { color: var(--warn); }
+.mk-chip.bad { border-left-color: var(--bad); } .mk-chip.bad .mk-chip-state { color: #ff8a8a; }
+.mk-chip.idle .mk-chip-state { color: var(--dim); }
+
+.mk-git-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.mk-git-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.mk-git-round { font-weight: 600; min-width: 64px; }
+.mk-git-list code { overflow-wrap: anywhere; color: #d4d4d8; }
+.mk-ok { color: var(--ok); }
+
+/* The Join QR, big, on the projector. */
+.mk-overlay { position: fixed; inset: 0; z-index: 50; background: rgba(8, 8, 10, .92); display: grid; place-items: center; padding: 24px; cursor: zoom-out; }
+.mk-overlay[hidden] { display: none; }
+.mk-overlay-card { text-align: center; max-width: min(92vw, 640px); }
+.mk-overlay-card img { width: min(80vmin, 560px); height: auto; background: #fff; border-radius: 12px; padding: 12px; }
+.mk-overlay-url { font-size: clamp(22px, 4vw, 40px); font-weight: 700; margin: 16px 0 4px; overflow-wrap: anywhere; }
+
+@media (max-width: 900px) {
+  .mk-steps { grid-template-columns: repeat(5, minmax(0, 1fr)); row-gap: 8px; }
+  .mk-step:nth-child(6)::before { display: none; }  /* the second row starts fresh */
+  .mk-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .mk-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mk-step:nth-child(6)::before { display: block; }
+  .mk-step:nth-child(3n + 1)::before { display: none; }
+  .mk-nations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mk-now { font-size: 14px; }
+}
