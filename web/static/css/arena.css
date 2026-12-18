@@ -168,6 +168,9 @@ aside {
   display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto;
 }
 .spectator aside, .team aside { grid-column: 2; grid-row: 1 / span 2; }
+/* Sidebar cards keep their height and the sidebar scrolls: a squeezed Standings card showed one clipped team. */
+.spectator aside > .card { flex-shrink: 0; }
+.spectator aside > .card.flex { min-height: 320px; }
 .card {
   background: var(--panel); border-radius: 10px; padding: 12px 14px;
   border: 1px solid var(--line);

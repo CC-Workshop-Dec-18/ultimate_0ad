@@ -50,7 +50,7 @@
       "name": "Carthage",
       "civ": "cart",
       "player_id": 4,
-      "color": "#BBBBBB",
+      "color": "#8866CC",
       "team": 4,
       "bot": "idle"
     },
@@ -86,7 +86,7 @@
       "name": "Maurya",
       "civ": "maur",
       "player_id": 8,
-      "color": "#F2E8CF",
+      "color": "#FFAABB",
       "team": 8,
       "bot": "idle"
     }
