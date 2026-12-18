@@ -42,9 +42,9 @@ class ProtocolTests(unittest.TestCase):
         from runner.bot_io import open_sandbox
 
         with tempfile.TemporaryDirectory() as tmp:
-            general = Path(tmp) / "general.py"
-            general.write_text("def act(view):\n    return []\n", encoding="utf-8")
-            team = TeamConfig("x", "X", "rome", 1, faction_dir=str(general.parent))
+            strategy = Path(tmp) / "strategy.py"
+            strategy.write_text("def act(view):\n    return []\n", encoding="utf-8")
+            team = TeamConfig("x", "X", "rome", 1, faction_dir=str(strategy.parent))
             box = open_sandbox(team, sha="abc", prefer_subprocess=True)
             try:
                 result = box.act({"units": [], "t": 0}, budget_ms=800)
@@ -56,8 +56,8 @@ class ProtocolTests(unittest.TestCase):
 
     def test_worker_act(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            general = Path(tmp) / "general.py"
-            general.write_text(
+            strategy = Path(tmp) / "strategy.py"
+            strategy.write_text(
                 "def act(view):\n"
                 "    ids = [u['id'] for u in view.get('units') or []]\n"
                 "    if not ids:\n"
@@ -88,7 +88,7 @@ class ProtocolTests(unittest.TestCase):
             old_in, old_out = worker.sys.stdin, worker.sys.stdout
             worker.sys.stdin, worker.sys.stdout = _Std(), _Out()  # type: ignore[assignment]
             try:
-                rc = worker_main([str(general)])
+                rc = worker_main([str(strategy)])
             finally:
                 worker.sys.stdin, worker.sys.stdout = old_in, old_out
             self.assertEqual(rc, 0)
@@ -100,3 +100,29 @@ class ProtocolTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LegacyNameTests(unittest.TestCase):
+    """Bots used to be general.py: old uploads and pins still load, strategy.py wins when both exist."""
+
+    def test_a_folder_with_only_general_py_loads(self) -> None:
+        from runner.bot_io import _faction_strategy, open_sandbox
+        from runner.config import TeamConfig
+
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "general.py").write_text("def act(view):\n    return []\n", encoding="utf-8")
+            team = TeamConfig("x", "X", "rome", 1, faction_dir=tmp)
+            self.assertEqual(_faction_strategy(team), Path(tmp) / "general.py")
+            box = open_sandbox(team, sha="old", prefer_subprocess=True)
+            try:
+                self.assertFalse(box.act({"units": [], "t": 0}, budget_ms=800).failed)
+            finally:
+                box.shutdown()
+
+    def test_strategy_py_wins_over_general_py(self) -> None:
+        from arena.bot_file import find_bot_file
+
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("general.py", "strategy.py"):
+                (Path(tmp) / name).write_text("def act(view):\n    return []\n", encoding="utf-8")
+            self.assertEqual(find_bot_file(Path(tmp)), Path(tmp) / "strategy.py")

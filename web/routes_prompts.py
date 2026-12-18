@@ -25,6 +25,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
+from arena.bot_file import find_bot_file
 from web import tournament_flow as tf
 from web.app_context import AppContext, error_json
 from web.keys import lookup
@@ -47,7 +48,7 @@ from web.prompt_store import (
 )
 from web.round_reveal import is_round_revealed, reveal_refusal
 from web.security import request_key
-from web.submissions import RUNNER_ENTRY, rate_decision, visible_submissions
+from web.submissions import rate_decision, visible_submissions
 
 PROMPT_CUTOFF_S = float(os.environ.get("ARENA_PROMPT_CUTOFF_S") or 120)
 DESKS: dict[int, Any] = {}  # id(AppContext) -> submit_prompt(team, name, text)
@@ -173,14 +174,14 @@ def prompts_router(context: AppContext) -> APIRouter:
 
     @router.get("/api/prompts/code")
     async def api_prompt_code(prompt_id: str = Query(...), team: str = Query(...), key: str = Depends(request_key)):
-        """The general.py a prompt became: for everyone once its round's match ended, like the bots."""
+        """The strategy.py a prompt became: for everyone once its round's match ended, like the bots."""
         generation = latest_generations(store.generations()).get(prompt_id)
         if generation is not None and not is_admin(key) and not is_round_revealed(generation.round, int(director.revealed_through())):
             return error_json(f"the code shows when match {generation.round} ends, like every bot", 409)
         if team not in team_slugs() or generation is None or generation.team != team or generation.status != "ready" or not generation.upload_id:
             return error_json("no code for this prompt yet", 404)
-        path = vault.dirs.team_dir(team) / generation.upload_id / "bot" / RUNNER_ENTRY
-        if not path.is_file():
+        path = find_bot_file(vault.dirs.team_dir(team) / generation.upload_id / "bot")
+        if path is None:
             return error_json("no code for this prompt yet", 404)
         return PlainTextResponse(path.read_text("utf-8", errors="replace"), media_type="text/x-python; charset=utf-8")
 
@@ -231,8 +232,8 @@ def prompts_router(context: AppContext) -> APIRouter:
         if not is_admin(key):
             return error_json("admin key required", 403)
         current = next((row for row in visible_submissions(vault.rows(), role="team", slug=team) if row.status == "accepted"), None)
-        path = vault.dirs.team_dir(team) / current.id / "bot" / RUNNER_ENTRY if current else None
-        if path is None or not path.is_file():
+        path = find_bot_file(vault.dirs.team_dir(team) / current.id / "bot") if current else None
+        if path is None:
             return error_json("no accepted bot yet", 404)
         return PlainTextResponse(path.read_text("utf-8", errors="replace"), media_type="text/x-python; charset=utf-8")
 

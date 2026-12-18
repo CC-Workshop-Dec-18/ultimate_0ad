@@ -11,7 +11,7 @@
 | [/report](https://arena.gameplan-science.com/report) | Report a bug: it goes straight to the organiser |
 | [/docs](https://arena.gameplan-science.com/docs) | Interactive API docs |
 | [/bot/AGENTS.md](https://arena.gameplan-science.com/bot/AGENTS.md) | The rules your engineer follows |
-| [/bot/starter/general.py](https://arena.gameplan-science.com/bot/starter/general.py) | The starter bot every engineer builds on |
+| [/bot/starter/strategy.py](https://arena.gameplan-science.com/bot/starter/strategy.py) | The starter bot every engineer builds on |
 
 ## APIs (no key needed)
 

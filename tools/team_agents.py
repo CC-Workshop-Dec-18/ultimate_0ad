@@ -8,8 +8,8 @@
 
 Each team works in ~/.cache/arena-teams/<slug>/ (ARENA_TEAMS_DIR), which holds a CLAUDE.md, the
 arena-bot-writer skill, read-only copies of the SDK and the docs, the offline tester with recorded
-game states, and general.py, the only file it may write. Its .claude/settings.json allows Read in its
-folder, Write/Edit on general.py and one Bash command, `python3 tester.py`; nothing else (no web, no
+game states, and strategy.py, the only file it may write. Its .claude/settings.json allows Read in its
+folder, Write/Edit on strategy.py and one Bash command, `python3 tester.py`; nothing else (no web, no
 other shell, no agents), and the Bash sandbox has no network. Each session runs with a private HOME
 (~/.cache/arena-teams/.home/<slug>), so it never sees Mason's ~/.claude config or memory, and with no
 DISPLAY / WAYLAND_DISPLAY, so nothing it starts can open a window.
@@ -44,24 +44,26 @@ TOKEN_FILE = Path.home() / ".config" / "arena" / "team-agent-token"
 TAB_LABEL = "teams"
 TESTER_COMMAND = "python3 tester.py"
 ALLOWED_TOOLS = ("Read", "Glob", "Grep", "Edit", "Write", "Bash", "Skill")
+# Team folders made before general.py became strategy.py: prepare() renames these.
+LEGACY_NAMES = {"general.py": "strategy.py", "previous_general.py": "previous_strategy.py"}
 REFERENCE_FILES = {  # repo file -> name under reference/
     "AGENTS.md": "AGENTS.md",
     "docs/python-style.md": "python-style.md",
-    "factions/_template/general.py": "template_general.py",
+    "factions/_template/strategy.py": "template_strategy.py",
     "docs/examples/simple_bot.py": "simple_bot.py",
 }
 
 CLAUDE_MD = """# {nation}'s engineer
 
 You are {nation}'s engineer for this tournament (team `{slug}`). Each message is your team's prompt
-for round N: turn it into `general.py` faithfully, test it with the tester, then reply
+for round N: turn it into `strategy.py` faithfully, test it with the tester, then reply
 `DONE <sha8>` or `FAILED <reason>`.
 
 - Load the `arena-bot-writer` skill first (it is in .claude/skills/) and follow it every round.
 - Follow your team's strategy as they wrote it, even one you think is weak. Say at the top of
-  general.py how you read their prompt.
-- You may only read files in this folder, write `general.py`, and run `{tester}`.
-- The previous round's bot is `previous_general.py`; last round's public reveal is in `round/`; the map facts (every start) and last round's stuck warnings are in `map_facts.txt`.
+  strategy.py how you read their prompt.
+- You may only read files in this folder, write `strategy.py`, and run `{tester}`.
+- The previous round's bot is `previous_strategy.py`; last round's public reveal is in `round/`; the map facts (every start) and last round's stuck warnings are in `map_facts.txt`.
 """
 
 
@@ -84,14 +86,14 @@ def claude_md(slug: str) -> str:
 
 
 def settings_json() -> dict[str, Any]:
-    """Project settings: read here, write general.py, run the tester; the Bash sandbox has no network."""
+    """Project settings: read here, write strategy.py, run the tester; the Bash sandbox has no network."""
     return {
         "permissions": {
             "defaultMode": "dontAsk",
             "allow": [
                 "Read(./**)", "Glob(./**)", "Grep(./**)",
-                "Edit(./general.py)", "Write(./general.py)",
-                f"Bash({TESTER_COMMAND})", f"Bash({TESTER_COMMAND} general.py)",
+                "Edit(./strategy.py)", "Write(./strategy.py)",
+                f"Bash({TESTER_COMMAND})", f"Bash({TESTER_COMMAND} strategy.py)",
                 "Skill(arena-bot-writer)",
             ],
             "deny": [
@@ -208,9 +210,16 @@ def claude_version() -> str:
 
 
 def prepare(folder: TeamFolder, version: str) -> None:
-    """(Re)build a team folder. Keeps its general.py, previous_general.py, prompt.md and round/."""
+    """(Re)build a team folder. Keeps its strategy.py, previous_strategy.py, prompt.md and round/.
+
+    A folder from before the rename keeps its bot: general.py becomes strategy.py, previous_general.py
+    becomes previous_strategy.py, and the old reference copy of the template goes."""
     folder.path.mkdir(parents=True, exist_ok=True)
     make_writable(folder.path)
+    for old, new in LEGACY_NAMES.items():
+        if (folder.path / old).is_file() and not (folder.path / new).exists():
+            (folder.path / old).rename(folder.path / new)
+    (folder.path / "reference" / "template_general.py").unlink(missing_ok=True)
     copy_tree(ROOT / "arena", folder.path / "arena")
     copy_tree(KIT / "states", folder.path / "states")
     copy_tree(KIT / "skill", folder.path / ".claude" / "skills" / "arena-bot-writer")
@@ -223,14 +232,14 @@ def prepare(folder: TeamFolder, version: str) -> None:
     (folder.path / "CLAUDE.md").write_text(claude_md(folder.slug))
     (folder.path / ".claude" / "settings.json").write_text(json.dumps(settings_json(), indent=2) + "\n")
     (folder.path / "round").mkdir(exist_ok=True)
-    if not (folder.path / "general.py").exists():
-        shutil.copyfile(ROOT / "factions" / "_template" / "general.py", folder.path / "general.py")
-    if not (folder.path / "previous_general.py").exists():
-        shutil.copyfile(ROOT / "factions" / "_template" / "general.py", folder.path / "previous_general.py")
+    if not (folder.path / "strategy.py").exists():
+        shutil.copyfile(ROOT / "factions" / "_template" / "strategy.py", folder.path / "strategy.py")
+    if not (folder.path / "previous_strategy.py").exists():
+        shutil.copyfile(ROOT / "factions" / "_template" / "strategy.py", folder.path / "previous_strategy.py")
     (folder.path / "prompt.md").touch()
     for name in ("arena", "states", ".claude", "reference", "tester.py", "upload_check.py", "CLAUDE.md"):
         read_only(folder.path / name)
-    (folder.path / "general.py").chmod(0o644)
+    (folder.path / "strategy.py").chmod(0o644)
     folder.home.mkdir(parents=True, exist_ok=True)
     (folder.home / ".claude").mkdir(exist_ok=True)
     (folder.home / ".claude.json").write_text(json.dumps(claude_json(folder.path, version), indent=2) + "\n")

@@ -72,7 +72,7 @@ sequenceDiagram
     S-->>P: accepted, for round N
     W->>S: new prompts?
     W->>E: build round N from this prompt,<br/>last bot and the last reveal
-    E->>E: write general.py, run the offline tester
+    E->>E: write strategy.py, run the offline tester
     E-->>W: done
     W->>W: sandbox check (bubblewrap)
     W->>S: upload the bot for round N

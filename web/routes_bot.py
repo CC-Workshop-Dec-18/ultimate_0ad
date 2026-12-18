@@ -3,7 +3,7 @@
 No team keys: an upload names its team with `team=<slug>` and who sent it with `name`. Participants
 send prompts, not files (the prompt flow is separate), so a Python/zip file upload needs the ADMIN
 key (Mason's override): `curl -H "Authorization: Bearer $ADMIN_KEY" -F team=rome -F name=Ada
--F bot=@general.py <arena>/api/submit`. Anyone else gets 403 "send a prompt instead". There is no
+-F bot=@strategy.py <arena>/api/submit`. Anyone else gets 403 "send a prompt instead". There is no
 lock-in or confirm step: the newest accepted upload when a match starts is the one that plays.
 Uploads are rate limited per team and per client address so one loop cannot flood them.
 """
@@ -24,6 +24,7 @@ from urllib.parse import parse_qs
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
+from arena.bot_file import find_bot_file
 from web.app_context import WEB_DIR, AppContext, error_json
 from web.config import KeyRecord
 from web.keys import bearer, lookup, team_by_slug
@@ -31,7 +32,6 @@ from web.prompt_store import MAX_PROMPT_CHARS
 from web.routes_prompts import DESKS, clean_name
 from web.security import SUBMIT_FORM_OVERHEAD_BYTES, client_ip, request_viewer, retry_after_header_s
 from web.submissions import (
-    RUNNER_ENTRY,
     Submission,
     accept_text,
     looks_like_zip,
@@ -47,13 +47,13 @@ from web.round_reveal import PinRecord, parse_pins, read_pins
 from web.team_registry import parse_person_name
 
 PARTICIPANT_RULES = WEB_DIR / "participant" / "AGENTS.md"
-STARTER_BOT = WEB_DIR.parent / "factions" / "_template" / "general.py"
+STARTER_BOT = WEB_DIR.parent / "factions" / "_template" / "strategy.py"
 SUBMIT_TOOL = WEB_DIR.parent / "tools" / "submit.py"
 PYTHON_TEXT = "text/x-python; charset=utf-8"
 # A whole room can share one address: allow every team's budget from one IP, no more.
 UPLOADS_PER_ADDRESS_FACTOR = 8
 MAX_RATE_ENTRIES = 10_000
-TEAM_FIELD_HELP = "which team? send team=<slug>, e.g. -F team=rome -F name=Ada -F bot=@general.py"
+TEAM_FIELD_HELP = "which team? send team=<slug>, e.g. -F team=rome -F name=Ada -F bot=@strategy.py"
 SOURCE_HIDDEN_MESSAGE = ("this bot has not played a revealed round yet: every team's source is shown after each match "
                          "on GET /api/rounds/<n>/bots")
 FILE_UPLOAD_REFUSAL = ("file uploads are for the organiser only: send a prompt instead from your team page "
@@ -134,7 +134,7 @@ async def prompt_fields(request: Request) -> dict[str, str] | None:
             return None
         return {k: str(v) for k, v in body.items() if k in ("team", "name", "prompt")} if isinstance(body, dict) else None
     if content_type.startswith("application/x-www-form-urlencoded"):
-        # body() is cached, so a raw general.py posted with curl --data-binary still reaches read_upload.
+        # body() is cached, so a raw strategy.py posted with curl --data-binary still reaches read_upload.
         parsed = parse_qs((await request.body())[: MAX_PROMPT_CHARS * 4 + 1024].decode("utf-8", errors="replace"))
         return {k: v[0] for k, v in parsed.items() if k in ("team", "name", "prompt") and v} if "prompt" in parsed else None
     if not content_type.startswith("multipart/form-data"):
@@ -239,10 +239,10 @@ def bot_router(context: AppContext) -> APIRouter:
         return JSONResponse(rejected_upload_json(text), status_code=400)
 
     async def read_upload(request: Request) -> tuple[bytes, str | None, dict[str, str]] | JSONResponse:
-        """Multipart fields "bot" (a .zip or a .py), "team" and "name"; or the raw body (general.py text,
+        """Multipart fields "bot" (a .zip or a .py), "team" and "name"; or the raw body (strategy.py text,
         or zip bytes) with `?team=` and `?name=`.
 
-        Any non-multipart body is taken raw, so `curl --data-binary @general.py` works whatever
+        Any non-multipart body is taken raw, so `curl --data-binary @strategy.py` works whatever
         Content-Type curl picks. Reads at most max + 1 bytes so the caller can say 413.
         """
         read_limit_bytes = policy.max_zip_bytes + 1
@@ -259,7 +259,7 @@ def bot_router(context: AppContext) -> APIRouter:
         try:
             form = await request.form(max_files=1, max_fields=4)
         except Exception:
-            return bad_request('send multipart fields "team", "name" and "bot" (general.py or a .zip), or post general.py as the raw body with ?team=')
+            return bad_request('send multipart fields "team", "name" and "bot" (strategy.py or a .zip), or post strategy.py as the raw body with ?team=')
         fields = {name: value for name in ("team", "name") if isinstance(value := form.get(name), str)}
         upload = form.get("bot")
         if upload is None:
@@ -326,7 +326,7 @@ def bot_router(context: AppContext) -> APIRouter:
             return await record_oversize(key_record, len(raw), uploaded_by=uploaded_by)
         is_zip = looks_like_zip(raw, filename)
         if not is_zip and len(raw) > policy.max_file_bytes:
-            return await record_oversize(key_record, len(raw), "general.py", policy.max_file_bytes, uploaded_by)
+            return await record_oversize(key_record, len(raw), "strategy.py", policy.max_file_bytes, uploaded_by)
         if is_zip:
             verdict = validate_bot_zip(raw, policy)
         else:
@@ -379,7 +379,7 @@ def bot_router(context: AppContext) -> APIRouter:
 
     @router.get("/api/bot/source")
     async def api_bot_source(key_record: KeyRecord = Depends(request_viewer)):
-        """The general.py of a team's (`?team=<slug>`) newest accepted bot, as text, once a revealed round played it.
+        """The strategy.py of a team's (`?team=<slug>`) newest accepted bot, as text, once a revealed round played it.
         With no team secrets anyone can name any team, so an unplayed bot stays hidden until its round's reveal."""
         if key_record.role != "team":
             return team_required()
@@ -388,8 +388,8 @@ def bot_router(context: AppContext) -> APIRouter:
         pins = tuple(pin for round_no in range(1, through + 1) for pin in read_pins(vault.dirs.root, round_no))
         if current and not was_revealed(current.id, pins):
             return error_json(SOURCE_HIDDEN_MESSAGE, 409)
-        source_path = vault.dirs.team_dir(key_record.slug) / current.id / "bot" / RUNNER_ENTRY if current else None
-        if source_path is None or not source_path.is_file():
+        source_path = find_bot_file(vault.dirs.team_dir(key_record.slug) / current.id / "bot") if current else None
+        if source_path is None:
             return error_json("no accepted bot yet", 404)
         return PlainTextResponse(source_path.read_text("utf-8", errors="replace"), media_type=PYTHON_TEXT)
 
@@ -402,7 +402,8 @@ def bot_router(context: AppContext) -> APIRouter:
                 .replace("{{TEAM}}", slug or "<your-team>").replace("{{NAME}}", (person if person and not problem else "") or "<your name>"))
         return PlainTextResponse(text, media_type="text/markdown; charset=utf-8")
 
-    @router.get("/bot/starter/general.py")
+    @router.get("/bot/starter/strategy.py")
+    @router.get("/bot/starter/general.py", include_in_schema=False)  # the old name, for links already printed
     async def bot_starter():
         return PlainTextResponse(STARTER_BOT.read_text("utf-8"), media_type=PYTHON_TEXT)
 

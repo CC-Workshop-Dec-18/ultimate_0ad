@@ -57,7 +57,7 @@ python3 ops/repos/setup.py retro   # copy league/active/<team>/ into factions/<s
 
 `pull` clones each `main`, records the SHA, and leaves a `.git`-free tree so it matches an unzipped upload. `league/` is gitignored. `retro` reveals into this repo.
 
-Entry file is `strategy.py`. `contract_smoke.py` accepts `strategy.py` or `general.py`.
+Entry file is `strategy.py`. `contract_smoke.py` accepts `strategy.py` or an old `general.py`.
 
 ## How `check` runs (this repo only)
 

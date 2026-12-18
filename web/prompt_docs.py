@@ -66,7 +66,7 @@ def prompt_route_docs(route_doc: Any, json_body: Any, text: Any, not_revealed: A
         ("POST", "/api/prompt"): route_doc(
             BOT_UPLOAD, "Send your team's prompt (your strategy in plain words)",
             "No key needed. Your team's engineer (a Claude Code session) turns your team's **newest prompt for a round** into "
-            "its `general.py`, tests it and plays it in that round's match. A prompt sent during a match, or in the first "
+            "its `strategy.py`, tests it and plays it in that round's match. A prompt sent during a match, or in the first "
             "`ARENA_PROMPT_CUTOFF_S` (120 s) of a review, is for the next match; later ones wait for the one after. The last "
             "prompt sent wins. `POST /api/submit` with the same fields does the same.\n\n"
             "```bash\ncurl -F team=rome -F name=Ada -F prompt=@strategy.md https://arena.gameplan-science.com/api/submit\n```",
@@ -83,9 +83,9 @@ def prompt_route_docs(route_doc: Any, json_body: Any, text: Any, not_revealed: A
             takes_team=True,
         ),
         ("GET", "/api/prompts/code"): route_doc(
-            BOT_UPLOAD, "The general.py one of your prompts became",
+            BOT_UPLOAD, "The strategy.py one of your prompts became",
             "`prompt_id` from `GET /api/prompts`. **404** until that prompt's bot is ready, **409** until its round's match has ended.",
-            {**text("text/x-python", "general.py", "# Strategy (from the team's prompt): ...\nimport arena\n..."), **error_responses(404, 409, 429)},
+            {**text("text/x-python", "strategy.py", "# Strategy (from the team's prompt): ...\nimport arena\n..."), **error_responses(404, 409, 429)},
             takes_team=True,
         ),
         ("GET", "/api/rounds/{round_no}/prompts"): route_doc(

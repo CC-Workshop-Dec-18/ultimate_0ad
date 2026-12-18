@@ -54,15 +54,15 @@ Env: `ARENA_WEB_HOST`, `ARENA_WEB_PORT`, `ARENA_RUNNER_WS` (default
 ## Bot upload
 
 `POST /api/submit` with a file needs the **admin key** (participants send prompts; anyone else gets 403 "send a prompt
-instead"), plus `team=<slug>` and an optional `name` (form fields or query). It takes a zip or a single `general.py`:
+instead"), plus `team=<slug>` and an optional `name` (form fields or query). It takes a zip or a single `strategy.py`:
 multipart field `bot` (a `.zip`, a `.py`, or plain text), or the raw body (zip if it starts with `PK`, else Python source).
 No lock-in: the reply's `note` says "Submitted by Ada at 12:41. This is your team's bot for round N unless someone on your
 team submits again before it starts." `uploaded_by` is kept in the history and on the round reveal. Limits: 6 a minute per
 team, and per address. `GET /api/bot?team=<slug>` returns the live bot and the last uploads; `GET /api/bot/source?team=`
-returns its `general.py`. `GET /api/submissions` lists manifest rows.
+returns its `strategy.py`. `GET /api/submissions` lists manifest rows.
 
 Public, no key: `/bot/AGENTS.md` (participant rules, `participant/AGENTS.md` with `{{ARENA_URL}}` filled from the request
-host), `/bot/starter/general.py` (`factions/_template/general.py`) and `/bot/submit.py` (`tools/submit.py`).
+host), `/bot/starter/strategy.py` (`factions/_template/strategy.py`) and `/bot/submit.py` (`tools/submit.py`).
 Rules, response shape and the one-line curl are in [factions/README.md](../factions/README.md).
 Code: `web/submissions.py` (pure validation and rate limit), `web/submit_store.py` (disk). Set `ARENA_LEAGUE_DIR` to move `league/`.
 

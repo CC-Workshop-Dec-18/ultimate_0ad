@@ -5,7 +5,7 @@
     python tools/publish_round.py --round 2 --push    # backfill one round
 
 For each round it reads the round's pins (<league>/rounds/<N>/pins.json, frozen when the match
-started) and copies each team's pinned upload (the unpacked folder, entry general.py) to
+started) and copies each team's pinned upload (the unpacked folder, entry strategy.py) to
 factions/<slug>/, with the team's prompt beside it as factions/<slug>/PROMPT.md when an engineer
 wrote the bot from one. Each round gets its own branch, `tournament/<tournament_id>/round-<N>`,
 based on the previous round's branch (round 1 on --base, origin/main), so a round's branch holds
@@ -41,6 +41,7 @@ DATA_DIR = Path.home() / ".local" / "share" / "arena"
 SLUG_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
 UPLOADER_KEYS = ("uploader", "uploaded_by", "person", "name", "by")  # manifest field naming the person
 SKIPPED_PARTS = ("__pycache__", ".git")
+BOT_FILE, LEGACY_BOT_FILE = "strategy.py", "general.py"  # as in arena/bot_file.py; this script runs standalone
 BOT_AUTHOR = ("Arena tournament", "arena-tournament@users.noreply.github.com")
 
 
@@ -65,7 +66,7 @@ class Pin:
 @dataclass(frozen=True)
 class FileCopy:
     source: Path
-    target: str  # repo-relative, e.g. factions/rome/general.py
+    target: str  # repo-relative, e.g. factions/rome/strategy.py
 
 
 @dataclass(frozen=True)
@@ -139,7 +140,8 @@ def file_plan(pins: Iterable[Pin], files_by_team: Mapping[str, Iterable[str]]) -
     """Which factions/<slug>/ folders get replaced and which files land in them.
 
     `files_by_team` lists each pinned upload's files relative to its folder (a single-file pin,
-    whose path is the file itself, lists "general.py"). Starter and idle pins change nothing.
+    whose path is the file itself, lists "strategy.py"). Starter and idle pins change nothing. An old
+    upload's general.py lands as strategy.py, unless the upload also holds a strategy.py.
     """
     folders: list[str] = []
     copies: list[FileCopy] = []
@@ -153,8 +155,9 @@ def file_plan(pins: Iterable[Pin], files_by_team: Mapping[str, Iterable[str]]) -
         folders.append(folder)
         base = Path(pin.path)
         for relative in files:
-            source = base if relative == "general.py" and base.suffix == ".py" else base / relative
-            copies.append(FileCopy(source, f"{folder}/{relative}"))
+            source = base if relative == BOT_FILE and base.suffix == ".py" else base / relative
+            target = BOT_FILE if relative == LEGACY_BOT_FILE and BOT_FILE not in files else relative
+            copies.append(FileCopy(source, f"{folder}/{target}"))
     return tuple(folders), tuple(copies)
 
 
@@ -173,7 +176,7 @@ def prompts_by_upload_id(prompt_rows: Iterable[Mapping[str, Any]], generation_ro
 def prompt_markdown(prompt: TeamPrompt, round_no: int) -> str:
     by = f" from {prompt.name}" if prompt.name else ""
     return (f"# {prompt.team}: the prompt behind round {round_no}'s bot\n\n"
-            f"Sent{by} at {prompt.time}. The team's engineer (a Claude Code session) turned it into general.py.\n\n"
+            f"Sent{by} at {prompt.time}. The team's engineer (a Claude Code session) turned it into strategy.py.\n\n"
             f"---\n\n{prompt.text.strip()}\n")
 
 
@@ -256,7 +259,7 @@ def files_of(pin: Pin) -> list[str]:
     if not pin.is_upload or not path.exists():
         return []
     if path.is_file():
-        return ["general.py"]
+        return [BOT_FILE]
     return sorted(str(p.relative_to(path)) for p in path.rglob("*") if p.is_file() and is_safe_relative(str(p.relative_to(path))))
 
 

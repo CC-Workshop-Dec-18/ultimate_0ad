@@ -20,7 +20,7 @@ STARTERS = ("starter_economy", "starter_rush", "starter_turtle")
 
 def load_loose(slug: str):
     """Exec without registering in sys.modules, as runner/bot_io.py does."""
-    spec = importlib.util.spec_from_file_location(f"loose_{slug}", ROOT / "factions" / slug / "general.py")
+    spec = importlib.util.spec_from_file_location(f"loose_{slug}", ROOT / "factions" / slug / "strategy.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)  # type: ignore[union-attr]
     return module
@@ -261,7 +261,7 @@ def test_orders_stay_valid_and_under_200_ids_with_a_huge_army(slug):
 def test_starter_passes_the_upload_validator(slug):
     from web.submissions import validate_bot_py
 
-    verdict = validate_bot_py((ROOT / "factions" / slug / "general.py").read_bytes())
+    verdict = validate_bot_py((ROOT / "factions" / slug / "strategy.py").read_bytes())
     assert verdict.ok, verdict.errors
 
 

@@ -65,7 +65,7 @@ class FakeRunner:
         return next(b for _, p, b in reversed(self.calls) if p == path)
 
 
-def make_zip(body: bytes = GOOD, name: str = "general.py") -> bytes:
+def make_zip(body: bytes = GOOD, name: str = "strategy.py") -> bytes:
     """Deterministic: a fixed member timestamp, so the same body always has the same hash.
     (writestr(name, ...) stamps the current time, so a re-upload crossing a 2 s boundary got a
     new hash, a new passing fingerprint, and re-armed the countdown: a flaky test.)"""

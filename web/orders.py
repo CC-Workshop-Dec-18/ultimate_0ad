@@ -226,7 +226,7 @@ class NoSink:
         return SinkReply(
             503,
             {
-                "error": "HTTP orders are not enabled on this arena; upload general.py with POST /api/submit instead",
+                "error": "HTTP orders are not enabled on this arena; upload strategy.py with POST /api/submit instead",
                 "accepted": 0,
             },
         )

@@ -8,7 +8,7 @@ every 10 s: GET /api/admin/prompts gives each team's newest prompt for the upcom
 one goes to that team's Claude Code session (tools/team_agents.py) with `herdr agent prompt`,
 together with the team's current bot and last round's reveal, copied into its folder. When the
 session is done, the watcher runs the site's upload check and the offline tester itself (in
-bubblewrap, no network) on general.py. A pass uploads it with the admin key as that team's bot
+bubblewrap, no network) on strategy.py. A pass uploads it with the admin key as that team's bot
 (POST /api/submit); a failure goes back to the session once with the errors; a second failure keeps
 the team's last good bot and records why. Every step is reported to the site
 (POST /api/admin/generations: the admin page's status) and as a one-line note to the orchestrator
@@ -145,16 +145,16 @@ def round_message(prompt: Mapping[str, Any], revealed_round: int, facts: Sequenc
     return (
         f"Round {prompt['round']}: your team's prompt (from {prompt.get('name') or 'your team'}) is below and in prompt.md.\n"
         f"---\n{prompt['text'].strip()}\n---\n"
-        f"Your previous bot is previous_general.py. {reveal}\n{MAP_FACTS}\n{last}{stuck}"
-        "Use the arena-bot-writer skill: write general.py, run python3 tester.py until it prints PASS, "
+        f"Your previous bot is previous_strategy.py. {reveal}\n{MAP_FACTS}\n{last}{stuck}"
+        "Use the arena-bot-writer skill: write strategy.py, run python3 tester.py until it prints PASS, "
         "then reply with one line: DONE <sha8> or FAILED <reason>."
     )
 
 
 def fix_message(errors: Iterable[str]) -> str:
     listed = "\n".join(f"- {e}" for e in list(errors)[:MAX_ERRORS_SENT])
-    return ("The organiser's check of general.py failed (the same upload check and tester, run in a sandbox):\n"
-            f"{listed}\nFix general.py, run python3 tester.py until PASS, then reply DONE <sha8> or FAILED <reason>.")
+    return ("The organiser's check of strategy.py failed (the same upload check and tester, run in a sandbox):\n"
+            f"{listed}\nFix strategy.py, run python3 tester.py until PASS, then reply DONE <sha8> or FAILED <reason>.")
 
 
 def reply_of(texts: Iterable[str]) -> tuple[str, str] | None:
@@ -264,7 +264,7 @@ class Site:
         parts = []
         for field, value in (("team", team), ("name", name)):
             parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"\r\n\r\n{value}\r\n".encode())
-        parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"bot\"; filename=\"general.py\"\r\nContent-Type: text/x-python\r\n\r\n".encode() + source + b"\r\n")
+        parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"bot\"; filename=\"strategy.py\"\r\nContent-Type: text/x-python\r\n\r\n".encode() + source + b"\r\n")
         body = b"".join(parts) + f"--{boundary}--\r\n".encode()
         return self.json("POST", "/api/submit", data=body, content_type=f"multipart/form-data; boundary={boundary}")
 
@@ -311,8 +311,9 @@ def copy_reveal(site: Site, folder: Path, round_no: int) -> dict[str, Any]:
                 round_view = payload
             if name == "bots.json":
                 for bot in (payload or {}).get("bots") or []:
-                    if bot.get("slot") and isinstance(bot.get("general_py"), str):
-                        write_file(target / "bots" / f"{bot['slot']}.py", bot["general_py"])
+                    source = bot.get("strategy_py") or bot.get("general_py")  # an older server sends general_py
+                    if bot.get("slot") and isinstance(source, str):
+                        write_file(target / "bots" / f"{bot['slot']}.py", source)
     return round_view
 
 
@@ -399,7 +400,7 @@ def sandbox_argv(check_dir: Path, python: str) -> list[str]:
 
 
 def check_bot(folder: team_agents.TeamFolder, source: bytes) -> list[str]:
-    """Problems with this general.py, or [] when it may be uploaded."""
+    """Problems with this strategy.py, or [] when it may be uploaded."""
     verdict = validate_bot_py(source)
     if verdict.errors:
         return [f"upload check: {e}" for e in verdict.errors]
@@ -412,7 +413,7 @@ def check_bot(folder: team_agents.TeamFolder, source: bytes) -> list[str]:
         shutil.copytree(folder.path / name, check_dir / name, ignore=shutil.ignore_patterns("__pycache__"))
     for name in ("tester.py", "upload_check.py"):
         shutil.copyfile(folder.path / name, check_dir / name)
-    (check_dir / "general.py").write_bytes(source)
+    (check_dir / "strategy.py").write_bytes(source)
     argv = sandbox_argv(check_dir, sys.executable) if shutil.which("bwrap") else [sys.executable, "-I", "tester.py"]
     try:
         done = subprocess.run(argv, cwd=check_dir, capture_output=True, text=True, timeout=120)
@@ -434,7 +435,7 @@ def start(site: Site, team: str, team_state: dict[str, Any], prompt: Mapping[str
         return
     status, source = site.call("GET", f"/api/admin/bot/source?team={urllib.parse.quote(team)}")
     if status == 200:
-        write_file(folder.path / "previous_general.py", source)
+        write_file(folder.path / "previous_strategy.py", source)
     write_file(folder.path / "prompt.md", str(prompt.get("text") or ""))
     round_view = copy_reveal(site, folder.path, revealed)
     facts, warnings = map_facts(round_view, team), stuck_warnings(round_view, team)
@@ -486,7 +487,7 @@ def progress(site: Site, team: str, team_state: dict[str, Any], root: Path) -> N
     reply = reply_of(assistant_texts_since(transcript_rows(folder), team_state.get("sent_iso") or ""))
     if reply is None and elapsed_s < GENERATE_TIMEOUT_S and state not in ("missing",):
         return  # idle without a reply yet: the transcript may lag a moment
-    source = (folder.path / "general.py").read_bytes()
+    source = (folder.path / "strategy.py").read_bytes()
     problems = check_bot(folder, source)
     if reply and reply[0] == "FAILED" and problems == []:
         problems = []  # the session gave up, but the file passes: use it

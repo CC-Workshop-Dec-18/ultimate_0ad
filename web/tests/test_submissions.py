@@ -50,17 +50,27 @@ def test_dataclasses_are_frozen():
         BotFile("a", b"").path = "b"  # type: ignore[misc]
 
 
-def test_valid_zip_with_general_py():
-    v = validate_bot_zip(make_zip({"general.py": GOOD, "notes.md": "hi", "cfg.json": "{}"}))
-    assert v.ok and v.entry == "general.py"
-    assert [f.path for f in v.files] == ["cfg.json", "general.py", "notes.md"]
-
-
-def test_strategy_py_gets_runner_alias():
-    v = validate_bot_zip(make_zip({"strategy.py": GOOD, "strategy.md": "x"}))
+def test_valid_zip_with_strategy_py():
+    v = validate_bot_zip(make_zip({"strategy.py": GOOD, "notes.md": "hi", "cfg.json": "{}"}))
     assert v.ok and v.entry == "strategy.py"
-    paths = {f.path: f.data for f in v.files}
-    assert paths["general.py"] == paths["strategy.py"]
+    assert [f.path for f in v.files] == ["cfg.json", "notes.md", "strategy.py"]
+
+
+def test_an_old_general_py_zip_is_accepted_and_stored_as_strategy_py():
+    v = validate_bot_zip(make_zip({"general.py": GOOD, "notes.md": "x"}))
+    assert v.ok and v.entry == "strategy.py"
+    assert [(f.path, f.data) for f in v.files] == [("notes.md", b"x"), ("strategy.py", GOOD)]
+
+
+def test_a_general_py_beside_strategy_py_is_a_helper_and_strategy_py_is_the_entry():
+    v = validate_bot_zip(make_zip({"strategy.py": GOOD, "general.py": "x = 1\n"}))
+    assert v.ok and v.entry == "strategy.py"
+    assert {f.path: f.data for f in v.files} == {"general.py": b"x = 1\n", "strategy.py": GOOD}
+
+
+def test_a_zip_with_neither_name_says_strategy_py():
+    v = validate_bot_zip(make_zip({"bot.py": GOOD}))
+    assert not v.ok and "strategy.py" in v.errors[0]
 
 
 def test_zipped_folder_is_unwrapped():
@@ -69,7 +79,7 @@ def test_zipped_folder_is_unwrapped():
 
 
 def test_macos_junk_ignored():
-    v = validate_bot_zip(make_zip({"general.py": GOOD, "__MACOSX/._general.py": "x", ".DS_Store": "x"}))
+    v = validate_bot_zip(make_zip({"strategy.py": GOOD, "__MACOSX/._strategy.py": "x", ".DS_Store": "x"}))
     assert v.ok
 
 
@@ -78,19 +88,19 @@ def test_macos_junk_ignored():
     ["../evil.py", "a/../../evil.py", "/abs.py", "C:/x.py", "a\\b.py", ".hidden.py", "a//b.py"],
 )
 def test_path_traversal_and_odd_names_rejected(name):
-    v = validate_bot_zip(make_zip({"general.py": GOOD, name: "x = 1\n"}))
+    v = validate_bot_zip(make_zip({"strategy.py": GOOD, name: "x = 1\n"}))
     assert not v.ok
     assert v.files == ()
 
 
 def test_symlink_rejected():
-    v = validate_bot_zip(make_zip({"general.py": GOOD}, symlink="link.txt"))
+    v = validate_bot_zip(make_zip({"strategy.py": GOOD}, symlink="link.txt"))
     assert not v.ok and any("symlink" in e for e in v.errors)
 
 
 def test_disallowed_extension_rejected():
     for name in ("run.sh", "lib.so", "x.pyc", "noext", "a.PY.exe"):
-        v = validate_bot_zip(make_zip({"general.py": GOOD, name: "x"}))
+        v = validate_bot_zip(make_zip({"strategy.py": GOOD, name: "x"}))
         assert not v.ok and any("not allowed" in e for e in v.errors), name
 
 
@@ -100,18 +110,18 @@ def test_missing_entry_rejected():
 
 
 def test_syntax_error_rejected_with_line():
-    v = validate_bot_zip(make_zip({"general.py": "def act(:\n"}))
-    assert not v.ok and v.errors[0].startswith("general.py:1")
+    v = validate_bot_zip(make_zip({"strategy.py": "def act(:\n"}))
+    assert not v.ok and v.errors[0].startswith("strategy.py:1")
 
 
 def test_size_cap():
-    big = make_zip({"general.py": GOOD, "data.txt": os.urandom(3 * 1024 * 1024)}, compress=zipfile.ZIP_STORED)
+    big = make_zip({"strategy.py": GOOD, "data.txt": os.urandom(3 * 1024 * 1024)}, compress=zipfile.ZIP_STORED)
     v = validate_bot_zip(big)
     assert not v.ok and "too large" in v.errors[0]
 
 
 def test_zip_bomb_rejected():
-    bomb = make_zip({"general.py": GOOD, "zeros.txt": b"\0" * (9 * 1024 * 1024)})
+    bomb = make_zip({"strategy.py": GOOD, "zeros.txt": b"\0" * (9 * 1024 * 1024)})
     assert len(bomb) < DEFAULT_POLICY.max_zip_bytes
     v = validate_bot_zip(bomb)
     assert not v.ok
@@ -119,7 +129,7 @@ def test_zip_bomb_rejected():
 
 def test_too_many_files():
     files = {f"f{i}.txt": "x" for i in range(DEFAULT_POLICY.max_files + 1)}
-    files["general.py"] = GOOD
+    files["strategy.py"] = GOOD
     assert not validate_bot_zip(make_zip(files)).ok
 
 
@@ -141,7 +151,7 @@ def test_rate_decision_is_pure_and_recovers():
 
 def test_visible_submissions_scoping():
     def row(team, t):
-        return Submission(f"{t}-{team}", team, t, "h", 1, ("general.py",), "accepted")
+        return Submission(f"{t}-{team}", team, t, "h", 1, ("strategy.py",), "accepted")
 
     rows = (row("sparta", "1"), row("gaul", "2"), row("sparta", "3"))
     own = visible_submissions(rows, role="team", slug="sparta")
@@ -177,7 +187,7 @@ def post(web, key, data, name="bot.zip"):
 
 
 def test_a_file_upload_needs_the_admin_key(web, settings):
-    z = make_zip({"general.py": GOOD})
+    z = make_zip({"strategy.py": GOOD})
     for headers in ({}, {"X-Team-Key": "nope-nope-nope-nope-nope"}, {"X-Team-Key": key_of(settings, "spectator")}, {"X-Team-Key": key_of(settings, "sparta")}):
         refused = web.post("/api/submit", files={"bot": ("b.zip", z)}, data={"team": "sparta"}, headers=headers)
         assert refused.status_code == 403 and "send a prompt instead" in refused.text
@@ -198,7 +208,7 @@ def test_accept_stores_immutably_and_points_active(web, settings, league):
     assert (sub_dir / "bot" / "strategy.py").read_bytes() == GOOD
     assert not os.access(sub_dir / "bot" / "strategy.py", os.W_OK) or os.geteuid() == 0
     active = league / "active" / "sparta"
-    assert (active / "general.py").read_bytes() == GOOD
+    assert (active / "strategy.py").read_bytes() == GOOD
     assert os.path.realpath(active) == str((sub_dir / "bot").resolve())
     manifest = (league / "submissions" / "manifest.jsonl").read_text().splitlines()
     assert len(manifest) == 1 and body["hash"] in manifest[0]
@@ -206,20 +216,20 @@ def test_accept_stores_immutably_and_points_active(web, settings, league):
 
 def test_newest_valid_wins_and_reject_keeps_active(web, settings, league):
     key = key_of(settings, "sparta")
-    first = post(web, key, make_zip({"general.py": b"# v1\ndef act(v): return []\n"})).json()
-    second = post(web, key, make_zip({"general.py": b"# v2\ndef act(v): return []\n"})).json()
+    first = post(web, key, make_zip({"strategy.py": b"# v1\ndef act(v): return []\n"})).json()
+    second = post(web, key, make_zip({"strategy.py": b"# v2\ndef act(v): return []\n"})).json()
     bad = post(web, key, make_zip({"run.sh": "x"}))
     assert bad.status_code == 422 and bad.json()["status"] == "rejected" and bad.json()["errors"]
     assert first["id"] != second["id"]
     assert os.path.realpath(league / "active" / "sparta").endswith(f"{second['id']}/bot")
-    assert (league / "submissions" / "sparta" / first["id"] / "bot" / "general.py").exists()
+    assert (league / "submissions" / "sparta" / first["id"] / "bot" / "strategy.py").exists()
     rejected_dir = league / "submissions" / "sparta" / bad.json()["id"]
     assert (rejected_dir / "upload.zip").exists() and not (rejected_dir / "bot").exists()
 
 
 def test_oversize_upload_413_and_logged(web, settings, league):
     key = key_of(settings, "sparta")
-    big = make_zip({"general.py": GOOD, "x.txt": os.urandom(3 * 1024 * 1024)}, compress=zipfile.ZIP_STORED)
+    big = make_zip({"strategy.py": GOOD, "x.txt": os.urandom(3 * 1024 * 1024)}, compress=zipfile.ZIP_STORED)
     r = post(web, key, big)
     assert r.status_code == 413 and r.json()["status"] == "rejected"
     rows = web.get("/api/submissions", headers={"X-Team-Key": key}).json()["submissions"]
@@ -238,7 +248,7 @@ def test_rate_limit_per_team(settings, league, full_snap):
     settings.submit_policy = replace(DEFAULT_POLICY, rate_max=2, rate_window_s=60)
     app = create_app(settings, ingest=False)
     with TestClient(app) as c:
-        z = make_zip({"general.py": GOOD})
+        z = make_zip({"strategy.py": GOOD})
         sparta, gaul = key_of(settings, "sparta"), key_of(settings, "gaul")
         assert post(c, sparta, z).status_code == 200
         assert post(c, sparta, z).status_code == 200
@@ -248,7 +258,7 @@ def test_rate_limit_per_team(settings, league, full_snap):
 
 
 def test_list_scoping(web, settings):
-    z = make_zip({"general.py": GOOD})
+    z = make_zip({"strategy.py": GOOD})
     post(web, key_of(settings, "sparta"), z)
     post(web, key_of(settings, "gaul"), z)
     own = web.get("/api/submissions", headers={"X-Team-Key": key_of(settings, "sparta")}).json()
@@ -264,7 +274,7 @@ def test_list_scoping(web, settings):
 def test_results_reach_team_rejects_and_feed_privately(web, settings):
     sparta, gaul = key_of(settings, "sparta"), key_of(settings, "gaul")
     post(web, sparta, make_zip({"run.sh": "x"}))
-    post(web, sparta, make_zip({"general.py": GOOD}))
+    post(web, sparta, make_zip({"strategy.py": GOOD}))
     mine = web.get("/api/rejects", params={"key": sparta}).json()["rejects"]
     assert any(r["source"] == "bot" and "not allowed" in r["error"] for r in mine)
     theirs = web.get("/api/rejects", params={"key": gaul}).json()["rejects"]
@@ -275,13 +285,13 @@ def test_results_reach_team_rejects_and_feed_privately(web, settings):
     assert not any("bot upload accepted" in (e.get("text") or "") for e in gfeed)
 
 
-# --- single general.py --------------------------------------------------
+# --- single strategy.py --------------------------------------------------
 
 
-def test_validate_bot_py_accepts_and_names_it_general():
+def test_validate_bot_py_accepts_and_names_it_strategy():
     v = validate_bot_py(GOOD)
-    assert v.ok and v.entry == "general.py"
-    assert [(f.path, f.data) for f in v.files] == [("general.py", GOOD)]
+    assert v.ok and v.entry == "strategy.py"
+    assert [(f.path, f.data) for f in v.files] == [("strategy.py", GOOD)]
 
 
 def test_wrap_bot_py_is_deterministic():
@@ -295,7 +305,7 @@ def test_wrap_bot_py_is_deterministic():
     [
         (b"", "empty upload"),
         (b"  \n", "empty upload"),
-        (b"def act(:\n", "general.py:1"),
+        (b"def act(:\n", "strategy.py:1"),
         (b"\xff\xfe junk", "not valid UTF-8"),
         (b"x = 1\0\n", "null bytes"),
         (b"def helper(view):\n    return []\n", "no top-level act"),
@@ -327,26 +337,26 @@ def test_validate_bot_py_tolerates(source):
 
 
 def test_zip_entry_must_define_act():
-    v = validate_bot_zip(make_zip({"general.py": "x = 1\n"}))
+    v = validate_bot_zip(make_zip({"strategy.py": "x = 1\n"}))
     assert not v.ok and "act" in v.errors[0]
 
 
 def test_looks_like_zip():
-    assert looks_like_zip(make_zip({"general.py": GOOD}))
+    assert looks_like_zip(make_zip({"strategy.py": GOOD}))
     assert looks_like_zip(b"garbage", "bot.ZIP")
-    assert not looks_like_zip(GOOD, "general.py")
+    assert not looks_like_zip(GOOD, "strategy.py")
     assert not looks_like_zip(GOOD)
 
 
 def test_submit_py_as_file_field(web, settings, league):
     key = key_of(settings, "sparta")
-    r = web.post("/api/submit", files={"bot": ("general.py", GOOD, "text/x-python")}, **admin_upload(web.app.state.settings, key))
+    r = web.post("/api/submit", files={"bot": ("strategy.py", GOOD, "text/x-python")}, **admin_upload(web.app.state.settings, key))
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["status"] == "accepted" and body["files"] == ["general.py"]
+    assert body["status"] == "accepted" and body["files"] == ["strategy.py"]
     sub_dir = league / "submissions" / "sparta" / body["id"]
     assert (sub_dir / "upload.zip").read_bytes() == wrap_bot_py(GOOD)
-    assert (league / "active" / "sparta" / "general.py").read_bytes() == GOOD
+    assert (league / "active" / "sparta" / "strategy.py").read_bytes() == GOOD
 
 
 @pytest.mark.parametrize("ctype", ["text/x-python", "text/plain", "application/x-www-form-urlencoded", None])
@@ -357,7 +367,7 @@ def test_submit_py_as_raw_body(web, settings, league, ctype):
         headers["Content-Type"] = ctype
     r = web.post("/api/submit", content=GOOD, params=upload["params"], headers=headers)
     assert r.status_code == 200, r.text
-    assert (league / "active" / "sparta" / "general.py").read_bytes() == GOOD
+    assert (league / "active" / "sparta" / "strategy.py").read_bytes() == GOOD
 
 
 def test_submit_py_as_text_field(web, settings, league):
@@ -366,10 +376,10 @@ def test_submit_py_as_text_field(web, settings, league):
 
 
 def test_submit_zip_as_raw_body(web, settings, league):
-    z = make_zip({"general.py": GOOD, "notes.md": "x"})
+    z = make_zip({"strategy.py": GOOD, "notes.md": "x"})
     upload = admin_upload(web.app.state.settings, key_of(settings, "sparta"))
     r = web.post("/api/submit", content=z, params=upload["params"], headers={**upload["headers"], "Content-Type": "application/zip"})
-    assert r.status_code == 200 and sorted(r.json()["files"]) == ["general.py", "notes.md"]
+    assert r.status_code == 200 and sorted(r.json()["files"]) == ["notes.md", "strategy.py"]
 
 
 def test_submit_broken_py_422_keeps_previous(web, settings, league):
@@ -377,7 +387,7 @@ def test_submit_broken_py_422_keeps_previous(web, settings, league):
     good = web.post("/api/submit", content=GOOD, **admin_upload(web.app.state.settings, key)).json()
     bad = web.post("/api/submit", content=b"def act(view)\n    return []\n", **admin_upload(web.app.state.settings, key))
     assert bad.status_code == 422
-    assert bad.json()["status"] == "rejected" and bad.json()["errors"][0].startswith("general.py:1:")
+    assert bad.json()["status"] == "rejected" and bad.json()["errors"][0].startswith("strategy.py:1:")
     assert os.path.realpath(league / "active" / "sparta").endswith(f"{good['id']}/bot")
 
 
@@ -387,13 +397,13 @@ def test_submit_raw_py_oversize_413(web, settings):
     assert r.status_code == 413 and r.json()["status"] == "rejected"
 
 
-def test_submit_general_py_over_its_1_mb_cap_is_413_as_the_rules_say(web, settings):
-    """Regression: a 1-2 MB general.py got 422; AGENTS.md promises 413 (1 MB for general.py)."""
+def test_submit_strategy_py_over_its_1_mb_cap_is_413_as_the_rules_say(web, settings):
+    """Regression: a 1-2 MB strategy.py got 422; AGENTS.md promises 413 (1 MB for strategy.py)."""
     big = b"def act(view):\n    return []\n" + b"#" * DEFAULT_POLICY.max_file_bytes + b"\n"
     assert len(big) < DEFAULT_POLICY.max_zip_bytes
     r = web.post("/api/submit", content=big, **admin_upload(web.app.state.settings, key_of(settings, "sparta")))
     assert r.status_code == 413 and r.json()["status"] == "rejected"
-    assert "general.py too large" in r.json()["errors"][0]
+    assert "strategy.py too large" in r.json()["errors"][0]
 
 
 @pytest.mark.parametrize(
@@ -481,10 +491,11 @@ def test_public_rules_and_starter(web):
     rules = web.get("/bot/AGENTS.md", headers={"X-Forwarded-Proto": "https", "Host": "arena.example.org"})
     assert rules.status_code == 200 and rules.headers["content-type"].startswith("text/markdown")
     assert "{{ARENA_URL}}" not in rules.text
-    assert "https://arena.example.org/bot/starter/general.py" in rules.text
+    assert "https://arena.example.org/bot/starter/strategy.py" in rules.text
     assert "Tell Claude Code:" in rules.text and "X-Team-Key" not in rules.text
-    starter = web.get("/bot/starter/general.py")
+    starter = web.get("/bot/starter/strategy.py")
     assert starter.status_code == 200 and validate_bot_py(starter.content).ok
+    assert web.get("/bot/starter/general.py").text == starter.text  # the old link still works
     tool = web.get("/bot/submit.py")
     assert tool.status_code == 200 and "def main" in tool.text
 
@@ -493,7 +504,7 @@ def test_team_and_home_pages_link_participant_files(web, settings):
     home = web.get("/").text
     team = web.get("/team/sparta").text
     for page in (home, team):
-        assert "/bot/AGENTS.md" in page and "/bot/starter/general.py" in page
+        assert "/bot/AGENTS.md" in page and "/bot/starter/strategy.py" in page
     assert 'id="upload"' in team
 
 
@@ -517,3 +528,26 @@ def test_vault_uses_injected_clock(tmp_path):
     row = vault.record("rome", wrap_bot_py(GOOD), validate_bot_py(GOOD))
     assert row.time == "2026-12-18T09:30:00.000+00:00" and row.id.startswith("20261218T093000000000Z-")
     assert vault.record_oversize("rome", 10, ("too big",)).time == row.time
+
+
+# --- the old name: general.py -------------------------------------------
+
+
+def test_an_old_general_py_upload_is_stored_and_activated_as_strategy_py(web, settings, league):
+    r = web.post("/api/submit", files={"bot": ("general.py", GOOD, "text/x-python")}, **admin_upload(web.app.state.settings, key_of(settings, "sparta")))
+    assert r.status_code == 200 and r.json()["files"] == ["strategy.py"], r.text
+    zipped = post(web, key_of(settings, "athens"), make_zip({"general.py": GOOD}))
+    assert zipped.status_code == 200 and zipped.json()["files"] == ["strategy.py"], zipped.text
+    assert (league / "active" / "sparta" / "strategy.py").read_bytes() == GOOD
+    assert (league / "active" / "athens" / "strategy.py").read_bytes() == GOOD
+    assert not (league / "active" / "sparta" / "general.py").exists()
+
+
+def test_an_archived_general_py_upload_still_serves_its_source(web, settings, league):
+    body = post(web, key_of(settings, "sparta"), make_zip({"strategy.py": GOOD})).json()
+    bot = league / "submissions" / "sparta" / body["id"] / "bot"
+    bot.chmod(0o755)  # the store keeps uploads read-only
+    (bot / "strategy.py").rename(bot / "general.py")  # an upload stored before the rename
+    admin = admin_upload(web.app.state.settings, key_of(settings, "sparta"))["headers"]
+    source = web.get("/api/admin/bot/source", params={"team": "sparta"}, headers=admin)
+    assert source.status_code == 200 and source.content == GOOD

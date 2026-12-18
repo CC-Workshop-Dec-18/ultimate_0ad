@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from arena.bot_file import bot_file_rank, is_bot_file
 from arena.history import MILITARY_CLASSES
 from web.config import roster_color
 
@@ -126,7 +127,7 @@ def bot_directory(pin: PinRecord, league_root: Path, starter_bot: Path) -> Path 
 
 
 def read_bot_files(pin: PinRecord, league_root: Path, starter_bot: Path, policy: RevealPolicy = DEFAULT_POLICY) -> tuple[SourceFile, ...]:
-    """I/O: the pinned bot's files (general.py first). The starter is its single general.py."""
+    """I/O: the pinned bot's files (strategy.py first, or an old upload's general.py). The starter is its single strategy.py."""
     directory = bot_directory(pin, league_root, starter_bot)
     if directory is None or not directory.is_dir():
         return ()
@@ -135,7 +136,7 @@ def read_bot_files(pin: PinRecord, league_root: Path, starter_bot: Path, policy:
     else:
         candidates = sorted(
             (path for path in directory.rglob("*") if path.is_file() and not path.is_symlink() and "__pycache__" not in path.parts),
-            key=lambda path: (path.name != "general.py", str(path.relative_to(directory))),
+            key=lambda path: (bot_file_rank(path.relative_to(directory).as_posix()), str(path.relative_to(directory))),
         )
     files: list[SourceFile] = []
     total_bytes = 0
@@ -484,7 +485,7 @@ def bots_json(
     bots = []
     for pin in pins:
         files = list(files_by_slot.get(pin.team, ()))
-        general = next((source_file.text for source_file in files if source_file.path == "general.py"), None)
+        strategy = next((source_file.text for source_file in sorted(files, key=lambda f: bot_file_rank(f.path)) if is_bot_file(source_file.path)), None)
         nation = nations.get(pin.team) or {}
         bots.append(
             {
@@ -497,7 +498,8 @@ def bots_json(
                 "sha": pin.sha or None,
                 "upload_id": pin.upload_id,
                 "uploaded_by": uploader_of.get(pin.upload_id or "") or None,
-                "general_py": general,
+                "strategy_py": strategy,
+                "general_py": strategy,  # the old field name: JSON fields are a public contract
                 "files": [asdict(source_file) for source_file in files],
             }
         )

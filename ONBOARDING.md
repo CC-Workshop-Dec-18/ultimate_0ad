@@ -90,6 +90,6 @@ Inside the repo, run `claude` once and ask: *"Read AGENTS.md and tell me how a b
 ## Reference
 
 - Arena API docs: <https://arena.gameplan-science.com/docs>
-- How bots work: [AGENTS.md](AGENTS.md); starter bot: [factions/_template/general.py](factions/_template/general.py)
+- How bots work: [AGENTS.md](AGENTS.md); starter bot: [factions/_template/strategy.py](factions/_template/strategy.py)
 - Data and SQL for dashboards: [docs/DATA.md](docs/DATA.md)
 - You don't need to install 0 A.D. Matches run on the organiser's machine. To watch replays or play locally, see 0 A.D. Release 28 at <https://play0ad.com/download/>.

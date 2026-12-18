@@ -46,7 +46,7 @@ from tools.rehearse import (  # noqa: E402
     wait_for_port,
 )
 
-STARTER_PATH = "/bot/starter/general.py"
+STARTER_PATH = "/bot/starter/strategy.py"
 RULES_PATH = "/bot/AGENTS.md"
 PARTICIPANT_ROUTES = (
     "/api/join", "/api/team", "/api/submit", "/api/bot", "/api/bot/source", "/api/state", "/api/errors",
@@ -312,7 +312,7 @@ def run(web: str, runner_admin: str, admin_key: str, policy: AcceptancePolicy, r
           accepted.status == 200 and accepted.reply.get("status") == "accepted" and accepted.reply.get("queued_for_round") == 1,
           f"http={accepted.status} {json.dumps(accepted.reply)[:200]}")
     syntax = raw_upload(web, admin_key, uploader, b"import arena\n\ndef act(view)\n    return []\n")
-    check("3.2 syntax error: 422 naming the line (general.py:3: ...)", syntax.status == 422 and "general.py:3:" in syntax.errors_text, f"http={syntax.status} {syntax.errors_text[:160]}")
+    check("3.2 syntax error: 422 naming the line (strategy.py:3: ...)", syntax.status == 422 and "strategy.py:3:" in syntax.errors_text, f"http={syntax.status} {syntax.errors_text[:160]}")
     no_act = raw_upload(web, admin_key, uploader, b"import arena\n\ndef decide(view):\n    return []\n")
     check("3.3 no act function: 422", no_act.status == 422 and "act" in no_act.errors_text, f"http={no_act.status} {no_act.errors_text[:160]}")
     forbidden = raw_upload(web, admin_key, uploader, b"import socket\n\ndef act(view):\n    return []\n")
@@ -324,8 +324,8 @@ def run(web: str, runner_admin: str, admin_key: str, policy: AcceptancePolicy, r
     sizer = "sparta"
     too_big = raw_upload(web, admin_key, sizer, b"# pad\n" * (2 * 1024 * 1024 // 6 + 10))
     big_py = raw_upload(web, admin_key, sizer, b"def act(view):\n    return []\n" + b"#" * (1024 * 1024 + 10) + b"\n")
-    check("3.6 too big: 413 over 2 MB, and 413 for a general.py over 1 MB",
-          too_big.status == 413 and big_py.status == 413, f"over 2 MB http={too_big.status}; 1 MB+ general.py http={big_py.status}")
+    check("3.6 too big: 413 over 2 MB, and 413 for a strategy.py over 1 MB",
+          too_big.status == 413 and big_py.status == 413, f"over 2 MB http={too_big.status}; 1 MB+ strategy.py http={big_py.status}")
     team_slug = raw_upload(web, sizer, sizer, good)
     no_key = raw_upload(web, None, sizer, good)
     url_key = raw_upload(web, admin_key, sizer, good, key_in_url=True)
@@ -381,7 +381,7 @@ def run(web: str, runner_admin: str, admin_key: str, policy: AcceptancePolicy, r
     bots_by_slot = {bot.get("slot"): bot for bot in (bots or {}).get("bots") or []}
     rome_bot = bots_by_slot.get("rome") or {}
     check("5.1 review: every pinned bot's source is shown to every team (sparta reads rome's), with who submitted it",
-          bots_status == 200 and len(bots_by_slot) == 8 and rome_bot.get("sha") == rome_upload.hash and "rome round 1" in str(rome_bot.get("general_py"))
+          bots_status == 200 and len(bots_by_slot) == 8 and rome_bot.get("sha") == rome_upload.hash and "rome round 1" in str(rome_bot.get("strategy_py"))
           and "Ada" in json.dumps(rome_bot.get("team")) and rome_bot.get("uploaded_by") == "Acceptance",
           f"http={bots_status} slots={sorted(bots_by_slot)} rome_sha={str(rome_bot.get('sha'))[:12]} upload={rome_upload.hash[:12]}")
     view_status, view = http_json("GET", f"{web}/api/rounds/1", key=keys_by_slot["sparta"])
