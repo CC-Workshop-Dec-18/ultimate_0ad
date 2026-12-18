@@ -5,3 +5,6 @@ data/*.db
 data/*.db-wal
 data/*.db-shm
 data/*.db-journal
+
+# Who this Claude Code is helping (docs/LINKS.md, ME.example.md)
+/ME.md

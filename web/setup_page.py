@@ -27,11 +27,13 @@ SLACK_HOME = "https://ccworkshopdec18.slack.com"
 INTRO = ("Today you'll play 0 A.D., a real-time strategy game, as a team. Your team writes the plan; your team's Claude "
          "Code agent turns it into the bot that plays. Step 1: type your name. The site puts you on a team at random "
          "(teams stay even). Then set up your tools.")
-SETUP_PROMPT = ('I\'m on team {team} in the 0 A.D. Arena workshop. Read CLAUDE.md and docs/roles/README.md. Check my setup: that '
+SETUP_PROMPT = ('I\'m {name}, on team {team} in the 0 A.D. Arena workshop. First write ME.md at the repo root: copy ME.example.md '
+                'and fill in my name and my team\'s row from docs/LINKS.md. Then read CLAUDE.md and docs/roles/README.md. Check my setup: that '
                 'you\'re inside the repo, that herdr works (test "$HERDR_ENV" = 1), and that you can reach '
                 f'{SITE}/api/data/schema (User-Agent: arena-client). Then tell me in 5 lines what my team does each round '
                 'and what you can help me with as Scout, Analyst or Writer.')
 TEAM_PLACEHOLDER = "<your team>"
+NAME_PLACEHOLDER = "<your name>"
 # Every link to another site the page may carry (a test checks it); the Slack invite's host is added when set.
 EXTERNAL_HOSTS = ("arena.gameplan-science.com", "github.com", "claude.ai", "herdr.dev", "app.slack.com", "join.slack.com",
                   "ccworkshopdec18.slack.com", "linear.app")
@@ -159,7 +161,7 @@ READY_HTML = ('<section class="su-ready card" id="su-ready" hidden aria-labelled
               '<h2 id="su-ready-title">You\'re ready <span id="su-ready-team"></span></h2>'
               '<p>Paste this into Claude Code (inside the repo folder):</p>'
               f'<div class="su-code"><span class="su-code-label">Setup prompt</span><pre><code id="su-prompt">'
-              f'{html.escape(SETUP_PROMPT.format(team=TEAM_PLACEHOLDER))}</code></pre>'
+              f'{html.escape(SETUP_PROMPT.format(team=TEAM_PLACEHOLDER, name=NAME_PLACEHOLDER))}</code></pre>'
               '<button type="button" class="su-copy" aria-label="Copy">Copy</button></div>'
               '<p class="su-check">✓ Claude answers with your team and the three roles: Scout, Analyst and Writer.</p>'
               '<ul class="su-links"><li><a id="su-ready-team-page" href="/tournaments">Your team page</a></li>'
@@ -230,7 +232,7 @@ def setup_markdown(invite_url: str = "", linear_invite: str = "") -> str:
         if step.check:
             lines += [html_to_markdown(step.check), ""]
     lines += ["## You're ready", "", "Paste this into Claude Code, inside the repo folder (your team in it):", "", "```text",
-              SETUP_PROMPT.format(team=TEAM_PLACEHOLDER), "```", "",
+              SETUP_PROMPT.format(team=TEAM_PLACEHOLDER, name=NAME_PLACEHOLDER), "```", "",
               "Then: your team page, the tournament (/tournaments), Docs for agents (/docs) and "
               f"[docs/agent-architecture]({REPO}/tree/main/docs/agent-architecture). Stuck? Ask your table, or use /report.", ""]
     return "\n".join(lines).rstrip() + "\n"
