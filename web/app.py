@@ -22,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 
 from web.api_docs import install_api_docs
 from web.bug_reports import ReportSender, ReportStore, linear_config_from_env
+from web.live_series import live_series_router
 from web.app_context import STATIC, AppContext
 from web.config import TEAM_DEFS, Settings
 from web.data import data_router
@@ -158,6 +159,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True, report_
     app.include_router(team_router(context))
     app.include_router(teams_router(context))
     app.include_router(rounds_router(context))
+    app.include_router(live_series_router(settings))
     app.include_router(admin_router(context))
     app.include_router(prompts_router(context))
     app.include_router(bot_router(context))

@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Arena — admin</title>
   <link rel="icon" href="/favicon.ico" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/css/arena.css?v=mc1">
+  <link rel="stylesheet" href="/static/css/arena.css?v=mc1b">
   <link rel="stylesheet" href="/static/css/teams.css?v=t2">
   <link rel="stylesheet" href="/static/css/rounds.css?v=r1">
   <link rel="stylesheet" href="/static/css/nav.css?v=n2">
   <script src="/static/js/nav.js?v=n5"></script>
+  <link rel="stylesheet" href="/static/css/fullview.css?v=fv2">
 </head>
 <body>
   <header>
@@ -20,7 +21,14 @@
   </header>
   <main class="admin">
     <div style="display:flex;flex-direction:column;gap:12px;min-height:0">
-      <canvas class="map" id="map" aria-label="overview"></canvas>
+      <div class="mapwrap admin-map">
+        <canvas class="map" id="map" aria-label="Full map of every team. Scroll to zoom, drag to pan, F for full view."></canvas>
+        <div class="map-tools" aria-label="Map zoom">
+          <button type="button" data-zoom="in" title="Zoom in">+</button>
+          <button type="button" data-zoom="out" title="Zoom out">−</button>
+          <button type="button" data-zoom="fit" title="Whole mainland">⛶</button>
+        </div>
+      </div>
       <div id="errbar" class="errbar" role="alert" hidden></div>
       <div class="card tourney" id="tourney"></div>
       <div class="card" id="round-card">
@@ -137,12 +145,13 @@
     </aside>
   </main>
   <div class="toast" id="toast"></div>
-  <script src="/static/js/common.js?v=ui39"></script>
+  <script src="/static/js/common.js?v=ui40"></script>
   <script src="/static/js/iso.js?v=ui37"></script>
   <script src="/static/js/sprites.js?v=ui37"></script>
   <script src="/static/js/minimap.js?v=ui38"></script>
   <script src="/static/js/admin.js?v=mc8"></script>
   <script src="/static/js/tourney.js?v=k1"></script>
+  <script src="/static/js/fullview.js?v=fv3"></script>
   <script src="/static/js/adminteams.js?v=t3"></script>
   <script src="/static/js/adminengineers.js?v=e1"></script>
   <script src="/static/js/adminreports.js?v=b1"></script>

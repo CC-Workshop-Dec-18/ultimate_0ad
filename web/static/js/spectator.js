@@ -1,6 +1,7 @@
 (function () {
   let snap = null;
   loopMinimap("map", () => snap, { fog: false, frame: "map" });
+  if (window.ArenaFullView) ArenaFullView.attach({ canvasId: "map", getSnap: () => snap, mode: "live" });
 
   function forceBits(force) {
     const lines = forceLines(force);

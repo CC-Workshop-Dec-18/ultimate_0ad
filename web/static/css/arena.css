@@ -43,6 +43,8 @@ header h1 { font-size: 15px; margin: 0 4px 0 0; letter-spacing: .08em; text-tran
 .live.ended { color: var(--acc); }
 .live.reconnecting, .live.stale { color: var(--warn); }
 .live.offline { color: var(--bad); }
+.live.review { color: var(--warn); }
+.live.finished { color: var(--acc); }
 
 main.admin {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 12px;
