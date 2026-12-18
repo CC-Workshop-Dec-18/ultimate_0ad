@@ -243,11 +243,7 @@
     list.setAttribute("aria-label", "Teams");
     wrap.appendChild(list);
 
-    // What the two numbers under each team's name are.
-    const chips = document.createElement("div");
-    chips.className = "fv-chips";
-    chips.innerHTML = `<span><i class="team"></i>infantry</span><span><i class="civ"></i>civilians</span>`;
-    wrap.appendChild(chips);
+    // (No separate 'infantry · civilians' key: each team's map badge names what it counts.)
 
     const card = document.createElement("div");
     card.className = "fv-card";
