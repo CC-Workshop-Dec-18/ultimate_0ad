@@ -251,3 +251,19 @@ def test_never_the_browsers_fullscreen_by_itself():
     source = FULLVIEW_JS.read_text()
     calls = [line for line in source.splitlines() if "requestFullscreen()" in line]
     assert len(calls) == 1 and "click" in source[source.rindex("button.addEventListener", 0, source.index(calls[0].strip())):source.index(calls[0].strip())]
+
+
+# ---- /live header when the tournament is finished ---------------------------------------------------
+
+@needs_node
+def test_a_finished_tournament_shows_one_finished_pill_and_no_empty_clock():
+    assert run('fv.liveHeader("finished", 0)') == {"pill": "Finished", "badge": False, "clock": None}
+    assert run('fv.liveHeader("finished", 312)') == {"pill": "Finished", "badge": False, "clock": "5:12"}
+    assert run('fv.liveHeader("match", 65)') == {"pill": "Live · open to everyone", "badge": True, "clock": "1:05"}
+
+
+def test_live_has_one_pill_and_empty_panels_say_when_they_fill():
+    page = (WEB / "templates" / "spectator.html").read_text()
+    header = page[page.index("<header>"):page.index("</header>")]
+    assert header.count('class="pill') == 1 and 'id="livepill"' in header
+    assert page.count("Appears when the next match starts.") == 2

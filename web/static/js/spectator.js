@@ -26,7 +26,9 @@
     const byP = {};
     (s.teams || []).forEach((t) => { byP[t.player] = t; });
     const labels = resourceLabels(s);
-    $("standings").innerHTML = (s.standings || []).map((r) => {
+    const rows = s.standings || [];
+    if (!rows.length) { $("standings").innerHTML = `<p class="k empty-note">${esc(ArenaFullView.EMPTY_PANEL)}</p>`; return; }
+    $("standings").innerHTML = rows.map((r) => {
       const t = byP[r.player] || {};
       const st = r.state && r.state !== "active" ? r.state : "";
       return `<article class="st">
@@ -49,6 +51,7 @@
   }
 
   function feed(s) {
+    if (!(s.feed || []).length) return; // keep the "appears when the next match starts" line
     paintHistory($("feed"), s);
   }
 
@@ -72,6 +75,7 @@
   startArena((d) => {
     snap = d;
     $("clock").textContent = fmt(gameTime(d));
+    if (window.ArenaFullView) ArenaFullView.paintLiveHeader(document, d);
     $("match").textContent = matchBits(d);
     if (matchEnded(d)) setLive("ended");
     renderLegend($("legend"), d, { fog: false });
