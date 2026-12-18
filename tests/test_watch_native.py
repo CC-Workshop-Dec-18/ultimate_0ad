@@ -13,8 +13,8 @@ START = 'start {"settings":{"Name":"R2-M1-2","Size":256},"gameSpeed":1,"map":"ma
 def make_live_home(home: Path) -> Path:
     share = home / ".local/share"
     (share / "arena").mkdir(parents=True)
-    with sqlite3.connect(share / "arena/arena.db") as db:
-        db.executescript(
+    with sqlite3.connect(share / "arena/arena.db") as database:
+        database.executescript(
             "CREATE TABLE tournaments (id TEXT, created_at TEXT, started_at TEXT);"
             "CREATE TABLE matches (id TEXT, tournament_id TEXT, round INTEGER, ended_at TEXT, duration_s REAL);"
             "INSERT INTO tournaments VALUES ('T-old', '2026-12-17T10:00:00Z', '2026-12-17T10:00:00Z'), ('T-new', '2026-12-18T10:00:00Z', '2026-12-18T10:00:00Z');"

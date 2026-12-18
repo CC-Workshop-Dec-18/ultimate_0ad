@@ -38,7 +38,7 @@ LIVE_HOME = Path.home() / ".cache/arena-live/home"
 WATCH_HOME = Path.home() / ".cache/arena-work/native/home"
 PYROGENESIS = Path.home() / ".local/opt/0ad-r28/squashfs-root/usr/bin/pyrogenesis"
 SKIP_IN_MOD = ("gui/session/z_arena_camera.js",)  # no automatic camera (Mason, Dec 18)
-NICE = 10  # below the match engine, which runs at normal priority
+NICE_LEVEL = 10  # below the match engine, which runs at normal priority
 
 
 @dataclass(frozen=True)
@@ -54,7 +54,7 @@ class FinishedMatch:
 class Replay:
     folder: Path
     match_id: str
-    mtime: float
+    modified_s: float
 
 
 @dataclass(frozen=True)
@@ -87,7 +87,7 @@ def pick_match(matches: list[FinishedMatch], round_no: int | None = None) -> Fin
 
 def replay_of(replays: list[Replay], match_id: str) -> Replay | None:
     named = [r for r in replays if r.match_id == match_id]
-    return max(named, key=lambda r: r.mtime) if named else None
+    return max(named, key=lambda r: r.modified_s) if named else None
 
 
 def with_speed(start_line: str, speed: float) -> str:
@@ -100,7 +100,7 @@ def with_speed(start_line: str, speed: float) -> str:
 def engine_command(binary: Path, commands: Path, options: WatchOptions) -> list[str]:
     window = ["-conf=windowed:false"] if options.fullscreen else [
         "-conf=windowed:true", f"-conf=xres:{options.width}", f"-conf=yres:{options.height}"]
-    return ["nice", "-n", str(NICE), str(binary), "-mod=public", "-mod=user", *window, "-nosound",
+    return ["nice", "-n", str(NICE_LEVEL), str(binary), "-mod=public", "-mod=user", *window, "-nosound",
             f"-replay-visual={commands}"]
 
 
@@ -111,7 +111,7 @@ def engine_env(home: Path, base: dict[str, str]) -> dict[str, str]:
             "XDG_STATE_HOME": str(home / ".local/state")}
 
 
-def clock(seconds: float) -> str:
+def format_game_clock(seconds: float) -> str:
     return f"{int(seconds // 60)}:{int(seconds % 60):02d}"
 
 
@@ -126,11 +126,11 @@ def local_time(iso_utc: str) -> str:
 # ---- I/O ------------------------------------------------------------------------------------------
 
 
-def finished_matches(db: Path, tournament_id: str | None = None) -> list[FinishedMatch]:
+def finished_matches(database_path: Path, tournament_id: str | None = None) -> list[FinishedMatch]:
     """The finished matches of that tournament (default: the newest tournament with matches), read only."""
-    if not db.is_file():
+    if not database_path.is_file():
         return []
-    connection = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5.0)
+    connection = sqlite3.connect(f"file:{database_path}?mode=ro", uri=True, timeout=5.0)
     try:
         if not tournament_id:
             row = connection.execute(
@@ -158,12 +158,12 @@ def read_first_line(path: Path) -> str:
 def list_replays(root: Path) -> list[Replay]:
     if not root.is_dir():
         return []
-    out = []
+    replays = []
     for folder in root.iterdir():
         commands = folder / "commands.txt"
         if commands.is_file():
-            out.append(Replay(folder, match_name(read_first_line(commands)), commands.stat().st_mtime))
-    return out
+            replays.append(Replay(folder, match_name(read_first_line(commands)), commands.stat().st_mtime))
+    return replays
 
 
 def prepare_home(replay: Replay, mod_source: Path, home: Path, speed: float) -> Path:
@@ -179,9 +179,9 @@ def prepare_home(replay: Replay, mod_source: Path, home: Path, speed: float) -> 
         print(f"note: no user mod at {mod_source}; the replay may go out of sync", file=sys.stderr)
     target = share / "replays" / ENGINE_VERSION / replay.folder.name / "commands.txt"
     target.parent.mkdir(parents=True, exist_ok=True)
-    with (replay.folder / "commands.txt").open("r", encoding="utf-8") as source, target.open("w", encoding="utf-8") as out:
-        out.write(with_speed(source.readline(), speed))
-        shutil.copyfileobj(source, out)
+    with (replay.folder / "commands.txt").open("r", encoding="utf-8") as source, target.open("w", encoding="utf-8") as target_stream:
+        target_stream.write(with_speed(source.readline(), speed))
+        shutil.copyfileobj(source, target_stream)
     return target
 
 
@@ -200,11 +200,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     share = args.live_home / ".local/share"
-    db = share / "arena/arena.db"
-    matches = finished_matches(db, args.tournament)
+    database_path = share / "arena/arena.db"
+    matches = finished_matches(database_path, args.tournament)
     if args.list:
-        for m in sorted(matches, key=lambda m: m.ended_at):
-            print(f"round {m.round_no}  {m.match_id}  ended {local_time(m.ended_at)}  {clock(m.duration_s)} game time  ({m.tournament_id})")
+        for match in sorted(matches, key=lambda m: m.ended_at):
+            print(f"round {match.round_no}  {match.match_id}  ended {local_time(match.ended_at)}  {format_game_clock(match.duration_s)} game time  ({match.tournament_id})")
         return 0 if matches else 1
     match_id = args.match
     if not match_id:
@@ -212,7 +212,7 @@ def main(argv: list[str] | None = None) -> int:
         if chosen is None:
             which = f"round {args.round}" if args.round is not None else "finished match"
             where = f"tournament {args.tournament}" if args.tournament else "the current tournament"
-            print(f"no {which} in {where} ({db}); try --list", file=sys.stderr)
+            print(f"no {which} in {where} ({database_path}); try --list", file=sys.stderr)
             return 2
         match_id = chosen.match_id
     replay = replay_of(list_replays(share / "0ad/replays" / ENGINE_VERSION), match_id)
