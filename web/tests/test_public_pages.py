@@ -175,7 +175,7 @@ def test_every_page_title_names_the_page_first():
 
 
 def test_the_api_docs_fit_a_phone_and_are_titled_like_the_site():
-    from web.api_docs import PHONE_STYLE, with_top_bar
+    from web.api_docs import DOCS_PHONE_CSS, with_top_bar
 
     page = with_top_bar("<html><head><title>API docs · Arena</title></head><body></body></html>")
-    assert PHONE_STYLE in page and "overflow-wrap: anywhere" in page and 'name="viewport"' in page
+    assert DOCS_PHONE_CSS in page and "overflow-wrap: anywhere" in page and 'name="viewport"' in page

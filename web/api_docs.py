@@ -632,6 +632,7 @@ html, body { overflow-x: hidden; }
 .swagger-ui .wrapper { padding: 0 12px; box-sizing: border-box; }
 .swagger-ui .info { margin: 24px 0; }
 .swagger-ui .markdown code, .swagger-ui .renderedMarkdown code { word-break: break-word; }
+.swagger-ui .info, .swagger-ui .renderedMarkdown, .swagger-ui .info small { overflow-wrap: anywhere; max-width: 100%; }
 .swagger-ui pre, .swagger-ui .highlight-code { max-width: 100%; overflow-x: auto; }
 @media (max-width: 640px) {
   .swagger-ui .opblock-tag { flex-wrap: wrap; padding: 10px 0; }
