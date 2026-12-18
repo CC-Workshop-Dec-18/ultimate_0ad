@@ -67,9 +67,16 @@ def test_the_form_needs_a_name_and_checks_its_values():
 def test_the_lobby_cells_and_start_warnings():
     assert run_node("m.promptCell({prompt_id: 'p', by: 'Ana', sent: 'x'}, () => '7:30 PM').label") == "✓ sent by Ana at 7:30 PM"
     assert run_node("m.promptCell(null).label") == "— not yet"
-    assert run_node("[m.botCell({status: 'ready'}, 1, 1).label, m.botCell({status: 'failed', reason: 'timeout'}, 1, 1).label, "
-                    "m.botCell({status: 'writing'}, 1, 1).label, m.botCell(null, 0, 3).label, m.botCell(null, 2, 1).label, m.botCell(null, 2, 2).label]") == \
-        ["Ready", "Failed: timeout", "Writing…", "Starter bot", "Starter bot", "Last round's bot"]
+    # the bot that will actually play (orchestrator e2e: round-1 bots showed as 'Starter bot' during round 1)
+    assert run_node("[m.botCell({status: 'ready', round: 2}).label, m.botCell({status: 'failed', reason: 'timeout', kept_round: 1}).label, "
+                    "m.botCell({status: 'writing'}).label, m.botCell(null).label, m.botCell({status: 'waiting', kept_round: 1}).label, "
+                    "m.botCell({status: 'waiting', round: 3, kept_round: 2}).label]") == \
+        ["Round 2 bot ready", "Failed: timeout · Round 1 bot (kept) plays", "Writing… · Starter bot until it is ready", "Starter bot",
+         "Round 1 bot (kept)", "Round 2 bot (kept)"]
+    assert run_node("m.fallbackNote([{status: 'ready'}, {status: 'waiting', kept_round: 1}, {status: 'writing', kept_round: 1}, {status: 'waiting'}])") == \
+        "2 teams keep their earlier bot, 1 team will play the starter bot"
+    assert run_node("m.startWarnings(['rome'], {rome: [{}]}, [{team: 'rome', status: 'waiting', kept_round: 1}], [], 2)") == \
+        ["Rome: no prompt yet; the round 1 bot (kept) plays."]
     warnings = run_node("m.startWarnings(['rome', 'gaul', 'sparta'], {rome: [{}], gaul: [{}]}, "
                         "[{team: 'rome', status: 'ready'}, {team: 'gaul', status: 'writing'}], [], 1)")
     assert warnings == ["Gaul: its bot is still being written; the starter bot plays if it is not ready in time.", "Sparta: nobody joined, the starter bot plays."]
@@ -111,8 +118,8 @@ def test_the_readiness_line_the_fallback_note_and_each_teams_steps():
     rows = "[{team:'rome', prompt_id:'p', status:'ready', agent_online:true}, {team:'gaul', prompt_id:'q', status:'writing', agent_online:true}, {team:'sparta', status:'waiting', agent_online:false}]"
     assert run_node(f"m.readinessLine({rows}, true)") == "Prompts 2/3 · Bots ready 1/3 · Agents online 2/3"
     assert run_node(f"m.readinessLine({rows}, false)") == "Prompts 2/3 · Bots ready 1/3 · Agents: the team watcher is not running"
-    assert run_node(f"m.fallbackNote({rows}, 1)") == "2 teams will play the starter bot"
-    assert run_node(f"m.fallbackNote({rows}.slice(0, 1), 1)") == ""
+    assert run_node(f"m.fallbackNote({rows})") == "2 teams will play the starter bot"
+    assert run_node(f"m.fallbackNote({rows}.slice(0, 1))") == ""
     assert run_node("m.planRows(['rome', 'athens'], [{team: 'rome', status: 'ready'}, {team: 'gaul'}]).map(r => r.team + ':' + r.status).join(',')") == "rome:ready,athens:waiting"
     steps = run_node("m.promptSteps({prompt_id: 'p', sent: 's', by: 'Ana', delivered_at: 'd', picked_at: 'k', status: 'writing', stuck: true, "
                      "stuck_reason: 'still writing after 4 min'}, (t) => t.toUpperCase()).map(s => s.tone + ':' + s.label)")
