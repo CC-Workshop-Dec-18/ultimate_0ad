@@ -91,6 +91,15 @@
     return `<div class="nav-row">${main}</div>${tabs}${bottom}`;
   }
 
+  /** The page a bug report names: the path only, an admin or team key replaced. Pure. */
+  function safeReportPage(pathname) {
+    const path = String(pathname || "/").split("?")[0].split("#")[0] || "/";
+    const parts = path.split("/");
+    if (parts[1] === "admin" && parts[2]) return "/admin/…" + (parts.length > 3 ? "/" + parts.slice(3).join("/") : "");
+    if (parts[1] === "t" && parts[2]) return "/t/…";
+    return path.slice(0, 300);
+  }
+
   /** A team's display name ("Britain") from its slug; the slug itself if unknown. */
   function nationName(slug) {
     const found = TEAMS.find(([id]) => id === String(slug || "").toLowerCase());
@@ -102,7 +111,7 @@
     try { return JSON.parse(root.localStorage.getItem("arena_me") || "null"); } catch (_) { return null; }
   }
 
-  const api = { navModel, keyVerdict, adminKey, renderNav, nationName, myTeamHref, DEAD_KEY_TEXT };
+  const api = { navModel, keyVerdict, adminKey, renderNav, nationName, myTeamHref, safeReportPage, DEAD_KEY_TEXT };
   if (typeof module === "object" && module.exports) module.exports = api;
   if (typeof window === "undefined" || typeof document === "undefined") return;
   root.ArenaNav = api;
@@ -175,6 +184,9 @@
     nav.setAttribute("aria-label", "Site");
     nav.innerHTML = renderNav(navModel(location.pathname, document.body.dataset.page === "notfound", rememberedMe()));
     if (!old) document.body.prepend(nav);
+    // Report a bug names the page it came from, without an admin key or a query (same rule as footer.js).
+    const report = nav.querySelector('a[href="/report"]');
+    if (report && location.pathname !== "/report") report.href = "/report?from=" + encodeURIComponent(safeReportPage(location.pathname));
     document.body.classList.add("hasnav");
     document.body.classList.toggle("hasbottom", !!nav.querySelector(".nav-bottom"));
     const measure = () => document.body.style.setProperty("--tabh", nav.offsetHeight + "px");

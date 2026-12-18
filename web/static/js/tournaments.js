@@ -282,7 +282,7 @@
     const s = data.summary || {};
     const me = remembered();
     if (s.state === "finished" || (me && me.tournament_id === data.id && me.team)) return "";
-    return `<a class="btn acc t-cta" href="#sb-teams">Join a team</a>`;
+    return `<a class="btn acc t-cta t-join-cta" data-player-only href="#sb-teams">Join a team</a>`;
   }
 
   function hero(data, isFront) {
@@ -293,7 +293,7 @@
     const crumb = isFront ? `<p class="crumb"><a href="/tournaments">All tournaments</a> ›</p>` : `<p class="crumb"><a href="/tournaments">Tournaments</a> ›</p>`;
     return `<div class="t-hero-row"><div>${crumb}<h1 class="t-title">${esc(s.name || "Tournament")}</h1>` +
       `<p class="t-sub">${badge(s.state || "finished")}<span>${esc(when(s.started_at))}</span><span>${esc(rounds)}${lead}</span>${live}</p></div>` +
-      `<div class="t-ctas"><a class="k" href="/about">How it works</a>${joinButton(data)}</div></div>`;
+      `<div class="t-ctas" data-player-only><a class="k t-how" href="/about">How it works</a>${joinButton(data)}</div></div>`;
   }
 
   /** Setup: "Waiting for players — N joined" and the live list of joins (newest first). */
@@ -304,7 +304,7 @@
     ((teamsData && teamsData.teams) || []).forEach((t) => { colors[t.slug] = t.color; });
     const items = joins.map((j) => `<li>${swatch(colors[j.team])}<b>${esc(j.name)}</b> joined ${esc(j.team_name || j.team)}` +
       `<span class="k"> · ${esc(new Date(j.joined_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))}</span></li>`).join("");
-    return `<h2 id="h-wait">Waiting for players · ${count} joined</h2>` +
+    return `<h2 id="h-wait">Players · ${count} joined</h2>` +
       (items ? `<ul class="t-joins">${items}</ul>` : `<p class="k">Nobody yet. Pick a team${document.getElementById("t-side") ? " in Teams" : ""} to be the first.</p>`);
   }
 

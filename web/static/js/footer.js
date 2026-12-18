@@ -1,4 +1,5 @@
-/* The footer on every page: one 'Report a bug' link to /report?from=<this page>.
+/* 'Report a bug' links name the page they came from: /report?from=<this page>. FLOW-2: the link lives in the
+   top bar (nav.js), so this file no longer draws a footer; it keeps the pure helpers.
    The page path is cleaned first (`safePage`): an admin path carries the admin key and a query can
    carry ?key=, and neither may reach a bug report. Pure parts are exported for tests. */
 (function (root) {
@@ -38,5 +39,5 @@
     foot.appendChild(link);
     document.body.appendChild(foot);
   }
-  if (document.body) mount(); else document.addEventListener("DOMContentLoaded", mount);
+  root.ArenaFooter.mount = mount;  // not drawn by default (FLOW-2); kept for a page that wants it
 })(typeof window !== "undefined" ? window : globalThis);
