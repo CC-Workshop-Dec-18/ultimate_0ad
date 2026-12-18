@@ -198,7 +198,10 @@ def seed_round(db_path: Path, bot_dir: Path) -> None:
 
 
 @pytest.fixture
-def tournament_app(settings, tmp_path):
+def tournament_app(settings, tmp_path, monkeypatch):
+    # The stand-in swaps the director's methods, not its `tournament`, so the response cache's state token
+    # (web/app.py tournament_token) would not see a reveal here: test the routes without it.
+    monkeypatch.setenv("ARENA_RESPONSE_CACHE", "off")
     settings.history_db = str(tmp_path / "arena.db")
     settings.public_db = str(tmp_path / "arena_public.db")
     settings.league_dir = tmp_path / "league"
