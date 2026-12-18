@@ -185,6 +185,7 @@ def record_team_results(connection: sqlite3.Connection, match_id: str, engine_st
         )
     connection.commit()
     backfill_series_kills(connection, match_id)
+    align_centre_counts(connection, match_id)
     return len(results)
 
 
@@ -250,6 +251,27 @@ def backfill_series_kills(connection: sqlite3.Connection, match_id: str) -> int:
         changed += 1
     connection.commit()
     return changed
+
+
+def align_centre_counts(connection: sqlite3.Connection, match_id: str) -> int:
+    """history_results.cc_destroyed takes the per-match civic_centres_destroyed where they disagree.
+
+    The history row counts "lost a civic centre" events with a known killer; the per-match row counts the
+    engine's CivCentre kills. Live, the events said nobody while the engine said 1, so the API carried two
+    different numbers for one thing (run 4 finding #17). The engine's count wins. Returns the rows changed.
+    """
+    try:
+        cursor = connection.execute(
+            "UPDATE history_results SET cc_destroyed = ("
+            " SELECT r.civic_centres_destroyed FROM team_match_results r WHERE r.match_id = history_results.match_id AND r.slot = history_results.slug)"
+            " WHERE match_id = ? AND EXISTS (SELECT 1 FROM team_match_results r WHERE r.match_id = history_results.match_id"
+            " AND r.slot = history_results.slug AND r.civic_centres_destroyed IS NOT NULL AND r.civic_centres_destroyed != history_results.cc_destroyed)",
+            (match_id,),
+        )
+    except sqlite3.Error:
+        return 0
+    connection.commit()
+    return cursor.rowcount
 
 
 def slot_teams(connection: sqlite3.Connection) -> dict[str, tuple[int, str]]:

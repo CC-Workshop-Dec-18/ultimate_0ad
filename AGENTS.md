@@ -20,7 +20,7 @@ Each team's bot is **`general.py`**, built from the team's prompt (sent on the t
 - **Prompts are revealed too:** after each match, every team's prompt for that round, who sent it and when, beside its code (`GET /api/rounds/<n>/prompts`, page `/rounds/<n>`). Before the match ends no page shows a prompt's text (your own browser keeps what you sent). Each round's bots and prompts also land in git: branch `tournament/<id>/round-<N>`, `factions/<slug>/general.py` and `PROMPT.md`.
 - **The rest of this file** is what your engineer reads: the bot contract, orders and gotchas. Write your prompt in game terms (economy, army, when to attack, whom to ally); you don't need Python.
 - **Teams are the nations** (Rome, Athens, Sparta, …). Each person joins one on **`/join`** (pick a team with room, or *put me anywhere*) and lands on the public team page `/team/<slug>`, with its Slack channel `#team-<slug>` and Linear project. No keys, no PINs. Everyone on a team works on one bot together.
-- **Standings** count per team: points per match (8 for first of 8 … 1 for last), wins, kills and losses, resources gathered and spent, units trained, buildings built, peak population. `GET /api/tournament/standings`.
+- **Standings** (one rule, on every standings view): **rounds won**, then **points** (each match: 8 for 1st of 8 … 1 for last), then **infantry kills**, **civilian kills**, **civic centres destroyed**. A kill counts whoever made it, units, towers or a civic centre's arrows. Also shown: kills and losses, resources gathered and spent, units trained, buildings built, peak population. `GET /api/tournament/standings`.
 
 **Your bot should:** `gather` + `train` while building army; **`gather` + `train` again if your military is wiped**; keep **`train` during combat** so you can siege civic centres after their army is gone. A match is short but a full game: an economy that keeps growing beats an early rush that stalls.
 
@@ -122,6 +122,7 @@ Rejections: **`GET /api/errors?team=<slug>`** or `state.errors` — don’t gues
 4. **`attack-walk`** for advancing armies; blind `attack` on hidden targets is a no-op.
 5. **Workers can't hunt.** `"food"` includes `game` (animals); civilians/women sent to hunt do nothing, silently. Send workers to `berry` (or fields) and hunt with cavalry.
 6. **`diplomacy` / `tribute`** work; the target must be another player in this match (`view.diplomacy` keys). A bad order is rejected **alone** (see `/api/errors?team=<slug>`); the rest of your orders that tick still run.
+7. **Builds the engine can't place.** The runner checks every `build` first: a spot blocked by a building, tree or rock moves to the nearest valid spot within 40 m (a note on your feed); with no valid spot, not enough resources, the building limit reached or a phase missing, the order is **rejected with the reason**. Don't pull builders off a foundation the next tick: an unfinished house is still a foundation, adds no population room, and `is_complete` stays `False`.
 
 ---
 

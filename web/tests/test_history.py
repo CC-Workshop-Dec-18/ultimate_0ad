@@ -167,3 +167,27 @@ def test_match_highlights_and_chip_stats(hc, hs) -> None:
     chip = cards[0]["standings"][0]
     assert {"kills", "losses", "gathered"} <= set(chip)
     assert all(c["status"] == "ended" for c in cards)
+
+
+def test_the_briefing_counts_only_the_current_tournaments_rounds(tmp_path) -> None:
+    """Live: the team page briefed round 4 of the previous tournament while this one had played round 1."""
+    import sqlite3
+
+    from arena.history import MatchRecord
+    from web.history import current_tournament_match_ids, in_tournament
+
+    db = tmp_path / "arena.db"
+    connection = sqlite3.connect(db)
+    connection.executescript(
+        "CREATE TABLE tournaments (id TEXT PRIMARY KEY, created_at TEXT, started_at TEXT);"
+        "CREATE TABLE matches (id TEXT PRIMARY KEY, tournament_id TEXT);"
+        "INSERT INTO tournaments VALUES ('T1', '2026-12-17T21:20:26Z', '2026-12-17T21:20:26Z'), ('T2', '2026-12-17T22:03:58Z', '2026-12-17T22:03:58Z'), ('T3', '2026-12-17T23:00:00Z', NULL);"
+        "INSERT INTO matches VALUES ('R1-M1', 'T1'), ('R4-M1', 'T1'), ('R1-M1-2', 'T2');"
+    )
+    connection.commit()
+    connection.close()
+    assert current_tournament_match_ids(db) == frozenset({"R1-M1-2"})  # T3 has no match yet
+    record = lambda mid, rnd: MatchRecord(mid, None, rnd, "ended", None, None, None, 0.0, None, ())  # noqa: E731
+    records = (record("R1-M1", 1), record("R4-M1", 4), record("R1-M1-2", 1))
+    assert [r.id for r in in_tournament(records, current_tournament_match_ids(db))] == ["R1-M1-2"]
+    assert len(in_tournament(records, current_tournament_match_ids(tmp_path / "missing.db"))) == 3

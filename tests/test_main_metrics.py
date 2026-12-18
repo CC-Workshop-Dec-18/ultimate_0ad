@@ -133,3 +133,31 @@ def test_the_past_matches_kills_series_is_filled_from_the_ledger_where_the_engin
     assert connection.execute("SELECT kills, losses FROM history_results WHERE slug = 'rome'").fetchone() == (1, 0)
     assert connection.execute("SELECT kills, losses FROM history_results WHERE slug = 'gaul'").fetchone() == (0, 1)
     assert backfill_series_kills(connection, "M") == 0  # a filled series is measured now: left alone
+
+
+def test_a_civic_centre_lost_between_engine_reads_is_credited_at_the_next_read():
+    """Headless repro: Britain's centre vanished at t=1203, the engine was read at 1201 and 1206."""
+    start = [view(slug, [n], [50 + n], {"civicCentresDestroyed": 0}) for n, slug in enumerate(("britain", "athens", "rome"))]
+    track, _ = history_rows.advance_track(history_rows.Track(), start)
+    between = [view("britain", [0], []), view("athens", [1], [51]), view("rome", [2], [52])]  # no engine read
+    track, events = history_rows.advance_track(track, between)
+    assert not [event for event in events if event.data.get("building")]
+    read = [view("britain", [0], [], {"civicCentresDestroyed": 0}), view("athens", [1], [51], {"civicCentresDestroyed": 1}),
+            view("rome", [2], [52], {"civicCentresDestroyed": 0})]
+    _, events = history_rows.advance_track(track, read)
+    assert [(event.team, event.data["by"]) for event in events if event.data.get("building")] == [("britain", "athens")]
+
+
+def test_the_history_row_takes_the_engines_civic_centre_count():
+    """Run 4 finding #17: cc_destroyed (events with a killer) said 0 while civic_centres_destroyed said 1."""
+    from team_results import align_centre_counts
+
+    connection = sqlite3.connect(":memory:")
+    connection.executescript(
+        "CREATE TABLE history_results (match_id TEXT, slug TEXT, cc_destroyed INTEGER);"
+        "CREATE TABLE team_match_results (match_id TEXT, slot TEXT, civic_centres_destroyed INTEGER);"
+        "INSERT INTO history_results VALUES ('M', 'athens', 0), ('M', 'rome', 2), ('M', 'gaul', 0);"
+        "INSERT INTO team_match_results VALUES ('M', 'athens', 1), ('M', 'rome', 2), ('M', 'gaul', NULL);"
+    )
+    assert align_centre_counts(connection, "M") == 1
+    assert dict(connection.execute("SELECT slug, cc_destroyed FROM history_results")) == {"athens": 1, "rome": 2, "gaul": 0}

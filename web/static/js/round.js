@@ -47,7 +47,13 @@
     return out;
   }
 
-  function teamName(t) { return t.team ? t.team.name : (t.nation || t.slot) + " (house bot)"; }
+  // 0 A.D. R28 civ codes, as the engine names them in its civ data.
+  const CIV_NAMES = { athen: "Athenians", brit: "Britons", cart: "Carthaginians", gaul: "Gauls", germ: "Germans", han: "Han Chinese",
+    iber: "Iberians", kush: "Kushites", mace: "Macedonians", maur: "Mauryas", pers: "Persians", ptol: "Ptolemies", rome: "Romans",
+    sele: "Seleucids", spart: "Spartans" };
+  const civName = (code) => CIV_NAMES[code] || code || "";
+  function teamName(t) { return t.team ? t.team.name : (t.nation || t.slot); }
+  function botLabel(t) { return t.version_no ? "v" + t.version_no : "starter bot (no upload yet)"; }
 
   function localTime(iso) {
     const when = new Date(iso);
@@ -73,7 +79,7 @@
     const rows = teams.map((t) => `<tr>
       <td>${t.placement == null ? "—" : t.placement}</td>
       <td><span class="sw" style="background:${esc(colors[t.slot])}"></span> <b>${esc(teamName(t))}</b>
-        <span class="members">${esc(t.team && t.team.members ? t.team.members.join(", ") : "")} · ${esc(t.nation || t.slot)}${t.civ ? " (" + esc(t.civ) + ")" : ""}</span></td>
+        <span class="members">${esc(t.team && t.team.members ? t.team.members.join(", ") : "")} · ${esc(t.nation || t.slot)}${t.civ ? " · " + esc(civName(t.civ)) : ""}</span></td>
       <td>${esc(t.result || "—")}</td>
       <td><b>${num(t.infantry_killed)}</b></td><td><b>${num(t.civilians_killed)}</b></td><td><b>${num(t.civic_centres_destroyed)}</b></td>
       <td><b>${num(t.round_won)}</b></td><td>${num(t.points)}</td>
@@ -81,7 +87,7 @@
       <td>${num(t.food_gathered)}</td><td>${num(t.wood_gathered)}</td><td>${num(t.stone_gathered)}</td><td>${num(t.metal_gathered)}</td>
       <td>${num([t.food_spent, t.wood_spent, t.stone_spent, t.metal_spent].some((v) => v != null) ? [t.food_spent, t.wood_spent, t.stone_spent, t.metal_spent].reduce((a, v) => a + (v || 0), 0) : null)}</td>
       <td>${num(t.units_trained)}</td><td>${num(t.buildings_built)}</td><td>${num(t.peak_population != null ? t.peak_population : t.pop_peak)}</td>
-      <td>${t.eliminated_t == null ? "—" : clock(t.eliminated_t)}</td><td>${t.version_no ? "v" + t.version_no : "starter"}</td></tr>`).join("");
+      <td>${t.eliminated_t == null ? "—" : clock(t.eliminated_t)}</td><td><a href="#bot-${esc(t.slot)}" data-bot="${esc(t.slot)}">${esc(botLabel(t))}</a></td></tr>`).join("");
     return `<div class="standings-wrap"><table class="standings-table"><tr><th>#</th><th>Team</th><th>Result</th>
       <th title="enemy infantry killed">Infantry kills</th><th title="enemy civilians killed">Civilian kills</th>
       <th title="enemy civic centres destroyed">CCs destroyed</th><th title="round won">Won</th><th title="placement points">Pts</th>
@@ -169,11 +175,14 @@
   function botsBlock(bots) {
     if (!bots) return "";
     const blocks = (bots.bots || []).map((b) => {
-      const who = b.team ? `${esc(b.team.name)} <span class="secondary">${esc((b.team.members || []).join(", "))}</span>` : `<span class="secondary">house bot</span>`;
+      const who = b.team ? `${esc(b.team.name)} <span class="secondary">${esc((b.team.members || []).join(", "))}</span>` : `<span class="secondary">nobody on it yet</span>`;
       const files = (b.files || []).map((f) => f.text == null
         ? `<div class="k">${esc(f.path)} · ${f.bytes} bytes · ${esc(f.note)}</div>`
         : `<div><b>${esc(f.path)}</b> <button type="button" data-copy="${esc(b.slot)}|${esc(f.path)}">Copy</button><pre>${esc(f.text)}</pre></div>`).join("");
-      const kind = b.source === "starter" ? "house starter bot" : b.source === "idle" ? "sat out" : "upload " + esc((b.sha || "").slice(0, 10));
+      // The organiser seeds every nation with a starter bot; a team's own upload replaces it.
+      const seeded = b.source === "starter" || (!b.team && b.uploaded_by === "Organiser");
+      const kind = seeded ? "starter bot (no upload yet)" : b.source === "idle" ? "sat out"
+        : "upload " + esc((b.sha || "").slice(0, 10)) + (b.uploaded_by ? " by " + esc(b.uploaded_by) : "");
       return `<details id="bot-${esc(b.slot)}"><summary>${esc(b.nation || b.slot)} · ${who} · ${kind}</summary>${files || "<div class='k'>no files</div>"}</details>`;
     }).join("");
     return `<div class="card bots"><h2>Every bot that played this round</h2>${blocks}</div>`;

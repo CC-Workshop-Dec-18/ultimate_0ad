@@ -293,7 +293,7 @@ def map_extent(frames: Sequence[Frame], declared_size: float | None) -> float:
 
 # ---- per-team stats (pure) -------------------------------------------------------------------------
 
-HISTORY_FIELDS = ("kills", "losses", "food", "wood", "stone", "metal", "pop_peak", "army_peak", "buildings_peak", "cc_destroyed", "cc_lost")
+HISTORY_FIELDS = ("kills", "losses", "food", "wood", "stone", "metal", "pop_peak", "army_peak", "buildings_peak")
 RESULT_FIELDS = (
     "placement", "result", "score", "points", "eliminated_t", "ended_by", "bot_sha256",
     "units_killed", "units_lost", "buildings_destroyed", "buildings_lost", "units_trained", "buildings_built",
@@ -330,6 +330,10 @@ def merge_team_stats(
         }
         entry.update({name: result.get(name) for name in RESULT_FIELDS if name != "bot_sha256"})
         entry.update({name: history.get(name) for name in HISTORY_FIELDS})
+        # One name for civic centres (finding #17): the engine's count, else the history row's.
+        if entry.get("civic_centres_destroyed") is None:
+            entry["civic_centres_destroyed"] = history.get("cc_destroyed")
+        entry["civic_centres_lost"] = history.get("cc_lost")
         entry["round_won"] = None if entry.get("result") is None else int(entry["result"] == "win")
         teams.append(entry)
     return sorted(teams, key=lambda team: (team["placement"] is None, team["placement"] or 0, team["slot"]))
