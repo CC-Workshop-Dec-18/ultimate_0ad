@@ -42,3 +42,7 @@
 .prompt-card #pr-played .up-verdict { margin: 0 0 10px; }
 .prompt-card .played-now, .prompt-card .dim-note { color: var(--dim); font-size: 13px; line-height: 1.45; }
 .team-card .team-record { margin: 8px 0 0; font-size: 14px; }
+.prompt-card .pr-over { display: none; }
+.prompt-card.over > :not(h2):not(.pr-over) { display: none !important; }
+.prompt-card.over .pr-over { display: block; margin: 4px 0 0; font-size: 15px; }
+.btn[hidden] { display: none !important; }
