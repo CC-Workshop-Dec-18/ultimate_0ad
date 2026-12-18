@@ -62,16 +62,18 @@ def test_start_warns_about_teams_without_a_ready_bot():
 
 
 @needs_node
-def test_the_key_cookie_is_shared_by_the_sites_hosts():
-    assert run_node("['arena.gameplan-science.com', 'admin.gameplan-science.com', 'localhost', 'admin.localhost', '127.0.0.1', 'x']"
-                    ".map(m.cookieDomain)") == [".gameplan-science.com", ".gameplan-science.com", "", "", "", ""]
-    assert run_node("m.keyCookie('k y', 'admin.gameplan-science.com', true, 60)") == \
-        "arena_admin_key=k%20y; Path=/; Max-Age=60; SameSite=Lax; Domain=.gameplan-science.com; Secure"
-    assert run_node("m.keyCookie('', 'localhost', false, 0)") == "arena_admin_key=; Path=/; Max-Age=0; SameSite=Lax"
-    assert run_node("[m.readCookie('a=1; arena_admin_key=k%20y', 'arena_admin_key'), m.readCookie('a=1', 'arena_admin_key')]") == ["k y", ""]
+def test_the_key_moves_between_hosts_in_the_url_fragment_never_a_cookie():
+    assert run_node("[m.keyFromHash('#admin_key=k%20y'), m.keyFromHash('#x=1&admin_key=z'), m.keyFromHash('')]") == ["k y", "z", ""]
+    assert run_node("[m.hashWithoutKey('#admin_key=z'), m.hashWithoutKey('#x=1&admin_key=z'), m.hashWithoutKey('#top')]") == ["", "#x=1", "#top"]
+    assert run_node("m.arenaHandOver('admin.gameplan-science.com', 'https:', '/tournaments/T1', 'k y')") == \
+        "https://arena.gameplan-science.com/tournaments/T1#admin_key=k%20y"
+    assert run_node("[m.arenaHandOver('arena.gameplan-science.com', 'https:', '/', 'k'), m.arenaHandOver('admin.localhost', 'http:', '/', 'k'), "
+                    "m.arenaHandOver('admin.gameplan-science.com', 'https:', '/', '')]") == ["", "", ""]
+    source = Path(JS.strip('"')).read_text()
+    assert "document.cookie" not in source  # the key is never in a cookie: it would reach every *.gameplan-science.com app
 
 
-def test_tournaments_js_loads_the_admin_controls_with_the_cookie_too():
+def test_tournaments_js_loads_the_admin_controls_from_a_handed_over_fragment():
     source = (Path(__file__).resolve().parents[1] / "static" / "js" / "tournaments.js").read_text()
-    assert "arena_admin_key=" in source and "document.cookie" in source
+    assert "admin_key=" in source and "location.hash" in source and "document.cookie" not in source
     assert "Remove and create new" in Path(JS.strip('"')).read_text()
