@@ -14,8 +14,8 @@ from web.keys import lookup
 from web.room_map import RoomMapStore, fit_map, parse_map, room_json
 from web.security import request_key
 
-ROOM_CSS = "/static/css/roommap.css?v=rm3"
-ROOM_JS = "/static/js/roommap.js?v=rm2"
+ROOM_CSS = "/static/css/roommap.css?v=rm4"
+ROOM_JS = "/static/js/roommap.js?v=rm3"
 
 
 def roster_page() -> str:
@@ -76,7 +76,7 @@ def room_router(context: AppContext) -> APIRouter:
 
     @router.get("/api/room")
     async def api_room(tournament: str | None = None):
-        """Where each team sits (the current tournament, or ?tournament=<id>), with its members."""
+        """Where each team sits (the current tournament, or ?tournament=<id>): positions and team names only."""
         if registry is None:
             return error_json("no teams on this server", 404)
         payload = await asyncio.to_thread(current_room, (tournament or "").strip() or None)

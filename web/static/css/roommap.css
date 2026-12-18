@@ -28,13 +28,10 @@ body.rm-roster { margin: 0; height: 100%; display: flex; flex-direction: column;
 .rm-map.is-big .rm-screen { font-size: clamp(14px, 2.6vh, 34px); padding: .8vh 1vw; border-radius: 1vh; }
 .rm-map.is-big .rm-grid { gap: 1.2vh 1vw; min-height: 0; }
 /* Each zone sizes its own text (container units), so the grid never grows and a long name never breaks a word. */
-.rm-map.is-big .rm-zone { container-type: size; padding: 0; border-radius: 1.4vh; justify-content: flex-start; }
+.rm-map.is-big .rm-zone { container-type: size; padding: 0; border-radius: 1.4vh; justify-content: center; }
 .rm-map.is-big .rm-corner { top: 3cqh; left: 3cqw; font-size: clamp(10px, min(7cqh, 6cqw), 28px); }
-.rm-map.is-big .rm-name { margin-top: 12cqh; font-size: min(21cqh, 17cqw); white-space: nowrap; overflow-wrap: normal; }
-.rm-members { list-style: none; margin: 2cqh 4cqw 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 5cqw;
-  font-size: min(10cqh, 9.5cqw); font-weight: 700; line-height: 1.15; }
-.rm-members li { white-space: nowrap; }
-.rm-nobody { opacity: .7; font-style: italic; font-weight: 500; }
+/* The team name is all a zone says: as big as the zone allows ("Carthage" is the widest). */
+.rm-map.is-big .rm-name { margin-top: 6cqh; font-size: min(40cqh, 19cqw); white-space: nowrap; overflow-wrap: normal; }
 .rm-zone[draggable="true"] { cursor: grab; }
 .rm-zone.is-dragging { opacity: .45; }
 .rm-zone.is-target { outline: 4px solid #fff; outline-offset: -4px; }

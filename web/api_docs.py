@@ -621,12 +621,12 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
     ("GET", "/api/room"): RouteDoc(
         PUBLIC, "Where each team sits in the room",
         "No key needed. The room map of the current tournament (or `?tournament=<id>`): table zones on a grid seen "
-        "from the audience, row 1 at the front by the screen, each with its team and members. Your team's table: the "
+        "from the audience, row 1 at the front by the screen, each with its team's name and colour, and no people's names. Your team's table: the "
         "zone whose `team` is your slug (`label` says it: `back left`).",
         models.documented(models.RoomResponse, "The room map.", 404, 429, example={
             "tournament_id": "T20261218-0900", "layout": "2x4", "layout_title": "2 rows of 4", "rows": 2, "columns": 4,
             "zones": [{"index": 0, "label": "front left", "row": 1, "column": 1, "row_span": 1, "column_span": 1,
-                       "team": "rome", "name": "Rome", "color": "#8B1A1A", "members": ["Ana", "Bo"]}],
+                       "team": "rome", "name": "Rome", "color": "#8B1A1A"}],
             "layouts": [{"key": "2x4", "title": "2 rows of 4"}]}),
     ),
     ("GET", "/bot/starter/strategy.py"): RouteDoc(
