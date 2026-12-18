@@ -32,8 +32,8 @@ No public tunnels. HTTP binds `127.0.0.1:8000` by default. There is no GitHub or
 From the repo root:
 
 ```bash
-python3 -m pip install -r web/requirements.txt
-python3 -m web --fake
+uv sync                   # once: .venv from uv.lock (Python 3.14, every group)
+uv run python -m web --fake
 ```
 
 Startup prints the admin URL. Keys are stored in `web/.local-keys.json` (gitignored) so the
@@ -44,8 +44,8 @@ admin link stays valid across restarts. Team pages are `/team/<slug>`; the live 
 for a real runner.
 
 ```bash
-python3 -m web --no-fake          # subscribe to an existing runner on :8100
-python3 -m pytest web/tests -q    # filter + API tests, no 0 A.D. required
+uv run python -m web --no-fake    # subscribe to an existing runner on :8100
+uv run pytest web/tests -q        # filter + API tests, no 0 A.D. required
 ```
 
 Env: `ARENA_WEB_HOST`, `ARENA_WEB_PORT`, `ARENA_RUNNER_WS` (default

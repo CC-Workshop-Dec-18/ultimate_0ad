@@ -28,4 +28,14 @@ Everything happens at **<https://arena.gameplan-science.com>**. Every page is pu
 | [Contributing](CONTRIBUTING.md) | Issues and pull requests are welcome; only the organiser merges |
 | [For organisers](docs/ORGANISERS.md) | How prompts become bots, the runbook, CI |
 
+## Run it on your laptop (optional)
+
+The repo uses [uv](https://docs.astral.sh/uv/): one command installs the right Python and every package.
+
+```bash
+uv sync                                   # .venv with Python 3.14 and the locked packages
+uv run python -m web --fake               # the site at http://127.0.0.1:8000 with a stand-in game
+uv run pytest tests web/tests             # the tests
+```
+
 Something broken or confusing? **[Report a bug](https://arena.gameplan-science.com/report)**, or post in Slack.

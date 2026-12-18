@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Print the interpreter the arena stack runs on: the project's uv venv (`uv sync` makes .venv) when it
+# has the stack's packages, else ARENA_PYTHON_FALLBACK (default python3) with a warning on stderr.
+#   PY="$(ops/bin/arena-python)"     ARENA_USE_VENV=0 forces the fallback.
+# The fallback is the pre-uv interpreter (the mise python on the workshop box); drop it after 2026-12-19.
+set -euo pipefail
+_src="${BASH_SOURCE[0]}"
+if command -v readlink >/dev/null 2>&1; then
+  _src="$(readlink -f "$_src")"
+fi
+root="$(cd "$(dirname "$_src")/../.." && pwd)"
+venv_python="$root/.venv/bin/python"
+fallback_python="${ARENA_PYTHON_FALLBACK:-python3}"
+
+if [[ "${ARENA_USE_VENV:-1}" != "0" && -x "$venv_python" ]] \
+  && "$venv_python" -c "import fastapi, uvicorn, numpy" >/dev/null 2>&1; then
+  printf '%s\n' "$venv_python"
+  exit 0
+fi
+if [[ "${ARENA_USE_VENV:-1}" != "0" ]]; then
+  echo "arena-python: $venv_python is missing or incomplete (run 'uv sync --locked'); using $fallback_python" >&2
+fi
+printf '%s\n' "$fallback_python"

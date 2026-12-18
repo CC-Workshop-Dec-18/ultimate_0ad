@@ -12,7 +12,7 @@ Keys: **no team secrets** (Mason, Dec 17). People pick their team on `/join` and
 
 ## Before the 18th
 
-- [ ] **Merge** the worker branches (ops, platform, …) into `main`. On the desktop: `git pull` over HTTPS. Then run `python -m pytest -q tests web/tests` and `./ops/check.sh`; both must pass.
+- [ ] **Merge** the worker branches (ops, platform, …) into `main`. On the desktop: `git pull` over HTTPS. Then run `uv sync --locked`, `uv run pytest -q tests web/tests` and `./ops/check.sh`; both must pass.
 - [ ] **Engine** (persistent, survives reboot): `./ops/install-0ad.sh --write-env`. It should print `Pyrogenesis 0.28.0` and `PYROGENESIS=~/.local/opt/0ad-r28/squashfs-root/usr/bin/pyrogenesis`. Don't use `/tmp/0ad-squash`, because `/tmp` is wiped on reboot.
 - [ ] **Env** `~/.config/arena/env` (mode 600; `up.sh` creates it from `ops/env.example`). Set:
   - `ARENA_TUNNEL_MODE=cloudflare`. If you leave it on `tailscale`, `up.sh` runs `tailscale serve --bg 8000` and replaces your current Serve mapping.
