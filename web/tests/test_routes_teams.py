@@ -304,3 +304,23 @@ def test_an_old_team_link_goes_to_the_team_view_of_the_current_tournament_once_t
     moved = app_client.get("/team/rome?x=1", follow_redirects=False)
     assert moved.status_code == 307 and moved.headers["location"] == "/tournaments/T-new/team/rome?x=1"
     assert app_client.post("/api/join", json={"name": "Ana", "team": "rome"}).json()["team_page"] == "/tournaments/T-new/team/rome"
+
+
+def test_a_room_of_forty_behind_one_ip_joins_in_the_same_minute():
+    """Night walk, Dec 18: a workshop room shares one public IP. 40 joins at once, then 40 moves and retries
+    within the minute, all pass the join budget; a refused join is retried once by the pages."""
+    from pathlib import Path
+
+    from web.routes_teams import JOIN_LIMIT
+    from web.security import next_bucket
+
+    bucket, refused = None, 0
+    moments = [0.0] * 40 + [i * 1.5 for i in range(40)]  # everyone at once, then moves/retries over a minute
+    for now_s in moments:
+        decision = next_bucket(bucket, now_s, JOIN_LIMIT)
+        bucket, refused = decision.bucket, refused + (not decision.is_allowed)
+    assert refused == 0
+    root = Path(__file__).resolve().parents[2] / "web" / "static" / "js"
+    for page in ("tsidebar.js", "join.js"):
+        script = (root / page).read_text(encoding="utf-8")
+        assert "async function postJoin(" in script and "first.status !== 429" in script and "retry_after" in script

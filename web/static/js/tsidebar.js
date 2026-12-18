@@ -206,14 +206,27 @@
       if ((event.key === "Enter" || event.key === " ") && event.target.closest(".sb-row")) { event.preventDefault(); toggle(event.target.closest(".sb-row")); }
     });
 
+
+    /** POST a join; on a 429 wait the server's retry_after (1-30 s, plus up to 1 s so a room does not retry in step) and try once more. */
+    async function postJoin(url, payload, onWait) {
+      const send = () => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const first = await send();
+      if (first.status !== 429) return first;
+      const reply = await first.clone().json().catch(() => ({}));
+      const seconds = Math.min(30, Math.max(1, Number(reply.retry_after || first.headers.get("Retry-After")) || 5));
+      if (onWait) onWait(seconds);
+      await new Promise((resolve) => setTimeout(resolve, seconds * 1000 + Math.random() * 1000));
+      return send();
+    }
+
     async function join(team, name, item) {
       if (sending) return;
       sending = true;
       const err = item.querySelector(".sb-err");
       item.querySelectorAll("button").forEach((b) => { b.disabled = true; });
       try {
-        const response = await fetch(`/api/tournaments/${encodeURIComponent(tournamentId)}/join`, {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, team }) });
+        const response = await postJoin(`/api/tournaments/${encodeURIComponent(tournamentId)}/join`, { name, team },
+          (seconds) => { err.textContent = `Busy: the room is joining at once. Trying again in ${seconds}s…`; });
         const reply = await response.json().catch(() => ({}));
         if (response.ok && reply.ok) {
           const joined = (reply.team && reply.team.slug) || (reply.person && reply.person.team) || team;
