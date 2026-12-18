@@ -10,12 +10,13 @@ from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, Request
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
-from web.app_context import STATIC, AppContext, no_such_team_detail, not_found_page, page
+from web.app_context import STATIC, TEMPLATES, AppContext, no_such_team_detail, not_found_page, page
 from web.config import TEAM_DEFS
 from web.config import KeyRecord
 from web.keys import lookup, team_by_slug
+from web.landing import fill_landing
 
 LIVE_PAGE = "/live"
 
@@ -65,10 +66,13 @@ def pages_router(context: AppContext) -> APIRouter:
     async def favicon():
         return FileResponse(STATIC / "favicon.svg", media_type="image/svg+xml")
 
+    landing_body = fill_landing((TEMPLATES / "landing.html").read_text(encoding="utf-8"), settings.slack_invite_url).encode("utf-8")
+
     @router.get("/")
     async def root():
-        """The front page is the current tournament's leaderboard (FLOW.md); its JS picks the tournament."""
-        return page("tournament_page.html")
+        """The landing page (FLOW-2): what this is, how a round works, how to get connected, the roles.
+        Built once (the Slack step from ARENA_SLACK_INVITE_URL); its JS points the button at the current tournament."""
+        return HTMLResponse(landing_body)
 
     @router.get("/about")
     async def about():

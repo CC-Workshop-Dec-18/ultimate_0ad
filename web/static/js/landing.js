@@ -1,0 +1,72 @@
+/* Landing page (/): point "Go to the tournament" at the current tournament, and the copy buttons. */
+(function () {
+  "use strict";
+
+  const STATE_TEXT = { setup: "Not started yet: join a team now", live: "Playing now", finished: "Finished" };
+
+  /** What the hero button says and where it goes, from GET /api/tournaments. Pure. */
+  function tournamentTarget(payload) {
+    const list = (payload && payload.tournaments) || [];
+    const current = list.find((entry) => entry.id === (payload && payload.current));
+    if (!current) {
+      return { href: "/tournaments", label: "No tournament yet", note: list.length ? "See past tournaments" : "", isCurrent: false };
+    }
+    const round = current.current_round && current.rounds_planned ? ` · round ${current.current_round} of ${current.rounds_planned}` : "";
+    const name = current.name || "The tournament";
+    return { href: current.href || `/tournaments/${encodeURIComponent(current.id)}`, label: "Go to the tournament",
+             note: `${name} · ${STATE_TEXT[current.state] || current.state || ""}${current.state === "live" ? round : ""}`, isCurrent: true };
+  }
+
+  function show(target) {
+    const button = document.getElementById("land-tournament");
+    const note = document.getElementById("land-tournament-note");
+    const join = document.getElementById("land-join");
+    button.href = target.href;
+    button.textContent = target.label;
+    button.classList.toggle("is-quiet", !target.isCurrent);
+    note.textContent = target.note;
+    if (join) join.href = target.href;
+  }
+
+  async function loadTournament() {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch("/api/tournaments", { signal: controller.signal, headers: { Accept: "application/json" } });
+      if (!response.ok) throw new Error(String(response.status));
+      show(tournamentTarget(await response.json()));
+    } catch (error) {
+      show({ href: "/tournaments", label: "Go to the tournament", note: "", isCurrent: true });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    try { document.execCommand("copy"); } finally { area.remove(); }
+    return Promise.resolve();
+  }
+
+  if (typeof module !== "undefined" && module.exports) module.exports = { tournamentTarget };  // node tests
+  if (typeof document === "undefined") return;
+
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest(".land-copy");
+    if (!button) return;
+    copyText(button.dataset.copy || "").then(() => {
+      button.textContent = "Copied";
+      button.classList.add("is-done");
+      setTimeout(() => { button.textContent = "Copy"; button.classList.remove("is-done"); }, 1600);
+    }, () => { button.textContent = "Select and copy"; });
+  });
+
+  loadTournament();
+})();
