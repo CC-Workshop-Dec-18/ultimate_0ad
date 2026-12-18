@@ -36,7 +36,7 @@
         <button data-tn="extend">Extend review +2 min</button>
         <button data-tn="next" data-confirm="Start the next match now?">Start next match now</button>
         <button data-tn="end" data-confirm="End the tournament?">End tournament</button>
-      </div></div>` : ""}
+      </div><div class="tn-msg" id="tn-msg" role="status" aria-live="polite" style="margin-top:8px;font-size:14px;min-height:1.4em"></div></div>` : ""}
     <div class="standings-wrap main-7" id="tn-wrap"><table class="standings-table" id="tn-table"></table></div>
     <p class="k scoring-rule" id="tn-rule">${RANKING_RULE}</p>
     <div class="k" id="tn-scrim"></div>`;
@@ -73,7 +73,7 @@
     const rows = (status && status.rounds) || [];
     const base = isAdmin ? "/admin/" + key() + "/rounds/" : "/rounds/";  // round pages are public; /team/<slug>/rounds does not exist
     const links = rows.filter((r) => r.is_revealed).map((r) =>
-      `<a href="${base}${r.round}">Round ${r.round}${r.winner ? " · " + esc(r.winner) + " won" : ""}${r.ended_by === "cap" ? " (time cap)" : ""}</a>`);
+      `<a href="${base}${r.round}">Round ${r.round}${r.winner ? " · " + esc(String(r.winner).replace(/^./, (c) => c.toUpperCase())) + " won" : ""}${r.ended_by === "cap" ? " (time cap)" : ""}</a>`);
     document.getElementById("tn-links").innerHTML = links.length ? "Revealed: " + links.reverse().join(" ") : "";
     const lane = (status && status.practice_lane) || {};
     const scrimCard = document.getElementById("scrim-card");
@@ -169,6 +169,15 @@
           d = await r.json().catch(() => ({}));
           if (!r.ok) d.ok = false;
         } catch (e) { d = { ok: false, error: "web server unreachable" }; }
+        // /admin/<key>/tournament (standings.html) has no toast or error bar: say it in the card too.
+        const line = document.getElementById("tn-msg");
+        if (line) {
+          line.className = "tn-msg " + (d.ok ? "ok" : "bad");
+          line.style.color = d.ok ? "var(--good, #3FB950)" : "var(--bad, #E24B4B)";
+          line.textContent = d.ok ? (d.text || "done: " + action) : "Failed: " + (d.error || action);
+          clearTimeout(line._t);
+          line._t = setTimeout(() => { line.textContent = ""; }, 8000);
+        }
         const bar = document.getElementById("errbar");
         if (bar) { bar.hidden = !!d.ok; bar.textContent = d.ok ? "" : "Tournament " + action + " failed: " + (d.error || "error"); }
         const toast = document.getElementById("toast");
