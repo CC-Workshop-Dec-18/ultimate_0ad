@@ -394,8 +394,12 @@ def bot_router(context: AppContext) -> APIRouter:
         return PlainTextResponse(source_path.read_text("utf-8", errors="replace"), media_type=PYTHON_TEXT)
 
     @router.get("/bot/AGENTS.md")
-    async def bot_rules(request: Request):
-        text = PARTICIPANT_RULES.read_text("utf-8").replace("{{ARENA_URL}}", public_origin(request))
+    async def bot_rules(request: Request, team: str = Query(""), name: str = Query("")):
+        """The participant rules. `?team=rome&name=Ada` fills the copy-paste block; otherwise it reads <your-team>."""
+        slug = team.strip().lower() if team_by_slug(settings, team.strip().lower()) else ""
+        person, problem = uploader_name(name)
+        text = (PARTICIPANT_RULES.read_text("utf-8").replace("{{ARENA_URL}}", public_origin(request))
+                .replace("{{TEAM}}", slug or "<your-team>").replace("{{NAME}}", (person if person and not problem else "") or "<your name>"))
         return PlainTextResponse(text, media_type="text/markdown; charset=utf-8")
 
     @router.get("/bot/starter/general.py")

@@ -20,7 +20,7 @@ from arena import View  # noqa: E402
 
 def fetch_state(arena_url: str, team: str) -> dict:
     """Your team's fogged view: GET /api/state?team=<slug>."""
-    request = urllib.request.Request(arena_url.rstrip("/") + "/api/state?" + urlencode({"team": team}))
+    request = urllib.request.Request(arena_url.rstrip("/") + "/api/state?" + urlencode({"team": team}), headers={"User-Agent": "arena-client"})  # the firewall refuses Python's default user agent
     with urllib.request.urlopen(request, timeout=15) as response:
         return json.load(response)
 

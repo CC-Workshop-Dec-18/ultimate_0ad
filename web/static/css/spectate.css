@@ -10,3 +10,24 @@ main.spectate { display: grid; grid-template-columns: minmax(320px, 520px) minma
 .sp-table .sw { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
 .sp-round iframe { width: 100%; height: calc(100vh - 110px); border: 0; border-radius: 10px; background: var(--panel); }
 @media (max-width: 900px) { main.spectate { grid-template-columns: 1fr; } }
+/* During a match (no revealed round beside it) the board is the whole projector: centred and large. */
+body.sp-solo main.spectate { grid-template-columns: minmax(0, 1100px); justify-content: center; }
+body.sp-solo .sp-table { font-size: clamp(20px, 2.2vw, 30px); }
+/* Beside the revealed round the column is narrow: the table fits its card, team names never wrap. */
+.sp-board { min-width: 0; overflow-x: auto; }
+.sp-table td.team { white-space: nowrap; }
+body:not(.sp-solo) .sp-table { font-size: 16px; }
+body:not(.sp-solo) .sp-table th { font-size: 13px; }
+.sp-table .short { display: none; }
+/* Phones: short headers, smaller type: the 7 columns fit 360px without sideways scrolling. */
+@media (max-width: 600px) {
+  main.spectate { padding: 0 10px 16px; }
+  body.sp-solo .sp-table, body:not(.sp-solo) .sp-table { font-size: 15px; }
+  .sp-table .long { display: none; }
+  .sp-table .short { display: inline; }
+  .sp-table td, .sp-table th { padding: 6px 4px; }
+  body.projector-live header { flex-wrap: wrap; gap: 6px 12px; padding: 10px; }
+  body.projector-live header h1 { font-size: 22px; }
+  body.projector-live .stage { font-size: 16px; }
+  body.projector-live .countdown { font-size: 24px; }
+}

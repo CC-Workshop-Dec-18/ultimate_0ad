@@ -28,6 +28,7 @@ from web.app_context import AppContext, error_json
 from web.keys import lookup
 from web.prompt_store import (
     MAX_PROMPT_CHARS,
+    effective_cutoff,
     Generation,
     Prompt,
     PromptStore,
@@ -190,7 +191,7 @@ def prompts_router(context: AppContext) -> APIRouter:
         upcoming = upcoming_round()
         newest = newest_by_team(store.prompts(), upcoming, tournament_id)
         return {"tournament_id": tournament_id, "stage": stage, "upcoming_round": upcoming, "next_prompt_round": next_prompt_round,
-                "review_left_s": left, "cutoff_s": PROMPT_CUTOFF_S, "revealed_through": int(director.revealed_through()),
+                "review_left_s": left, "cutoff_s": effective_cutoff(review_s, PROMPT_CUTOFF_S), "revealed_through": int(director.revealed_through()),
                 "teams": team_slugs(), "prompts": {team: prompt_to_json(p) for team, p in newest.items()}}
 
     @router.post("/api/admin/generations")

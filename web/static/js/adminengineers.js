@@ -10,18 +10,24 @@
   function row(t) {
     const seconds = t.seconds == null ? "" : esc(Math.round(t.seconds)) + " s";
     const usd = t.usd == null ? "" : "$" + esc(Number(t.usd).toFixed(2));
-    return `<tr><td>${esc(t.team)}</td><td><span class="tag">${esc(t.status)}</span></td><td>${esc(t.by || "")}</td>` +
+    const nation = String(t.team || "").replace(/^./, (c) => c.toUpperCase());
+    const status = String(t.status || "").replace(/^./, (c) => c.toUpperCase());
+    return `<tr><td>${esc(nation)}</td><td><span class="eng-status ${esc(t.status)}">${esc(status)}</span></td><td>${esc(t.by || "")}</td>` +
       `<td><code>${esc((t.sha || "").slice(0, 8))}</code></td><td>${seconds}</td><td>${usd}</td><td class="k">${esc(t.reason || "")}</td></tr>`;
   }
 
   async function refresh() {
-    const r = await fetch("/api/admin/generations", { headers: { "Authorization": "Bearer " + (g.ARENA_KEY || "") }, cache: "no-store" });
-    if (!r.ok) return;
-    const d = await r.json();
+    let d;
+    try {
+      const r = await fetch("/api/admin/generations", { headers: { "Authorization": "Bearer " + (g.ARENA_KEY || "") }, cache: "no-store" });
+      if (!r.ok) return;
+      d = await r.json();
+    } catch (_) { return; }  // next poll
     const html = (d.teams || []).map(row).join("") || `<tr><td colspan="7" class="k">no teams</td></tr>`;
     if (html !== painted) { el("eng-rows").innerHTML = html; painted = html; }  // repaint only on change (no flicker)
     el("eng-round").textContent = `round ${d.round}`;
-    el("eng-cost").textContent = `· $${Number(d.total_usd || 0).toFixed(2)} so far over ${d.generations || 0} prompt(s)`;
+    const prompts = d.generations || 0;
+    el("eng-cost").textContent = `· $${Number(d.total_usd || 0).toFixed(2)} spent on ${prompts} prompt${prompts === 1 ? "" : "s"}`;
   }
 
   refresh();

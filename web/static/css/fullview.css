@@ -1,6 +1,6 @@
 /* The map's full view, team list and tooltip card (web/static/js/fullview.js). */
 .fv-open {
-  position: absolute; left: 10px; bottom: 10px; z-index: 3;
+  position: absolute; right: 56px; top: 10px; z-index: 3;  /* beside the zoom buttons, never over the legend */
   padding: 8px 12px; min-height: 36px; font-weight: 700; font-size: 13px;
   background: rgba(12,12,14,.82); border: 1px solid var(--line); color: var(--ink); border-radius: 8px;
 }
@@ -79,4 +79,22 @@ body.fv-full .site-nav, body.fv-full .nav-bottom { visibility: hidden; }
 @media (max-width: 720px) {
   .fv-open { display: none; }            /* phones keep today's layout */
   .fv-card { width: min(260px, calc(100vw - 32px)); }
+}
+
+/* /live header: the finished stage hides the badge and, with no final time, the clock. */
+body.spectator header [hidden] { display: none !important; }
+.pill.finished { outline-color: var(--dim); }
+.empty-note { margin: 6px 0; }
+
+/* Phones: the map box is no taller than the framed mainland needs (the diamond is twice as wide as tall),
+   so there is no dead band above or below it on a tall screen. */
+@media (max-width: 520px) {
+  .mapwrap:not(.fv-on) { height: min(52vh, calc(70vw + 76px)); }
+}
+
+/* Admin: the map box keeps its height in the scrolling column (it was squeezed to 240px while the
+   canvas stayed 36vh, cutting the bottom teams off); the canvas fills the box. */
+@media (min-width: 901px) {
+  .mapwrap.admin-map:not(.fv-on) { flex: none; height: max(260px, 38vh); }
+  .mapwrap.admin-map:not(.fv-on) canvas.map { height: 100%; min-height: 0; }
 }

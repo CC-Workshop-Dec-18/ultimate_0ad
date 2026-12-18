@@ -17,13 +17,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from web.api_docs import install_api_docs
 from web.bug_reports import ReportSender, ReportStore, linear_config_from_env
 from web.live_series import live_series_router
-from web.app_context import STATIC, AppContext
+from web.app_context import STATIC, AppContext, page
 from web.config import TEAM_DEFS, Settings
 from web.data import data_router
 from web.fake import FakePublisher, port_open
@@ -70,6 +71,18 @@ def roster_nations() -> tuple[Nation, ...]:
     rank = {slug: index for index, slug in enumerate(TEAM_ORDER)}
     ordered = sorted(TEAM_DEFS, key=lambda team_def: rank.get(team_def.slug, len(TEAM_ORDER)))
     return tuple(Nation(team_def.slug, team_def.name, team_def.civ, team_def.color) for team_def in ordered)
+
+
+def wants_page(path: str, accept: str) -> bool:
+    """Pure: a browser asking for a page (not the API, sockets or static files) gets the HTML not-found page."""
+    return "text/html" in accept and not path.startswith(("/api/", "/ws", "/static/", "/openapi.json"))
+
+
+async def not_found(request: Request, exc: Exception) -> Response:
+    if wants_page(request.url.path, request.headers.get("accept", "")):
+        return page("notfound.html", 404)
+    detail = getattr(exc, "detail", None) or "Not Found"
+    return JSONResponse({"detail": detail}, status_code=404)
 
 
 def create_app(settings: Settings | None = None, *, ingest: bool = True, report_sender: ReportSender | None = None) -> FastAPI:
@@ -139,6 +152,7 @@ def create_app(settings: Settings | None = None, *, ingest: bool = True, report_
 
     # FastAPI's own /docs and /redoc are replaced by web.api_docs (pinned CDN, per-page CSP).
     app = FastAPI(title="Arena API", version="2026.12", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app.add_exception_handler(404, not_found)
     limiter = RateLimiter()
     app.add_middleware(EdgeGuard, settings=settings, limiter=limiter)
     app.state.limiter = limiter

@@ -2,6 +2,13 @@
  * the next match, a link to the revealed round, the standings table, and (admin) the controls.
  * Reads GET /api/rounds and GET /api/tournament/standings with the page's key. */
 (function () {
+  /** The admin buttons a stage allows (round_director refuses the rest): pure, tested with node. */
+  function tournamentButtons(stage, isPaused) {
+    if (stage === "match") return isPaused ? ["resume", "end"] : ["pause", "end"];
+    if (stage === "review") return [isPaused ? "resume" : "pause", "extend", "next", "end"];
+    return ["start"];
+  }
+  if (typeof module === "object" && module.exports) { module.exports = { tournamentButtons }; return; }
   const box = document.getElementById("tourney");
   if (!box) return;
   const key = () => window.ARENA_KEY || "";
@@ -29,7 +36,7 @@
         <button data-tn="extend">Extend review +2 min</button>
         <button data-tn="next" data-confirm="Start the next match now?">Start next match now</button>
         <button data-tn="end" data-confirm="End the tournament?">End tournament</button>
-      </div></div>` : ""}
+      </div><div class="tn-msg" id="tn-msg" role="status" aria-live="polite" style="margin-top:8px;font-size:14px;min-height:1.4em"></div></div>` : ""}
     <div class="standings-wrap main-7" id="tn-wrap"><table class="standings-table" id="tn-table"></table></div>
     <p class="k scoring-rule" id="tn-rule">${RANKING_RULE}</p>
     <div class="k" id="tn-scrim"></div>`;
@@ -45,27 +52,29 @@
     el.textContent = STAGE[stage] || stage;
     // A finished tournament stays on screen until the organiser starts the next one: say it is the last one.
     const last = stage === "finished" ? "last tournament · " : "";
-    document.getElementById("tn-round").textContent = t.rounds_total ? `${last}round ${t.round || 0} of ${t.rounds_total}` : "";
+    document.getElementById("tn-round").textContent = !t.rounds_total ? ""
+      : stage === "idle" ? `Not started · ${t.rounds_total} rounds` : `${last}round ${t.round || 0} of ${t.rounds_total}`;
     const left = t.review_left_s == null ? null : t.review_left_s - (Date.now() - statusAt) / 1000;
     const count = document.getElementById("tn-count");
     const note = document.getElementById("tn-note");
     if (t.is_paused) { count.textContent = ""; note.innerHTML = "<span class='paused'>paused</span>"; }
     else if (stage === "review" && left != null) {
       count.textContent = clock(left);
-      note.textContent = t.next_match_round ? `until match ${t.next_match_round}. Uploads now play in that match.` : "until the next match";
-    } else if (stage === "match") { count.textContent = ""; note.textContent = "fog on. Everything is revealed when it ends."; }
+      note.textContent = t.next_match_round ? `until match ${t.next_match_round}.` : "until the next match";
+    } else if (stage === "match") { count.textContent = ""; note.textContent = "Fog is on. Everything is revealed when the match ends."; }
     else { count.textContent = ""; note.textContent = stage === "finished" ? "final standings of the last tournament below; the next one starts when the organiser starts it" : ""; }
     if (document.body.classList.contains("spectator")) document.body.classList.toggle("in-review", stage === "review");
-    // One tournament at a time: no Start button (a mis-tap on a phone) while one runs.
-    const start = box.querySelector('[data-tn="start"]');
-    if (start) start.hidden = stage === "match" || stage === "review";
+    // Only the buttons this stage allows: no Start while one runs (a mis-tap on a phone), no Resume while
+    // running, no Extend or Next during a match.
+    const allowed = tournamentButtons(stage, !!t.is_paused);
+    box.querySelectorAll("[data-tn]").forEach((button) => { button.hidden = !allowed.includes(button.getAttribute("data-tn")); });
   }
 
   function paintLinks() {
     const rows = (status && status.rounds) || [];
     const base = isAdmin ? "/admin/" + key() + "/rounds/" : "/rounds/";  // round pages are public; /team/<slug>/rounds does not exist
     const links = rows.filter((r) => r.is_revealed).map((r) =>
-      `<a href="${base}${r.round}">Round ${r.round}${r.winner ? " · " + esc(r.winner) + " won" : ""}${r.ended_by === "cap" ? " (time cap)" : ""}</a>`);
+      `<a href="${base}${r.round}">Round ${r.round}${r.winner ? " · " + esc(String(r.winner).charAt(0).toUpperCase() + String(r.winner).slice(1)) + " won" : ""}${r.ended_by === "cap" ? " (time cap)" : ""}</a>`);
     document.getElementById("tn-links").innerHTML = links.length ? "Revealed: " + links.reverse().join(" ") : "";
     const lane = (status && status.practice_lane) || {};
     const scrimCard = document.getElementById("scrim-card");
@@ -107,7 +116,11 @@
     hint();
   }
 
+  // Before any team has finished a tournament match every row is zeros: no rank numbers then.
+  const anyMatchPlayed = (rows) => (rows || []).some((row) => Number(row.matches) > 0 || Number(row.points) > 0 || Number(row.rounds_won) > 0);
+
   function standingsRows(rows) {
+    const ranked = anyMatchPlayed(rows);
     const head = "<tr><th>#</th><th>Team</th><th title='enemy infantry killed'><span class='long'>Infantry kills</span><span class='short'>Inf</span></th><th title='enemy civilians killed'><span class='long'>Civilian kills</span><span class='short'>Civ</span></th>" +
       "<th title='enemy civic centres destroyed'><span class='long'>CCs destroyed</span><span class='short'>CC</span></th><th title='rounds won'><span class='long'>Rounds won</span><span class='short'>Won</span></th>" +
       "<th title='placement points (tiebreak)'>Pts</th><th title='matches'>M</th><th title='placements by round'>Places</th>" +
@@ -117,7 +130,7 @@
     return head + rows.map((s) => {
       const places = (s.rounds || []).map((r) => r.placement).join(" ") || "—";
       const mine = mySlot && (s.slot || (s.nations || []).slice(-1)[0]) === mySlot;
-      return `<tr class="${mine ? "me" : ""}"><td>${s.rank}</td><td><b>${esc(s.name)}</b><span class="members">${esc((s.members || []).join(", "))}</span></td>` +
+      return `<tr class="${mine ? "me" : ""}"><td>${ranked ? s.rank : ""}</td><td><b>${esc(s.name)}</b><span class="members">${esc((s.members || []).join(", "))}</span></td>` +
         `<td><b>${num(s.infantry_killed)}</b></td><td><b>${num(s.civilians_killed)}</b></td><td><b>${num(s.civic_centres_destroyed)}</b></td>` +
         `<td><b>${num(s.rounds_won)}</b></td><td>${s.points}</td><td>${s.matches}</td><td>${places}</td>` +
         `<td>${num(s.units_killed)}/${num(s.units_lost)}</td><td>${num(s.buildings_destroyed)}/${num(s.buildings_lost)}</td>` +
@@ -130,7 +143,7 @@
 
   function paintStandings(d) {
       const rows = d.standings || [];
-      if (d.ranking_rule) document.getElementById("tn-rule").textContent = d.ranking_rule;
+      if (d.ranking_rule) document.getElementById("tn-rule").textContent = (rows.length && !anyMatchPlayed(rows) ? "Standings start after round 1. " : "") + d.ranking_rule;
       document.getElementById("tn-table").innerHTML = rows.length ? standingsRows(rows) : "<tr><td class='k'>no team has played a tournament match yet</td></tr>";
       if (rows.length) wireColumns(document.getElementById("tn-wrap"));
       const scrim = d.scrimmage || [];
@@ -161,6 +174,15 @@
           d = await r.json().catch(() => ({}));
           if (!r.ok) d.ok = false;
         } catch (e) { d = { ok: false, error: "web server unreachable" }; }
+        // /admin/<key>/tournament (standings.html) has no toast or error bar: say it in the card too.
+        const line = document.getElementById("tn-msg");
+        if (line) {
+          line.className = "tn-msg " + (d.ok ? "ok" : "bad");
+          line.style.color = d.ok ? "var(--good, #3FB950)" : "var(--bad, #E24B4B)";
+          line.textContent = d.ok ? (d.text || "done: " + action) : "Failed: " + (d.error || action);
+          clearTimeout(line._t);
+          line._t = setTimeout(() => { line.textContent = ""; }, 8000);
+        }
         const bar = document.getElementById("errbar");
         if (bar) { bar.hidden = !!d.ok; bar.textContent = d.ok ? "" : "Tournament " + action + " failed: " + (d.error || "error"); }
         const toast = document.getElementById("toast");

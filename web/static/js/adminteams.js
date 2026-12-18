@@ -79,7 +79,7 @@
         return `<tr><td><b>${esc(r.name)}</b><div class="secondary">${(r.members || []).map(esc).join(", ")}</div></td><td>${KIND[r.kind] || esc(r.kind)}</td>` +
           `<td>${r.games}</td><td>${r.wins}</td><td>${r.losses}</td><td>${Number(r.average_score).toFixed(2)}</td>` +
           `<td class="secondary">${per}</td></tr>`;
-      }).join("");
+      }).join("") || `<tr><td colspan="7" class="empty">No games recorded yet: each team's record appears after its first match.</td></tr>`;
   }
 
   function paint() {

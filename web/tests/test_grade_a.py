@@ -338,12 +338,12 @@ def test_live_badge_waits_for_snapshot_and_goes_stale():
     apply = js.split("function applySnap(d)", 1)[1].split("async function pullState", 1)[0]
     assert "armStale" in apply
     assert "function armStale" in js
-    assert "staleWait" in js.split("function armStale", 1)[1].split("function paintConn", 1)[0]
-    assert "function staleWait" in js
-    assert "STALE_FLOOR_MS" in js
-    assert "median * 3" in js
+    # 'Stale' only after 20 s with no snapshot (a guess from 3x the usual gap flagged running 16x matches);
+    # the pure rule is tested with node in web/tests/test_admin_pages.py.
+    assert "armStaleTimer" in js.split("function armStale()", 1)[1].split("function paintConn", 1)[0]
+    assert "STALE_AFTER_MS = 20000" in js and "median * 3" not in js
     assert ".live.stale" in css
-    assert 'state === "stale" ? "stale"' in js
+    assert 'state === "stale" ? g.staleText(' in js  # says "no update for 25 s", not "stale"
     arm = js.split("function armStaleTimer", 1)[1].split("function armStale(", 1)[0]
     assert "wsIsOpen" in arm
     assert 'setLive("reconnecting")' in arm

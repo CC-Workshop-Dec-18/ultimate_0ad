@@ -1,5 +1,5 @@
 /* Team page between matches: hide the live match (map, army, kills, history) and show one clean card,
- * "Waiting for round N", with the team's queued upload (hash and time). Live cards carry class live-only;
+ * "Waiting for round N", with the bot that plays it (hash, who, when) or the house bot. Live cards carry class live-only;
  * body.waiting hides them. Reads GET /api/rounds (every 5 s) and GET /api/bot (every 15 s). */
 (function () {
   const card = document.getElementById("waiting");
@@ -18,9 +18,9 @@
     const next = t.next_match_round || (t.round || 0) + 1;
     if (stage === "review") {
       const left = t.review_left_s == null ? null : t.review_left_s - (Date.now() - statusAt) / 1000;
-      return { title: `Waiting for round ${next}`, note: (left == null ? "Review." : `Review: round ${next} starts in ${clock(left)}.`) + " Read the revealed round, then upload your next bot." };
+      return { title: `Waiting for round ${next}`, note: (left == null ? "Review." : `Review: round ${next} starts in ${clock(left)}.`) + " Read the revealed round, then send your team's next prompt." };
     }
-    return { title: `Waiting for round ${next}`, note: "The organiser starts the tournament. Upload your bot now; it plays in round " + next + "." };
+    return { title: `Waiting for round ${next}`, note: "The organiser starts the tournament. Send your team's prompt now; its bot plays in round " + next + "." };
   }
 
   function paint() {
@@ -49,10 +49,13 @@
       if (!r.ok) return;
       const d = await r.json();
       const bot = d.current;
-      const where = d.queued_for_round ? `queued for round ${d.queued_for_round}` : "queued for the next match";
-      document.getElementById("waiting-bot").innerHTML = bot
-        ? `Your bot, ${esc(where)}: <code>${esc((bot.hash || "").slice(0, 12))}</code> uploaded ${esc(new Date(bot.time).toLocaleTimeString())}`
-        : "No upload yet: the house starter bot plays for you until you upload one.";
+      const next = d.queued_for_round ? `round ${d.queued_for_round}` : "the next match";
+      const made = bot ? ` (${esc(bot.uploaded_by || "your team")}, ${esc(new Date(bot.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))})` : "";
+      document.getElementById("waiting-bot").innerHTML = !bot
+        ? `No bot yet: the house starter bot plays ${esc(next)} for you until your team sends a prompt.`
+        : d.current_state === "played"
+          ? `Your bot from round ${esc(d.current_round)} plays ${esc(next)} again unless your team sends a new prompt: <code>${esc((bot.hash || "").slice(0, 12))}</code>${made}`
+          : `Your bot for ${esc(next)}: <code>${esc((bot.hash || "").slice(0, 12))}</code>${made}`;
     } catch (_) { /* next poll */ }
   }
 

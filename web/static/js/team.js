@@ -23,7 +23,7 @@
   function bot(b) {
     if (!b) { $("bot").innerHTML = "<div>no bot</div>"; return; }
     $("bot").innerHTML =
-      `<div><span class="k">commit</span><br><code>${esc(b.sha || "—")}</code></div>` +
+      `<div><span class="k">bot</span><br><code title="${esc(b.sha || "")}">${esc((b.sha || "—").slice(0, 12))}</code></div>` +
       `<div><span class="k">status</span><br><span class="tag ${b.status}">${esc(b.status)}</span></div>` +
       `<div><span class="k">last reload</span><br>game time ${fmt(b.loaded_at || 0)}</div>` +
       `<div><span class="k">think time</span><br>${Math.round(b.budget_ms || 0)} / ${b.budget_limit_ms || 150} ms</div>` +
@@ -73,7 +73,8 @@
   startArena((d) => {
     snap = d;
     const me = d.me || {};
-    $("who").innerHTML = `<span class="sw" style="background:${(d.scoreboard||[]).find(r=>!r.hidden)?.color||'#D9561F'}"></span> ${esc(me.team || "")}`;
+    if (me.team && window.ArenaNav) document.title = window.ArenaNav.nationName(me.team) + " · Arena";
+    $("who").innerHTML = `<span class="sw" style="background:${(d.scoreboard||[]).find(r=>!r.hidden)?.color||'#D9561F'}"></span> ${esc((window.ArenaNav ? window.ArenaNav.nationName(me.team) : me.team) || "")}`;
     const map = (d.map && d.map.name) || "";
     $("clock").textContent = (map ? map + " · " : "") + "game time " + fmt(gameTime(d));
     const pop = (me.pop || 0) + "/" + (me.popLimit || 0);

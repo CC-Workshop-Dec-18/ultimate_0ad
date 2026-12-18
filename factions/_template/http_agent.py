@@ -47,7 +47,7 @@ class ArenaReader:
 
     def get(self, path: str, **params: Any) -> dict[str, Any]:
         query = urlencode({"team": self.config.team, **params})
-        request = urllib.request.Request(f"{self.config.base_url}{path}?{query}", method="GET")
+        request = urllib.request.Request(f"{self.config.base_url}{path}?{query}", method="GET", headers={"User-Agent": "arena-client"})  # the firewall refuses Python's default user agent
         with urllib.request.urlopen(request, timeout=self.policy.timeout_s) as response:
             return json.loads(response.read().decode())
 

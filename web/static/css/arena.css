@@ -32,6 +32,8 @@ header {
   background: #121214;
 }
 header h1 { font-size: 15px; margin: 0 4px 0 0; letter-spacing: .08em; text-transform: uppercase; font-weight: 650; }
+/* The site nav already says Arena: the page header keeps its h1 for screen readers only. */
+body.hasnav header h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .pill {
   padding: 5px 10px; border-radius: 999px; background: var(--panel);
   display: inline-flex; align-items: center; gap: 6px; font-weight: 600;
@@ -166,6 +168,9 @@ aside {
   display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto;
 }
 .spectator aside, .team aside { grid-column: 2; grid-row: 1 / span 2; }
+/* Sidebar cards keep their height and the sidebar scrolls: a squeezed Standings card showed one clipped team. */
+.spectator aside > .card { flex-shrink: 0; }
+.spectator aside > .card.flex { min-height: 320px; }
 .card {
   background: var(--panel); border-radius: 10px; padding: 12px 14px;
   border: 1px solid var(--line);
@@ -178,7 +183,9 @@ h2 {
 .note { margin: 0 0 8px; font-size: 12px; text-transform: none; letter-spacing: 0; line-height: 1.35; }
 .score { display: grid; grid-template-columns: auto 1fr auto auto auto; gap: 5px 10px; align-items: center; }
 .score.compact { grid-template-columns: auto 1fr auto auto; }
-.k { font-size: 11px; text-transform: uppercase; color: var(--dim); letter-spacing: .04em; }
+/* Hints and secondary text: sentence case, readable size. Uppercase is only for short labels (h2, .tag, .chip, .label). */
+.k { font-size: 13px; color: var(--dim); letter-spacing: 0; text-transform: none; }
+.label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); font-weight: 700; }
 #feed, .feed { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 6px; min-height: 120px; }
 .ev { padding: 7px 9px; border-radius: 8px; background: #161618; border-left: 3px solid var(--c, #555); }
 .ev small { color: var(--dim); }
@@ -427,3 +434,6 @@ input {
   body { background: #fff; color: #111; }
   .qrs { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* Long hashes, keys and paths wrap inside their card instead of running off it (team page bot commit on phones). */
+code { overflow-wrap: anywhere; }

@@ -28,3 +28,7 @@
 .prompt-card input#pr-name { width: 100%; max-width: 20em; margin-bottom: 8px; }
 .prompt-card textarea#pr-text { min-height: 9em; font-family: inherit; }
 .prompt-card pre.prompt-text, .prompt-card pre#pr-code { white-space: pre-wrap; background: #101012; border: 1px solid var(--line); border-radius: 8px; padding: 10px; max-height: 360px; overflow: auto; font-size: 12.5px; }
+.prompt-card label { display: block; margin: 10px 0 4px; }
+.prompt-card input#pr-name { display: block; box-sizing: border-box; min-height: 40px; }
+.prompt-card .btnrow button { min-height: 40px; padding: 8px 14px; }
+.prompt-card .up-hist .missed { color: var(--dim); }

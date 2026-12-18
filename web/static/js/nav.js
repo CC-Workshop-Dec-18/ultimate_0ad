@@ -77,14 +77,21 @@
     const teamsMenu = (item, cls) => `<details class="nav-teams${item.on ? " on" : ""}"><summary class="${cls}${item.on ? " on" : ""}">${item.label}</summary>`
       + `<div class="nav-teamlist">${model.teams.map((team) => `<a class="nav-team${team.on ? " on" : ""}" href="${team.href}"${current(team.on)}>${team.name}</a>`).join("")}</div></details>`;
     const item = (entry, cls) => (entry.id === "teams" ? teamsMenu(entry, cls) : link(entry, cls));
-    const items = model.main.map((entry) => item(entry, BOTTOM.includes(entry.id) ? "nav-item in-bottom" : "nav-item")).join("");
+    const navClass = (entry) => "nav-item" + (BOTTOM.includes(entry.id) ? " in-bottom" : "") + (entry.id === "report" ? " nav-report" : "");
+    const items = model.main.map((entry) => item(entry, navClass(entry))).join("");
     const main = `<a class="nav-brand" href="/">Arena</a><div class="nav-main">${items}</div>`;
     const tabs = model.tabs.length ? `<div class="nav-tabs" aria-label="Admin pages">${model.tabs.map((item) => link(item, "nav-tab")).join("")}</div>` : "";
     const bottom = `<div class="nav-bottom" aria-label="Quick links">${model.bottom.map((entry) => item(entry, "nav-bar")).join("")}</div>`;
     return `<div class="nav-row">${main}</div>${tabs}${bottom}`;
   }
 
-  const api = { navModel, keyVerdict, adminKey, renderNav, DEAD_KEY_TEXT };
+  /** A team's display name ("Britain") from its slug; the slug itself if unknown. */
+  function nationName(slug) {
+    const found = TEAMS.find(([id]) => id === String(slug || "").toLowerCase());
+    return found ? found[1] : String(slug || "");
+  }
+
+  const api = { navModel, keyVerdict, adminKey, renderNav, nationName, DEAD_KEY_TEXT };
   if (typeof module === "object" && module.exports) module.exports = api;
   if (typeof window === "undefined" || typeof document === "undefined") return;
   root.ArenaNav = api;

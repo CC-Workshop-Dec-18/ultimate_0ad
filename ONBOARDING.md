@@ -2,11 +2,11 @@
 
 **Workshop:** Fri Dec 18, LIB 307, UAA. Bring a laptop and a charger.
 
-Do these 5 steps **before you arrive**. They take about 15 minutes. If you get stuck, post in Slack `#help` (step 2), or come 10 minutes early and we'll help.
+Do these steps **before you arrive**. They take about 15 minutes. Start with the [README](README.md): it explains the game and links everything. If you get stuck, post in Slack `#help` (step 2), or come 10 minutes early and we'll help.
 
 | Step | What | Done when |
 |---|---|---|
-| 1 | Clone the repo | `ultimate_0ad/` is on your laptop |
+| 1 | Clone the repo (optional) | `ultimate_0ad/` is on your laptop |
 | 2 | Join the Slack | you can see `#all-cc-workshop-dec-18` |
 | 3 | Join the Linear workspace | you can see the **CC Workshop Dec 18** workspace |
 | 4 | Install Herdr | the Herdr app opens |
@@ -14,7 +14,9 @@ Do these 5 steps **before you arrive**. They take about 15 minutes. If you get s
 
 ---
 
-## 1. Clone the repo
+## 1. Clone the repo (optional)
+
+You don't need the repo to play: you send prompts from your team page. Clone it if you want your own Claude Code to read the rules and the reveals with you.
 
 You need `git`:
 - macOS: run `xcode-select --install`, or use `brew install git`.
@@ -42,7 +44,7 @@ On the day you'll join your team's channel (`#team-rome`, `#team-gaul`, …). Op
 
 1. Open the invite link: <https://linear.app/cc-workshop-dec-18/join/04876dd6d98d0126ca29d813f8ded8c2?s=5>.
 2. Sign up with any email. Make sure you land in **CC Workshop Dec 18**: use the switcher at the top left if you have other Linear workspaces.
-3. Open **Projects**. There's one project per team (Rome, Athens, Sparta, Gaul, Carthage, Persia, Maurya, Britain). Your team's project is where your agents file work.
+3. Open **Projects**. There's one project per team (Rome, Athens, Sparta, Gaul, Carthage, Persia, Maurya, Britain). Your team's project is your team's plan: one issue per idea, and one line after each round on what worked.
 
 On the day you'll connect Linear to Claude Code (`/mcp`), so your agents can create and update issues. Read **How we use Linear** in the workspace first. The short version: at most 12 issues per team, and keep each issue's status current.
 
@@ -83,7 +85,7 @@ Inside the repo, run `claude` once and ask: *"Read AGENTS.md and tell me how a b
    - your Linear project.
 2. **Work together:** everyone on a team shares the team page, the Slack channel and the Linear project. There are no keys or PINs.
 3. **Ship a bot: send a prompt.** On your team page, write your strategy in plain words ("boom to 40 workers, then mass cavalry and raid their women; rebuild if we lose the army") and press **Send prompt**. Your team's engineer, a Claude Code session the organiser runs for your team, writes the bot from it, tests it and plays it in the next match. Your newest prompt wins; your page shows its status and, after the match, its code.
-4. **Tournament:** each round is a 5-minute match, then a 5-minute review where **everything is revealed**: every team's code, stats and replay. Send your next prompt during the review; its bot plays in the next match.
+4. **Tournament:** each round is a 5-minute match, then a 5-minute review where **everything is revealed**: every team's prompt, code, stats and replay. Send your next prompt in the first two minutes of the review; its bot plays in the next match.
 
 ## Reference
 

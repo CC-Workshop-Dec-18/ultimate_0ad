@@ -56,7 +56,7 @@ def pages_router(context: AppContext) -> APIRouter:
     @router.get("/team/{slug}")
     async def team_page(slug: str):
         if team_by_slug(settings, slug) is None or slug != slug.lower():
-            return page("denied.html", 404)
+            return page("notfound.html", 404)
         return page("team.html")
 
     @router.get("/live")
@@ -68,7 +68,7 @@ def pages_router(context: AppContext) -> APIRouter:
         """An old team link (key or slug) lands on the team's public page."""
         key_record = lookup(settings, key) or team_by_slug(settings, key)
         if key_record is None or key_record.role != "team":
-            return page("denied.html", 404)
+            return page("notfound.html", 404)
         return RedirectResponse(url=team_page_path(key_record.slug), status_code=307)
 
     @router.get("/spectator/{key}")

@@ -62,6 +62,8 @@ SWAGGER_PARAMETERS = {
     "displayRequestDuration": True,
     "defaultModelsExpandDepth": 0,
     "docExpansion": "list",
+    # Anchors: /docs#/Teams/post_api_join_api_join_post opens that route (and the URL follows the reader).
+    "deepLinking": True,
 }
 
 BEARER_SCHEME = "AdminKey"
@@ -352,8 +354,8 @@ ROUTE_DOCS: Mapping[tuple[str, str], RouteDoc] = {
     ),
     ("GET", "/api/history/season"): RouteDoc(
         HISTORY, "All ended matches, totalled per team",
-        "Season totals for every team, for side-by-side comparison.",
-        documented(models.SeasonResponse, "Season totals.", 429),
+        "Tournament totals for every team, side by side (the `season` field; the path keeps its old name).",
+        documented(models.SeasonResponse, "Tournament totals.", 429),
     ),
     ("GET", "/api/history/briefing"): RouteDoc(
         HISTORY, "Your round briefing (for your agent)",
@@ -613,19 +615,43 @@ def openapi_builder(app: FastAPI, data_docs: Callable[[], DataDocs] = generated_
     return build_openapi
 
 
-# A plain top bar on the Swagger and ReDoc pages: back to the site, and a phone-width viewport.
+# A plain top bar on the Swagger and ReDoc pages: back to the site, 44 px tap targets, and a phone-width
+# viewport. DOCS_PHONE_CSS stacks Swagger's section headers on a phone (the title, a 180 px column of
+# description and the chevron sat side by side) and keeps the page from scrolling sideways.
+DOCS_LINK_STYLE = "color:#ccc;display:inline-flex;align-items:center;min-height:44px;padding:0 6px"
 DOCS_TOP_BAR = (
-    '<nav style="display:flex;gap:16px;align-items:center;padding:10px 16px;background:#141416;'
-    'font:14px system-ui,sans-serif"><a href="/" style="color:#F5F5F5;font-weight:600;text-decoration:none">← Arena</a>'
-    '<a href="/live" style="color:#ccc">Live</a><a href="/standings" style="color:#ccc">Standings</a>'
-    '<a href="/rounds" style="color:#ccc">Rounds</a><a href="/join" style="color:#ccc">Join</a></nav>'
+    '<nav class="docs-bar" style="display:flex;flex-wrap:wrap;gap:0 10px;align-items:center;padding:0 12px;background:#141416;'
+    'font:15px system-ui,sans-serif">'
+    f'<a href="/" style="{DOCS_LINK_STYLE};color:#F5F5F5;font-weight:600;text-decoration:none">← Arena</a>'
+    f'<a href="/live" style="{DOCS_LINK_STYLE}">Live</a><a href="/standings" style="{DOCS_LINK_STYLE}">Standings</a>'
+    f'<a href="/rounds" style="{DOCS_LINK_STYLE}">Rounds</a><a href="/join" style="{DOCS_LINK_STYLE}">Join</a>'
+    f'<a href="/report?from=%2Fdocs" style="{DOCS_LINK_STYLE}">Report a bug</a></nav>'
 )
+DOCS_PHONE_CSS = """<style>
+html, body { overflow-x: hidden; }
+.swagger-ui .wrapper { padding: 0 12px; box-sizing: border-box; }
+.swagger-ui .info { margin: 24px 0; }
+.swagger-ui .markdown code, .swagger-ui .renderedMarkdown code { word-break: break-word; }
+.swagger-ui .info, .swagger-ui .renderedMarkdown, .swagger-ui .info small { overflow-wrap: anywhere; max-width: 100%; }
+.swagger-ui pre, .swagger-ui .highlight-code { max-width: 100%; overflow-x: auto; }
+@media (max-width: 640px) {
+  .swagger-ui .opblock-tag { flex-wrap: wrap; padding: 10px 0; }
+  .swagger-ui .opblock-tag > a.nostyle { flex: 1 1 auto; font-size: 22px; }
+  .swagger-ui .opblock-tag small { flex: 1 1 100%; order: 3; padding: 6px 0 0; font-size: 14px; line-height: 1.45; }
+  .swagger-ui .opblock-tag .expand-operation { margin-left: auto; }
+  .swagger-ui .opblock .opblock-summary { flex-wrap: wrap; }
+  .swagger-ui .opblock .opblock-summary-method { min-width: 64px; }
+  .swagger-ui .scheme-container { padding: 12px 0; }
+  .swagger-ui table { display: block; overflow-x: auto; }
+}
+</style>"""
 VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">'
 
 
 def with_top_bar(html: str) -> str:
     """Pure: the docs page with the viewport meta in <head> and the site's top bar first in <body>."""
     html = html.replace("<head>", "<head>\n" + VIEWPORT, 1)
+    html = html.replace("</head>", DOCS_PHONE_CSS + "\n</head>", 1)
     return html.replace("<body>", "<body>\n" + DOCS_TOP_BAR, 1)
 
 
@@ -640,7 +666,7 @@ def docs_router() -> APIRouter:
     async def swagger_ui() -> HTMLResponse:
         page = get_swagger_ui_html(
             openapi_url=OPENAPI_PATH,
-            title="Arena API",
+            title="API docs · Arena",
             swagger_js_url=SWAGGER_JS_URL,
             swagger_css_url=SWAGGER_CSS_URL,
             swagger_favicon_url="/favicon.ico",
@@ -650,7 +676,7 @@ def docs_router() -> APIRouter:
 
     @router.get(REDOC_PATH, include_in_schema=False)
     async def redoc() -> HTMLResponse:
-        page = get_redoc_html(openapi_url=OPENAPI_PATH, title="Arena API", redoc_js_url=REDOC_JS_URL, redoc_favicon_url="/favicon.ico", with_google_fonts=False)
+        page = get_redoc_html(openapi_url=OPENAPI_PATH, title="API docs · Arena", redoc_js_url=REDOC_JS_URL, redoc_favicon_url="/favicon.ico", with_google_fonts=False)
         return docs_page(page)
 
     return router

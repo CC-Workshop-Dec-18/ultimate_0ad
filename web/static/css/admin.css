@@ -1,0 +1,25 @@
+/* The organiser's page only (/admin/<key>). Shared styles live in arena.css (owned by security);
+   this file only adds and overrides for admin panels. */
+/* In a tournament the round card only lists each team's bot: its old start/countdown controls are hidden. */
+#round-card.in-tournament .rd-controls { display: none; }
+main.admin .hint { margin: 6px 0 10px; color: var(--dim, #A1A1A8); font-size: 13px; line-height: 1.4; }
+/* A destructive engine button: outlined in red, never the orange primary. */
+button.danger { border-color: var(--bad, #E24B4B); color: #ffd9d9; }
+button.danger:hover { background: #3a1616; border-color: var(--bad, #E24B4B); }
+/* QR captions: readable grey, not small accent orange. */
+.qr .note { font-size: 12px; color: var(--dim, #A1A1A8); line-height: 1.35; letter-spacing: 0; }
+.qr b { font-size: 15px; }
+/* The team-count picker must not run off the card on a phone. */
+#tm-team-count-select { max-width: 100%; }
+main.admin select { max-width: 100%; min-height: 36px; }
+td.empty { color: var(--dim, #A1A1A8); font-size: 13px; padding: 10px 6px; }
+.eng-status { font-weight: 600; font-size: 13px; }
+.eng-status.ready { color: var(--good, #3FB950); }
+.eng-status.failed { color: var(--bad, #E24B4B); }
+.eng-status.writing, .eng-status.checking, .eng-status.queued { color: var(--warn, #E8B339); }
+/* Team settings rows: the label and its control wrap inside the card on a phone. */
+#teams-card form.cfg > label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; max-width: 100%; }
+#teams-card form.cfg > label select { flex: 1 1 180px; min-width: 0; }
+/* Native selects were bright white on the dark page. */
+main.admin select { background: #161618; color: var(--ink, #F4F4F5); border: 1px solid var(--line, #2E2E34); border-radius: 6px; padding: 4px 6px; }
+main.admin select:disabled { opacity: .6; }

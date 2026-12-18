@@ -53,6 +53,11 @@
     sele: "Seleucids", spart: "Spartans" };
   const civName = (code) => CIV_NAMES[code] || code || "";
   function teamName(t) { return t.team ? t.team.name : (t.nation || t.slot); }
+  // Under a team's name: its people, the nation if the team has its own name, the civilisation. No repeats.
+  function subline(t) {
+    const name = teamName(t), nation = t.nation || t.slot;
+    return [t.team && t.team.members ? t.team.members.join(", ") : "", nation !== name ? nation : "", civName(t.civ)].filter(Boolean).join(" · ");
+  }
   function botLabel(t) { return t.version_no ? "v" + t.version_no : "starter bot (no upload yet)"; }
 
   function localTime(iso) {
@@ -79,7 +84,7 @@
     const rows = teams.map((t) => `<tr>
       <td>${t.placement == null ? "—" : t.placement}</td>
       <td><span class="sw" style="background:${esc(colors[t.slot])}"></span> <b>${esc(teamName(t))}</b>
-        <span class="members">${esc(t.team && t.team.members ? t.team.members.join(", ") : "")} · ${esc(t.nation || t.slot)}${t.civ ? " · " + esc(civName(t.civ)) : ""}</span></td>
+        <span class="members">${esc(subline(t))}</span></td>
       <td>${esc(t.result || "—")}</td>
       <td><b>${num(t.infantry_killed)}</b></td><td><b>${num(t.civilians_killed)}</b></td><td><b>${num(t.civic_centres_destroyed)}</b></td>
       <td><b>${num(t.round_won)}</b></td><td>${num(t.points)}</td>
@@ -109,6 +114,7 @@
   }
 
   function armiesMap(view, colors) {
+    const names = Object.fromEntries((view.teams || []).map((t) => [t.slot, t.nation || t.slot]));
     const map = view.map || {};
     const size = worldSize(map);
     const frames = map.frames || [];
@@ -118,7 +124,7 @@
     const maxDeaths = Math.max(1, ...fights.map((f) => f.deaths));
     const fightMarks = fights.map((f) => {
       const r = (6 + 22 * Math.sqrt(f.deaths / maxDeaths)) * k;
-      const who = Object.entries(f.losses_by_team || {}).map(([s, n]) => `${s} ${n}`).join(", ");
+      const who = Object.entries(f.losses_by_team || {}).map(([s, n]) => `${names[s] || s} ${n}`).join(", ");
       return `<circle cx="${f.x}" cy="${y(f.z)}" r="${r}" fill="rgba(226,75,75,.18)" stroke="#E24B4B" stroke-width="${1.5 * k}"><title>${f.deaths} fell at ${clock(f.t_first)}–${clock(f.t_last)}: ${esc(who)}</title></circle>`;
     }).join("");
     function frameMarks(frame) {
@@ -130,7 +136,7 @@
         return centres + army;
       }).join("");
     }
-    const legend = Object.entries(colors).map(([slug, color]) => `<span><span class="sw" style="background:${esc(color)}"></span> ${esc(slug)}</span>`).join("");
+    const legend = Object.entries(colors).map(([slug, color]) => `<span><span class="sw" style="background:${esc(color)}"></span> ${esc(names[slug] || slug)}</span>`).join("");
     return `<div class="card armies"><h2>Armies and fights <span class="secondary">dots: soldiers · squares: civic centres · red rings: where units fell</span></h2>
       <svg viewBox="0 0 ${size} ${size}" id="rp-svg" role="img" aria-label="Map of the armies and fights">
         <g id="rp-fights">${fightMarks}</g><g id="rp-frame">${frameMarks(frames[frames.length - 1])}</g></svg>
@@ -166,8 +172,8 @@
     const blocks = teams.map((t) => {
       const entry = rejects[t.slot];
       if (!entry) return `<details><summary>${esc(teamName(t))}: no rejected orders</summary></details>`;
-      return `<details><summary>${esc(teamName(t))}: ${entry.count} rejected orders</summary>${entry.rejects.map((r) =>
-        `<div class="reject">${clock(r.t)} ${esc(r.text)}</div>`).join("")}${entry.count > entry.rejects.length ? `<div class="k">… and ${entry.count - entry.rejects.length} more</div>` : ""}</details>`;
+      return `<details><summary>${esc(teamName(t))}: ${entry.count} rejected order${entry.count === 1 ? "" : "s"}</summary>${entry.rejects.map((r) =>
+        `<div class="reject">${clock(r.t)} ${esc(String(r.text || "").replace(/^order rejected: /, ""))}</div>`).join("")}${entry.count > entry.rejects.length ? `<div class="k">… and ${entry.count - entry.rejects.length} more</div>` : ""}</details>`;
     }).join("");
     return `<div class="card rejects"><h2>Rejected orders, every team</h2>${blocks}</div>`;
   }
@@ -175,7 +181,8 @@
   function botsBlock(bots) {
     if (!bots) return "";
     const blocks = (bots.bots || []).map((b) => {
-      const who = b.team ? `${esc(b.team.name)} <span class="secondary">${esc((b.team.members || []).join(", "))}</span>` : `<span class="secondary">nobody on it yet</span>`;
+      const named = b.team && b.team.name && b.team.name !== (b.nation || b.slot) ? `${esc(b.team.name)} ` : "";
+      const who = b.team ? `${named}<span class="secondary">${esc((b.team.members || []).join(", "))}</span>` : `<span class="secondary">nobody on it yet</span>`;
       const files = (b.files || []).map((f) => f.text == null
         ? `<div class="k">${esc(f.path)} · ${f.bytes} bytes · ${esc(f.note)}</div>`
         : `<div><b>${esc(f.path)}</b> <button type="button" data-copy="${esc(b.slot)}|${esc(f.path)}">Copy</button><pre>${esc(f.text)}</pre></div>`).join("");
@@ -222,6 +229,16 @@
       else { $("rp-body").innerHTML = `<div class="card round-hidden"><h2>No round has finished yet</h2><p class="k">Everything about a match opens here when it ends.</p></div>`; return; }
     }
     $("rp-title").textContent = "Round " + roundNo;
+    const through = (tournament && tournament.revealed_through) || 0;
+    if (tournament && roundNo > through) {
+      // Not revealed yet: say so plainly, without asking for what the server will refuse (no console errors).
+      shownRound = null;
+      const playing = tournament.stage === "match" && Number(tournament.round) === roundNo;
+      $("rp-body").innerHTML = `<div class="card round-hidden"><h2>Round ${roundNo}</h2><p>${playing
+        ? `Round ${roundNo} is playing now. Its map, fights, every team's stats, prompts and bot code open here when the match ends.`
+        : `Round ${roundNo} has not been played yet.`}</p><p><a href="/live">Watch the match live</a>${through ? ` · <a href="${base}${through}">Round ${through}</a>` : ""}</p></div>`;
+      return;
+    }
     const [view, bots, prompts] = await Promise.all([get(`/api/rounds/${roundNo}`), get(`/api/rounds/${roundNo}/bots`), getPrompts(roundNo)]);
     const promptsHtml = prompts.status === 200 ? promptsBlock(prompts.body) : "";
     if (view.status === 409 || view.status === 404 && !view.body.match) {

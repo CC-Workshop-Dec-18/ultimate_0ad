@@ -1,5 +1,6 @@
 .data-main { display: grid; gap: 1rem; padding: 1rem; max-width: 72rem; margin: 0 auto; }
-@media (min-width: 60rem) { .data-main { grid-template-columns: 2fr 1fr; align-items: start; } }
+@media (min-width: 60rem) { .data-main { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; } }
+.data-main > .card { min-width: 0; }
 .data textarea { width: 100%; box-sizing: border-box; font: 0.95rem/1.4 ui-monospace, monospace; padding: 0.6rem; border-radius: 0.5rem; background: #0f1218; color: inherit; border: 1px solid #2c3441; }
 .data .row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin: 0.6rem 0; }
 .data button { min-height: 2.75rem; padding: 0 1.2rem; font-size: 1rem; border-radius: 0.5rem; cursor: pointer; }
@@ -9,5 +10,10 @@
 .data th { position: sticky; top: 0; background: #181d27; }
 .data .err { color: #ff8a80; padding: 0.75rem; }
 .data .tbl { margin-bottom: 0.7rem; }
-.data .tbl b { cursor: pointer; }
-.data .cols { color: #9aa6b8; font-size: 0.85rem; }
+.data .tbl .tname { all: unset; cursor: pointer; font-weight: 700; color: var(--ink, #eee); min-height: 32px; display: inline-flex; align-items: center; }
+.data .tbl .tname:hover, .data .tbl .tname:focus-visible { color: var(--acc, #D9561F); text-decoration: underline; }
+.data .tbl.empty { opacity: .55; }
+.data .cols { color: #9aa6b8; font-size: 0.85rem; overflow-wrap: anywhere; }
+.data .exports { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.85rem; }
+.data .exports a { overflow-wrap: anywhere; }
+.data .row a, .data .exports a { display: inline-flex; align-items: center; min-height: 40px; }

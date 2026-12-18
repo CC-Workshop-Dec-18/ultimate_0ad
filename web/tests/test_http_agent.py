@@ -36,7 +36,8 @@ def test_reader_sends_the_team_in_the_query_and_no_key(monkeypatch):
     assert seen[-1][:2] == ("http://arena/api/state?team=rome", "GET")
     assert reader.get("/api/errors", since=3)["ok"]
     assert seen[-1][0] == "http://arena/api/errors?team=rome&since=3"
-    assert all(not headers for _, _, headers in seen)
+    # no key header, only a named user agent (the site's firewall refuses Python's default one)
+    assert all(dict(headers) == {"User-agent": "arena-client"} for _, _, headers in seen)
 
 
 def test_watcher_never_posts_orders():

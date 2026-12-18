@@ -13,11 +13,11 @@ import pytest
 
 TEMPLATES = Path(__file__).resolve().parents[1] / "templates"
 NAV_JS = Path(__file__).resolve().parents[1] / "static" / "js" / "nav.js"
-NAV_TAG = re.compile(r'<script src="/static/js/nav\.js\?v=(\w+)"></script>')
-NAV_CSS_TAG = re.compile(r'<link rel="stylesheet" href="/static/css/nav\.css\?v=(\w+)">')
+NAV_TAG = re.compile(r'<script src="/static/js/nav\.js\?v=([\w-]+)"></script>')
+NAV_CSS_TAG = re.compile(r'<link rel="stylesheet" href="/static/css/nav\.css\?v=([\w-]+)">')
 NODE = shutil.which("node")
-NAV_VERSION = "f51"
-NAV_CSS_VERSION = "n2"
+NAV_VERSION = "au1"
+NAV_CSS_VERSION = "au1"
 BROWSER = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
 
 
@@ -216,3 +216,12 @@ class serve:
     def __exit__(self, *exc) -> None:
         self.server.should_exit = True
         self.thread.join(timeout=5)
+
+
+def test_team_names_for_header_pills_and_one_row_on_phones():
+    """Audit: pills showed raw slugs ('team', 'britain'); the phone top bar wrapped to two rows."""
+    assert run_nav('[nav.nationName("britain"), nav.nationName("Rome"), nav.nationName("atlantis")]') == ["Britain", "Rome", "atlantis"]
+    html = run_nav('nav.renderNav(nav.navModel("/"))')
+    assert 'class="nav-item nav-report"' in html  # hidden on phones: the footer has 'Report a bug'
+    css = NAV_JS.with_name("nav.js").parent.parent.joinpath("css", "nav.css").read_text()
+    assert ".nav-main .nav-report { display: none; }" in css and "flex-wrap: nowrap" in css

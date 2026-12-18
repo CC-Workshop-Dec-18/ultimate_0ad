@@ -69,6 +69,10 @@
       lines.forEach((l) => {
         const pts = l.points.map((p) => `${x(p[0])},${y(p[1])}`).join(" ");
         el("polyline", { points: pts, fill: "none", stroke: l.color, "stroke-width": l.dim ? 1.4 : 2.6, "stroke-opacity": l.dim ? 0.45 : 1, "stroke-linejoin": "round", "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" }, svg);
+        // Per-round charts (and any line of one point, which draws no line): a dot on each value.
+        if (opts.discrete || l.points.length < 2) {
+          l.points.forEach((p) => el("circle", { cx: x(p[0]), cy: y(p[1]), r: l.dim ? 3 : 4.5, fill: l.color, "fill-opacity": l.dim ? 0.5 : 1 }, svg));
+        }
       });
     }
     const cursor = el("line", { y1: PAD.t, y2: H - PAD.b, class: "cursor", visibility: "hidden" }, svg);

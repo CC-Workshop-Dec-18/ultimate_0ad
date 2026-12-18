@@ -67,6 +67,15 @@ def prompt_problem(text: str) -> str | None:
     return None
 
 
+GENERATE_S = 160.0  # an engineer writes and tests a bot in about 2.5 minutes; a little slack
+
+
+def effective_cutoff(review_s: float, cutoff_s: float, generate_s: float = GENERATE_S) -> float:
+    """How far into the review a prompt still makes the next match: the configured cutoff, but never so late
+    that the engineer can't finish before the review ends (a 3-minute review leaves 20 s, not 2 minutes). Pure."""
+    return max(0.0, min(cutoff_s, review_s - generate_s))
+
+
 def prompt_round(is_locked: bool, round_no: int, stage: str | None, review_left_s: float | None, review_s: float, cutoff_s: float) -> int:
     """The round a prompt sent now is for.
 
@@ -74,7 +83,7 @@ def prompt_round(is_locked: bool, round_no: int, stage: str | None, review_left_
     `cutoff_s` into it: after that they wait for the round after the next match.
     """
     upcoming = round_no + 1 if is_locked else round_no
-    if stage == "review" and review_left_s is not None and review_s - review_left_s >= cutoff_s:
+    if stage == "review" and review_left_s is not None and review_s - review_left_s >= effective_cutoff(review_s, cutoff_s):
         return upcoming + 1
     return upcoming
 
