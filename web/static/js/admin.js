@@ -1,4 +1,19 @@
 (function () {
+  /** The bots card's chip for a team. In a tournament the newest accepted upload is the one that plays,
+      so a bot accepted before this round ("older") is not an "earlier bot": it is playing now (match) or
+      plays next (review); no upload means the house bot plays. Pure. */
+  const STATUS = { none: "no upload", older: "earlier bot", building: "building", passed: "test passed", failed: "test failed" };
+  function statusLabel(status, stage) {
+    if (stage === "match" || stage === "review") {
+      const plays = stage === "match" ? "playing now" : "plays next match";
+      if (status === "older") return plays;
+      if (status === "none") return "house bot " + (stage === "match" ? "playing" : "plays next");
+      if (status === "failed") return "test failed: last good bot " + (stage === "match" ? "playing" : "plays");
+    }
+    return STATUS[status] || String(status || "");
+  }
+  if (typeof module === "object" && module.exports) module.exports = { statusLabel };
+  if (typeof document === "undefined") return;
   let snap = null;
   loopMinimap("map", () => snap, { fog: false, frame: "map" });
   if (window.ArenaFullView) ArenaFullView.attach({ canvasId: "map", getSnap: () => snap, mode: "admin" });
@@ -71,8 +86,6 @@
 
   let round = null;
   let roundAt = 0;
-  const STATUS = { none: "no upload", older: "earlier bot", building: "building", passed: "test passed", failed: "test failed" };
-
   function ago(iso) {
     if (!iso) return "never";
     const sec = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
@@ -106,7 +119,7 @@
     setHtml($("rd-teams"), round.teams.map((t) => {
       const err = t.errors && t.errors.length ? esc(t.errors[0]) : "";
       const ext = t.external ? " · " + esc(t.external) : "";
-      return `<div class="rteam"><b>${esc(t.name)}</b><span class="chip ${esc(t.status)}">${STATUS[t.status] || esc(t.status)}</span>
+      return `<div class="rteam"><b>${esc(t.name)}</b><span class="chip ${esc(t.status)}">${esc(statusLabel(t.status, stage))}</span>
         <small>updated ${ago(t.updated)}${t.hash ? " · " + esc(t.hash) : ""}${ext}${err ? " · " + err : ""}</small></div>`;
     }).join(""));
     const left = round.countdown_left == null ? null : Math.max(0, round.countdown_left - (Date.now() - roundAt) / 1000);
