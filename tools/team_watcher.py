@@ -182,7 +182,7 @@ def round_message(prompt: Mapping[str, Any], revealed_round: int, facts: Sequenc
         f"---\n{prompt['text'].strip()}\n---\n"
         f"Your previous bot is previous_strategy.py. {reveal}\n{MAP_FACTS}\n{last}{stuck}"
         "Use the arena-bot-writer skill: write strategy.py, run python3 tester.py until it prints PASS, "
-        "then reply with one line: DONE <sha8> or FAILED <reason>."
+        f"then reply with one line: DONE <sha8> or FAILED <reason>.\n{team_agents.TESTER_HINT}"
     )
 
 
@@ -193,7 +193,8 @@ def fix_message(errors: Iterable[str], summary: str = "", prompt: Mapping[str, A
              if prompt else "")
     first_attempt_words = f"The first attempt ended with:\n---\n{summary.strip()[-1200:]}\n---\n" if summary.strip() else ""
     return (f"{retry_intro}{first_attempt_words}The organiser's check of strategy.py failed (the same upload check and tester, run in a sandbox):\n"
-            f"{listed}\nUse the arena-bot-writer skill: fix strategy.py, run python3 tester.py until PASS, then reply DONE <sha8> or FAILED <reason>.")
+            f"{listed}\nUse the arena-bot-writer skill: fix strategy.py, run python3 tester.py until PASS, then reply DONE <sha8> or FAILED <reason>.\n"
+            f"{team_agents.TESTER_HINT}")
 
 
 def usage_since(transcript_rows: Iterable[Mapping[str, Any]], since_iso: str) -> dict[str, int]:
