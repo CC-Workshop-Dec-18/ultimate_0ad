@@ -109,23 +109,23 @@ def test_timeout_is_its_own_status() -> None:
 
 
 def test_sdk_plan_newest_wins_and_resumes_a_stopped_build() -> None:
-    assert tw.sdk_plan({}, prompt("P1"), running=False) == "start"
+    assert tw.sdk_plan({}, prompt("P1"), is_running=False) == "start"
     busy = {"status": "writing", "prompt_id": "P1", "prompt": prompt("P1")}
-    assert tw.sdk_plan(busy, prompt("P2"), running=True) == "start"  # cancels P1's build
-    assert tw.sdk_plan(busy, prompt("P1"), running=True) == "none"
-    assert tw.sdk_plan(busy, prompt("P1"), running=False) == "resume"  # the last pass stopped it
-    assert tw.sdk_plan({"status": "ready", "prompt_id": "P1", "done_prompt_id": "P1"}, prompt("P1"), running=False) == "none"
-    assert tw.sdk_plan({"built": ["P1"]}, prompt("P1"), running=False) == "none"
+    assert tw.sdk_plan(busy, prompt("P2"), is_running=True) == "start"  # cancels P1's build
+    assert tw.sdk_plan(busy, prompt("P1"), is_running=True) == "none"
+    assert tw.sdk_plan(busy, prompt("P1"), is_running=False) == "resume"  # the last pass stopped it
+    assert tw.sdk_plan({"status": "ready", "prompt_id": "P1", "done_prompt_id": "P1"}, prompt("P1"), is_running=False) == "none"
+    assert tw.sdk_plan({"built": ["P1"]}, prompt("P1"), is_running=False) == "none"
     assert tw.resume_prompt(busy, None) == prompt("P1")
 
 
 def test_heartbeat_agent_and_health_schedule() -> None:
-    assert tw.sdk_agent({"ok": True}, running=True) == "working"
-    assert tw.sdk_agent({"ok": True}, running=False) == "idle"
-    assert tw.sdk_agent({"ok": False}, running=False) == "missing"
-    assert tw.sdk_agent(None, running=False) == "missing"
-    assert tw.health_due(None, 1000) and tw.health_due({"ok": True, "time": 0}, 400) and not tw.health_due({"ok": True, "time": 200}, 400)
-    assert tw.health_due({"ok": False, "time": 300}, 400) and not tw.health_due({"ok": False, "time": 350}, 400)  # down: retried each minute
+    assert tw.sdk_agent_status({"ok": True}, is_running=True) == "working"
+    assert tw.sdk_agent_status({"ok": True}, is_running=False) == "idle"
+    assert tw.sdk_agent_status({"ok": False}, is_running=False) == "missing"
+    assert tw.sdk_agent_status(None, is_running=False) == "missing"
+    assert tw.is_health_due(None, 1000) and tw.is_health_due({"ok": True, "time": 0}, 400) and not tw.is_health_due({"ok": True, "time": 200}, 400)
+    assert tw.is_health_due({"ok": False, "time": 300}, 400) and not tw.is_health_due({"ok": False, "time": 350}, 400)  # down: retried each minute
 
 
 def test_build_log_path_and_unchanged_bot() -> None:
