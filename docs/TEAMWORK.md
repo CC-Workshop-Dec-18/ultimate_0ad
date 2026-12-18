@@ -26,3 +26,8 @@
 Each team also has a Linear project with the same name.
 
 [← Back to the README](../README.md)
+
+## Roles and your agents
+
+Each round, rotate **Scout**, **Analyst** and **Writer**. The rules for each role's agent, and what
+it logs in Linear and shares in Slack, are in [docs/roles/](roles/README.md).
