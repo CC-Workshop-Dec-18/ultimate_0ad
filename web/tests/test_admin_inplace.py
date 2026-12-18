@@ -59,3 +59,19 @@ def test_start_warns_about_teams_without_a_ready_bot():
     warnings = run_node("m.startWarnings(['rome', 'gaul', 'sparta'], {rome: [{}], gaul: [{}]}, "
                         "[{team: 'rome', status: 'ready'}, {team: 'gaul', status: 'writing'}], 'sit_out', [])")
     assert warnings == ["Gaul: its bot is still being written; the starter bot plays if it is not ready in time.", "Sparta: nobody joined, it sits out."]
+
+
+@needs_node
+def test_the_key_cookie_is_shared_by_the_sites_hosts():
+    assert run_node("['arena.gameplan-science.com', 'admin.gameplan-science.com', 'localhost', 'admin.localhost', '127.0.0.1', 'x']"
+                    ".map(m.cookieDomain)") == [".gameplan-science.com", ".gameplan-science.com", "", "", "", ""]
+    assert run_node("m.keyCookie('k y', 'admin.gameplan-science.com', true, 60)") == \
+        "arena_admin_key=k%20y; Path=/; Max-Age=60; SameSite=Lax; Domain=.gameplan-science.com; Secure"
+    assert run_node("m.keyCookie('', 'localhost', false, 0)") == "arena_admin_key=; Path=/; Max-Age=0; SameSite=Lax"
+    assert run_node("[m.readCookie('a=1; arena_admin_key=k%20y', 'arena_admin_key'), m.readCookie('a=1', 'arena_admin_key')]") == ["k y", ""]
+
+
+def test_tournaments_js_loads_the_admin_controls_with_the_cookie_too():
+    source = (Path(__file__).resolve().parents[1] / "static" / "js" / "tournaments.js").read_text()
+    assert "arena_admin_key=" in source and "document.cookie" in source
+    assert "Remove and create new" in Path(JS.strip('"')).read_text()

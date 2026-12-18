@@ -414,3 +414,18 @@ def test_delete_removes_a_person(make_client, settings):
     assert client.delete(f"/api/admin/people/{person_id}").status_code == 403
     assert client.delete(f"/api/admin/people/{person_id}", headers=head).json()["ok"]
     assert client.get("/api/admin/teams", headers=head).json()["teams"][0]["people"] == []
+
+
+def test_replacing_a_setup_tournament_archives_it_and_the_new_one_starts_empty(make_client, settings):
+    client, _ = make_client(RecordingRunner())
+    head = admin(settings)
+    old = client.post("/api/admin/tournament/new", headers=head, json=FORM).json()["plan"]["id"]
+    assert client.post("/api/join", json={"name": "Ana", "team": "rome"}).status_code == 200
+    assert client.post(f"/api/admin/tournaments/{old}/archive", headers=head).json()["ok"]  # "Remove and create new"
+    new = client.post("/api/admin/tournament/new", headers=head, json={**FORM, "name": "Second"}).json()["plan"]
+    assert new["id"] != old and new["name"] == "Second"
+    teams = client.get("/api/admin/teams", headers=head).json()["teams"]
+    assert all(team["people"] == [] for team in teams)  # Ana stays with the archived one
+    assert old not in [t["id"] for t in client.get("/api/tournaments").json().get("tournaments", [])]
+    assert client.post("/api/admin/tournament/start", headers=head).json()["ok"]
+    assert client.post(f"/api/admin/tournaments/{new['id']}/archive", headers=head).status_code == 409  # a running one: never

@@ -6,7 +6,9 @@
  *                                             Pause / Resume, End review now, End tournament, the zip, Archive
  *   [data-admin-slot="person-actions"]        each sidebar member (li[data-person][data-team]): move / remove
  * The key: localStorage "arena_admin_key", written when the admin opens /admin/<key> (that page loads this script)
- * or any page with ?key=<admin key> (then stripped from the URL). It is checked once (GET /api/admin/whoami); a key
+ * or any page with ?key=<admin key> (then stripped from the URL). localStorage is per host, so the key also goes in
+ * a cookie for the parent domain (Domain=.gameplan-science.com): a key handed over on admin.gameplan-science.com
+ * works on arena.gameplan-science.com too. JS reads it, so it cannot be HttpOnly; the server never reads it. It is checked once (GET /api/admin/whoami); a key
  * the server refuses is forgotten. For everyone else nothing happens: the pages load this script only when a key
  * is in the browser. Every confirm is in the page (a <dialog>), never alert()/confirm().
  * window.ArenaAdmin = {isAdmin(), call(method, path, body)}. The pure parts are exported for node tests. */
@@ -33,6 +35,32 @@
     }
     const params = new URLSearchParams(search || "");
     return params.get("key") || "";
+  }
+
+  /** The cookie Domain shared by the site's hosts: ".gameplan-science.com" for arena./admin.gameplan-science.com;
+   * "" (a host-only cookie) for localhost, *.localhost, an IP or a one-label host. Pure. */
+  function cookieDomain(hostname) {
+    const host = String(hostname || "").toLowerCase().replace(/\.$/, "");
+    if (!host || host === "localhost" || host.endsWith(".localhost") || /^[\d.]+$/.test(host) || host.includes(":")) return "";
+    const labels = host.split(".");
+    return labels.length < 2 ? "" : "." + labels.slice(-2).join(".");
+  }
+
+  /** The cookie value for `name` in a document.cookie string, "" if none. Pure. */
+  function readCookie(cookies, name) {
+    for (const part of String(cookies || "").split(";")) {
+      const at = part.indexOf("=");
+      if (at > 0 && part.slice(0, at).trim() === name) {
+        try { return decodeURIComponent(part.slice(at + 1).trim()); } catch (_) { return ""; }
+      }
+    }
+    return "";
+  }
+
+  /** The Set-Cookie string for the key (max_age 0 forgets it). Pure. */
+  function keyCookie(value, hostname, isHttps, maxAge) {
+    const domain = cookieDomain(hostname);
+    return `${STORE}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAge}; SameSite=Lax` + (domain ? `; Domain=${domain}` : "") + (isHttps ? "; Secure" : "");
   }
 
   /** The search string without key=… (so the key never stays in the URL bar). Pure. */
@@ -130,7 +158,7 @@
     return warnings;
   }
 
-  const api = { keyFromUrl, searchWithoutKey, tournamentState, tournamentButtons, formBody, totalMinutes, botStatus, startWarnings, plural, nationName };
+  const api = { keyFromUrl, searchWithoutKey, cookieDomain, readCookie, keyCookie, tournamentState, tournamentButtons, formBody, totalMinutes, botStatus, startWarnings, plural, nationName };
   if (typeof module === "object" && module.exports) module.exports = api;
   if (typeof document === "undefined") return;
 
@@ -138,13 +166,26 @@
 
   const g = root;
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const COOKIE_AGE_S = 30 * 24 * 3600;
+  const https = location.protocol === "https:";
   const store = {
-    get() { try { return localStorage.getItem(STORE) || ""; } catch (_) { return ""; } },
-    set(value) { try { localStorage.setItem(STORE, value); } catch (_) { /* private mode */ } },
-    forget() { try { localStorage.removeItem(STORE); } catch (_) { /* private mode */ } },
+    get() {
+      let local = "";
+      try { local = localStorage.getItem(STORE) || ""; } catch (_) { /* private mode */ }
+      return local || readCookie(document.cookie, STORE);
+    },
+    set(value) {
+      try { localStorage.setItem(STORE, value); } catch (_) { /* private mode */ }
+      document.cookie = keyCookie(value, location.hostname, https, COOKIE_AGE_S);
+    },
+    forget() {
+      try { localStorage.removeItem(STORE); } catch (_) { /* private mode */ }
+      document.cookie = keyCookie("", location.hostname, https, 0);
+    },
   };
   const handed = keyFromUrl(location.pathname, location.search);
   if (handed) store.set(handed);
+  else if (store.get()) store.set(store.get());  // an older hand-over (localStorage only) reaches the other hosts too
   if (!location.pathname.startsWith("/admin/") && /[?&]key=/.test(location.search)) {
     try { history.replaceState(history.state, "", location.pathname + searchWithoutKey(location.search) + location.hash); } catch (_) { /* old browser */ }
   }
@@ -244,11 +285,12 @@
     event.preventDefault();
     if (!dialogSubmit) { dialog.close(); return; }
     const ok = $("ai-dialog-ok");
+    const submit = dialogSubmit;
     ok.disabled = true;
     try {
-      const error = await dialogSubmit();
+      const error = await submit();
       if (error) $("ai-dialog-error").textContent = error;
-      else dialog.close();
+      else if (dialogSubmit === submit) dialog.close();  // unless it opened the next dialog (Remove → the Create form)
     } finally { ok.disabled = false; }
   });
   dialog.addEventListener("input", () => paintTotal());
@@ -322,10 +364,21 @@
     }
     if (current === "setup") {
       const plan = maker.plan;
-      openDialog("Create a tournament", `<p><b>${esc(plan.name || plan.id)}</b> is waiting in Setup. One tournament runs at a time: start it, edit it, or archive it on its page first.</p>`,
-        "Open it", () => { location.href = `/tournaments/${encodeURIComponent(plan.id)}`; return ""; });
+      // One tournament at a time: replacing the one in Setup archives it (never deleted; a started one is never touched).
+      openDialog("Create a tournament", `<p>There's a tournament that hasn't started yet: <b>${esc(plan.name || plan.id)}</b>. Remove it and make a new one?</p>` +
+        `<p class="k">It leaves the list with its people and prompts; nothing is deleted.</p>`, "Remove and create new", async () => {
+        const d = await call("POST", `/api/admin/tournaments/${encodeURIComponent(plan.id)}/archive`);
+        if (!d.ok) return d.error || "Not removed.";
+        await refresh();
+        openCreateForm();
+        return "";
+      }, true);
       return;
     }
+    openCreateForm();
+  }
+
+  function openCreateForm() {
     openDialog("Create a tournament", formHtml(createDefaults(), false), "Create tournament", async () => {
       const parsed = formBody(formValues(false), maker.limits);
       if (parsed.error) return parsed.error;
