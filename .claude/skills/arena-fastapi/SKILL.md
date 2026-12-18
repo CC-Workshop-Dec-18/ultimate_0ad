@@ -44,16 +44,47 @@ functions, full-word names). This file is how they apply to the web.
 
 ## Caching (most data stops changing)
 
-- **Immutable once revealed**: a revealed round's reveal, stats, prompts, bots, replay and a finished
-  tournament never change. Cache them in memory by `(tournament_id, round)` and send
-  `Cache-Control: public, max-age=31536000, immutable` + a strong `ETag`; answer `If-None-Match` with 304.
-  Cloudflare sits in front (arena.gameplan-science.com): public, immutable responses get cached there too.
-- **Live but public** (standings, /api/public/tournament, live feed): `Cache-Control: public, max-age=2`
-  (or 5) and a server-side TTL cache of the same length, so a burst becomes one computation.
+- **The shared response cache is already there**: `web/response_cache.py` (ASGI, in `app.py`) answers every
+  GET matching `DEFAULT_RULES` (rounds, reveals, standings, history, `/api/tournaments*` …) from one build per
+  URL + credentials + tournament state (`tournament_token`): single flight (a burst waits for one build), 2 s
+  TTL (30 s once finished), gzip made once, `ETag`/304, bounded. A new public read endpoint: add a rule there,
+  don't build another cache. It never matches `/api/state`, logs, errors, rejects, `/ws`, admin or join.
+- **Immutable only when the URL says which tournament**: `/api/rounds/4` is reused by the next tournament,
+  so it gets a short `max-age` (the cache sends `public, max-age<=5`). A URL with the tournament id
+  (`/api/tournaments/<id>/rounds/<n>`) may send `public, max-age=31536000, immutable` + `ETag` itself on a
+  200 (never on a 409 before the reveal); the response cache keeps a route's own `Cache-Control`.
+- **Cloudflare** caches by extension only (.css, .js, .zip …), not JSON, unless a Cache Rule says so: origin
+  caching is what protects us. Static files with `?v=` get a year, immutable (`StaticCacheHeaders`).
+- **Live but public** (standings, /api/public/tournament, live series): the response cache's 2 s TTL; the
+  browser may keep it as long (`public, max-age=2`).
 - **Never cache publicly** what depends on the viewer: `/api/state?team=…`, admin, anything with a key:
   `Cache-Control: private, no-store`.
 - **Static files**: versioned by `?v=` in templates (bump it when a file changes), served with a long max-age.
-- **Compression**: gzip for JSON and HTML over ~1 KB (Starlette `GZipMiddleware(minimum_size=1000)`).
+- **Compression**: cached answers and `/api/state` are gzipped once per build/snapshot; `GZipMiddleware(minimum_size=1000)`
+  covers the rest (it skips answers that already carry `Content-Encoding`, and zips).
+
+## The live snapshot and /ws
+
+- `Store.full` is replaced (never edited after publish) on every runner frame; the setter bumps `Store.version`.
+  `Store.view_body(viewer)` serialises + gzips each viewer kind's view **once per snapshot** (admin's never:
+  it shows pause/speed). `/api/state` returns those bytes (`no-store`, ETag). Don't return `view_for(...)` dicts
+  from a handler: FastAPI's `jsonable_encoder` costs ~10x `json.dumps` on these (13 ms vs 1.7 ms for 260 KB).
+- `/ws`: `Store.broadcast()` only wakes each client's pump; the pump sends the newest view at most
+  `ARENA_WS_MAX_HZ` (4) a second. Never `await` a send per client in a loop: one slow phone stalled ingest.
+- Ingest frames are 0.6-0.9 MB at 15-25 game-min and grow: `websockets.connect(max_size=32 MiB)` (the 1 MiB
+  default drops the runner) and parse big frames in `asyncio.to_thread`.
+
+## What load testing showed (Dec 17, tools/loadtest.py, 200 clients, real frames from tools/snap_publisher.py)
+
+- Before: HTTP p50 1.1 s / p99 7.7 s at 92 req/s, reveal burst p50 8 s with errors, 1.6 cores; with 120 /ws
+  clients every request failed (one core pinned by per-client JSON + deflate).
+- After: HTTP p50 1.3 ms / p99 88 ms at 178 req/s, burst p50 0.3 s, 0 errors, 0.3 core; with /ws 0.67 core
+  (permessage-deflate per client is the remaining cost: keep the 4 Hz cap), RSS ~150 MB.
+- One NAT address for the whole room: per-address limits were refusing a third of the requests; they are now
+  sized for it (`web/security.py`). Run `--same-ip` after touching limits.
+- Profile first: `python tools/loadtest.py --base http://127.0.0.1:<your port> --ws` against your own web
+  fed by `tools/snap_publisher.py --port <its ARENA_RUNNER_WS port> ~/.cache/arena-upload/states/snap_*.json`.
+  Never against the live site.
 
 ## SQLite
 
@@ -86,5 +117,6 @@ functions, full-word names). This file is how they apply to the web.
 ## Before you call it done
 
 - `python -m pytest -q -p no:cacheprovider -W ignore tests web/tests` and `bash ops/repos/run-check.sh` pass.
-- For anything on a hot path, run the load test (`tools/` load script) and compare p95 and errors before/after.
+- For anything on a hot path, run `tools/loadtest.py` (with `--ws`, and `--same-ip` for limits) and compare p95,
+  p99 and errors before/after.
 - Fog: `tests/test_fog_leaks.py` passes; nothing per-team became public or cached publicly.
