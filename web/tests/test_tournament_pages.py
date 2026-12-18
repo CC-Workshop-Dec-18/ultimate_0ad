@@ -259,3 +259,9 @@ def test_an_old_history_tournament_never_ended_is_finished_once_a_newer_exists()
     assert [t.id for t in joinable_tournaments((), close_superseded([old, new]))] == ["T20261218-033009"]
     plan = Tournament("T20261218-040000", "2026-12-18T04:00:00Z")
     assert [t.id for t in joinable_tournaments((plan,), close_superseded([old]))] == ["T20261218-040000"]
+
+
+def test_the_current_alias_is_never_cached_long(tournament_app):
+    """/api/tournaments/current changes when the organiser makes a new tournament: short cache even once finished."""
+    reply = tournament_app.get("/api/tournaments/current")
+    assert reply.status_code == 200 and reply.json()["id"] == "T1" and reply.headers["cache-control"] == "public, max-age=5"

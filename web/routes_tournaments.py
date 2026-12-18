@@ -321,7 +321,8 @@ def tournaments_router(context: AppContext) -> APIRouter:
         if not is_tournament_id(tournament_id):
             return error_json("no such tournament", 404)
         status = tournament_status(director)
-        if tournament_id == "current":
+        is_alias = tournament_id == "current"  # its answer changes when a new tournament is made: never cache it long
+        if is_alias:
             listed = await asyncio.to_thread(build_list, status)
             tournament_id = str(status.get("id") or (listed[0]["id"] if listed else ""))
             if not tournament_id:
@@ -330,7 +331,7 @@ def tournaments_router(context: AppContext) -> APIRouter:
         payload = await asyncio.to_thread(build_tournament, tournament_id, status, through)
         if payload is None:
             return error_json(f"no tournament {tournament_id}", 404)
-        is_finished = bool(payload.get("summary")) and payload["summary"]["state"] == "finished"
+        is_finished = bool(payload.get("summary")) and payload["summary"]["state"] == "finished" and not is_alias
         return cached_json(payload, FINISHED_CACHE if is_finished else LIVE_CACHE, if_none_match)
 
     @router.get("/api/tournaments/{tournament_id}/prompts")
