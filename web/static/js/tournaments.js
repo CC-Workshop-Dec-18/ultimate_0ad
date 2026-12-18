@@ -566,7 +566,7 @@
     css.rel = "stylesheet"; css.href = "/static/css/admininplace.css?v=rm1";
     document.head.appendChild(css);
     const script = document.createElement("script");
-    script.src = "/static/js/admininplace.js?v=rm1";
+    script.src = "/static/js/admininplace.js?v=rn1";
     document.body.appendChild(script);
   }
 

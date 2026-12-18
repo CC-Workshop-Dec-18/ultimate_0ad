@@ -150,7 +150,7 @@ def test_home_links_every_team_page_and_asks_for_no_key():
 def test_join_checks_the_name_beside_the_field_with_the_servers_rule():
     page, script = text(TEMPLATES / "join.html"), text(STATIC / "join.js")
     assert page.index('id="join-name"') < page.index('id="name-error"') < page.index('id="tournament-step"') < page.index('id="join-anywhere"')
-    assert "nameProblem" in script and "( )" in script and 'addEventListener("input"' in script
+    assert "nameProblem" in script and "NAME_FORBIDDEN" in script and 'addEventListener("input"' in script
     assert "/api/join/name?name=" in script  # then the server's own check (rules + taken in that tournament) before step 2
 
 

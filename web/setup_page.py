@@ -89,8 +89,8 @@ def steps(invite_url: str = "", linear_invite: str = "") -> tuple[Step, ...]:
     every later step shows your team's own links (setup.js). Pure."""
     return (
         Step("join", "Your name: the site puts you on a team",
-             "<p>Type your name and press <b>Join</b>. The site puts you on a team: one of those with the fewest people, "
-             "so the teams stay even. No picking.</p>",
+             "<p>Type your name and press <b>Join</b>. The site puts you on a team at random, keeping the teams even.<br>"
+             "That's your team for the whole tournament.</p>",
              check="✓ A big <b>You're on …</b> box shows your team, with its Slack channel and Linear project.",
              extra_html=('<p class="su-closed" id="su-closed" role="status" hidden>The organiser hasn\'t opened the tournament yet; '
                          'do the other steps. This step unlocks by itself once it opens.</p>'
@@ -100,6 +100,14 @@ def steps(invite_url: str = "", linear_invite: str = "") -> tuple[Step, ...]:
                          'autocapitalize="words" enterkeyhint="go">'
                          '<button type="submit" class="acc big-button" id="su-go">Join</button></div>'
                          '<p class="su-error" id="su-error" role="alert" hidden></p></form>'
+                         '<div class="su-same" id="su-same" role="alertdialog" aria-labelledby="su-same-text" hidden>'
+                         '<p id="su-same-text"></p><div class="su-same-buttons">'
+                         '<button type="button" class="acc" id="su-same-yes">Yes, that\'s me</button>'
+                         '<button type="button" id="su-same-no">No, I\'m someone else</button></div></div>'
+                         '<p class="su-find-row"><button type="button" class="su-linkish" id="su-find-open" aria-expanded="false">'
+                         'Already joined? Find yourself</button></p>'
+                         '<section class="su-find" id="su-find" hidden aria-label="Find yourself"><p class="k">Click your name to '
+                         'pick up where you left off in this browser.</p><div id="su-find-list"></div></section>'
                          '<section class="su-onteam" id="su-onteam" hidden aria-live="polite">'
                          '<h3 class="su-onteam-title">You\'re on <span id="su-team-name"></span></h3>'
                          '<p class="su-onteam-who" id="su-onteam-who"></p>'

@@ -70,7 +70,7 @@ def test_table_cards_are_for_the_admin_only(app_client, settings):
 
 def test_the_join_page_puts_you_on_a_team_first_and_the_admin_links_the_room_map():
     page = (WEB / "templates" / "join.html").read_text()
-    assert 'id="seat-step"' in page and 'id="seat-name"' in page and 'id="seat-nearest"' in page and "join.js?v=join8" in page
+    assert 'id="seat-step"' in page and 'id="seat-name"' in page and 'id="seat-nearest"' in page and "join.js?v=join9" in page
     assert page.index("Put me on a team") < page.index("Or pick a team yourself")
     inplace = (WEB / "static" / "js" / "admininplace.js").read_text()
     assert "/admin/roster" in inplace and "Teams by table" in inplace and "Room map" in inplace

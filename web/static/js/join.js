@@ -41,12 +41,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = ArenaJoinS
 
   // ---- the name (the server's rule, web/team_registry.py parse_person_name, checked as you type) ----
   const NAME_MAX = 24;
-  const NAME_ALLOWED = /^@?[\p{L}\p{N}_][\p{L}\p{N}_ .'()\-]*$/u;
+  const NAME_FORBIDDEN = /[<>`\\{}|]/;  // the server's rule (parse_person_name): emoji fine
+  const NAME_NEEDS = /[\p{L}\p{N}\p{So}]/u;
   function nameProblem(name) {
     if (!name) return "Enter your name first.";
     if (/\S+@\S+\.\S+/.test(name)) return "No email addresses: a first name or handle is enough.";
-    if (name.length > NAME_MAX) return `Names are at most ${NAME_MAX} characters.`;
-    if (!NAME_ALLOWED.test(name)) return "Use letters, digits, spaces and . ' - ( ) only (a leading @ is fine).";
+    if ([...name].length > NAME_MAX) return `Names are at most ${NAME_MAX} characters.`;
+    if (NAME_FORBIDDEN.test(name)) return "Names can't contain < > ` \\ { } or |.";
+    if (!NAME_NEEDS.test(name)) return "Use at least one letter, digit or emoji.";
     return "";
   }
 

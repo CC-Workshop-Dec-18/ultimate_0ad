@@ -746,13 +746,24 @@
     const options = planTeams().filter((slug) => slug !== team)
       .map((slug) => `<option value="${esc(slug)}">${esc(nationName(slug, maker && maker.nations))}</option>`).join("");
     openDialog(name, `<p class="k">On ${esc(nationName(team, maker && maker.nations))}.</p>
+      <label class="ai-field"><span>Name</span><input id="ai-rename" maxlength="24" value="${esc(name)}" autocomplete="off" spellcheck="false"></label>
       <label class="ai-field"><span>Move to</span><select id="ai-move-team"><option value="">another team…</option>${options}</select></label>
-      <p><button type="button" class="ai-textbtn danger" id="ai-remove">Remove ${esc(name)} from the team</button></p>`, "Move", async () => {
+      <p><button type="button" class="ai-textbtn danger" id="ai-remove">Remove ${esc(name)} from the team</button></p>`, "Save", async () => {
       const target = $("ai-move-team").value;
-      if (!target) return "Pick a team to move to (or Remove).";
-      const d = await call("POST", `/api/admin/people/${encodeURIComponent(personId)}/move`, { team: target });
-      if (!d.ok) return d.error || "Not moved.";
-      say(d.text || "Moved.", "good");
+      const newName = $("ai-rename").value.trim();
+      if (!target && newName === name) return "Change the name, or pick a team to move to (or Remove).";
+      const done = [];
+      if (newName !== name) {
+        const d = await call("POST", `/api/admin/people/${encodeURIComponent(personId)}/rename`, { name: newName });
+        if (!d.ok) return d.error || "Not renamed.";
+        done.push(d.text || "Renamed.");
+      }
+      if (target) {
+        const d = await call("POST", `/api/admin/people/${encodeURIComponent(personId)}/move`, { team: target });
+        if (!d.ok) { await refresh(); return d.error || "Not moved."; }
+        done.push(d.text || "Moved.");
+      }
+      say(done.join("; "), "good");
       await refresh();
       return "";
     });
