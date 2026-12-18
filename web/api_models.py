@@ -280,7 +280,6 @@ class RoomZone(BaseModel):
     team: str = Field(description="Slug of the team sitting there; empty for an empty table.")
     name: str = Field(description="The team's display name.")
     color: str = Field(description="The team's colour.")
-    members: list[str] = Field(description="Names of the people on that team.")
 
 
 class RoomLayoutChoice(BaseModel):

@@ -22,7 +22,8 @@ const ArenaRoom = {
     [out[from], out[to]] = [out[to], out[from]];
     return out;
   },
-  /** The map as HTML. opts: {big: projector size with members, mine: your team's slug, editable: draggable}. Pure. */
+  /** The map as HTML: each zone's position and team name, never people's names. opts: {big: projector size,
+      mine: your team's slug, editable: draggable}. Pure. */
   mapHtml(room, opts) {
     const o = opts || {};
     const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -31,11 +32,9 @@ const ArenaRoom = {
       const classes = ["rm-zone", z.team ? "" : "is-empty", isMine ? "is-mine" : "", o.mine && !isMine ? "is-other" : ""].filter(Boolean).join(" ");
       const style = `grid-row:${z.row} / span ${z.row_span || 1};grid-column:${z.column} / span ${z.column_span || 1};` +
         (z.team ? `--team:${esc(z.color || "#888")};--ink:${ArenaRoom.inkOn(z.color)}` : "");
-      const members = o.big && z.team ? `<ul class="rm-members">${(z.members || []).map((m) => `<li>${esc(m)}</li>`).join("") ||
-        '<li class="rm-nobody">nobody yet</li>'}</ul>` : "";
       return `<div class="${classes}" style="${style}" data-index="${esc(z.index)}"${o.editable && z.team ? ' draggable="true"' : ""}>` +
         `<span class="rm-corner">${esc(z.label)}</span><b class="rm-name">${z.team ? esc(z.name || z.team) : "empty table"}</b>` +
-        `${isMine && !o.big ? '<span class="rm-you">you</span>' : ""}${members}</div>`;
+        `${isMine && !o.big ? '<span class="rm-you">you</span>' : ""}</div>`;
     }).join("");
     return `<div class="rm-map${o.big ? " is-big" : " is-small"}"><div class="rm-screen">SCREEN (front of the room)</div>` +
       `<div class="rm-grid" style="--rows:${(room && room.rows) || 2};--columns:${(room && room.columns) || 4}">${zones}</div></div>`;

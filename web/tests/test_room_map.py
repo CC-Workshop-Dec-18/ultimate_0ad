@@ -65,12 +65,13 @@ def test_the_admin_body_is_checked():
     assert parse_map({"layout": "2x4", "seats": "rome"}, EIGHT)[0] is None and parse_map([], EIGHT)[0] is None
 
 
-def test_the_json_carries_each_zone_with_its_team_and_members():
-    teams = [{"slug": "rome", "name": "Rome", "color": "#8B1A1A", "members": ["Ana"]}]
+def test_the_json_carries_each_zone_with_its_team_and_no_people():
+    teams = [{"slug": "rome", "name": "Rome", "color": "#8B1A1A", "members": ["Ana"], "people": ["Ana"], "size": 1}]
     payload = room_json(default_map(["rome"]), teams, "T1")
     assert payload["tournament_id"] == "T1" and payload["rows"] == 2 and payload["columns"] == 4
     assert payload["zones"][0] == {"index": 0, "label": "front left", "row": 1, "column": 1, "row_span": 1, "column_span": 1,
-                                   "team": "rome", "name": "Rome", "color": "#8B1A1A", "members": ["Ana"]}
+                                   "team": "rome", "name": "Rome", "color": "#8B1A1A"}  # Mason: no names, no counts
+    assert "Ana" not in json.dumps(payload)
     assert payload["zones"][1]["team"] == "" and [layout["key"] for layout in payload["layouts"]] == list(LAYOUTS)
 
 
@@ -87,11 +88,13 @@ def test_the_store_keeps_one_map_per_tournament_and_fails_soft(tmp_path):
 # ---- the routes ----------------------------------------------------------------------------------
 
 
-def test_the_room_is_public_and_lists_members(app_client):
+def test_the_room_is_public_and_shows_no_people(app_client):
     join(app_client, "Ana", "rome")
-    room = app_client.get("/api/room").json()
-    assert room["layout"] == "2x4" and room["zones"][0]["team"] == "rome" and room["zones"][0]["members"] == ["Ana"]
-    assert room["zones"][0]["label"] == "front left"
+    reply = app_client.get("/api/room")
+    room = reply.json()
+    assert room["layout"] == "2x4" and room["zones"][0]["team"] == "rome" and room["zones"][0]["label"] == "front left"
+    assert "Ana" not in reply.text and all(set(zone) == {"index", "label", "row", "column", "row_span", "column_span", "team", "name", "color"}
+                                           for zone in room["zones"])
 
 
 def test_only_the_admin_saves_the_map_and_it_sticks_to_the_tournament(app_client, settings):
@@ -111,7 +114,7 @@ def test_only_the_admin_saves_the_map_and_it_sticks_to_the_tournament(app_client
 def test_the_roster_page_is_for_the_admin_only(app_client, settings):
     assert app_client.get("/admin/roster").status_code == 404
     page = app_client.get("/admin/roster", headers=admin_headers(settings))
-    assert page.status_code == 200 and "roommap.js?v=rm2" in page.text and 'id="rm-layout"' in page.text
+    assert page.status_code == 200 and "roommap.js?v=rm3" in page.text and 'id="rm-layout"' in page.text
     assert "nav.js" not in page.text  # projector: no site chrome
     assert app_client.get("/admin/roster", headers={"Host": "admin.gameplan-science.com"}).status_code == 200
 
@@ -120,8 +123,8 @@ def test_the_admin_can_move_a_person_to_another_team(app_client, settings):
     ana = join(app_client, "Ana", "rome").json()["person"]["id"]
     moved = app_client.post(f"/api/admin/people/{ana}/move", json={"team": "persia"}, headers=admin_headers(settings))
     assert moved.status_code == 200 and moved.json()["person"]["team"] == "persia"
-    zones = {zone["team"]: zone["members"] for zone in app_client.get("/api/room").json()["zones"]}
-    assert zones["persia"] == ["Ana"] and zones["rome"] == []
+    teams = {team["slug"]: team["members"] for team in app_client.get("/api/join").json()["teams"]}
+    assert teams["persia"] == ["Ana"] and teams["rome"] == []
 
 
 # ---- the browser's pure parts --------------------------------------------------------------------
@@ -137,8 +140,9 @@ def test_the_map_draws_the_screen_the_zones_and_marks_your_team():
     small = run_node(f"m.mapHtml({json.dumps(room)}, {{mine: 'athens'}})", js)
     assert "SCREEN (front of the room)" in small and small.index("SCREEN") < small.index("rm-grid")
     assert 'class="rm-zone is-mine"' in small and 'class="rm-zone is-other"' in small and "empty table" in small
-    assert "<li>Ana</li>" not in small and "--ink:#1c1c1e" in small  # small: no names; dark ink on yellow
+    assert "Ana" not in small and "--ink:#1c1c1e" in small  # dark ink on yellow
     big = run_node(f"m.mapHtml({json.dumps(room)}, {{big: true, editable: true}})", js)
-    assert "<li>Ana</li>" in big and "nobody yet" in big and big.count('draggable="true"') == 2
+    assert "Ana" not in big and "rm-members" not in big and big.count('draggable="true"') == 2  # Mason: never people's names
+    assert '<b class="rm-name">Rome</b>' in big and "front left" in big
     assert run_node(f"m.zoneOf({json.dumps(room)}, 'athens')", js) == "back right"
     assert run_node("m.swapSeats(['rome', 'athens', ''], 0, 2)", js) == ["", "athens", "rome"]

@@ -1,7 +1,7 @@
 """The room map (Mason, Dec 18): where each team sits in the room, as people facing the screen see it.
 
 /setup puts everyone on a team (random among the emptiest), then Mason reads the projector page /admin/roster out:
-"Team Persia, back left". The map is a grid of 8 table zones under a "SCREEN (front of the room)" bar; row 1 is the
+"Team Persia, back left". The map shows each team's position and name only: never people's names or counts. The map is a grid of 8 table zones under a "SCREEN (front of the room)" bar; row 1 is the
 front, left and right are the audience's. We haven't seen the room's tables yet, so the admin picks the grid (2×4,
 4×2, 3+3+2, or a U around the screen) and drags teams between zones; it is saved per tournament. The default: 2×4
 in team order. Each person sees the same map, small, with their own team marked ('Your table: back left'), on
@@ -122,7 +122,8 @@ def zone_of(room: RoomMap, team: str) -> str:
 
 
 def room_json(room: RoomMap, teams: Sequence[dict[str, Any]], tournament_id: str | None) -> dict[str, Any]:
-    """GET /api/room: the grid, each zone with its team, colour and members (public: the same names as /api/join). Pure."""
+    """GET /api/room: the grid, each zone with its team's name and colour. No people's names (Mason): the map shows
+    where each team sits, nothing else. Pure."""
     layout = LAYOUTS[room.layout]
     by_slug = {team["slug"]: team for team in teams}
     zones = []
@@ -130,8 +131,7 @@ def room_json(room: RoomMap, teams: Sequence[dict[str, Any]], tournament_id: str
         team = by_slug.get(seat) or {}
         zones.append({"index": index, "label": zone.label, "row": zone.row, "column": zone.column,
                       "row_span": zone.row_span, "column_span": zone.column_span,
-                      "team": seat, "name": team.get("name", ""), "color": team.get("color", ""),
-                      "members": list(team.get("members") or [])})
+                      "team": seat, "name": team.get("name", ""), "color": team.get("color", "")})
     return {"tournament_id": tournament_id, "layout": layout.key, "layout_title": layout.title,
             "rows": layout.rows, "columns": layout.columns, "zones": zones,
             "layouts": [{"key": key, "title": value.title} for key, value in LAYOUTS.items()]}
