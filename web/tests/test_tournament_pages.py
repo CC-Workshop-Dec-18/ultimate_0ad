@@ -83,6 +83,7 @@ def test_the_played_prompt_is_the_one_whose_bot_was_pinned_else_the_last_built()
     assert tp.played_prompt_id([first, second], "u1", generations, True) == "p1"
     assert tp.played_prompt_id([first, second], None, generations, True) == "p1"  # p2 never built
     assert tp.played_prompt_id([first, second], None, generations, False) is None  # not played yet
+    assert tp.played_prompt_id([first, second], None, generations, True, "starter") is None  # ready after the start: the starter played
 
 
 def test_team_prompts_hide_texts_until_the_round_is_revealed():
@@ -420,3 +421,19 @@ def test_map_badges_name_what_they_count():
     assert "fv-chips" not in (JS / "fullview.js").read_text().split("(No separate")[0][-400:]  # the duplicate key is gone
     spectator = (JS / "spectator.js").read_text()
     assert "card.hidden = !rows.length" in spectator  # no empty Standings box in a review
+
+
+@needs_node
+def test_one_sentence_for_a_bot_that_played_again_or_a_prompt_that_missed_the_start():
+    assert run_node("promptwords.js", "m.noNewPromptWords(1)") == "No new prompt this round. Its round 1 bot played again."
+    assert run_node("promptwords.js", "m.notPlayedWords({status: 'ready', ready_at: 'x'}, m.previousBot('starter', null), () => '5:26')") == \
+        "This prompt's bot wasn't ready when the round started (ready at 5:26), so its previous bot played (the starter bot)."
+    assert run_node("promptwords.js", "m.notPlayedWords({status: 'failed', reason: 'tests failed'}, m.previousBot('earlier prompt', 1), null)") == \
+        "The agent couldn't build this prompt's bot (tests failed), so its previous bot played (its round 1 bot)."
+
+
+def test_every_page_with_round_prompts_loads_the_shared_words_first():
+    root = Path(__file__).resolve().parents[1] / "templates"
+    for name, script in (("round.html", "round.js"), ("tournament_page.html", "tournaments.js"), ("team_view.html", "teamview.js")):
+        page = (root / name).read_text()
+        assert "/static/js/promptwords.js" in page and page.index("promptwords.js") < page.index(f"/static/js/{script}"), name

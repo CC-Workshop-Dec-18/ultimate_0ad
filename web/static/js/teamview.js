@@ -122,7 +122,15 @@
     return (members || []).map((m) => (typeof m === "string" ? m : m && m.name)).filter(Boolean);
   }
 
-  const api = { heroMembers, pageOf, senderName, roundRows, strategyWords, statusWords, lastBot, fallbackWords, stepWords, nextBotLine, reusablePrompt };
+  /** The newest prompt of a played round that did not play, as {status, ready_at, reason}, or null. Pure. */
+  function unplayedPrompt(row) {
+    if (!row || !(row.result || row.playedSource) || !row.submissions.length || row.submissions.some((x) => x.played)) return null;
+    if (row.botRound === row.round) return null;  // a prompt of this round played (the flag is missing on old rows)
+    const newest = row.submissions[0], g = newest.generation || {};
+    return { status: g.status || "waiting", ready_at: g.status === "ready" ? g.time : null, reason: g.status === "failed" ? g.reason : null };
+  }
+
+  const api = { unplayedPrompt, heroMembers, pageOf, senderName, roundRows, strategyWords, statusWords, lastBot, fallbackWords, stepWords, nextBotLine, reusablePrompt };
   if (typeof module === "object" && module.exports) { module.exports = api; return; }
   if (typeof document === "undefined") return;
 
@@ -256,14 +264,25 @@
       const body = text != null ? `<blockquote>${esc(text)}</blockquote>` : `<p class="k">The text shows to everyone when match ${esc(row.round)} ends.</p>`;
       const reason = s.generation && s.generation.status === "failed" && s.generation.reason ? `<p class="k bad-note">${esc(s.generation.reason)} The last good bot plays.</p>` : "";
       return `<li><p class="tv-sub-head"><b>${esc(s.name || "Your team")}</b> · ${esc(when(s.sent))} · <span class="tag">${esc(statusWords(s))}</span></p>${body}${reason}</li>`;
-    }).join("") + "</ul>";
+    }).join("") + "</ul>" + lateNote(row);
+  }
+
+  /** A played round whose prompts all missed it (the bot was ready only after the start, or failed): why. */
+  function lateNote(row) {
+    const words = root.ArenaPromptWords;
+    const unplayed = unplayedPrompt(row);
+    if (!words || !unplayed) return "";
+    const previous = words.previousBot(row.playedSource, row.botRound && row.botRound !== row.round ? row.botRound : 0);
+    return `<p class="k tv-late">${esc(words.notPlayedWords(unplayed, previous, when))}</p>`;
   }
 
   /** A round with nothing sent, in words: which bot played, or plays. */
   function noPromptWords(row) {
     if (row.result || row.playedSource) {
       const verb = row.result ? "played" : "plays";
-      if (row.botRound && row.botRound !== row.round) return `No new strategy: the round ${row.botRound} bot ${verb} again.`;
+      if (row.botRound && row.botRound !== row.round) {
+        return row.result && root.ArenaPromptWords ? root.ArenaPromptWords.noNewPromptWords(row.botRound) : `No new strategy: the round ${row.botRound} bot ${verb} again.`;
+      }
       if (row.playedSource === "starter") return `No strategy: the starter bot ${verb}.`;
       return `No new strategy: the team's last bot ${verb}.`;
     }

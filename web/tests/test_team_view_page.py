@@ -60,3 +60,13 @@ def test_the_reuse_button_sits_next_to_send():
     page = (ROOT / "web/templates/team_view.html").read_text(encoding="utf-8")
     assert 'id="strategy-reuse"' in page and 'id="strategy-next"' in page
     assert page.index('id="strategy-send"') < page.index('id="strategy-reuse"')
+
+
+@needs_node
+def test_a_round_whose_prompt_missed_the_start_says_so():
+    late = {"round": 2, "result": {"placement": 5}, "playedSource": "starter", "botRound": 0,
+            "submissions": [{"id": "c2", "played": False, "generation": {"status": "ready", "time": "2026-12-18T14:26:01Z"}}]}
+    assert run_node(f"tv.unplayedPrompt({json.dumps(late)})") == {"status": "ready", "ready_at": "2026-12-18T14:26:01Z", "reason": None}
+    played = {**late, "submissions": [{"id": "c2", "played": True, "generation": {"status": "ready"}}]}
+    assert run_node(f"tv.unplayedPrompt({json.dumps(played)})") is None
+    assert run_node(f"tv.unplayedPrompt({json.dumps({**late, 'result': None, 'playedSource': None})})") is None  # not played yet

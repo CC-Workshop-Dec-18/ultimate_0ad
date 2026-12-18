@@ -330,25 +330,44 @@ def is_past_last_round(stage: str | None, round_no: int, rounds_total: int) -> b
 
 def round_prompt_rows(round_no: int, pins: list[dict[str, Any]], prompts: list[Prompt], generations: list[Generation], teams: list[str],
                       tournament_id: str | None = None) -> list[dict[str, Any]]:
-    """Each team's prompt for round n of this tournament: the one behind its pinned bot, else its newest prompt for
-    that round. Only this tournament's prompts (B6: round 1 of a new tournament showed the last one's). Pure."""
+    """Each team's prompt for round n of this tournament and the bot that played. Only this tournament's prompts
+    (B6: round 1 of a new tournament showed the last one's), and only round n's: a team that sent nothing new
+    has `prompt` null and `played` 'earlier prompt' with `bot_round` (its round 1 bot played again). A round n
+    prompt whose bot did not play has `prompt_bot`: its status and when it was ready (after the start). Pure."""
     prompts = [prompt for prompt in prompts if belongs_to(prompt, tournament_id, prompts)]
     by_id = {prompt.id: prompt for prompt in prompts}
     newest = {prompt.team: prompt for prompt in sorted(prompts, key=lambda p: p.time) if prompt.round == round_no}  # the last one sent wins
+    latest = latest_generations(generations)
     pinned = {str(pin.get("team")): pin for pin in pins}
     rows = []
     for team in sorted(set(teams) | set(pinned)):
         pin = pinned.get(team) or {}
         generation = generation_for_upload(generations, pin.get("upload_id"), None) if pin.get("upload_id") else None
-        prompt = by_id.get(generation.prompt_id) if generation else newest.get(team)
-        played = "prompt" if generation else ("organiser upload" if pin.get("source") == "bot" else (pin.get("source") or "no bot"))
+        bot_prompt = by_id.get(generation.prompt_id) if generation else None
+        is_this_rounds_bot = bot_prompt is not None and bot_prompt.round == round_no
+        prompt = bot_prompt if is_this_rounds_bot else newest.get(team)
+        if generation is not None:
+            played = "prompt" if is_this_rounds_bot else "earlier prompt" if bot_prompt is not None else "organiser upload"
+        else:
+            played = "organiser upload" if pin.get("source") == "bot" else (pin.get("source") or ("prompt" if prompt is not None else "no bot"))
+        unplayed = prompt if prompt is not None and not is_this_rounds_bot and pin else None
         rows.append({
             "team": team, "played": played, "sha": pin.get("sha") or None,
+            "bot_round": bot_prompt.round if bot_prompt is not None else None,
             "prompt": prompt.text if prompt else None, "by": prompt.name if prompt else None, "sent": prompt.time if prompt else None,
             "prompt_id": prompt.id if prompt else None,
+            "prompt_bot": unplayed_bot(unplayed, latest.get(unplayed.id), generations) if unplayed is not None else None,
             "code": f"/rounds/{round_no}#bot-{team}", "code_api": f"/api/rounds/{round_no}/bots",
         })
     return rows
+
+
+def unplayed_bot(prompt: Prompt, generation: Generation | None, generations: Iterable[Generation]) -> dict[str, Any]:
+    """Why a round's prompt did not play: its bot's status (ready later, failed, still writing or never picked up)
+    and when it was first ready. Pure."""
+    ready_times = [row.time for row in generations if row.prompt_id == prompt.id and row.status == "ready"]
+    return {"status": generation.status if generation is not None else "waiting", "ready_at": min(ready_times) if ready_times else None,
+            "reason": generation.reason if generation is not None and generation.status == "failed" else None}
 
 
 def status_steps(rows: Iterable[Generation], prompt_id: str) -> list[dict[str, str]]:

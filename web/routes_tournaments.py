@@ -30,8 +30,8 @@ from web import round_reveal as rv
 from web import tournament_pages as tp
 from web.app_context import AppContext, error_json, invite_page, not_found_page, page
 from web.config import TEAM_DEFS
-from web.prompt_store import PromptStore, belongs_to, generation_for_upload
-from web.routes_prompts import team_pins
+from web.prompt_store import PromptStore, belongs_to
+from web.routes_prompts import round_prompt_rows, team_pins
 from web.team_registry import team_links
 from web.routes_bot import STARTER_BOT
 from web.routes_rounds import SmallCache, revealed_through, tournament_status
@@ -223,21 +223,12 @@ def tournaments_router(context: AppContext) -> APIRouter:
                      "files": [{key: item.get(key) for key in ("path", "bytes", "text", "note")} for item in bot.get("files") or []]}
 
     def round_prompts(tournament_id: str, round_no: int, pins: tuple[rv.PinRecord, ...]) -> dict[str, dict[str, Any]]:
-        """slot -> the prompt behind its pinned bot (else its newest prompt for that round of this tournament)."""
-        every = prompts.prompts()
-        generations = prompts.generations()
-        by_id = {prompt.id: prompt for prompt in every}
-        ours = [prompt for prompt in every if prompt.round == round_no and belongs_to(prompt, tournament_id, every)]
-        newest = {prompt.team: prompt for prompt in sorted(ours, key=lambda prompt: prompt.time)}
-        out: dict[str, dict[str, Any]] = {}
-        for pin in pins:
-            generation = generation_for_upload(generations, pin.upload_id, None) if pin.upload_id else None
-            prompt = by_id.get(generation.prompt_id) if generation else newest.get(pin.team)
-            played = "prompt" if generation else ("organiser upload" if pin.source == "bot" else ("starter bot" if pin.source == "starter" else "no bot"))
-            out[pin.team] = tp.prompt_entry(prompt, played)
-        for team, prompt in newest.items():
-            out.setdefault(team, tp.prompt_entry(prompt, "prompt"))
-        return out
+        """slot -> its prompt for that round of this tournament and the bot that played (the same rule as
+        /api/rounds/<n>/prompts: a round 1 prompt never shows as round 2's; a late prompt says why it did not play)."""
+        pin_rows = [{"team": pin.team, "source": pin.source, "upload_id": pin.upload_id, "sha": pin.sha} for pin in pins]
+        rows = round_prompt_rows(round_no, pin_rows, prompts.prompts(), prompts.generations(), [pin.team for pin in pins], tournament_id)
+        return {row["team"]: {"text": row["prompt"], "by": row["by"], "sent": row["sent"], "played": row["played"],
+                              "bot_round": row["bot_round"], "prompt_bot": row["prompt_bot"]} for row in rows}
 
     def build_team_prompts(tournament_id: str, team: str, status: dict[str, Any], through: int) -> dict[str, Any]:
         is_current = tournament_id == status.get("id")
