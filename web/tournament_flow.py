@@ -31,6 +31,8 @@ class Tournament:
     is_paused: bool = False
     revealed_through: int = 0  # last round whose match has ended
     match_started_at: float | None = None
+    match_paused_s: float = 0.0  # paused seconds of this match so far, like the runner's time cap (unpaused wall time)
+    match_paused_at: float | None = None  # clock time this match was paused (None while it plays)
 
 
 def started(tournament_id: str, rounds_total: int, review_s: float) -> Tournament:
@@ -42,7 +44,16 @@ def is_running(tournament: Tournament) -> bool:
 
 
 def match_began(tournament: Tournament, round_no: int, now: float) -> Tournament:
-    return replace(tournament, stage="match", round=round_no, review_deadline=None, paused_left_s=None, match_started_at=now)
+    return replace(tournament, stage="match", round=round_no, review_deadline=None, paused_left_s=None, match_started_at=now,
+                   match_paused_s=0.0, match_paused_at=now if tournament.is_paused else None)
+
+
+def match_unpaused_s(tournament: Tournament, now: float) -> float | None:
+    """Unpaused seconds since this match started: what the runner's time cap counts. None outside a match. Pure."""
+    if tournament.stage != "match" or tournament.match_started_at is None:
+        return None
+    paused_now_s = 0.0 if tournament.match_paused_at is None else max(0.0, now - tournament.match_paused_at)
+    return max(0.0, now - tournament.match_started_at - tournament.match_paused_s - paused_now_s)
 
 
 def match_ended(tournament: Tournament, now: float) -> Tournament:
@@ -83,12 +94,17 @@ def next_round(tournament: Tournament) -> int:
 def paused(tournament: Tournament, now: float) -> Tournament:
     if tournament.stage == "review" and tournament.paused_left_s is None:
         return replace(tournament, is_paused=True, paused_left_s=review_left(tournament, now), review_deadline=None)
+    if tournament.stage == "match" and tournament.match_paused_at is None:
+        return replace(tournament, is_paused=True, match_paused_at=now)
     return replace(tournament, is_paused=True)
 
 
 def resumed(tournament: Tournament, now: float) -> Tournament:
     if tournament.stage == "review" and tournament.paused_left_s is not None:
         return replace(tournament, is_paused=False, review_deadline=now + tournament.paused_left_s, paused_left_s=None)
+    if tournament.stage == "match" and tournament.match_paused_at is not None:
+        return replace(tournament, is_paused=False, match_paused_at=None,
+                       match_paused_s=tournament.match_paused_s + max(0.0, now - tournament.match_paused_at))
     return replace(tournament, is_paused=False)
 
 
@@ -115,6 +131,7 @@ def finished(tournament: Tournament) -> Tournament:
 
 def to_json(tournament: Tournament, now: float) -> dict[str, Any]:
     left = review_left(tournament, now)
+    elapsed_s = match_unpaused_s(tournament, now)
     return {
         "id": tournament.id,
         "stage": tournament.stage,
@@ -125,9 +142,9 @@ def to_json(tournament: Tournament, now: float) -> dict[str, Any]:
         "is_paused": tournament.is_paused,
         "revealed_through": tournament.revealed_through,
         "next_match_round": next_round(tournament) if tournament.stage == "review" else (1 if tournament.stage == "idle" else None),
-        # Seconds since this match started (for a countdown against match_min); None outside a match or after a restart.
-        "match_elapsed_s": round(max(0.0, now - tournament.match_started_at), 1)
-        if tournament.stage == "match" and tournament.match_started_at is not None else None,
+        # Unpaused seconds since this match started, as the runner's time cap counts them (for a countdown against
+        # match_min); stops while paused. None outside a match or after a restart.
+        "match_elapsed_s": None if elapsed_s is None else round(elapsed_s, 1),
     }
 
 

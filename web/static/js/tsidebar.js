@@ -56,9 +56,11 @@
     }
     if (status.stage === "match") {
       const limit = Number(status.match_min || 0) * 60;
-      const left = status.match_elapsed_s != null && limit ? limit - status.match_elapsed_s - sinceS : null;
-      return { stage: `Round ${status.round} match`, line: `Round ${status.round}${of}`,
-        countdown: left == null ? "" : left > 0 ? `${clock(left)} left (at most)` : "ending…", live: "match" };
+      // match_elapsed_s is unpaused time, the same clock as the runner's cap: it stands still while paused.
+      const left = status.match_elapsed_s != null && limit ? limit - status.match_elapsed_s - (status.is_paused ? 0 : sinceS) : null;
+      const countdown = left == null ? (status.is_paused ? "Match paused" : "")
+        : status.is_paused ? `Match paused · ${clock(left)} left (at most)` : left > 0 ? `${clock(left)} left (at most)` : "ending…";
+      return { stage: `Round ${status.round} match`, line: `Round ${status.round}${of}`, countdown, live: "match" };
     }
     if (status.stage === "review") {
       const left = status.review_left_s == null ? null : status.review_left_s - (status.is_paused ? 0 : sinceS);

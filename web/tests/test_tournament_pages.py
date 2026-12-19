@@ -299,6 +299,9 @@ def test_the_sidebar_state_says_stage_round_and_countdown():
     last = words({"id": "T1", "stage": "review", "round": 2, "rounds_total": 2, "review_left_s": 30, "next_match_round": 3})
     assert last["countdown"] == "The tournament ends after this review in 0:30"
     assert words({"id": "T9", "stage": "match", "round": 1}, {"state": "finished", "rounds_played": 4})["stage"] == "Finished"
+    # Paused (Mason paused round 1 for 10 min; the page said 'ending…' while it played): the clock stands still.
+    paused = words({"id": "T1", "stage": "match", "round": 1, "rounds_total": 3, "match_min": 10, "match_elapsed_s": 240, "is_paused": True}, None, 600)
+    assert paused["countdown"] == "Match paused · 6:00 left (at most)"
 
 
 def test_the_teams_api_lists_joins_newest_first_and_person_ids():
@@ -328,6 +331,19 @@ def test_a_match_reports_how_long_it_has_run():
     running = replace(flow.started("T1", 3, 300.0), match_started_at=100.0)
     assert flow.to_json(running, 160.0)["match_elapsed_s"] == 60.0
     assert flow.to_json(flow.Tournament(), 10.0)["match_elapsed_s"] is None
+
+
+def test_match_time_leaves_out_pauses_like_the_runners_time_cap():
+    from web import tournament_flow as flow
+
+    began = flow.match_began(flow.started("T1", 3, 300.0), 1, 100.0)
+    paused = flow.paused(began, 340.0)  # 4 min played
+    assert flow.to_json(paused, 940.0)["match_elapsed_s"] == 240.0  # 10 min paused: still 4 min
+    resumed = flow.resumed(paused, 940.0)
+    assert flow.to_json(resumed, 1000.0)["match_elapsed_s"] == 300.0
+    again = flow.resumed(flow.paused(resumed, 1000.0), 1060.0)
+    assert flow.to_json(again, 1120.0)["match_elapsed_s"] == 360.0
+    assert flow.match_began(again, 2, 2000.0).match_paused_s == 0.0  # each match starts its own count
 
 
 def test_the_tournament_pages_carry_the_sidebar_and_the_admin_slots(tournament_app):
