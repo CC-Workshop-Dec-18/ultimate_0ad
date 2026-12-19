@@ -37,7 +37,7 @@ def test_the_last_prompt_for_a_round_wins_per_team():
 
 
 def test_prompt_problems():
-    assert prompt_problem("   ") and prompt_problem("x" * 9000) and prompt_problem("Turtle and tower up.") is None
+    assert prompt_problem("   ") and prompt_problem("x" * 40001) and prompt_problem("Turtle and tower up.") is None
 
 
 def test_the_admin_panel_has_a_row_per_team_and_the_cost_counts_each_prompt_once():
@@ -286,3 +286,30 @@ def test_only_people_on_the_team_may_send_its_prompt(tournament_app, settings):
                                headers=admin_headers(settings)).status_code == 200
     assert same_name(" Ana  B. ", "ana b.") and not same_name("Ana", "Ana B.")
     assert not is_team_member("", "rome", []) and "join?team=sparta" in not_member_message("sparta", "Sparta")
+
+
+def test_a_mega_prompt_of_30000_characters_is_accepted_and_one_over_the_cap_is_not(tournament_app, settings):
+    from web.prompt_store import MAX_PROMPT_CHARS
+
+    assert MAX_PROMPT_CHARS == 40000
+    join(tournament_app, "Ada", "rome")
+    mega = ("Boom the economy, then mass cavalry. Ünïcödé ⚔ too. " * 600)[:30000]
+    reply = tournament_app.post("/api/prompt", json={"team": "rome", "name": "Ada", "prompt": mega})
+    assert reply.status_code == 200, reply.text
+    assert store_of(settings).prompts()[-1].text == mega
+    by_form = tournament_app.post("/api/submit", data={"team": "rome", "name": "Ada", "prompt": mega})
+    assert by_form.status_code == 200, by_form.text
+    at_cap = "⚔" * MAX_PROMPT_CHARS  # 3 UTF-8 bytes each: past the old 64 KB body cap
+    assert tournament_app.post("/api/prompt", json={"team": "rome", "name": "Ada", "prompt": at_cap}).status_code == 200
+    too_long = tournament_app.post("/api/prompt", json={"team": "rome", "name": "Ada", "prompt": "x" * (MAX_PROMPT_CHARS + 1)})
+    assert too_long.status_code == 422 and "too long" in too_long.text
+
+
+def test_the_prompt_boxes_allow_the_whole_cap():
+    from pathlib import Path
+
+    from web.prompt_store import MAX_PROMPT_CHARS
+
+    templates = Path(__file__).resolve().parents[1] / "templates"
+    assert f'id="pr-text" spellcheck="true" maxlength="{MAX_PROMPT_CHARS}"' in (templates / "team.html").read_text()
+    assert f'id="strategy-text" spellcheck="true" maxlength="{MAX_PROMPT_CHARS}"' in (templates / "team_view.html").read_text()
