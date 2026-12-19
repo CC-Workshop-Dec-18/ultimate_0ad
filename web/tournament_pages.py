@@ -199,6 +199,8 @@ def how_it_ended(ended_by: str | None, winner: str | None) -> str:
         return "Time cap: score tiebreak"
     if ended_by in ("conquest", "victory", "win") or (winner and ended_by is None):
         return "Conquest"
+    if ended_by == "admin" and winner:
+        return "Ended by organiser: score tiebreak"
     if ended_by in ("admin", "stopped", "aborted"):
         return "Stopped by the organiser"
     return (ended_by or "Ended").replace("_", " ").capitalize()
@@ -362,18 +364,33 @@ def load_tournament_facts(connection: sqlite3.Connection, include_hidden: bool =
     ]
 
 
+ORGANISER_END_TEXT = "ended by the organiser"  # runner/service.py writes this runner event on End match
+
+
+def organiser_ended_matches(connection: sqlite3.Connection, tournament_id: str) -> set[str]:
+    """Matches of this tournament the organiser ended (End match). matches.ended_by stores 'cap' for them (its CHECK
+    allows only 'win' and 'cap'; both are the score tiebreak); their runner event tells them apart."""
+    if not tr.has_table(connection, "events"):
+        return set()
+    return {str(row[0]) for row in connection.execute(
+        "SELECT DISTINCT e.match FROM events e JOIN matches m ON m.id = e.match "
+        "WHERE m.tournament_id = ? AND e.kind = 'runner' AND e.text LIKE ?", (tournament_id, ORGANISER_END_TEXT + ":%"))}
+
+
 def load_round_matches(connection: sqlite3.Connection, tournament_id: str) -> list[RoundMatch]:
     """Each round's main match of this tournament (the newest ended `live` match of the round). Only this tournament."""
     if not tr.has_table(connection, "matches"):
         return []
     newest: dict[int, RoundMatch] = {}
+    organiser_ended = organiser_ended_matches(connection, tournament_id)
     for row in connection.execute(
         "SELECT id, round, winner_team, ended_by, duration_s, started_at, ended_at, map FROM matches "
         "WHERE tournament_id = ? AND kind = 'live' AND status = 'ended' AND round IS NOT NULL ORDER BY ended_at, id",
         (tournament_id,),
     ):
         newest[int(row[1])] = RoundMatch(
-            round=int(row[1]), match_id=str(row[0]), winner=row[2], ended_by=row[3],
+            round=int(row[1]), match_id=str(row[0]), winner=row[2],
+            ended_by="admin" if row[3] == "cap" and str(row[0]) in organiser_ended else row[3],
             duration_s=float(row[4]) if row[4] is not None else None, started_at=row[5], ended_at=row[6], map=row[7],
         )
     return list(newest.values())
