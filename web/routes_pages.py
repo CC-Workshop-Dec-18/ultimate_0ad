@@ -66,7 +66,8 @@ def pages_router(context: AppContext) -> APIRouter:
     async def favicon():
         return FileResponse(STATIC / "favicon.svg", media_type="image/svg+xml")
 
-    landing_body = fill_landing((TEMPLATES / "landing.html").read_text(encoding="utf-8"), settings.slack_invite_url).encode("utf-8")
+    landing_body = fill_landing((TEMPLATES / "landing.html").read_text(encoding="utf-8"), settings.slack_invite_url,
+                                getattr(settings, "linear_invite_url", "") or "").encode("utf-8")
 
     @router.get("/")
     async def root():

@@ -1,12 +1,13 @@
 /* Landing page (/): hero, how it works, get connected, roles. Calm, readable on a phone and on the projector.
    Tool colours are the deck's part accents (header.typ): Slack purple, GitHub slate, Claude Code terracotta,
-   herdr pine, joining magenta (the tournament part). White text on each is 4.5:1 or better. */
+   herdr pine, joining magenta (the tournament part), Linear indigo. White text on each is 4.5:1 or better. */
 .landing-page {
   --tool-slack: #74399A;
   --tool-github: #55657A;
   --tool-claude: #A8571F;
   --tool-herdr: #1E6B58;
   --tool-join: #A8326E;
+  --tool-linear: #4E5BC4;
 }
 /* The same centred container as the tournament pages (.t-main / .t-wrap): 1180 px, 1500 px on a projector. */
 .land { max-width: 1180px; margin: 0 auto; padding: 16px max(14px, env(safe-area-inset-right)) 32px max(14px, env(safe-area-inset-left)); }
@@ -47,10 +48,20 @@
 .land-step-n { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%;
   background: var(--tool); color: #fff; font-size: 14px; font-weight: 700; flex: none; }
 .tool-slack { --tool: var(--tool-slack); }
-.tool-github { --tool: var(--tool-github); }
+.tool-github, .tool-repo { --tool: var(--tool-github); }
+.tool-hello { --tool: var(--tool-slack); }
+.tool-linear { --tool: var(--tool-linear); }
 .tool-claude { --tool: var(--tool-claude); }
 .tool-herdr { --tool: var(--tool-herdr); }
 .tool-join { --tool: var(--tool-join); grid-column: 1 / -1; }
+/* 'Get connected' is /setup's own steps (web/landing.py): its Start-here button, OS labels and the Slack QR code. */
+.land-start { margin: 0 0 16px; }
+.land-cmd-os { flex-basis: 100%; font-size: 13px; color: var(--dim); }
+.land-step a:not(.land-go) { overflow-wrap: anywhere; }
+.land-step .su-with-qr { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.land-step .su-with-qr p { flex: 1 1 220px; }
+.land-step .su-qr { margin: 0; text-align: center; font-size: 12px; color: var(--dim); }
+.land-step .su-qr img { display: block; background: #fff; border-radius: 6px; }
 .land-cmd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
 .land-code { flex: 1 1 260px; min-width: 0; padding: 9px 11px; border-radius: 8px; background: #121214; border: 1px solid var(--line);
   color: var(--ink); overflow-wrap: anywhere; line-height: 1.4; }
