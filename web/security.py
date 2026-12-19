@@ -23,6 +23,7 @@ from fastapi import Request
 
 from web.config import KeyRecord, Settings
 from web.keys import key_from, lookup, viewer_of
+from web.prompt_store import MAX_PROMPT_CHARS
 
 Scope = dict[str, Any]
 Receive = Callable[[], Any]
@@ -323,6 +324,9 @@ SUBMIT_FORM_OVERHEAD_BYTES = 64 * 1024
 SELF_CAPPED_PATHS = frozenset({"/api/submit"})
 # POST /api/report: a 3 MB screenshot plus the text fields (web/bug_reports.py ReportPolicy).
 REPORT_MAX_BODY_BYTES = 3 * 1024 * 1024 + 64 * 1024
+# POST /api/prompt: a prompt at the cap (web/prompt_store.py MAX_PROMPT_CHARS, up to 4 UTF-8 bytes a character,
+# 6 if escaped as \uXXXX in JSON) plus the name and team fields.
+PROMPT_MAX_BODY_BYTES = MAX_PROMPT_CHARS * 6 + 16 * 1024
 
 
 def max_body_bytes(path: str, max_zip_bytes: int) -> int:
@@ -332,6 +336,8 @@ def max_body_bytes(path: str, max_zip_bytes: int) -> int:
         return ORDERS_MAX_BODY_BYTES
     if path == "/api/report":
         return REPORT_MAX_BODY_BYTES
+    if path == "/api/prompt":
+        return PROMPT_MAX_BODY_BYTES
     return DEFAULT_MAX_BODY_BYTES
 
 

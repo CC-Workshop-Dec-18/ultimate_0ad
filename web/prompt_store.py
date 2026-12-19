@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Literal, Mapping, Sequence
 
-MAX_PROMPT_CHARS = 8000
+MAX_PROMPT_CHARS = 40000
 GENERATION_STATUSES = ("waiting", "queued", "writing", "checking", "ready", "failed")
 GenerationStatus = Literal["waiting", "queued", "writing", "checking", "ready", "failed"]
 
