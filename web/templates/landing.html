@@ -7,7 +7,7 @@
   <meta name="description" content="Teams write a strategy prompt, an agent turns it into a bot, the bots fight in 0 A.D. After each match everything is revealed.">
   <link rel="icon" href="/favicon.ico" type="image/svg+xml">
   <link rel="stylesheet" href="/static/css/arena.css?v=au3">
-  <link rel="stylesheet" href="/static/css/landing.css?v=land5">
+  <link rel="stylesheet" href="/static/css/landing.css?v=land6">
   <link rel="stylesheet" href="/static/css/nav.css?v=fl4">
   <script src="/static/js/nav.js?v=fl4"></script>
 </head>
@@ -33,7 +33,7 @@
     <section class="land-section" aria-labelledby="how-title">
       <h2 id="how-title">How it works</h2>
       <ol class="land-flow">
-        <li><span class="land-flow-n">1</span><b>Join a team</b><span>Your name, then a nation with room.</span></li>
+        <li><span class="land-flow-n">1</span><b>Join a team</b><span>Your name: the site puts you on a team.</span></li>
         <li><span class="land-flow-n">2</span><b>Write your team's strategy</b><span>One prompt, in plain words, from your team page.</span></li>
         <li><span class="land-flow-n">3</span><b>Your team's agent builds the bot</b><span>It writes <code>strategy.py</code> and tests it.</span></li>
         <li><span class="land-flow-n">4</span><b>The match plays</b><span>All teams at once, about 10 minutes (an hour of game time).</span></li>
@@ -44,41 +44,7 @@
 
     <section class="land-section" aria-labelledby="connect-title">
       <h2 id="connect-title">Get connected</h2>
-      <ol class="land-steps">
-        <li class="land-step tool-slack">
-          <h3><span class="land-step-n">1</span>Slack</h3>
-          <p>Where your team talks, and where your agents' findings go.</p>
-          <!--landing-slack-->
-        </li>
-        <li class="land-step tool-github">
-          <h3><span class="land-step-n">2</span>GitHub repo</h3>
-          <p>The game's code, the starter bot and the rules your agent reads.</p>
-          <div class="land-cmd"><code class="land-code">git clone https://github.com/CC-Workshop-Dec-18/ultimate_0ad</code>
-            <button type="button" class="land-copy" data-copy="git clone https://github.com/CC-Workshop-Dec-18/ultimate_0ad">Copy</button></div>
-          <p class="land-alt">No git? Ask Claude:</p>
-          <div class="land-cmd"><code class="land-code">Download github.com/CC-Workshop-Dec-18/ultimate_0ad as a zip and unzip it here</code>
-            <button type="button" class="land-copy" data-copy="Download github.com/CC-Workshop-Dec-18/ultimate_0ad as a zip and unzip it here">Copy</button></div>
-          <p class="land-alt">Or <a href="https://github.com/CC-Workshop-Dec-18/ultimate_0ad/archive/refs/heads/main.zip">download the zip</a> ·
-            <a href="https://github.com/CC-Workshop-Dec-18/ultimate_0ad" target="_blank" rel="noopener">open the repo</a></p>
-        </li>
-        <li class="land-step tool-claude">
-          <h3><span class="land-step-n">3</span>Claude Code</h3>
-          <p>Your own agent, in your terminal. Install it, then run <code>claude</code> in the repo folder.</p>
-          <div class="land-cmd"><code class="land-code">curl -fsSL https://claude.ai/install.sh | bash</code>
-            <button type="button" class="land-copy" data-copy="curl -fsSL https://claude.ai/install.sh | bash">Copy</button></div>
-        </li>
-        <li class="land-step tool-herdr">
-          <h3><span class="land-step-n">4</span>herdr</h3>
-          <p>Runs several Claude Code agents side by side, so you can see who needs you.</p>
-          <div class="land-cmd"><code class="land-code">curl -fsSL https://herdr.dev/install.sh | sh</code>
-            <button type="button" class="land-copy" data-copy="curl -fsSL https://herdr.dev/install.sh | sh">Copy</button></div>
-        </li>
-        <li class="land-step tool-join">
-          <h3><span class="land-step-n">5</span>Join your team</h3>
-          <p>On the tournament page: your name once, then click a team.</p>
-          <div class="land-cmd"><a class="land-go" id="land-join" href="/tournaments">Open the tournament page</a></div>
-        </li>
-      </ol>
+      <!--landing-connect-->
     </section>
 
     <section class="land-section" aria-labelledby="roles-title">
