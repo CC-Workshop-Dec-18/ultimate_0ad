@@ -12,7 +12,7 @@ curl -F team=rome -F name=Ada -F prompt=@strategy.md "$ARENA_URL/api/submit"    
  "time": "2026-12-18T15:02:01.123+00:00", "note": "Prompt from Ada at 15:02, for round 3. ..."}
 ```
 
-- No key, no Python. At most 8000 characters. The **last** prompt your team sends for a round wins.
+- No key, no Python. At most 40,000 characters. The **last** prompt your team sends for a round wins.
 - A prompt sent during a match or in the first 2 minutes of the review is for the next match (later: the one after).
   The agent takes about 2–2.5 minutes to write and test the bot.
 - The agent follows your prompt faithfully, starts from your previous bot and last round's reveal, and tests the bot
