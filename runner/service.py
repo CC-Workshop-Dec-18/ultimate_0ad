@@ -137,6 +137,18 @@ def unique_match_id(match_id: str, taken: set[str]) -> str:
     return f"{match_id}-{n}"
 
 
+ORGANISER_END_TEXT = "ended by the organiser"  # the runner event that marks End match (web/tournament_pages.py reads it)
+
+
+def match_ended_by(is_timed_out: bool, is_ended_by_admin: bool, winner: str | None) -> str | None:
+    """What decided the match, as matches.ended_by stores it (its CHECK allows only 'win' and 'cap'): 'cap' for the
+    time limit and for the organiser's End match (both: score tiebreak; End match is told apart by its runner event),
+    'win' for a conquest, None when nothing did. Pure."""
+    if is_timed_out or (is_ended_by_admin and winner):
+        return "cap"
+    return "win" if winner else None
+
+
 def is_past_limit(tally: match_control.PaceTally, limit_s: float) -> bool:
     """The safety time limit counts unpaused wall seconds; 0 means no limit."""
     return limit_s > 0 and tally.unpaused_wall_s >= limit_s
@@ -440,6 +452,7 @@ class Service:
         th.start()
         started = False
         timed_out = False
+        ended_by_admin = False
         shown = (controller.paused, controller.speed)
         pace = match_control.PaceTally()
         while th.is_alive():
@@ -459,7 +472,15 @@ class Service:
                 name = next((t.name for t in teams if t.slug == runner.winner), "nobody")
                 store.write_event(config.id, runner._t(), "runner", f"time limit ({self.round_limit_s / 60:g} wall-min): {name} wins on score")
                 runner.end_match()
-            elif self.control.has_pending_reset() or cursor.phase == "ended":
+            elif self.control.has_pending_reset():
+                runner.end_match()
+            elif cursor.phase == "ended":
+                # The organiser's End match: like the time cap, the score tiebreak decides (placement 1 wins the round).
+                if started and not runner.winner:
+                    runner.winner = team_results.timeout_winner(standings_at(runner.last_raw, teams, self.engine_stats()))
+                    name = next((t.name for t in teams if t.slug == runner.winner), "nobody")
+                    store.write_event(config.id, runner._t(), "runner", f"{ORGANISER_END_TEXT}: {name} wins on score")
+                ended_by_admin = True
                 runner.end_match()
             elif (cursor.paused, cursor.speed) != shown:
                 runner.pause() if cursor.paused else runner.resume()
@@ -480,7 +501,7 @@ class Service:
         self.write_index(config.id, replay, True)
         if self.sink.active:
             final_stats = engine_statistics(self.game, teams, full=True)
-            self.sink.end_match(winner, match_control.measured_speed(pace, runner._t()), "cap" if timed_out else ("win" if winner else None), final_stats)
+            self.sink.end_match(winner, match_control.measured_speed(pace, runner._t()), match_ended_by(timed_out, ended_by_admin, winner), final_stats)
         self.rebuild_public()
 
     def rebuild_public(self) -> None:

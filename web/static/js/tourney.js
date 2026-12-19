@@ -76,7 +76,7 @@
     // Short chips ("Round 6 · Persia won"); how it ended goes in the tooltip so three fit a phone row or two.
     const links = rows.filter((r) => r.is_revealed).map((r) => {
       const winner = r.winner ? esc(String(r.winner).charAt(0).toUpperCase() + String(r.winner).slice(1)) + " won" : "";
-      const how = r.ended_by === "cap" ? "at the time cap (score tiebreak)" : r.winner ? "by conquest" : "";
+      const how = r.ended_by === "cap" ? "at the time cap (score tiebreak)" : r.ended_by === "admin" ? (r.winner ? "ended by the organiser (score tiebreak)" : "stopped by the organiser") : r.winner ? "by conquest" : "";
       return `<a href="${base}${r.round}" title="Round ${r.round}${winner ? ": " + winner : ""} ${how}">Round ${r.round}${winner ? " · " + winner : ""}</a>`;
     });
     // The newest three, then one link to every round: 20 rounds as rows pushed the controls ~1000 px down.

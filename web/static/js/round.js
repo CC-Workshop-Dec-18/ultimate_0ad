@@ -247,7 +247,7 @@
     // FLOW-2 polish: prompts first (what each team asked for), then how the round went, the replay, the code.
     $("rp-body").innerHTML = `
       ${promptsHtml}
-      <div class="card"><h2>Round ${roundNo} <span class="secondary">${match.duration_s ? clock(match.duration_s) + " game time · " : ""}${match.ended_by === "cap" ? "time cap: decided by the score tiebreak" : "won by conquest"}</span></h2>
+      <div class="card"><h2>Round ${roundNo} <span class="secondary">${match.duration_s ? clock(match.duration_s) + " game time · " : ""}${match.ended_by === "cap" ? "time cap: decided by the score tiebreak" : match.ended_by === "admin" ? (match.winner ? "ended by the organiser: decided by the score tiebreak" : "stopped by the organiser") : "won by conquest"}</span></h2>
         ${match.map ? `<p class="k map-note">${mapNote(match)}</p>` : ""}
         ${teamCards(v.teams || [], colors)}
         <details class="all-stats"><summary>All stats</summary>${resultsTable(v.teams || [], colors)}</details>
